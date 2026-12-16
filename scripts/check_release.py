@@ -9,7 +9,7 @@ from urllib.parse import unquote
 import check_licenses
 
 ROOT = Path(__file__).resolve().parents[1]
-PAGES = ["docs/comparison.md", "licenses/README.md", "README.md", "CONTRIBUTING.md", "RELEASE.md", "THIRD_PARTY_LICENSES.md",
+PAGES = ["website/README.md", "docs/comparison.md", "licenses/README.md", "README.md", "CONTRIBUTING.md", "RELEASE.md", "THIRD_PARTY_LICENSES.md",
          "docs/roadmap.md", "docs/releasing.md", "docs/install.md", "results/boards/README.md",
          "results/ip/README.md", "results/scope/README.md", "results/firmware/README.md",
          "results/cyclonev/README.md", "results/gatemate/README.md"]

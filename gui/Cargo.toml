@@ -4,6 +4,7 @@ version = "1.0.0-beta.1"
 publish = false
 edition = "2021"
 license = "MPL-2.0"
+homepage = "https://logicrook.dev/"
 repository = "https://github.com/leonaffi-byte/logicrook-studio"
 description = "LogicRook Studio is an all-in-one FPGA IDE for hobbyists and professionals, with virtual boards, reusable IP, simulation and optimized builds."
 

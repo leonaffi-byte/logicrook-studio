@@ -5,13 +5,15 @@
   </picture>
 </h1>
 
+[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the source beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/source-v1.0.0-beta.1)
+
 **LogicRook Studio is a one-stop, open-source FPGA development environment for hobbyists and professionals.**
 
 Try your first design on a virtual board, or take an existing project from HDL to a bitstream on Windows, Linux or macOS. Write Verilog, SystemVerilog or VHDL, choose from 100 reusable IP cores, inspect waveforms and trace a timing problem back to the design. The desktop app and the `fpgaflow` command line share a build engine, so you can repeat a build in a script.
 
 We want FPGA design to be easy to learn and fast to iterate. Our goal is state-of-the-art performance for build time, clock frequency and logic use. You can measure all three on your own designs.
 
-[Get started](docs/guide/first-build.md) · [Install](docs/install.md) · [Compare FPGA tools](docs/comparison.md) · [Boards](results/boards/README.md) · [IP library](results/ip/README.md) · [Handbook](docs/guide/README.md) · [Contribute](CONTRIBUTING.md)
+[Get started](docs/guide/first-build.md) · [Install](docs/install.md) · [Compare FPGA tools](docs/comparison.md) · [Boards](results/boards/README.md) · [IP library](results/ip/README.md) · [Contribute](CONTRIBUTING.md)
 
 > **1.0.0-beta.1** has been tested in software. Physical board operation and programming have not been validated. Read the [release notes](RELEASE.md) for the limits of each preview.
 
@@ -365,6 +367,7 @@ is represented by stand-ins. What each check proves and what it does not, with m
 
 ## Project layout
 
+- [Website source](website/README.md) for logicrook.dev and the online handbook.
 - `gui/`: LogicRook Studio and the native `fpgaflow` command (Rust).
 - `bin/fpgaflow`, `lib/fpgaflow/`: the Python command; `lib/devices.tsv`: the device table both enforce.
 - `scripts/`: build, check, formal and installer scripts; `scripts/env.sh` names the tools.

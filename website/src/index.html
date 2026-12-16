@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="canonical" href="https://logicrook.dev/">
+  <meta property="og:url" content="https://logicrook.dev/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="LogicRook Studio is an open-source FPGA IDE for HDL design, simulation, timing analysis and bitstream builds. Try a counter in your browser or get the source beta.">
+  <meta name="theme-color" content="#f9f8f5">
+  <meta property="og:title" content="LogicRook Studio — Open-source FPGA design">
+  <meta property="og:description" content="Explore virtual boards, reusable IP and an FPGA development environment for Windows, Linux and macOS.">
+  <meta property="og:image" content="https://logicrook.dev/guide/images/simulation.png">
+  <title>LogicRook Studio — Open-source FPGA design</title>
+  <link rel="icon" href="assets/app.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/Inter-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
+  <script>try{let choice=localStorage.getItem('lr-theme');if(choice==='dark'||choice==='light')document.documentElement.dataset.theme=choice}catch{}</script>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="studio.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="download-icon" viewBox="0 0 24 24"><path d="M3 15v5h18v-5M12 3v12M7 10l5 5 5-5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4l13 8-13 8z"/></symbol>
+  <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"/></symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m10 8h-2M12 22v-2M2 12h2M5 5l1.5 1.5M19 5l-1.5 1.5M19 19l-1.5-1.5M5 19l1.5-1.5"/></symbol>
+  <symbol id="menu-icon" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+  <symbol id="pulse" viewBox="0 0 32 16"><path d="M1 13h7V3h9v10h8V3h6"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H4v13h1"/></symbol>
+</svg>
+<header class="mast">
+  <div class="wrap nav">
+    <a class="brand" href="#top"><img src="assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <nav id="links" aria-label="Main">
+      <a href="#try">Try online</a><a class="compact" href="#download">Download</a><a href="guide/">Docs</a><a href="#benchmarks">Benchmarks</a>
+      <a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a>
+    </nav>
+    <div class="nav-actions">
+      <button type="button" class="plain theme" id="theme" aria-label="Toggle dark theme"><svg aria-hidden="true"><use href="#moon"/></svg><span>Dark</span></button>
+      <a class="btn small" href="#download">Download</a>
+      <button type="button" class="plain menu" aria-expanded="false" aria-controls="links" aria-label="Menu"><svg aria-hidden="true"><use href="#menu-icon"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <section id="top" class="hero" aria-labelledby="title">
+    <div class="wrap intro">
+      <div class="pitch">
+        <p class="eyebrow"><svg aria-hidden="true"><use href="#pulse"/></svg> Open source · Beta</p>
+        <h1 id="title">FPGA design.<br><span>One workspace.</span></h1>
+        <p class="lead">Write HDL, simulate a virtual board and build a bitstream in LogicRook Studio. Start without hardware and follow your signals all the way to the chip.</p>
+        <div class="actions">
+          <a class="btn" href="#download"><svg aria-hidden="true"><use href="#download-icon"/></svg>Download source</a>
+          <a class="btn alt" href="#try"><svg aria-hidden="true"><use href="#play"/></svg>Try online</a>
+        </div>
+        <p class="meta">1.0.0-beta.1 &nbsp;·&nbsp; Windows, Linux and macOS</p>
+      </div>
+      <figure class="viewer">
+        <button class="screen" aria-label="Enlarge Studio screenshot" aria-haspopup="dialog">
+          <img src="guide/images/simulation.png" fetchpriority="high" alt="Simulation waveforms in LogicRook Studio for the ECP5 filter example" width="1440" height="900" id="studio">
+          <span><svg aria-hidden="true"><use href="#expand"/></svg></span>
+        </button>
+        <figcaption aria-label="Studio views">
+          <button aria-pressed="true" data-shot="simulation" data-alt="Simulation waveforms in LogicRook Studio for the ECP5 filter example">Waveforms</button>
+          <button aria-pressed="false" data-shot="editor" data-alt="HDL source editor with the file tree and build settings">Editor</button>
+          <button aria-pressed="false" data-shot="virtual-board" data-alt="Virtual Basys 3 board with switches and a seven-segment display">Virtual board</button>
+          <button aria-pressed="false" data-shot="chip" data-alt="Placed logic and the critical timing path on an ECP5 device">Chip view</button>
+        </figcaption>
+      </figure>
+    </div>
+  </section>
+  <section class="band" id="try" aria-labelledby="try-heading">
+    <div class="wrap">
+      <p class="eyebrow">Browser demo</p>
+      <h2 id="try-heading">Watch a counter tick.</h2>
+      <p class="desc">Step the clock once or let it run. Each rising edge adds one to an 8-bit counter. Watch the LEDs and the three lowest bits change together.</p>
+      <div class="demo">
+        <div class="codepane">
+          <div class="bar"><span>counter.v</span><button class="plain copy" data-copy="verilog" aria-label="Copy Verilog"><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy</span></button></div>
+          <pre><code id="verilog"><b>module</b> counter (
+  <b>input wire</b> clk,
+  <b>input wire</b> reset,
+  <b>output reg</b> [<i>7</i>:<i>0</i>] count
+);
+  <b>always</b> @(<b>posedge</b> clk) <b>begin</b>
+    <b>if</b> (reset)
+      count &lt;= <i>8'd0</i>;
+    <b>else</b>
+      count &lt;= count + <i>8'd1</i>;
+  <b>end</b>
+<b>endmodule</b></code></pre>
+        </div>
+        <div class="panel">
+          <div class="bar"><span>Virtual LEDs</span><output id="value" aria-live="off">0x00 · 0</output></div>
+          <div class="panel-body">
+            <div class="leds" aria-label="Eight output bits, most significant on the left" id="leds"></div>
+            <svg class="trace" id="trace" viewBox="0 0 440 98" aria-label="Recent samples of count bits zero, one and two" role="img"></svg>
+            <div class="controls">
+              <button id="run" class="btn small" aria-pressed="false">Run</button>
+              <button id="step" class="btn small alt">Step +1</button>
+              <button id="reset" class="btn small alt">Reset</button>
+              <label>Clock <select id="rate" aria-label="Clock frequency"><option value="1">1 Hz</option><option value="2" selected>2 Hz</option><option value="4">4 Hz</option></select></label>
+            </div>
+          </div>
+        </div>
+      </div>
+      <p class="footnote">This browser model follows the example above. To simulate your own HDL, <a href="guide/#simulation">run a testbench in Studio</a>.</p>
+    </div>
+  </section>
+  <section class="wrap section" id="tools">
+    <p class="eyebrow">Inside Studio</p>
+    <h2>From a blinking LED to a routed design.</h2>
+    <div class="topics">
+      <article><h3>Start with a board</h3><p>Try 87 named virtual panels or a generic FPGA. Map switches and displays to your own signals.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/results/boards/README.md">Browse board support</a></article>
+      <article><h3>Write HDL or wire blocks</h3><p>Edit Verilog, SystemVerilog or VHDL. Connect reusable blocks and export single-clock Verilog.</p><a href="guide/#design">Explore the design tools</a></article>
+      <article><h3>Reuse 100 IP cores</h3><p>Configure a FIFO, add a UART or compare the timing and logic cost of a pipelined multiplier.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/results/ip/README.md">Open the IP catalog</a></article>
+      <article><h3>Trace a signal</h3><p>Inspect waveforms, set cursors and follow a change from a testbench into your design.</p><a href="guide/#simulation">Read the simulation guide</a></article>
+      <article><h3>Inspect a build</h3><p>See where logic landed on the chip, follow the critical path and compare timing estimates.</p><a href="guide/#analysis">Read a timing report</a></article>
+      <article><h3>Repeat on the command line</h3><p>Build the same project from a script with the native engine that powers the desktop app.</p><a href="guide/#cli">View CLI commands</a></article>
+    </div>
+  </section>
+  <section class="band" id="benchmarks">
+    <div class="wrap measured">
+      <div>
+        <p class="eyebrow">ECP5 benchmark</p>
+        <h2>How long does a build take?</h2>
+        <p class="desc">On four ECP5 designs, the December 14 build of LogicRook used 34.1% less total build time than the stock OSS CAD Suite flow. Both met the 50 MHz target on three designs.</p>
+        <p class="footnote">Windows 11 · Intel Core i7-14700 · December 2026<br>Sum of three-run medians, synthesis through bitstream. Verification checks were off.</p>
+        <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/results/external-ecp5-2026-12-14/README.md">Read the methods and results</a>
+      </div>
+      <div class="chart">
+        <label for="design">Build time in seconds</label>
+        <select id="design"><option value="total">All four designs</option><option value="aes">AES</option><option value="sha">SHA-512</option><option value="vex">VexRiscv Full</option><option value="jpeg">JPEG inverse DCT</option></select>
+        <div id="plot" aria-live="polite">
+          <div class="bar-row"><span>LogicRook · Dec 14</span><strong>271.5 s</strong><div><i style="width:47.74%"></i></div></div>
+          <div class="bar-row"><span>OSS CAD Suite · Dec 13</span><strong>411.7 s</strong><div><i style="width:72.39%"></i></div></div>
+          <div class="bar-row"><span>LogicRook · Dec 13</span><strong>568.7 s</strong><div><i style="width:100%"></i></div></div>
+          <p class="footnote" id="finding">All three flows missed the clock target on SHA-512.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="wrap section source" id="download">
+    <div>
+      <p class="eyebrow">Source release · 1.0.0-beta.1</p>
+      <h2>Get LogicRook Studio.</h2>
+      <p class="desc">Build the desktop app from source. Install <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/docs/install.md">Rust and the platform dependencies</a>, extract the archive and run this command in the project folder.</p>
+      <div class="command"><code id="cargo">cargo run --locked --manifest-path gui/Cargo.toml --bin fpgaflow-studio</code><button class="plain copy" data-copy="cargo" aria-label="Copy build command"><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy</span></button></div>
+      <div class="actions"><a class="btn" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-source-1.0.0-beta.1.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>Source ZIP</a><a class="btn alt" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-source-1.0.0-beta.1.tar.gz">Source tar.gz</a><a href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/SHA256SUMS.txt">Checksums</a></div>
+    </div>
+    <aside>
+      <h3>Before you start</h3>
+      <p>Install Icarus Verilog for the virtual board demo or GHDL for VHDL simulation. Synthesis and routing require the tools for your device.</p>
+      <p>This beta has been tested in software on Windows and Linux. Physical board operation and macOS remain unverified. Hardware programming is disabled.</p>
+      <a href="https://github.com/leonaffi-byte/logicrook-studio/releases/tag/source-v1.0.0-beta.1">Read the release notes</a>
+    </aside>
+  </section>
+</main>
+<footer>
+  <div class="wrap foot">
+    <div><a class="brand" href="#top"><img src="assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <p>Built on the work of Yosys, nextpnr and the open FPGA community.</p>
+    <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/THIRD_PARTY_LICENSES.md">Project credits</a></div>
+    <div><h3>Learn</h3><a href="guide/#first-build">First build</a><a href="guide/">Handbook</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/docs/comparison.md">Compare tools</a></div>
+    <div><h3>Contribute</h3><a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/CONTRIBUTING.md">Contributing guide</a><a href="https://github.com/leonaffi-byte/logicrook-studio/issues">Issue tracker</a></div>
+    <div><h3>Licenses</h3><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/LICENSE">Studio · MPL 2.0</a><a href="assets/ISC.txt">IP library · ISC</a><a href="assets/Inter-OFL.txt">Inter</a><a href="assets/JetBrainsMono-OFL.txt">JetBrains Mono</a></div>
+  </div>
+</footer>
+<dialog id="zoom" aria-label="Full-size Studio screenshot"><form method="dialog"><button class="plain" aria-label="Close screenshot" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button></form><img alt=""></dialog>
+</body>
+</html>
