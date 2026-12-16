@@ -1,0 +1,115 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -462,6 +462,93 @@
+         }
+     }
+ 
++    // The bank of a PIO bel, from the chip database
++    int get_pio_bank(BelId bel)
++    {
++        for (auto &pio : ctx->chip_info->pio_info)
++            if (pio.abs_loc.x == bel.location.x && pio.abs_loc.y == bel.location.y && pio.bel_index == bel.index)
++                return pio.bank;
++        return -1;
++    }
++
++    // The bank whose settings a tile type holds. Names and banks as Trellis' fuzzers/machxo2/057-bankref, the corner tiles
++    // LLC1 and LLC2 by their place (the lower left corner, where the other dies have the tile named VREF3).
++    int get_tile_type_bank(const std::string &t)
++    {
++        if (t == "PIC_T_DUMMY_VIQ")
++            return 0;
++        if (t == "CIB_EBR2_END0" || t == "CIB_EBR2_END1" || t == "CIB_EBR2_END1_10K")
++            return 1;
++        if (t == "PIC_B_DUMMY_VREF" || t == "PIC_B_DUMMY_VIQ_VREF")
++            return 2;
++        if (t == "PIC_L1_VREF3")	// LCMXO2-640: no bank bits in the database
++            return -1;
++        if (t == "LLC1" || t == "LLC2" || t.find("VREF3") != std::string::npos)
++            return 3;
++        if (t.find("VREF4") != std::string::npos)
++            return 4;
++        if (t.find("VREF5") != std::string::npos)
++            return 5;
++        return -1;
++    }
++
++    // VCCIO of a bank from its outputs and referenced inputs (the rule of nextpnr-ecp5), differential and referenced
++    // input settings, LVDS output on the top bank. A bank with inputs only keeps VCCIO NONE, as in the fuzzer's own case.
++    void write_banks()
++    {
++        dict<int, IOVoltage> vcc;
++        pool<int> diff, vref, lvdso;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->bel == BelId() || ci->type != id_TRELLIS_IO)
++                continue;
++            int bank = get_pio_bank(ci->bel);
++            if (bank < 0)
++                continue;
++            std::string dir = str_or_default(ci->params, id_DIR, "INPUT");
++            std::string iotype = str_or_default(ci->attrs, id_IO_TYPE, "LVCMOS33");
++            IOType type = ioType_from_str(iotype);
++            if (dir != "INPUT" || is_referenced(type)) {
++                IOVoltage v = get_vccio(type);
++                if (vcc.count(bank) && vcc.at(bank) != v)
++                    log_error("Error processing '%s': incompatible IO voltages %s and %s on bank %d.\n", ci->name.c_str(ctx),
++                              iovoltage_to_str(vcc.at(bank)).c_str(), iovoltage_to_str(v).c_str(), bank);
++                vcc[bank] = v;
++            }
++            if (dir != "OUTPUT" && is_differential(type))
++                diff.insert(bank);
++            if (dir != "OUTPUT" && is_referenced(type))
++                vref.insert(bank);
++            if (dir != "INPUT" && type == IOType::LVDS)
++                lvdso.insert(bank);
++        }
++        pool<int> found;
++        for (int i = 0; i < ctx->chip_info->height * ctx->chip_info->width; i++)
++            for (auto &tn : ctx->chip_info->tile_info[i].tile_names) {
++                std::string type = ctx->chip_info->tiletype_names[tn.type_idx].get();
++                int bank = get_tile_type_bank(type);
++                // In the database this tile has no bank settings on this die
++                if (bank < 0 || (bank == 4 && ctx->chip_info->device_name.get() == std::string("LCMXO3-2100")))
++                    continue;
++                found.insert(bank);
++                std::string tile = tn.name.get();
++                if (vcc.count(bank)) {
++                    std::string v = iovoltage_to_str(vcc.at(bank));
++                    v[1] = '.'; // 3V3 -> 3.3
++                    cc.tiles[tile].add_enum("BANK.VCCIO", v);
++                }
++                if (diff.count(bank))
++                    cc.tiles[tile].add_enum("BANK.DIFF_REF", "ON");
++                if (vref.count(bank))
++                    cc.tiles[tile].add_enum("BANK.VREF", "ON");
++                if (lvdso.count(bank) && bank == 0)
++                    cc.tiles[tile].add_enum("BANK.LVDSO", "ON");
++            }
++        for (auto &b : vcc)
++            if (!found.count(b.first))
++                log_warning("bank %d: no bank settings in the database for this die, its VCCIO is not written\n", b.first);
++    }
++
+     void write_dcc(CellInfo *ci)
+     {
+         static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
+@@ -703,7 +790,7 @@
+             }
+         }
+ 
+-        // TODO: Bank Voltages
++        write_banks();
+ 
+         // Configure slices
+         for (auto &cell : ctx->cells) {
+--- a/machxo2/pio.h
++++ b/machxo2/pio.h
+@@ -49,6 +49,7 @@
+ IOType ioType_from_str(const std::string &name);
+ 
+ // IO related functions
++IOVoltage get_vccio(IOType type);
+ bool is_differential(IOType type);
+ bool is_referenced(IOType type);
+ bool is_lvcmos(IOType type);

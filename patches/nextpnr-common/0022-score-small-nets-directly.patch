@@ -1,0 +1,197 @@
+Score short nets using the final pin locations of each placement move
+
+Applies after common patch 0021 at nextpnr 9691ce8c. Collect the pins
+of ordinary nets with up to eight sinks when timing costs are rebuilt.
+All cells in a chain are bound before scoring, so compute each affected
+net's half-perimeter once using those locations. Keep the general path
+for pseudo cells, unplaced endpoints and higher fanout. Preserve timing
+arc order and the full bounding box cross-check in debug mode.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -107,7 +107,7 @@
+         flat_arc_tcost.assign(total_arcs, 0.0);
+         flat_arc_weight.assign(total_arcs, 0.0);
+         flat_arc_stamp.assign(total_arcs, 0);
+-        pairs.resize(net_by_udata.size());
++        small_nets.resize(net_by_udata.size());
+ 
+         old_cell_udata.reserve(ctx->cells.size());
+         cell_port_offset.resize(ctx->cells.size() + 1, 0);
+@@ -403,8 +403,8 @@
+                     if (ignore_net(net))
+                         continue;
+                     auto &incr = net_bounds.at(i), gold = get_net_bounds(net);
+-                    if (pairs[i].sink != nullptr) {
+-                        NPNR_ASSERT(pairs[i].cost == gold.hpwl(cfg));
++                    if (small_nets[i].end != 0) {
++                        NPNR_ASSERT(small_nets[i].cost == gold.hpwl(cfg));
+                         continue;
+                     }
+                     NPNR_ASSERT(incr.x0 == gold.x0);
+@@ -1140,6 +1140,7 @@
+     // Set up the cost maps
+     void setup_costs()
+     {
++        small_pins.clear();
+         for (size_t n = 0; n < net_by_udata.size(); ++n) {
+             NetInfo *ni = net_by_udata[n];
+             bool ign = ignore_net(ni);
+@@ -1149,11 +1150,21 @@
+                 continue;
+             }
+             net_bounds[n] = get_net_bounds(ni);
+-            pairs[n] = PairNet{};
+-            if (ni->users.entries() == 1 && !ni->driver.cell->isPseudo()) {
+-                const CellInfo *sink = (*ni->users.begin()).cell;
+-                if (!sink->isPseudo() && sink->bel != BelId())
+-                    pairs[n] = PairNet{ni->driver.cell, sink, net_bounds[n].hpwl(cfg)};
++            // Unplaced and pseudo cells need the general location rules.
++            // Keep repeated pins, including any connected to the same cell.
++            small_nets[n] = {};
++            if (ni->users.entries() > 0 && ni->users.entries() <= small_fanout_limit && !ni->driver.cell->isPseudo()) {
++                const size_t begin = small_pins.size();
++                small_pins.push_back(ni->driver.cell);
++                for (const auto &user : ni->users) {
++                    if (user.cell->isPseudo() || user.cell->bel == BelId()) {
++                        small_pins.resize(begin);
++                        break;
++                    }
++                    small_pins.push_back(user.cell);
++                }
++                if (small_pins.size() != begin)
++                    small_nets[n] = SmallNet{begin, small_pins.size(), net_bounds[n].hpwl(cfg)};
+             }
+             bool tmg_on = false;
+             if (cfg.timing_driven && int(ni->users.entries()) < cfg.timingFanoutThresh && ni->driver.cell != nullptr) {
+@@ -1202,7 +1213,7 @@
+             NO_CHANGE,
+             CELL_MOVED_INWARDS,
+             CELL_MOVED_OUTWARDS,
+-            PAIR_UPDATED,
++            SMALL_UPDATED,
+             FULL_RECOMPUTE
+         };
+ 
+@@ -1212,7 +1223,7 @@
+ 
+         std::vector<BoundingBox> new_net_bounds;
+         std::vector<std::pair<size_t, double>> new_arc_costs;
+-        std::vector<std::pair<decltype(NetInfo::udata), wirelen_t>> new_pair_costs;
++        std::vector<std::pair<decltype(NetInfo::udata), wirelen_t>> new_small_costs;
+ 
+         wirelen_t wirelen_delta = 0;
+         double timing_delta = 0;
+@@ -1243,9 +1254,9 @@
+             bounds_changed_nets_x.clear();
+             bounds_changed_nets_y.clear();
+             new_arc_costs.clear();
+-            for (const auto &pair : new_pair_costs)
++            for (const auto &pair : new_small_costs)
+                 already_bounds_changed_x[pair.first] = NO_CHANGE;
+-            new_pair_costs.clear();
++            new_small_costs.clear();
+             wirelen_delta = 0;
+             timing_delta = 0;
+         }
+@@ -1276,25 +1287,39 @@
+             const auto nid = fp.net_id;
+             if (net_ignored_cache[nid])
+                 continue;
++            // All endpoints are bound before scoring. Evaluate each small
++            // net on its first move across tiles, even during a chain swap.
++            const auto &small = small_nets[nid];
++            if (small.end != 0) {
++                if ((!moved_x && !moved_y) || mc.already_bounds_changed_x[nid] != MoveChangeData::NO_CHANGE)
++                    continue;
++                wirelen_t cost;
++                if (small.end == small.begin + 2) {
++                    const CellInfo *driver = small_pins[small.begin];
++                    const CellInfo *other = cell == driver ? small_pins[small.begin + 1] : driver;
++                    auto loc = wirelength_position(other->bel);
++                    cost = wirelen_t(cfg.hpwl_scale_x * std::abs(curr_loc.x - loc.x) +
++                                     cfg.hpwl_scale_y * std::abs(curr_loc.y - loc.y));
++                } else {
++                    auto first = wirelength_position(small_pins[small.begin]->bel);
++                    int x0 = first.x, x1 = first.x, y0 = first.y, y1 = first.y;
++                    for (size_t i = small.begin + 1; i < small.end; ++i) {
++                        auto loc = wirelength_position(small_pins[i]->bel);
++                        x0 = std::min(x0, int(loc.x));
++                        x1 = std::max(x1, int(loc.x));
++                        y0 = std::min(y0, int(loc.y));
++                        y1 = std::max(y1, int(loc.y));
++                    }
++                    cost = wirelen_t(cfg.hpwl_scale_x * (x1 - x0) + cfg.hpwl_scale_y * (y1 - y0));
++                }
++                mc.new_small_costs.emplace_back(nid, cost);
++                mc.wirelen_delta += cost - small.cost;
++                mc.already_bounds_changed_x[nid] = MoveChangeData::SMALL_UPDATED;
++                continue;
++            }
++            // Incremental bounding box updates
+             BoundingBox &curr_bounds = mc.new_net_bounds[nid];
+-            // Both endpoints have been bound by the time a move is scored.
+-            // A two-pin net needs just one update, even during a chain swap.
+-            const auto &pair = pairs[nid];
+-            if (pair.sink != nullptr) {
+-                if ((moved_x || moved_y) && mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE) {
+-                    const CellInfo *other = (cell == pair.driver) ? pair.sink : pair.driver;
+-                    auto loc = wirelength_position(other->bel);
+-                    // No extremum counts are needed for a two-pin net. The
+-                    // full bounds are rebuilt at the next timing update.
+-                    wirelen_t cost = wirelen_t(cfg.hpwl_scale_x * std::abs(curr_loc.x - loc.x) +
+-                                              cfg.hpwl_scale_y * std::abs(curr_loc.y - loc.y));
+-                    mc.new_pair_costs.emplace_back(nid, cost);
+-                    mc.wirelen_delta += cost - pair.cost;
+-                    mc.already_bounds_changed_x[nid] = MoveChangeData::PAIR_UPDATED;
+-                }
+-            }
+-            // Incremental bounding box updates
+-            if (!pair.sink && moved_x && mc.already_bounds_changed_x[nid] != MoveChangeData::FULL_RECOMPUTE) {
++            if (moved_x && mc.already_bounds_changed_x[nid] != MoveChangeData::FULL_RECOMPUTE) {
+                 // Bounds x0
+                 if (curr_loc.x < curr_bounds.x0) {
+                     curr_bounds.x0 = curr_loc.x;
+@@ -1347,7 +1372,7 @@
+                     }
+                 }
+             }
+-            if (!pair.sink && moved_y && mc.already_bounds_changed_y[nid] != MoveChangeData::FULL_RECOMPUTE) {
++            if (moved_y && mc.already_bounds_changed_y[nid] != MoveChangeData::FULL_RECOMPUTE) {
+                 // Bounds y0
+                 if (curr_loc.y < curr_bounds.y0) {
+                     curr_bounds.y0 = curr_loc.y;
+@@ -1442,8 +1467,8 @@
+             net_bounds[bc] = md.new_net_bounds[bc];
+         for (const auto &bc : md.bounds_changed_nets_y)
+             net_bounds[bc] = md.new_net_bounds[bc];
+-        for (const auto &pair : md.new_pair_costs)
+-            pairs[pair.first].cost = pair.second;
++        for (const auto &pair : md.new_small_costs)
++            small_nets[pair.first].cost = pair.second;
+         for (const auto &tc : md.new_arc_costs)
+             flat_arc_tcost[tc.first] = tc.second;
+         curr_wirelen_cost += md.wirelen_delta;
+@@ -1522,13 +1547,16 @@
+     std::vector<BoundingBox> net_bounds;
+     // Flat 1D per-arc timing tables (indexed by net_arc_offset[net_id] + usr_idx)
+     std::vector<size_t> net_arc_offset;
+-    struct PairNet
+-    {
+-        const CellInfo *driver = nullptr;
+-        const CellInfo *sink = nullptr;
++    // Small nets are scored directly from the bound endpoints. Their
++    // full bounding boxes are rebuilt at each timing update.
++    struct SmallNet
++    {
++        size_t begin = 0, end = 0;
+         wirelen_t cost = 0;
+     };
+-    std::vector<PairNet> pairs;
++    static constexpr size_t small_fanout_limit = 8;
++    std::vector<SmallNet> small_nets;
++    std::vector<const CellInfo *> small_pins;
+     std::vector<double> flat_arc_tcost;
+     std::vector<double> flat_arc_weight;
+     std::vector<uint32_t> flat_arc_stamp;

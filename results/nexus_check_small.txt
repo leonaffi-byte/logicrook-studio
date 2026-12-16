@@ -1,0 +1,9 @@
+acc8_lfd2nx LFD2NX-40-9BG256C | SUMMARY n=4 best=297.53 median=292.87 worst=279.56 | CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL)
+acc8_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=296.65 median=289.30 worst=271.08 | CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL)
+crc8_lfd2nx LFD2NX-40-9BG256C | SUMMARY n=4 best=422.48 median=414.80 worst=407.83 | CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL)
+crc8_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=423.91 median=395.48 worst=383.44 | CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL)
+fir_lfd2nx LFD2NX-40-9BG256C | SUMMARY n=4 best=197.82 median=196.14 worst=183.79 | CHECK PASS (20001 cycles, 19987 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=193.31 median=174.19 worst=165.18 | CHECK PASS (20001 cycles, 19987 output changes, 100.0 % of output bits known in RTL)
+uart_lfd2nx LFD2NX-40-9BG256C | SUMMARY n=4 best=272.55 median=269.89 worst=261.16 | CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=272.03 median=268.38 worst=252.21 | CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_lifcl17 LIFCL-17-9BG256C | SUMMARY n=4 best=272.03 median=254.91 worst=238.10 | CHECK FAIL: 3 bits set that the database does not know, first CIB_R29C23__SYSIO_B5_1.UNKNOWN.103.0

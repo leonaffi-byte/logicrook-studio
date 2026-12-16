@@ -1,0 +1,77 @@
+--- a/ice40/bitstream.cc	2026-11-02 01:09:26.988672760 +0200
++++ b/ice40/bitstream.cc	2026-11-02 01:09:27.132672753 +0200
+@@ -414,6 +414,8 @@
+     pool<Loc> sb_io_used_by_pll_out;
+     pool<Loc> sb_io_used_by_pll_out_a;
+     pool<Loc> sb_io_used_by_pll_pad;
++    // LP1K/HX1K, PLL with two outputs: iCEcube2 turns off the input of port B's IO
++    pool<Loc> sb_io_pll_b_input_off;
+ 
+     for (auto &cell : ctx->cells) {
+         if (cell.second->type != id_ICESTORM_PLL)
+@@ -450,6 +452,10 @@
+             // If this is a PAD PLL, and this is the 'PLLOUT_A' port, then the same SB_IO is also PAD
+             if (port == id_PLLOUT_A && is_sb_pll40_pad(ctx, cell.second.get()))
+                 sb_io_used_by_pll_pad.insert(io_bel_loc);
++            bool pll_1k_dual = (ctx->args.type == ArchArgs::LP1K || ctx->args.type == ArchArgs::HX1K) &&
++                               is_sb_pll40_dual(ctx, cell.second.get());
++            if (port == id_PLLOUT_B && pll_1k_dual)
++                sb_io_pll_b_input_off.insert(io_bel_loc);
+ 
+             // Configure the SB_IO that the clock outputs are going through.
+             // note: PINTYPE[1:0] must be set property to passes the PLL through to the fabric.
+@@ -462,6 +468,9 @@
+                        "IOB_" + std::to_string(io_bel_loc.z) + ".PINTYPE_1", icegate_ena);
+             set_config(ti, config.at(io_bel_loc.y).at(io_bel_loc.x),
+                        "IOB_" + std::to_string(io_bel_loc.z) + ".PINTYPE_0", true);
++            // LP1K/HX1K, PLL with two outputs: iCEcube2 has ICEGATE in the Icegate bit of the output's IO tile
++            if (pll_1k_dual && icegate_ena)
++                set_config(ti, config.at(io_bel_loc.y).at(io_bel_loc.x), "Icegate", true);
+         }
+     }
+ 
+@@ -598,7 +607,8 @@
+                     NPNR_ASSERT(pullup_resistor == "100K" || pullup_resistor == "10K" || pullup_resistor == "6P8K" ||
+                                 pullup_resistor == "3P3K");
+                     // SB_IO_I3C (WEAK_PULLUP only exists there): iCEcube2 clears this bit for it
+-                    bool weak = int_or_default(cell.second->params, ctx->id("WEAK_PULLUP"), 0) != 0;
++                    // and for the PLL's own pad, whose pull-up is off
++                    bool weak = int_or_default(cell.second->params, ctx->id("WEAK_PULLUP"), 0) != 0 || used_by_pll_pad;
+                     if (iez == 0) {
+                         set_config(ti, config.at(iey).at(iex), "IoCtrl.cf_bit_39",
+                                    ((!pullup) || (pullup_resistor != "100K")) && !weak);
+@@ -808,7 +818,7 @@
+             configure_extra_cell(config, ctx, cell.second.get(), hfosc_params, true, std::string("IpConfig."));
+ 
+         } else if (cell.second->type == id_ICESTORM_PLL) {
+-            const std::vector<std::pair<std::string, int>> pll_params = {{"DELAY_ADJMODE_FB", 1},
++            std::vector<std::pair<std::string, int>> pll_params = {{"DELAY_ADJMODE_FB", 1},
+                                                                          {"DELAY_ADJMODE_REL", 1},
+                                                                          {"DIVF", 7},
+                                                                          {"DIVQ", 3},
+@@ -824,6 +834,13 @@
+                                                                          {"PLLTYPE", 3},
+                                                                          {"SHIFTREG_DIV_MODE", 2},
+                                                                          {"TEST_MODE", 1}};
++            if ((ctx->args.type == ArchArgs::LP1K || ctx->args.type == ArchArgs::HX1K) &&
++                is_sb_pll40_dual(ctx, cell.second.get()))
++                pll_params.erase(std::remove_if(pll_params.begin(), pll_params.end(),
++                                                [](const std::pair<std::string, int> &p) {
++                                                    return p.first.rfind("ENABLE_ICEGATE", 0) == 0;
++                                                }),
++                                 pll_params.end());
+             configure_extra_cell(config, ctx, cell.second.get(), pll_params, false, std::string("PLL."));
+         } else {
+             NPNR_ASSERT(false);
+@@ -845,6 +862,11 @@
+             const TileInfoPOD &ti = bi.tiles_nonrouting[TILE_IO];
+             const BelInfoPOD &beli = ci.bel_data[bel.index];
+             int x = beli.x, y = beli.y, z = beli.z;
++            if (sb_io_pll_b_input_off.count(Loc(x, y, z))) {
++                auto ie = get_ieren(bi, x, y, z);
++                set_config(ti, config.at(std::get<1>(ie)).at(std::get<0>(ie)),
++                           "IoCtrl.IE_" + std::to_string(std::get<2>(ie)), true);
++            }
+             if (sb_io_used_by_pll_out.count(Loc(x, y, z))) {
+                 continue;
+             }

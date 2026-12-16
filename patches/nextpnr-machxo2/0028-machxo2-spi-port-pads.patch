@@ -1,0 +1,65 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -863,11 +863,15 @@
+                              : v == IOVoltage::VCC_1V8 ? "18"
+                              : v == IOVoltage::VCC_1V5 ? "15"
+                                                        : "12";
+-            // Pad bits of BIDIR_LVCMOS<v> in PIC_B0 without the output enable, for pad A (frame 4) and B (frame 5); pads C and D
+-            // use the next bit in the same frames. The same in MachXO2, MachXO3 and MachXO3D.
+-            static const std::vector<int> b33 = {38}, b18 = {10, 18, 20, 22, 36}, b15 = {6, 8, 10, 12, 14, 22, 36},
+-                                          b12 = {6, 8, 10, 14, 18, 22, 36};
+-            const std::vector<int> &bidir = (vs == "33" || vs == "25") ? b33 : vs == "18" ? b18 : vs == "15" ? b15 : b12;
++            // Pad bits for pad A (frame 4) and B (frame 5); pads C and D use the next bit in the same frames. The vendor flow's
++            // builds at each bank voltage (LCMXO2-1200, -256); the same pad tile data in MachXO2, MachXO3 and MachXO3D.
++            bool hi = vs == "33" || vs == "25";
++            const std::vector<int> bidir = hi ? std::vector<int>{38} : vs == "18" ? std::vector<int>{10, 18, 20, 22, 36}
++                                           : vs == "15" ? std::vector<int>{6, 8, 10, 12, 14, 22, 36} : std::vector<int>{6, 8};
++            const std::vector<int> csspin = vs == "18"   ? std::vector<int>{10, 18, 20, 22, 36}
++                                            : vs == "15" ? std::vector<int>{10, 12, 14, 22, 36} : std::vector<int>{};
++            const std::vector<int> sn_small = hi ? std::vector<int>{12, 20, 32} : vs == "18" ? std::vector<int>{12, 20, 36}
++                                                                                 : std::vector<int>{6, 8, 12, 20, 36};
+             for (auto &pio : ctx->chip_info->pio_info) {
+                 std::string fn = pio.function_name.get() ? pio.function_name.get() : "";
+                 if (!((fn == "SN" && spi_port) || (fn == "CSSPIN" && mspi_port) || fn == "SI/SISPI" || fn == "SO/SPISO" ||
+@@ -881,16 +885,26 @@
+                     continue;
+                 std::string tile = get_pic_tile(bel), name = ctx->tile_info(bel)->bel_data[bel.index].name.get();
+                 char l = name.size() == 4 ? name[3] : '?';
+-                if (tile.substr(tile.find(':') + 1) != "PIC_B0" || l < 'A' || l > 'D') {
++                std::string ttype = tile.substr(tile.find(':') + 1);
++                // LCMXO2-256/640: their own bottom pad tiles, the 2.5 V pad bit at 32 where the larger dies have 38
++                bool small = ttype == "PIC_B0_256" || ttype == "PIC_BS0_256";
++                if ((ttype != "PIC_B0" && !small) || l < 'A' || l > 'D') {
+                     log_warning("SPI port pad %s (%s %s): not in a bottom pad tile as on the dies compared, not set up\n",
+                                 fn.c_str(), tile.c_str(), name.c_str());
+                     continue;
+                 }
+-                if (fn == "SN")
++                int frame = (l == 'A' || l == 'C') ? 4 : 5, cd = (l == 'C' || l == 'D') ? 1 : 0;
++                std::vector<int> bits;
++                if (fn == "SN" && small)
++                    bits = sn_small;
++                else if (fn == "SN")
+                     cc.tiles[tile].add_enum(name + ".BASE_TYPE", "INPUT_LVCMOS" + vs);
+-                else if (fn != "CSSPIN")
+-                    for (int b : bidir)
+-                        cc.tiles[tile].add_unknown((l == 'A' || l == 'C') ? 4 : 5, b + ((l == 'C' || l == 'D') ? 1 : 0));
++                else if (fn == "CSSPIN")
++                    bits = csspin;
++                else
++                    bits = (small && hi) ? std::vector<int>{32} : bidir;
++                for (int b : bits)
++                    cc.tiles[tile].add_unknown(frame, b + cd);
+                 cc.tiles[tile].add_enum(name + ".PULLMODE", (fn == "SN" || fn == "MCLK/CCLK" || fn == "CSSPIN") ? "UP" : "NONE");
+             }
+         }
+--- a/machxo2/constids.inc
++++ b/machxo2/constids.inc
+@@ -585,6 +585,7 @@
+ X(SEDDONE)
+ X(SEDINPROG)
+ X(AUTODONE)
++X(SEDCLKOUT)
+ 
+ X(SYNCMODE)
+ 

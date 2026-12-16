@@ -1,0 +1,30 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -1138,7 +1138,13 @@
+             b[2] = (spi_master ? 0x80 : 0) | (efb_on(ci, "SPI_LSB_FIRST") ? 1 : 0) | (efb_on(ci, "SPI_PHASE_ADJ") ? 2 : 0) |
+                    (efb_on(ci, "SPI_CLK_INV") ? 4 : 0) | (efb_on(ci, "SPI_SLAVE_HANDSHAKE") ? 0x28 : 0);
+             b[3] = uint8_t(num("SPI_CLK_DIVIDER", 1) - 1);
+-            b[4] = spi_master ? 0xFE : 0xFF;
++            b[4] = 0xFF;
++            if (spi_master)
++                for (int k = 0; k < 8; k++) {
++                    IdString csn = ctx->id("SPIMCSN" + std::to_string(k));
++                    if (ci->ports.count(csn) && ci->ports.at(csn).net != nullptr)
++                        b[4] &= uint8_t(~(1 << k));
++                }
+             b[9] = (efb_on(ci, "SPI_INTR_TXRDY") ? 0x10 : 0) | (efb_on(ci, "SPI_INTR_RXRDY") ? 0x08 : 0) |
+                    (efb_on(ci, "SPI_INTR_TXOVR") ? 0x04 : 0) | (efb_on(ci, "SPI_INTR_RXOVR") ? 0x02 : 0);
+             cc.efb_data[0x54] = b;
+@@ -1537,6 +1543,12 @@
+             } else if (ci->type == id_TRELLIS_IO) {
+                 write_io(ci);
+             } else if (ci->type == id_OSCH) {
++                // its SEDSTDBY output: to an SEDFA's SEDSTDBY only (the vendor flow's rule)
++                if (ci->ports.count(id_SEDSTDBY) && ci->ports.at(id_SEDSTDBY).net != nullptr)
++                    for (auto &usr : ci->ports.at(id_SEDSTDBY).net->users)
++                        if (usr.cell->type != ctx->id("SEDFA") || usr.port != id_SEDSTDBY)
++                            log_error("OSCH '%s': SEDSTDBY drives %s.%s; it can only drive the SEDSTDBY input of an SEDFA\n",
++                                      ci->name.c_str(ctx), usr.cell->name.c_str(ctx), usr.port.c_str(ctx));
+                 std::string freq = str_or_default(ci->params, id_NOM_FREQ, "2.08");
+                 cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("OSCH.MODE", "OSCH");
+                 cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("OSCH.NOM_FREQ", freq);

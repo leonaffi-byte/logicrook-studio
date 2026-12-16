@@ -1,0 +1,116 @@
+# design kind place outcome ...   caught 46, escaped 8, n/a 16, not planted 2, pack fail 0, error 0
+cov_mul36_lifcl base 0 CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl foreign 0 CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0000000000000000
+cov_mul36_lifcl dsp_wide 2 NOTPLANTED the bitstream did not change: < R19C5_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_BIT_GENERATIO;> # planted: R19C5_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_BI;
+cov_mul36_lifcl dsp_wide 0 CAUGHT refused CHECK FAIL: DSP R20C2: MULT36 is enabled but MULT18X36_0 reads ('DISABLED', 'ENABLED', 'USED_AS_LOWER_BIT_GENERATION'): only the settings ne
+cov_mul36_lifcl dsp_wide 1 CAUGHT refused CHECK FAIL: DSP R20C2: MULT36 is enabled but MULT18X36_0 reads ('ENABLED', 'DISABLED', 'USED_AS_LOWER_BIT_GENERATION'): only the settings ne
+cov_mul36_lifcl dsp_wide 3 CAUGHT refused CHECK FAIL: DSP R20C2: MULT36 is enabled but MULT18X36_1 reads ('DISABLED', 'ENABLED', 'USED_AS_HIGHER_BIT_GENERATION'): only the settings n
+cov_mul36_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 1000001001111110
+cov_mul36_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 1001000100111110
+cov_mul36_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0010100110110101
+cov_mul36_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0110011100110111
+cov_mul36_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0100111010101010
+cov_mul36_lifcl dsp_out 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.REGBYPS.REGISTER;R19C5_REG18_L0_1.REG18_L0_1.REGBYPS.BYPASS; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl dsp_out 2 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0001101110000011
+cov_mul36_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 8: RTL 8 0001110101010111, bitstream 8 0101110101010111
+cov_mul36_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L1_0.REG18_L1_0.RESET.SYNC;R19C5_REG18_L1_0.REG18_L1_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.RESET.SYNC;R19C5_REG18_L0_1.REG18_L0_1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C5_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C8_MULT9_H3.MULT9_H3.RESET.SYNC;R19C8_MULT9_H3.MULT9_H3.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl dsp_rstmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0110000101001000
+cov_mul36_lifcl dsp_rstmux 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.RSTPMUX.INV;R19C5_REG18_L0_1.REG18_L0_1.RSTPMUX.RSTP; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36_lifcl dsp_cemux 3 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36_lifcl dsp_rstmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 1110100100110110
+cov_mul36_lifcl dsp_rstmux 3 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0110011000111110
+cov_mul36_lifcl dsp_clk 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0100111010101010
+cov_mul36_lifcl dsp_clk 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.CLKMUX.CLK;R19C5_REG18_L0_1.REG18_L0_1.CLKMUX.INV; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_mul36_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H3: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul36_lifcl dsp_clk 2 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 0001101110000011
+cov_mul36_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L3: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul36_lifcl dsp_clk 3 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0100100001111110, bitstream 7 1001000100111110
+cov_mul36_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H2: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul36_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L2: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul36s_lifcl base 0 CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mul36s_lifcl foreign 0 CHECK FAIL: first difference at cycle 13: RTL 13 0011110011001111, bitstream 13 0000000000000000
+cov_mul36s_lifcl dsp_wide 2 NOTPLANTED the bitstream did not change: < R19C17_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_BIT_GENERATI;> # planted: R19C17_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_B;
+cov_mul36s_lifcl dsp_wide 1 CAUGHT refused CHECK FAIL: DSP R20C14: MULT36 is enabled but MULT18X36_0 reads ('ENABLED', 'DISABLED', 'USED_AS_LOWER_BIT_GENERATION'): only the settings n
+cov_mul36s_lifcl dsp_wide 0 CAUGHT refused CHECK FAIL: DSP R20C14: MULT36 is enabled but MULT18X36_0 reads ('DISABLED', 'ENABLED', 'USED_AS_LOWER_BIT_GENERATION'): only the settings n
+cov_mul36s_lifcl dsp_wide 3 CAUGHT refused CHECK FAIL: DSP R20C14: MULT36 is enabled but MULT18X36_1 reads ('DISABLED', 'ENABLED', 'USED_AS_HIGHER_BIT_GENERATION'): only the settings 
+cov_mul36s_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011001111, bitstream 13 0011110100000111
+cov_mul36s_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011001111, bitstream 13 1100001011001000
+cov_mul36s_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011001111, bitstream 13 0101110011001111
+cov_mul36s_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011001111, bitstream 13 0101110011001000
+cov_mul36s_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 4: RTL 4 0000000000000000, bitstream 4 1100000000000000
+cov_mul36s_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 0000000000000000, bitstream 3 0000001100000011
+cov_mul36s_lifcl dsp_out 2 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 0000000000000000, bitstream 3 0000001000000000
+cov_mul36s_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 5: RTL 5 0000000000000000, bitstream 5 1110101110101111
+cov_mul36s_lifcl dsp_reset 0 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0110001111100001, bitstream 1011 0001001111100001
+cov_mul36s_lifcl dsp_reset 1 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0110001111100001, bitstream 1011 0110011101000011
+cov_mul36s_lifcl dsp_reset 2 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0110001111100001, bitstream 1011 1001100101100111
+cov_mul36s_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C20_MULT9_H3.MULT9_H3.RESET.SYNC;R19C20_MULT9_H3.MULT9_H3.RESET.ASYNC; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mul36s_lifcl dsp_rstmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 5: RTL 5 0000000000000000, bitstream 5 1100000000000000
+cov_mul36s_lifcl dsp_rstmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 4: RTL 4 0000000000000000, bitstream 4 0000001100000011
+cov_mul36s_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36s_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36s_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36s_lifcl dsp_cemux 3 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul36s_lifcl dsp_rstmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 4: RTL 4 0000000000000000, bitstream 4 0000001000000000
+cov_mul36s_lifcl dsp_rstmux 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011001111, bitstream 13 1100001011111111
+cov_mul36s_lifcl dsp_clk 0 CAUGHT trace CHECK FAIL: first difference at cycle 12: RTL 12 0000000000000000, bitstream 12 0001000000000000
+cov_mul36s_lifcl dsp_clk 1 CAUGHT trace CHECK FAIL: first difference at cycle 12: RTL 12 0000000000000000, bitstream 12 0000111110111111
+cov_mul36s_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_H3: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul36s_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_L3: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul36s_lifcl dsp_clk 2 CAUGHT trace CHECK FAIL: first difference at cycle 12: RTL 12 0000000000000000, bitstream 12 1101110101000000
+cov_mul36s_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_H2: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul36s_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36s_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36s_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36s_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul36s_lifcl dsp_clk 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011001111, bitstream 13 1100001011001000
+cov_mul36s_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_L2: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+# design kind place outcome ...   caught 24, escaped 2, n/a 8, not planted 2, pack fail 0, error 0
+cov_mul1836_lifcl base 0 CHECK PASS (20001 cycles, 19960 output changes, 100.0 % of output bits known in RTL)
+cov_mul1836_lifcl foreign 0 CHECK FAIL: first difference at cycle 6: RTL 6 0000000000000000, bitstream 6 1001000011110001
+cov_mul1836_lifcl dsp_wide 1 NOTPLANTED the bitstream did not change: < R19C5_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_BIT_GENERATIO;> # planted: R19C5_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_BI;
+cov_mul1836_lifcl dsp_wide 0 CAUGHT refused CHECK FAIL: DSP R20C2: REG18_L1_1 is not in mode REG18_CORE: ['NONE']
+cov_mul1836_lifcl dsp_wide 2 CAUGHT refused CHECK FAIL: DSP R20C2: REG18_L1_1 is not in mode REG18_CORE: ['NONE']
+cov_mul1836_lifcl dsp_wide 3 NOTPLANTED the bitstream did not change: < R19C5_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_BIT_GENERATIO;> # planted: R19C5_MULT18X36_0.MULT18X36_0.MULT36X36H.USED_AS_LOWER_BI;
+cov_mul1836_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0000000000000000, bitstream 6 1001001011110101
+cov_mul1836_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 1010000101000101, bitstream 14 1101000111011101
+cov_mul1836_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0000000000000000, bitstream 6 1100000000111110
+cov_mul1836_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 1010000101000101, bitstream 14 0000000100111010
+cov_mul1836_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 1011001111000100
+cov_mul1836_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 0001001000011001
+cov_mul1836_lifcl dsp_out 2 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 0000000010011000
+cov_mul1836_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 1011001111000100
+cov_mul1836_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C5_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19960 output changes, 100.0 % of output bits known in RTL)
+cov_mul1836_lifcl dsp_reset 1 CAUGHT trace CHECK FAIL: first difference at cycle 1012: RTL 1012 0000110011011011, bitstream 1012 1100101101101010
+cov_mul1836_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C4_PREADD9_H1.PREADD9_H1.RESET.SYNC;R19C4_PREADD9_H1.PREADD9_H1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19960 output changes, 100.0 % of output bits known in RTL)
+cov_mul1836_lifcl dsp_reset 3 CAUGHT trace CHECK FAIL: first difference at cycle 1012: RTL 1012 0000110011011011, bitstream 1012 1011111011011110
+cov_mul1836_lifcl dsp_rstmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 1010000101000101, bitstream 14 0001001010000001
+cov_mul1836_lifcl dsp_rstmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0000000000000000, bitstream 6 0100100010101011
+cov_mul1836_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul1836_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul1836_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul1836_lifcl dsp_cemux 3 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mul1836_lifcl dsp_rstmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0000000000000000, bitstream 6 1110010011010010
+cov_mul1836_lifcl dsp_rstmux 3 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0000000000000000, bitstream 6 1110100001111000
+cov_mul1836_lifcl dsp_clk 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 1011001111000100
+cov_mul1836_lifcl dsp_clk 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 1001101000101000
+cov_mul1836_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul1836_lifcl dsp_clk 2 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 1110010111001101
+cov_mul1836_lifcl dsp_clk 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 0001110110100110
+cov_mul1836_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul1836_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul1836_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul1836_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul1836_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mul1836_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul1836_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes for MULT18X18 are modelled

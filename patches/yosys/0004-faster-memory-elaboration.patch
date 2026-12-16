@@ -1,0 +1,208 @@
+Speed up long procedural loops and constant memory writes in Yosys 0.70
+
+During procedural loop expansion, index the module's declarations after
+64 iterations and keep the index up to date with each loop variable.
+Only skip fallback scans for names known to be absent. Keep generate
+loops and modules with enum registration on the existing lookup path.
+
+Use a constant enable for unconditional, full-word initial writes with
+constant address and data. Preserve each individual memory write, in
+order. Conditional writes, slices and dynamic expressions still use
+the original control logic.
+
+Compare against the same revision with tests/yosys/compare_ram_init.py.
+
+diff --git a/frontends/ast/ast.h b/frontends/ast/ast.h
+--- a/frontends/ast/ast.h
++++ b/frontends/ast/ast.h
+@@ -259,10 +259,10 @@
+ 
+ 		// simplify() creates a simpler AST by unrolling for-loops, expanding generate blocks, etc.
+ 		// it also sets the id2ast pointers so that identifier lookups are fast in genRTLIL()
+-		bool simplify(bool const_fold, int stage, int width_hint, bool sign_hint);
++		bool simplify(bool const_fold, int stage, int width_hint, bool sign_hint, bool direct_init = false);
+ 		void replace_result_wire_name_in_function(const std::string &from, const std::string &to);
+ 		std::unique_ptr<AstNode> readmem(bool is_readmemh, std::string mem_filename, AstNode *memory, int start_addr, int finish_addr, bool unconditional_init);
+-		void expand_genblock(const std::string &prefix);
++		void expand_genblock(const std::string &prefix, const pool<std::string> *module_names = nullptr);
+ 		void label_genblks(std::set<std::string>& existing, int &counter);
+ 		void mem2reg_as_needed_pass1(dict<AstNode*, pool<std::string>> &mem2reg_places,
+ 				dict<AstNode*, uint32_t> &mem2reg_flags, dict<AstNode*, uint32_t> &proc_flags, uint32_t &status_flags);
+diff --git a/frontends/ast/simplify.cc b/frontends/ast/simplify.cc
+--- a/frontends/ast/simplify.cc
++++ b/frontends/ast/simplify.cc
+@@ -1039,7 +1039,7 @@
+ //
+ // this function also does all name resolving and sets the id2ast member of all
+ // nodes that link to a different node using names and lexical scoping.
+-bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hint)
++bool AstNode::simplify(bool const_fold, int stage, int width_hint, bool sign_hint, bool direct_init)
+ {
+ 	static int recursion_counter = 0;
+ 	static bool deep_recursion_warning = false;
+@@ -1985,7 +1985,10 @@
+ 				width_hint_here = max(width_hint, child_width_hint);
+ 				sign_hint_here = child_sign_hint;
+ 			}
+-			did_something_here = children[i]->simplify(const_fold_here, stage, width_hint_here, sign_hint_here);
++			// Only plain statement blocks preserve an unconditional initial write.
++			// Passing through a conditional, task or other construct clears it.
++			bool init_child = type == AST_INITIAL || (direct_init && type == AST_BLOCK);
++			did_something_here = children[i]->simplify(const_fold_here, stage, width_hint_here, sign_hint_here, init_child);
+ 			if (did_something_here)
+ 				did_something = true;
+ 		}
+@@ -2662,6 +2665,11 @@
+ 				current_block_idx++;
+ 		}
+ 
++		// A procedural for-loop only appends loop-local parameters to the
++		// module while unrolling. Cache negative declaration lookups for
++		// long loops; generate loops can add arbitrary new declarations.
++		std::unique_ptr<pool<std::string>> module_names;
++		int iterations = 0;
+ 		while (1)
+ 		{
+ 			// eval 2nd expression
+@@ -2696,10 +2704,23 @@
+ 			if (pos != std::string::npos) // remove outer prefix
+ 				local_index->str = "\\" + local_index->str.substr(pos + 1);
+ 			local_index->str = prefix_id(prefix, local_index->str);
++			if (type == AST_FOR && ++iterations == 64) {
++				module_names = std::make_unique<pool<std::string>>();
++				for (auto &node : current_ast_mod->children) {
++					// The fallback scan also registers enum names as a side effect.
++					if (node->type == AST_ENUM) {
++						module_names.reset();
++						break;
++					}
++					module_names->insert(node->str);
++				}
++			}
++			if (module_names)
++				module_names->insert(local_index->str);
+ 			current_scope[local_index->str] = local_index.get();
+ 			current_ast_mod->children.push_back(std::move(local_index));
+ 
+-			buf->expand_genblock(prefix);
++			buf->expand_genblock(prefix, module_names.get());
+ 
+ 			if (type == AST_GENFOR) {
+ 				for (size_t i = 0; i < buf->children.size(); i++) {
+@@ -3628,24 +3649,34 @@
+ 			node_data->str = id_data;
+ 		}
+ 
+-		auto wire_en_owned = std::make_unique<AstNode>(location, AST_WIRE, std::make_unique<AstNode>(location, AST_RANGE, mkconst_int(location, mem_width-1, true), mkconst_int(location, 0, true)));
+-		auto* wire_en = wire_en_owned.get();
+-		wire_en->str = id_en;
+-		wire_en->was_checked = true;
+-		current_scope[wire_en->str] = wire_en;
+-		current_ast_mod->children.push_back(std::move(wire_en_owned));
+-		while (wire_en->simplify(true, 1, -1, false)) { }
+-
+-		auto assign_en_first = std::make_unique<AstNode>(location, AST_ASSIGN_EQ, std::make_unique<AstNode>(location, AST_IDENTIFIER), mkconst_int(location, 0, false, mem_width));
+-		assign_en_first->children[0]->str = id_en;
+-		assign_en_first->children[0]->was_checked = true;
+-		defNode->children.push_back(std::move(assign_en_first));
+-
+-		auto node_en = std::make_unique<AstNode>(location, AST_IDENTIFIER);
+-		node_en->str = id_en;
+-
+-		if (!defNode->children.empty())
+-			current_top_block->children.insert(current_top_block->children.begin(), std::move(defNode));
++		// A full, constant initial write is always enabled. Keep the address,
++		// data, ordering and individual AST_MEMINIT nodes exactly as before.
++		// Avoid prepending and then overwriting a zero-enable for every word.
++		bool fixed_enable = direct_init && current_always->type == AST_INITIAL &&
++			children[0]->children.size() == 1 && node_addr->type == AST_CONSTANT && node_data->type == AST_CONSTANT;
++		std::unique_ptr<AstNode> node_en;
++		if (fixed_enable) {
++			node_en = mkconst_bits(location, set_bits_en, false);
++		} else {
++			auto wire_en_owned = std::make_unique<AstNode>(location, AST_WIRE, std::make_unique<AstNode>(location, AST_RANGE, mkconst_int(location, mem_width-1, true), mkconst_int(location, 0, true)));
++			auto* wire_en = wire_en_owned.get();
++			wire_en->str = id_en;
++			wire_en->was_checked = true;
++			current_scope[wire_en->str] = wire_en;
++			current_ast_mod->children.push_back(std::move(wire_en_owned));
++			while (wire_en->simplify(true, 1, -1, false)) { }
++
++			auto assign_en_first = std::make_unique<AstNode>(location, AST_ASSIGN_EQ, std::make_unique<AstNode>(location, AST_IDENTIFIER), mkconst_int(location, 0, false, mem_width));
++			assign_en_first->children[0]->str = id_en;
++			assign_en_first->children[0]->was_checked = true;
++			defNode->children.push_back(std::move(assign_en_first));
++
++			node_en = std::make_unique<AstNode>(location, AST_IDENTIFIER);
++			node_en->str = id_en;
++
++			if (!defNode->children.empty())
++				current_top_block->children.insert(current_top_block->children.begin(), std::move(defNode));
++		}
+ 
+ 		std::unique_ptr<AstNode> assign_data = nullptr;
+ 		std::unique_ptr<AstNode> assign_en = nullptr;
+@@ -3700,7 +3731,7 @@
+ 				assign_en->children[0]->was_checked = true;
+ 			}
+ 		}
+-		else
++		else if (!fixed_enable)
+ 		{
+ 			if (!(children[0]->children.size() == 1 && children[1]->isConst())) {
+ 				assign_data = std::make_unique<AstNode>(location, AST_ASSIGN_EQ, std::make_unique<AstNode>(location, AST_IDENTIFIER), children[1]->clone());
+@@ -4980,7 +5011,7 @@
+ // annotate the names of all wires and other named objects in a named generate
+ // or procedural block; nested blocks are themselves annotated such that the
+ // prefix is carried forward, but resolution of their children is deferred
+-void AstNode::expand_genblock(const std::string &prefix)
++void AstNode::expand_genblock(const std::string &prefix, const pool<std::string> *module_names)
+ {
+ 	if (type == AST_IDENTIFIER || type == AST_FCALL || type == AST_TCALL || type == AST_WIRETYPE || type == AST_PREFIX) {
+ 		log_assert(!str.empty());
+@@ -5106,6 +5137,9 @@
+ 					}
+ 					if (current_scope.count(identifier_str) == 0) {
+ 						AstNode *current_scope_ast = (current_ast_mod == nullptr) ? current_ast : current_ast_mod;
++						const auto full_name = prefix_id(new_prefix, identifier_str);
++						if (module_names && !module_names->count(full_name))
++							continue;
+ 						for (auto& node : current_scope_ast->children) {
+ 							switch (node->type) {
+ 							case AST_PARAMETER:
+@@ -5117,7 +5151,7 @@
+ 							case AST_FUNCTION:
+ 							case AST_TASK:
+ 							case AST_DPI_FUNCTION:
+-								if (prefix_id(new_prefix, identifier_str) == node->str) {
++								if (full_name == node->str) {
+ 									is_resolved = true;
+ 									current_scope[node->str] = node.get();
+ 								}
+@@ -5126,7 +5160,7 @@
+ 								current_scope[node->str] = node.get();
+ 								for (auto& enum_node : node->children) {
+ 									log_assert(enum_node->type==AST_ENUM_ITEM);
+-									if (prefix_id(new_prefix, identifier_str) == enum_node->str) {
++									if (full_name == enum_node->str) {
+ 										is_resolved = true;
+ 										current_scope[enum_node->str] = enum_node.get();
+ 									}
+@@ -5163,7 +5197,7 @@
+ 		// then restore the previous string
+ 		if (type == AST_PREFIX && i == 1) {
+ 			std::string backup_scope_name = child->str;
+-			child->expand_genblock(prefix);
++			child->expand_genblock(prefix, module_names);
+ 			child->str = backup_scope_name;
+ 			continue;
+ 		}
+@@ -5174,7 +5208,7 @@
+ 		if ((child->type == AST_GENBLOCK || child->type == AST_BLOCK) && !child->str.empty())
+ 			continue;
+ 
+-		child->expand_genblock(prefix);
++		child->expand_genblock(prefix, module_names);
+ 	}
+ }
+ 

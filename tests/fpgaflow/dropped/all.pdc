@@ -1,0 +1,4 @@
+ldc_set_sysconfig {MASTER_SPI_PORT=SERIAL}
+ldc_prohibit -site {R2C2}
+ldc_set_location -site {J2} [get_ports {clk}]
+ldc_set_port -iobuf {IO_TYPE=LVCMOS18 WEIRD=1} [get_ports {clk}]

@@ -1,0 +1,14 @@
+# design kind place outcome ...   caught 8, escaped 1, n/a 1, not planted 1, pack fail 0, error 0
+uart_lifcl17 base 0 CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl17 foreign 0 CHECK FAIL: pad of clk (R56C6 PIOA): no IO setting
+uart_lifcl17 arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 1163: RTL 1163 1101 0111, bitstream 1163 1101 0011
+uart_lifcl17 regset 0 CAUGHT trace CHECK FAIL: first difference at cycle 1234: RTL 1234 0001 0000, bitstream 1234 1001 0000
+uart_lifcl17 srmode 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R14C16__PLC.SLICED.SRMODE.LSR_OVER_CE;R14C16__PLC.SLICED.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl17 lsrmux 0 NOTPLANTED the bitstream did not change: < R11C13__PLC.SLICEB.LSRMUX.INV;> R11C13__PLC.SLICEB.LSRMUX.LSR;
+uart_lifcl17 ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+uart_lifcl17 ebr_widthw 0 CAUGHT trace CHECK FAIL: first difference at cycle 4196: RTL 4196 1100 0001, bitstream 4196 1100 0100
+uart_lifcl17 lut 0 CAUGHT trace CHECK FAIL: first difference at cycle 264: RTL 264 1111 0000, bitstream 264 1111 1000
+uart_lifcl17 arcdel 0 CAUGHT trace CHECK FAIL: first difference at cycle 5182: RTL 5182 1111 0110, bitstream 5182 1111 0010
+uart_lifcl17 iobase 0 CAUGHT refused CHECK FAIL: output tx[1]: no port tx[1]$I in the decompiled module
+uart_lifcl17 ebr_cs 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C18:EBR_4: its mode cannot be told: []
+uart_lifcl17 sd 0 CAUGHT trace CHECK FAIL: first difference at cycle 1163: RTL 1163 1101 0111, bitstream 1163 1101 0011

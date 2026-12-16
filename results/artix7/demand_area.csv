@@ -1,0 +1,6 @@
+design,mapping,target_mhz,oss_sites,fresh_sites,area_sites,oss_mhz,fresh_mhz,area_mhz,area_lut,area_ff,area_carry,area_dsp,area_fasm_sha256
+counter,Standard + dual LUTs,100,32,24,22,349.528,402.253,344.353,43,34,0,0,96f9557bdfca9987835e6453320ef1a2ecf8acb775d94e72d34d5e2b48cc8199
+crc8,Standard + shared XOR + dual LUTs,50,437,420,316,360.36,403.063,369.14,520,400,1,0,65e1c2343f9492d4628495640a5bdeee658d54d4f97b0def42d5bb2ea14e522f
+acc8,Standard + dual LUTs,50,513,436,427,310.752,305.81,340.02,706,288,64,0,67aa7099d4318c929369e9ce594c122f97137e3c4b4134c3445da67afe363054
+fir,Standard + dual LUTs,50,303,299,277,209.074,215.239,214.408,422,243,17,8,9e4c7b09c4ad582cdb1523f9eb012e7dcaa024f6423653aea667e13d463c95cd
+multi_rv,Uniform LUT cost + dual LUTs,50,1154,1122,1075,167.504,170.765,146.263,1453,471,66,0,fc903dfedcb2e1fd8dde43e79517dd76e1a1e4e8ac128a45f59e01565447cb1e

@@ -1,0 +1,16 @@
+diff --git a/ecp5/globals.cc b/ecp5/globals.cc
+index 7c13a734..bddb37d5 100644
+--- a/ecp5/globals.cc
++++ b/ecp5/globals.cc
+@@ -542,6 +542,11 @@ class Ecp5GlobalRouter
+                 if (net != nullptr)
+                     insert_dcc(net, ci);
+             }
++            // The DCS output is always routed on a global (route_globals), also with fewer than five clock loads, when
++            // get_clocks does not list it: mark it so that the general router leaves it alone.
++            NetInfo *out = ci->getPort(id_DCSOUT);
++            if (out != nullptr && !bool_or_default(out->attrs, id_ECP5_IS_GLOBAL, false))
++                insert_dcc(out);
+         }
+     }
+ 

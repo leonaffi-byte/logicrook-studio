@@ -1,0 +1,14 @@
+# iCE40HX1K TQ144
+set_io clk 21
+set_io rst 20
+set_io en 19
+set_io q[0] 2
+set_io q[1] 4
+set_io q[2] 8
+set_io q[3] 11
+set_io q[4] 22
+set_io q[5] 23
+set_io q[6] 26
+set_io q[7] 28
+set_io tick 32
+set_frequency clk 25

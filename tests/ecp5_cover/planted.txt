@@ -1,0 +1,45 @@
+# planted errors per case of prims/ (prims.py <dir> planted). Kinds: scripts/mutate_ecp5.py, or net:<cell type>:<pin>:<pin>[:n] in the netlist.
+iobuf padtype padtype_in padpull ffgsr net:TRELLIS_IO:T:I
+lvds padtype_in padtype vccio
+ioreg iolclki iolclko:4 iolreg iolreg:2 iolce iolce:4 iollsr iollsr:1 iolsr iolgsr ioldata iolmode
+iddrx1 iolmode iolclki iollsr iollsr:1 iolgsr net:IDDRX1F:Q0:Q1
+oddrx1 ioldata iolmode iolclko iollsr net:ODDRX1F:D0:D1
+iddrx2 iolgear clkdiv drop_eclk net:IDDRX2F:Q0:Q1
+oddrx2 iolgear ioldata clkdiv drop_eclk net:ODDRX2F:D0:D1
+iddr71 iolgear clkdiv net:IDDR71B:Q0:Q6
+oddr71 iolgear clkdiv net:ODDR71B:D0:D6
+oshx2 ioldata iolmode net:OSHX2A:D0:D1
+eclkbridge clkdiv drop_eclk net:ECLKBRIDGECS:CLK0:CLK1
+delayg_in ioldel
+delayg_out ioldel ioloutdel
+delayf ioldel net:DELAYF:LOADN:MOVE
+pll plldiv plldiv:2 plldiv:3 pllphase pllfb pllen pllmux pllrst pllpin net:EHXPLLL:ENCLKOP:STDBY
+oscg oscdiv net:DCCA:CLKI:CE
+dcca drop_dcc net:DCCA:CE:CLKI
+gsr gsrmode ffgsr
+sgsr gsrsync gsrmode ffgsr
+jtagg jtager blockpin net:JTAGG:JTDO1:JTDO2
+dtr blockpin
+usrmclk net:USRMCLK:USRMCLKI:USRMCLKTS
+dpr_plain raminit ramwck ramrad ramwad ramwd ramwre net:TRELLIS_DPR16X4:RAD[0]:RAD[1] net:TRELLIS_DPR16X4:WAD[0]:WAD[1] net:TRELLIS_DPR16X4:DI[0]:DI[1] net:TRELLIS_DPR16X4:RAD[2]:RAD[3] net:TRELLIS_DPR16X4:WAD[2]:WAD[3] net:TRELLIS_DPR16X4:DI[2]:DI[3]
+dpr_wre ramwre ramwck
+dpr_wck ramwck ramwre
+tristate_t padtype padbidir net:$_TBUF_:E:A
+ddrdll ddrdllgsr ddrdllmax blockpin
+dqs_data dqsadj dqsval iolgear blockpin
+dqs dqsadj dqsval ioltshx ioltri ioldata blockpin
+ccu2c raminit
+trellis_comb lut lutbit
+trellis_io padtype padbidir paddir padpull
+dcua dcuword net:DCUA:CH0_FF_TX_D_0:CH0_FF_TX_D_1 net:EXTREFB:REFCLKP:REFCLKN
+pdpw16kd ebrinit ebrpin
+obco padtype vccio
+lut2 lut lutbit
+dpr16x4c raminit ramwck ramwre net:TRELLIS_DPR16X4:RAD[0]:RAD[1] net:TRELLIS_DPR16X4:WAD[0]:WAD[1] net:TRELLIS_DPR16X4:DI[0]:DI[1]
+ram16x2 raminit ramwck ramwre net:TRELLIS_DPR16X4:RAD[0]:RAD[1] net:TRELLIS_DPR16X4:WAD[0]:WAD[1] net:TRELLIS_DPR16X4:DI[0]:DI[1]  # raminit hits an unused bit plane (bits 2-3): not visible, by construction
+dcsc dcsmode net:DCSC:CLK0:CLK1 net:DCSC:SEL0:SEL1
+dcsc_dcc dcsmode net:DCSC:CLK0:CLK1
+dcsc_fab dcsmode net:DCSC:CLK0:CLK1
+dlldeld dllval dlladj
+sedga sedfreq sedalways
+dcua_div pcsgsr dcuword

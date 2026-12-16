@@ -1,0 +1,57 @@
+Place compatible arithmetic registers on the local sum path.
+
+--- a/himbaechel/uarch/gowin/pack_luts.cc
++++ b/himbaechel/uarch/gowin/pack_luts.cc
+@@ -521,6 +521,52 @@
+ 
+     int lutffs = h.constrain_cell_pairs(lut_outs, dff_ins, 1, 1);
+     log_info("Constrained %d LUTFF pairs.\n", lutffs);
++
++    // A sum and the DFF in the same slice have a local connection. Only
++    // extend chains when all candidate flops have the same control set.
++    // Leave BEL constraints, fanout and already clustered cells alone.
++    int paired_sums = 0;
++    for (auto &entry : ctx->cells) {
++        CellInfo *root = entry.second.get();
++        if (root->type != id_ALU || root->cluster != root->name || root->constr_children.empty())
++            continue;
++
++        std::vector<std::pair<CellInfo *, CellInfo *>> pairs;
++        bool compatible = true;
++        for (auto alu : root->constr_children) {
++            if (alu->type != id_ALU)
++                continue;
++            auto sum = alu->getPort(id_SUM);
++            if (!sum || sum->users.entries() != 1)
++                continue;
++            const PortRef &sink = *sum->users.begin();
++            auto ff = sink.cell;
++            if (!ff || !dff_ins.count(CellTypePort(sink)) || ff->cluster != ClusterId() ||
++                ff->attrs.count(id_BEL) || ff->bel != BelId() || !ff->getPort(id_CLK))
++                continue;
++            if (!pairs.empty()) {
++                auto first = pairs.front().second;
++                if (ff->type != first->type)
++                    compatible = false;
++                for (auto id : {id_CLK, id_CE, id_SET, id_RESET, id_CLEAR, id_PRESET})
++                    if (ff->getPort(id) != first->getPort(id))
++                        compatible = false;
++            }
++            pairs.emplace_back(alu, ff);
++        }
++        if (!compatible || pairs.size() < 2)
++            continue;
++        for (auto [alu, ff] : pairs) {
++            ff->cluster = root->name;
++            ff->constr_x = alu->constr_x;
++            ff->constr_y = alu->constr_y;
++            ff->constr_abs_z = true;
++            ff->constr_z = 2 * alu->constr_z + 1;
++            root->constr_children.push_back(ff);
++            ++paired_sums;
++        }
++    }
++    log_info("Paired %d arithmetic sums with local registers.\n", paired_sums);
+ }
+ 
+ // ===================================

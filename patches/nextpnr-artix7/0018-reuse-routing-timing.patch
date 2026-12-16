@@ -1,0 +1,257 @@
+diff --git a/common/kernel/timing.h b/common/kernel/timing.h
+--- a/common/kernel/timing.h
++++ b/common/kernel/timing.h
+@@ -74,6 +74,7 @@
+ struct TimingAnalyser
+ {
+   public:
++    struct RoutingPlan;
+     TimingAnalyser(Context *ctx);
+ 
+     void setup(bool update_net_timings = false, bool update_histogram = false, bool update_crit_paths = false);
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -31,6 +31,7 @@
+ #include <algorithm>
+ #include <atomic>
+ #include <memory>
++#include <unordered_map>
+ #include <boost/container/flat_map.hpp>
+ #include <chrono>
+ #include <deque>
+@@ -48,6 +49,217 @@
+ #include "util.h"
+ 
+ NEXTPNR_NAMESPACE_BEGIN
++
++// Router2 changes net delays between iterations, but neither the timing
++// graph nor its clock constraints change. Resolve its setup calculations
++// once in the analyser's traversal order. Only worst_crit and
++// worst_setup_slack are consumed in this loop. Final path, hold and timing
++// reports are still produced by a separate full TimingAnalyser.
++struct TimingAnalyser::RoutingPlan
++{
++    TimingAnalyser &sta;
++    explicit RoutingPlan(TimingAnalyser &sta) : sta(sta) {}
++
++    struct Step
++    {
++        const DelayPair *route;
++        unsigned src, dst;
++        delay_t delay;
++    };
++    struct Check
++    {
++        PerPort *port;
++        unsigned arrival, required;
++        int pair;
++        delay_t offset, slack;
++    };
++    struct Pair
++    {
++        delay_t worst, period;
++        bool synchronous, same;
++    };
++
++    std::vector<Step> arrive, require;
++    std::vector<delay_t> arrival, required;
++    std::vector<Check> checks;
++    std::vector<Pair> pairs;
++    bool tried = false, enabled = false;
++
++    bool compile()
++    {
++        // Defer multicycle constraints to the general analyser.
++        auto mcp = sta.ctx->idstring_str_to_idx->find("NEXTPNR_MCP_SETUP");
++        if (mcp != sta.ctx->idstring_str_to_idx->end())
++            for (const auto &cell : sta.ctx->cells)
++                if (cell.second->attrs.count(IdString(mcp->second)))
++                    return false;
++
++        // Delays reference the fixed port table set up before routing.
++        // Reserve index zero on both sides for boundary conditions.
++        std::unordered_map<const ArrivReqTime *, unsigned> a, r;
++        a.reserve(sta.ports.size());
++        r.reserve(sta.ports.size());
++        for (auto &kv : sta.ports) {
++            for (auto &t : kv.second.arrival)
++                a.emplace(&t.second, unsigned(a.size() + 1));
++            for (auto &t : kv.second.required)
++                r.emplace(&t.second, unsigned(r.size() + 1));
++        }
++        arrival.resize(a.size() + 1);
++        required.resize(r.size() + 1);
++        for (int d = 0; d < int(sta.domains.size()); ++d) {
++            auto &dom = sta.domains.at(d);
++            for (auto &sp : dom.startpoints) {
++                auto &pd = sta.ports.at(sp.first);
++                const DelayPair *skew = nullptr;
++                delay_t delay = 0;
++                if (sp.second != IdString()) {
++                    for (auto &arc : pd.cell_arcs) {
++                        if (arc.type != CellArc::CLK_TO_Q || arc.other_port != sp.second)
++                            continue;
++                        delay = arc.value.delayPair().maxDelay();
++                        if (sta.with_clock_skew)
++                            skew = &sta.ports.at(CellPortKey(sp.first.cell, sp.second)).route_delay;
++                        break;
++                    }
++                }
++                arrive.push_back({skew, 0, a.at(&pd.arrival.at(d)), delay});
++            }
++            for (auto &ep : dom.endpoints) {
++                auto &pd = sta.ports.at(ep.first);
++                const DelayPair *skew = nullptr;
++                delay_t setup = 0;
++                if (ep.second != IdString()) {
++                    for (auto &arc : pd.cell_arcs) {
++                        if (arc.type != CellArc::SETUP || arc.other_port != ep.second)
++                            continue;
++                        if (skew)
++                            return false;
++                        setup += arc.value.maxDelay();
++                        if (sta.with_clock_skew)
++                            skew = &sta.ports.at(CellPortKey(ep.first.cell, ep.second)).route_delay;
++                    }
++                }
++                require.push_back({skew, 0, r.at(&pd.required.at(d)), setup});
++            }
++        }
++        for (auto p : sta.topological_order) {
++            auto &pd = sta.ports.at(p);
++            for (auto &t : pd.arrival) {
++                auto src = a.at(&t.second);
++                if (pd.type == PORT_OUT) {
++                    auto net = sta.port_info(p).net;
++                    if (net != nullptr)
++                        for (auto &user : net->users) {
++                            auto &dst = sta.ports.at(CellPortKey(user));
++                            arrive.push_back({&dst.route_delay, src, a.at(&dst.arrival.at(t.first)), 0});
++                        }
++                } else if (pd.type == PORT_IN) {
++                    for (auto &arc : pd.cell_arcs) {
++                        if (arc.type != CellArc::COMBINATIONAL)
++                            continue;
++                        auto &dst = sta.ports.at(CellPortKey(p.cell, arc.other_port));
++                        arrive.push_back({nullptr, src, a.at(&dst.arrival.at(t.first)), arc.value.delayPair().maxDelay()});
++                    }
++                }
++            }
++        }
++        for (auto p : reversed_range(sta.topological_order)) {
++            auto &pd = sta.ports.at(p);
++            for (auto &t : pd.required) {
++                auto src = r.at(&t.second);
++                if (pd.type == PORT_IN) {
++                    auto net = sta.port_info(p).net;
++                    if (net != nullptr && net->driver.cell != nullptr) {
++                        auto &dst = sta.ports.at(CellPortKey(net->driver));
++                        require.push_back({&pd.route_delay, src, r.at(&dst.required.at(t.first)), 0});
++                    }
++                } else if (pd.type == PORT_OUT) {
++                    for (auto &arc : pd.cell_arcs) {
++                        if (arc.type != CellArc::COMBINATIONAL)
++                            continue;
++                        auto &dst = sta.ports.at(CellPortKey(p.cell, arc.other_port));
++                        require.push_back({nullptr, src, r.at(&dst.required.at(t.first)), arc.value.maxDelay()});
++                    }
++                }
++            }
++        }
++        for (auto &dp : sta.domain_pairs) {
++            bool sync = !sta.domains.at(dp.key.launch).key.is_async() && !sta.domains.at(dp.key.capture).key.is_async();
++            pairs.push_back({0, dp.period.minDelay(), sync, dp.key.launch == dp.key.capture});
++        }
++        for (auto p : sta.topological_order) {
++            auto &pd = sta.ports.at(p);
++            for (auto &t : pd.domain_pairs) {
++                auto &dp = sta.domain_pairs.at(t.first);
++                auto clock = sta.clock_delays.find({sta.domains.at(dp.key.launch).key.clock,
++                                                    sta.domains.at(dp.key.capture).key.clock});
++                checks.push_back({&pd, a.at(&pd.arrival.at(dp.key.launch)), r.at(&pd.required.at(dp.key.capture)),
++                                  t.first, clock == sta.clock_delays.end() ? 0 : clock->second, 0});
++            }
++        }
++        return true;
++    }
++
++    void update()
++    {
++        if (!tried) {
++            enabled = compile();
++            tried = true;
++        }
++        if (!enabled) {
++            sta.run(false);
++            return;
++        }
++        const auto inf = std::numeric_limits<delay_t>::max();
++        std::fill(arrival.begin(), arrival.end(), std::numeric_limits<delay_t>::lowest());
++        std::fill(required.begin(), required.end(), inf);
++        arrival[0] = required[0] = 0;
++        for (const auto &s : arrive) {
++            auto delay = s.delay + (s.route ? s.route->maxDelay() : 0);
++            arrival[s.dst] = std::max(arrival[s.dst], arrival[s.src] + delay);
++        }
++        for (const auto &s : require) {
++            // Capture clock skew adds the minimum delay at an endpoint.
++            // The backward data walk subtracts the maximum net delay.
++            auto delay = s.delay;
++            if (s.route)
++                delay += s.src == 0 ? -s.route->minDelay() : s.route->maxDelay();
++            required[s.dst] = std::min(required[s.dst], required[s.src] - delay);
++        }
++        for (auto &dp : pairs)
++            dp.worst = inf;
++        for (auto &c : checks) {
++            auto &dp = pairs[c.pair];
++            c.slack = 0 - (arrival[c.arrival] - required[c.required] + c.offset);
++            dp.worst = std::min(dp.worst, c.slack);
++            c.port->worst_setup_slack = inf;
++            c.port->worst_crit = 0;
++        }
++        for (const auto &c : checks) {
++            auto &dp = pairs[c.pair];
++            if (dp.same)
++                c.port->worst_setup_slack = std::min(c.port->worst_setup_slack, dp.period + c.slack);
++            if (dp.synchronous) {
++                float crit = 1.0f - (float(c.slack) - float(dp.worst)) / float(-dp.worst);
++                c.port->worst_crit = std::max(c.port->worst_crit, std::max(std::min(crit, 1.0f), 0.0f));
++            }
++        }
++#ifdef FPGAFLOW_VERIFY_ROUTING_PLAN
++        {
++            std::vector<std::pair<delay_t, float>> saved;
++            for (auto &p : sta.ports)
++                saved.emplace_back(p.second.worst_setup_slack, p.second.worst_crit);
++            sta.run(false);
++            int i = 0;
++            for (auto &p : sta.ports) {
++                if (saved.at(i++) != std::make_pair(p.second.worst_setup_slack, p.second.worst_crit))
++                    log_error("Routing timing mismatch.\n");
++            }
++        }
++#endif
++    }
++};
+ 
+ namespace {
+ struct Router2
+@@ -2417,6 +2629,7 @@
+             timing_driven_ripup = timing_driven && ctx->setting<bool>("router/tmg_ripup");
+         else
+             timing_driven_ripup = false;
++        TimingAnalyser::RoutingPlan plan(tmg);
+         log_info("Running main router loop...\n");
+         if (timing_driven)
+             tmg.run(true);
+@@ -2505,7 +2718,7 @@
+             }
+             int tmgfail = 0;
+             if (timing_driven)
+-                tmg.run(false);
++                plan.update();
+             if (timing_driven_ripup && iter < 1500) {
+                 for (size_t i = 0; i < nets_by_udata.size(); i++) {
+                     NetInfo *ni = nets_by_udata.at(i);

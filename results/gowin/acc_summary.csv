@@ -1,0 +1,4 @@
+family,die,part,top,stock_s,native_s,speedup,stock_mhz,native_mhz,stock_lut4,native_lut4,stock_dff,native_dff,stock_alu,native_alu,stock_dsp,native_dsp,identical_image
+gw1n,GW1N-9C,GW1N-LV9LQ144C6/I5,acc8,11.1054,3.28429,3.3814,80.959,113.43,704,529,287,287,384,384,0,0,False
+gw2a,GW2A-18C,GW2A-LV18PG256C8/I7,acc8,18.2946,4.511,4.0556,153.586,228.676,705,529,287,287,384,384,0,0,False
+gw5a,GW5A-25A,GW5A-EV25PG256CC2/I1,acc8,9.71634,2.24387,4.3302,201.167,275.406,748,534,287,287,352,352,0,0,False

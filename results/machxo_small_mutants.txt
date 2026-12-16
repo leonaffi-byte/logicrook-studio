@@ -1,0 +1,33 @@
+# design kind place outcome ...   caught 26, escaped 0, n/a 0, pack fail 0, not planted 0, error 0
+xp_fab_xo640 base 0 CHECK PASS (20001 cycles, 7510 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 7507 output changes, 100.0 % of output bits know
+xp_fab_xo640 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_640/xp_fab_xo640/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_640/xp_fab_xo64
+xp_fab_xo640 lut 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 0000, bitstream 13 0001
+xp_fab_xo640 lut 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 0000, bitstream 13 0100
+xp_fab_xo640 arc_del 0 CAUGHT CHECK FAIL: output q[0]: no port q[0]$I in the decompiled module
+xp_fab_xo640 arc_del 1 CAUGHT CHECK FAIL: output q[1]: no port q[1]$I in the decompiled module
+xp_fab_xo640 sd 0 CAUGHT CHECK FAIL: first difference at cycle 14: RTL 14 0001, bitstream 14 0000
+xp_fab_xo640 sd 1 CAUGHT CHECK FAIL: first difference at cycle 20: RTL 20 0100, bitstream 20 0000
+xp_fabc_xo256 base 0 CHECK PASS (20001 cycles, 19674 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19643 output changes, 100.0 % of output bits kn
+xp_fabc_xo256 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_640/xp_fabc_xo256/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_640/xp_fabc_xo
+xp_fabc_xo256 lut 0 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 1011, bitstream 12 0001
+xp_fabc_xo256 lut 1 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 1011, bitstream 12 0001
+xp_fabc_xo256 arc_del 0 CAUGHT CHECK FAIL: output q[0]: no port q[0]$I in the decompiled module
+xp_fabc_xo256 arc_del 1 CAUGHT CHECK FAIL: output q[3]: no port q[3]$I in the decompiled module
+xp_fabc_xo256 sd 0 CAUGHT CHECK FAIL: first difference at cycle 43: RTL 43 0101, bitstream 43 1010
+xp_fabc_xo256 sd 1 CAUGHT CHECK FAIL: first difference at cycle 27: RTL 27 0000, bitstream 27 1010
+xp_fabc_xo256 ccu2 0 CAUGHT CHECK FAIL: first difference at cycle 43: RTL 43 0101, bitstream 43 1010
+xp_fabc_xo256 ccu2 1 CAUGHT CHECK FAIL: first difference at cycle 27: RTL 27 0000, bitstream 27 1010
+xp_fabc_xo256 dpram 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 0000, bitstream 2 1111
+xp_fabc_xo256 dpram 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 0000, bitstream 2 1111
+xp_fabc_xo640 base 0 CHECK PASS (20001 cycles, 19674 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19643 output changes, 100.0 % of output bits kn
+xp_fabc_xo640 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_640/xp_fabc_xo640/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_640/xp_fabc_xo
+xp_fabc_xo640 lut 0 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 1011, bitstream 12 0001
+xp_fabc_xo640 lut 1 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 1011, bitstream 12 0001
+xp_fabc_xo640 arc_del 0 CAUGHT CHECK FAIL: output q[0]: no port q[0]$I in the decompiled module
+xp_fabc_xo640 arc_del 1 CAUGHT CHECK FAIL: output q[1]: no port q[1]$I in the decompiled module
+xp_fabc_xo640 sd 0 CAUGHT CHECK FAIL: first difference at cycle 43: RTL 43 0101, bitstream 43 1010
+xp_fabc_xo640 sd 1 CAUGHT CHECK FAIL: first difference at cycle 27: RTL 27 0000, bitstream 27 1010
+xp_fabc_xo640 ccu2 0 CAUGHT CHECK FAIL: first difference at cycle 43: RTL 43 0101, bitstream 43 1010
+xp_fabc_xo640 ccu2 1 CAUGHT CHECK FAIL: first difference at cycle 27: RTL 27 0000, bitstream 27 1010
+xp_fabc_xo640 dpram 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 0000, bitstream 2 1111
+xp_fabc_xo640 dpram 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 0000, bitstream 2 1111

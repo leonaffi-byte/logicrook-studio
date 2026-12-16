@@ -1,0 +1,2658 @@
+diff --git a/icebox/Makefile b/icebox/Makefile
+index ffe439a..8e19ea5 100644
+--- a/icebox/Makefile
++++ b/icebox/Makefile
+@@ -6,7 +6,7 @@ else
+   SED_I = sed -i ''
+ endif
+ 
+-all: chipdb-384.txt chipdb-1k.txt chipdb-8k.txt chipdb-5k.txt chipdb-lm4k.txt chipdb-u4k.txt
++all: chipdb-384.txt chipdb-1k.txt chipdb-8k.txt chipdb-5k.txt chipdb-lm4k.txt chipdb-u4k.txt chipdb-ul1k.txt
+ 
+ chipdb-384.txt: icebox.py iceboxdb.py icebox_chipdb.py
+ 	$(PYTHON3) icebox_chipdb.py -3 > chipdb-384.new
+@@ -24,6 +24,10 @@ chipdb-u4k.txt: icebox.py iceboxdb.py icebox_chipdb.py
+ 	$(PYTHON3) icebox_chipdb.py -u > chipdb-u4k.new
+ 	mv chipdb-u4k.new chipdb-u4k.txt
+ 
++chipdb-ul1k.txt: icebox.py iceboxdb.py icebox_chipdb.py
++	$(PYTHON3) icebox_chipdb.py -U > chipdb-ul1k.new
++	mv chipdb-ul1k.new chipdb-ul1k.txt
++
+ chipdb-lm4k.txt: icebox.py iceboxdb.py icebox_chipdb.py
+ 	$(PYTHON3) icebox_chipdb.py -4 > chipdb-lm4k.new
+ 	mv chipdb-lm4k.new chipdb-lm4k.txt
+@@ -38,7 +42,7 @@ check: all
+ 	$(PYTHON3) tc_logic_xpr.py
+ 
+ clean:
+-	rm -f chipdb-1k.txt chipdb-8k.txt chipdb-384.txt chipdb-5k.txt chipdb-lm4k.txt chipdb-u4k.txt
++	rm -f chipdb-1k.txt chipdb-8k.txt chipdb-384.txt chipdb-5k.txt chipdb-lm4k.txt chipdb-u4k.txt chipdb-ul1k.txt
+ 	rm -f icebox.pyc iceboxdb.pyc
+ 
+ install: all
+@@ -50,6 +54,7 @@ install: all
+ 	cp chipdb-5k.txt     $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/
+ 	cp chipdb-u4k.txt    $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/
+ 	cp chipdb-lm4k.txt   $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/
++	cp chipdb-ul1k.txt   $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/
+ 	cp icebox.py         $(DESTDIR)$(PREFIX)/bin/$(subst -,_,$(PROGRAM_PREFIX))icebox.py
+ 	cp iceboxdb.py       $(DESTDIR)$(PREFIX)/bin/$(subst -,_,$(PROGRAM_PREFIX))iceboxdb.py
+ 	cp icebox_chipdb.py  $(DESTDIR)$(PREFIX)/bin/$(PROGRAM_PREFIX)icebox_chipdb$(PY_EXE)
+@@ -101,6 +106,7 @@ uninstall:
+ 	rm -f $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/chipdb-1k.txt
+ 	rm -f $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/chipdb-8k.txt
+ 	rm -f $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/chipdb-lm4k.txt
++	rm -f $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/chipdb-ul1k.txt
+ 	rm -f $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox/chipdb-u4k.txt
+ 	-rmdir $(DESTDIR)$(PREFIX)/share/$(PROGRAM_PREFIX)icebox
+ 
+diff --git a/icebox/icebox.py b/icebox/icebox.py
+index 7ae8a0f..5f11189 100644
+--- a/icebox/icebox.py
++++ b/icebox/icebox.py
+@@ -163,6 +163,32 @@ class iceconfig:
+                 else:
+                     self.ipcon_tiles[(x, y)] = ["0" * 54 for i in range(16)]
+ 
++    # iCE40 UltraLite (iCE40UL1K/UL640, die T01): 14 x 16 tiles, no left/right
++    # IO, RAM columns 3 and 10, IPConnect tiles in the side columns at rows
++    # 1-3 and 12-14 and logic tiles in between (from the iCEcube2 glb
++    # bitmap listing of a UL1K design).
++    def setup_empty_ul1k(self):
++        self.clear()
++        self.device = "ul1k"
++        self.max_x = 13
++        self.max_y = 15
++
++        for x in range(0, self.max_x+1):
++            for y in range(1, self.max_y):
++                if x in (0, self.max_x) and (1 <= y <= 3 or 12 <= y <= 14):
++                    self.ipcon_tiles[(x, y)] = ["0" * 54 for i in range(16)]
++                elif x in (3, 10):
++                    if y % 2 == 1:
++                        self.ramb_tiles[(x, y)] = ["0" * 42 for i in range(16)]
++                    else:
++                        self.ramt_tiles[(x, y)] = ["0" * 42 for i in range(16)]
++                else:
++                    self.logic_tiles[(x, y)] = ["0" * 54 for i in range(16)]
++
++        for x in range(1, self.max_x):
++            self.io_tiles[(x, 0)] = ["0" * 18 for i in range(16)]
++            self.io_tiles[(x, self.max_y)] = ["0" * 18 for i in range(16)]
++
+     def setup_empty_5k(self):
+         self.clear()
+         self.device = "5k"
+@@ -241,6 +267,7 @@ class iceconfig:
+             if self.device == "lm4k": return pinloc_db["lm4k-cm49"]
+             if self.device == "u4k": return pinloc_db["u4k-sg48"]
+             if self.device == "5k": return pinloc_db["5k-sg48"]
++            if self.device == "ul1k": return pinloc_db["ul1k-cm36a"]
+             if self.device == "8k": return pinloc_db["8k-ct256"]
+         else:
+             return pinloc_db[self.device + "-" + package]
+@@ -272,6 +299,8 @@ class iceconfig:
+             return ["5k"]
+         if self.device == "8k":
+             return ["8k_0", "8k_1"]
++        if self.device == "ul1k":
++            return ["ul1k"]
+         if self.device == "384":
+             return [ ]
+         assert False
+@@ -279,7 +308,7 @@ class iceconfig:
+     # Return true if device is Ultra/UltraPlus series, i.e. has
+     # IpConnect/DSP at the sides instead of IO
+     def is_ultra(self):
+-        return self.device in ["5k", "u4k"]
++        return self.device in ["5k", "u4k", "ul1k"]
+ 
+     def colbuf_db(self):
+         if self.device == "1k":
+@@ -333,6 +362,18 @@ class iceconfig:
+                     entries.append((x, src_y, x, y))
+             return entries
+ 
++        if self.device == "ul1k":
++            entries = list()
++            for x in range(self.max_x+1):
++                for y in range(self.max_y+1):
++                    src_y = None
++                    if  0 <= y <=  2: src_y =  2
++                    if  3 <= y <=  6: src_y =  3
++                    if  7 <= y <= 10: src_y = 10
++                    if 11 <= y <= 15: src_y = 11
++                    entries.append((x, src_y, x, y))
++            return entries
++
+         if self.device == "5k": #Interesting, seems the 5k has more colbufs?
+             entries = list()
+             for x in range(self.max_x+1):
+@@ -424,7 +465,7 @@ class iceconfig:
+           if x == 0: return iotile_l_db
+           if x == self.max_x: return iotile_r_db
+         # The 5k needs an IO db including the extra bits
+-        if self.device == "5k" or self.device == "u4k":
++        if self.device in ("5k", "u4k", "ul1k"):
+             if y == 0: return iotile_b_5k_db
+             if y == self.max_y: return iotile_t_5k_db
+         else:
+@@ -434,11 +475,11 @@ class iceconfig:
+             if (x, y) in self.logic_tiles: return logictile_db
+             if (x, y) in self.ramb_tiles: return rambtile_db
+             if (x, y) in self.ramt_tiles: return ramttile_db
+-        elif self.device == "5k" or self.device == "u4k":
++        elif self.device in ("5k", "u4k", "ul1k"):
+             if (x, y) in self.logic_tiles: return logictile_5k_db
+             if (x, y) in self.ramb_tiles: return rambtile_8k_db
+             if (x, y) in self.ramt_tiles: return ramttile_8k_db
+-            if (x, y) in self.ipcon_tiles: return ipcon_5k_db
++            if (x, y) in self.ipcon_tiles: return ipcon_ul1k_db if self.device == "ul1k" else ipcon_5k_db
+             if (x, y) in self.dsp_tiles[0]: return dsp0_5k_db
+             if (x, y) in self.dsp_tiles[1]: return dsp1_5k_db
+             if (x, y) in self.dsp_tiles[2]: return dsp2_5k_db
+@@ -486,23 +527,26 @@ class iceconfig:
+     @functools.lru_cache(maxsize=2**16)
+     def tile_has_net(self, x, y, netname):
+         if netname.startswith("logic_op_"):
++            # ul1k: the corner IO tiles also see the outputs (slf_op) of the
++            # IPConnect tiles in the side columns
++            side = self.device == "ul1k"
+             if netname.startswith("logic_op_bot_"):
+                 if y == self.max_y and 0 < x < self.max_x: return True
+             if netname.startswith("logic_op_bnl_"):
+                 if x == self.max_x and 1 < y < self.max_y and (not self.is_ultra()): return True
+-                if y == self.max_y and 1 < x < self.max_x: return True
++                if y == self.max_y and 1 - side < x < self.max_x: return True
+             if netname.startswith("logic_op_bnr_"):
+                 if x == 0 and 1 < y < self.max_y and (not self.is_ultra()): return True
+-                if y == self.max_y and 0 < x < self.max_x-1: return True
++                if y == self.max_y and 0 < x < self.max_x-1 + side: return True
+ 
+             if netname.startswith("logic_op_top_"):
+                 if y == 0 and 0 < x < self.max_x: return True
+             if netname.startswith("logic_op_tnl_"):
+                 if x == self.max_x and 0 < y < self.max_y-1 and (not self.is_ultra()): return True
+-                if y == 0 and 1 < x < self.max_x: return True
++                if y == 0 and 1 - side < x < self.max_x: return True
+             if netname.startswith("logic_op_tnr_"):
+                 if x == 0 and 0 < y < self.max_y-1 and (not self.is_ultra()): return True
+-                if y == 0 and 0 < x < self.max_x-1: return True
++                if y == 0 and 0 < x < self.max_x-1 + side: return True
+ 
+             if netname.startswith("logic_op_lft_"):
+                 if x == self.max_x and (not self.is_ultra()): return True
+@@ -531,7 +575,7 @@ class iceconfig:
+     def follow_funcnet(self, x, y, func):
+         neighbours = set()
+         def do_direction(name, nx, ny):
+-            if (0 < nx < self.max_x or self.is_ultra()) and 0 < ny < self.max_y:
++            if (0 < nx < self.max_x or (self.is_ultra() and 0 <= nx <= self.max_x)) and 0 < ny < self.max_y:
+                 neighbours.add((nx, ny, "neigh_op_%s_%d" % (name, func)))
+             if nx in (0, self.max_x) and 0 < ny < self.max_y and nx != x and (not self.is_ultra()):
+                 neighbours.add((nx, ny, "logic_op_%s_%d" % (name, func)))
+@@ -552,16 +596,22 @@ class iceconfig:
+         pos = self.tile_pos(x, y)
+ 
+         if npos is not None and pos is not None:
+-            if npos == "x":
++            # ul1k: the side columns also hold logic tiles, and the outputs of the
++            # IPConnect tiles (slf_op) reach the neighbours' neigh_op wires (seen
++            # in iCEcube2 routes of hard IP outputs)
++            if npos == "x" or (npos in ("l", "r") and (nx, ny) in self.logic_tiles) or \
++                    (self.device == "ul1k" and (nx, ny) in self.ipcon_tiles):
+                 if (nx, ny) in self.logic_tiles:
+                     return (nx, ny, "lutff_%d/out" % func)
++                if (nx, ny) in self.ipcon_tiles:
++                    return (nx, ny, "slf_op_%d" % func)
+                 for i in range(4):
+                     if (nx, ny) in self.dsp_tiles[i]: #TODO: check this
+                         return (nx, ny, "mult/O_%d" % (i * 8 + func))
+                 if (nx, ny) in self.ramb_tiles:
+                     if self.device == "1k":
+                         return (nx, ny, "ram/RDATA_%d" % func)
+-                    elif self.device == "5k" or self.device == "u4k":
++                    elif self.device in ("5k", "u4k", "ul1k"):
+                         return (nx, ny, "ram/RDATA_%d" % (15-func))
+                     elif self.device == "8k" or self.device == "lm4k":
+                         return (nx, ny, "ram/RDATA_%d" % (15-func))
+@@ -570,7 +620,7 @@ class iceconfig:
+                 if (nx, ny) in self.ramt_tiles:
+                     if self.device == "1k":
+                         return (nx, ny, "ram/RDATA_%d" % (8+func))
+-                    elif self.device == "5k" or self.device == "u4k":
++                    elif self.device in ("5k", "u4k", "ul1k"):
+                         return (nx, ny, "ram/RDATA_%d" % (7-func))
+                     elif self.device == "8k" or self.device == "lm4k":
+                         return (nx, ny, "ram/RDATA_%d" % (7-func))
+@@ -608,11 +658,15 @@ class iceconfig:
+         if match:
+             funcnets |= self.follow_funcnet(x, y, int(match.group(1)))
+ 
++        match = re_match_cached(r"slf_op_(\d+)$", netname)
++        if match and self.device == "ul1k" and (x, y) in self.ipcon_tiles:
++            funcnets |= self.follow_funcnet(x, y, int(match.group(1)))
++
+         match = re_match_cached(r"ram/RDATA_(\d+)", netname)
+         if match:
+             if self.device == "1k":
+                 funcnets |= self.follow_funcnet(x, y, int(match.group(1)) % 8)
+-            elif self.device == "5k" or self.device == "u4k":
++            elif self.device in ("5k", "u4k", "ul1k"):
+                 funcnets |= self.follow_funcnet(x, y, 7 - int(match.group(1)) % 8)
+             elif self.device == "8k" or self.device == "lm4k":
+                 funcnets |= self.follow_funcnet(x, y, 7 - int(match.group(1)) % 8)
+@@ -846,7 +900,7 @@ class iceconfig:
+                 seed_segments.add((idx[0], idx[1], "lutff_7/cout"))
+             if self.device == "1k":
+                 add_seed_segments(idx, tile, logictile_db)
+-            elif self.device == "5k" or self.device == "u4k":
++            elif self.device in ("5k", "u4k", "ul1k"):
+                 add_seed_segments(idx, tile, logictile_5k_db)
+             elif self.device == "8k" or self.device == "lm4k":
+                 add_seed_segments(idx, tile, logictile_8k_db)
+@@ -858,7 +912,7 @@ class iceconfig:
+         for idx, tile in self.ramb_tiles.items():
+             if self.device == "1k":
+                 add_seed_segments(idx, tile, rambtile_db)
+-            elif self.device == "5k" or self.device == "u4k":
++            elif self.device in ("5k", "u4k", "ul1k"):
+                 add_seed_segments(idx, tile, rambtile_8k_db)
+             elif self.device == "8k" or self.device == "lm4k":
+                 add_seed_segments(idx, tile, rambtile_8k_db)
+@@ -868,7 +922,7 @@ class iceconfig:
+         for idx, tile in self.ramt_tiles.items():
+             if self.device == "1k":
+                 add_seed_segments(idx, tile, ramttile_db)
+-            elif self.device == "5k" or self.device == "u4k":
++            elif self.device in ("5k", "u4k", "ul1k"):
+                 add_seed_segments(idx, tile, ramttile_8k_db)
+             elif self.device == "8k" or self.device == "lm4k":
+                 add_seed_segments(idx, tile, ramttile_8k_db)
+@@ -876,21 +930,23 @@ class iceconfig:
+                 assert False
+ 
+         for idx, tile in self.dsp_tiles[0].items():
+-            if self.device == "5k" or self.device == "u4k":
++            if self.device in ("5k", "u4k", "ul1k"):
+                 add_seed_segments(idx, tile, dsp0_5k_db)
+         for idx, tile in self.dsp_tiles[1].items():
+-            if self.device == "5k" or self.device == "u4k":
++            if self.device in ("5k", "u4k", "ul1k"):
+                 add_seed_segments(idx, tile, dsp1_5k_db)
+         for idx, tile in self.dsp_tiles[2].items():
+-            if self.device == "5k" or self.device == "u4k":
++            if self.device in ("5k", "u4k", "ul1k"):
+                 add_seed_segments(idx, tile, dsp2_5k_db)
+         for idx, tile in self.dsp_tiles[3].items():
+-            if self.device == "5k" or self.device == "u4k":
++            if self.device in ("5k", "u4k", "ul1k"):
+                 add_seed_segments(idx, tile, dsp3_5k_db)
+         for idx, tile in self.ipcon_tiles.items():
+-            if self.device == "5k" or self.device == "u4k":
+-                add_seed_segments(idx, tile, ipcon_5k_db)
++            if self.device in ("5k", "u4k", "ul1k"):
++                add_seed_segments(idx, tile, self.tile_db(idx[0], idx[1]))
+         for padin, pio in enumerate(self.padin_pio_db()):
++            if pio is None:
++                continue
+             s1 = (pio[0], pio[1], "padin_%d" % pio[2])
+             s2 = (pio[0], pio[1], "glb_netwk_%d" % padin)
+             if s1 in seed_segments or (pio[0], pio[1]) in all_from_tiles:
+@@ -918,7 +974,7 @@ class iceconfig:
+             for entry in self.gbufin_db():
+                 s1 = (entry[0], entry[1], "fabout")
+                 s2 = (entry[0], entry[1], "glb_netwk_%d" % entry[2])
+-                if s1 in seed_segments or (pio[0], pio[1]) in all_from_tiles:
++                if s1 in seed_segments or (entry[0], entry[1]) in all_from_tiles:
+                     connected_segments.setdefault(s1, set()).add(s2)
+                     connected_segments.setdefault(s2, set()).add(s1)
+                     seed_segments.add(s1)
+@@ -1015,7 +1071,7 @@ class iceconfig:
+                     self.extra_bits.add((int(line[1]), int(line[2]), int(line[3])))
+                     continue
+                 if line[0] == ".device":
+-                    assert line[1] in ["1k", "lm4k", "u4k", "5k", "8k", "384"]
++                    assert line[1] in ["1k", "lm4k", "u4k", "5k", "8k", "384", "ul1k"]
+                     self.device = line[1]
+                     continue
+                 if line[0] == ".warmboot":
+@@ -1492,7 +1548,7 @@ def parse_db(text, device="1k"):
+             line = line_1k
+         elif line_8k != line:
+             # global network is the same for 8k, 5k, lm4k, and u4k
+-            if device != "8k" and device != "5k" and device != "lm4k" and device != "u4k":
++            if device != "8k" and device != "5k" and device != "lm4k" and device != "u4k" and device != "ul1k":
+                 continue
+             line = line_8k
+         elif line_384 != line:
+@@ -1507,6 +1563,20 @@ def parse_db(text, device="1k"):
+     return db
+ 
+ extra_bits_db = {
++    # ul1k: bit 0 of each global network's clock tree mux (select 1 = padin,
++    # 0 = fabout). 4 and 5 are the HFOSC and LFOSC outputs (see
++    # extra_cells_db), the pads are in padin_pio_db. Each bit is set in
++    # iCEcube2 builds that use the pad or oscillator. Network 0 has no pad in
++    # CM36A and SWG16, so it has no padin bit here.
++    "ul1k": {
++        (0, 367, 110): ("padin_glb_netwk", "1"),
++        (1, 366, 143): ("padin_glb_netwk", "2"),
++        (1, 367, 143): ("padin_glb_netwk", "3"),
++        (1, 366, 142): ("padin_glb_netwk", "4"),
++        (1, 367, 142): ("padin_glb_netwk", "5"),
++        (0, 366, 111): ("padin_glb_netwk", "6"),
++        (0, 367, 111): ("padin_glb_netwk", "7"),
++    },
+     "1k": {
+         (0, 330, 142): ("padin_glb_netwk", "0"),
+         (0, 331, 142): ("padin_glb_netwk", "1"),
+@@ -1570,6 +1640,19 @@ extra_bits_db = {
+ }
+ 
+ gbufin_db = {
++    # ul1k: the 8 "GIO" IO tiles. All but (7,0) and (10,15) are named in
++    # iCEcube2 routes (gbuf/out -> fabout_N -> glb_netwk_N); those two are the
++    # remaining pair, in the order of the corresponding u4k tiles.
++    "ul1k": [
++        ( 7,  0,  0),
++        ( 7, 15,  1),
++        (10, 15,  2),
++        ( 3, 15,  3),
++        ( 6, 15,  4),
++        ( 6,  0,  5),
++        ( 3,  0,  6),
++        (10,  0,  7),
++    ],
+     "1k": [
+         (13,  8,  7),
+         ( 0,  8,  6),
+@@ -1641,6 +1724,10 @@ gbufin_db = {
+ # Note: This may not work if your icepack configuration of cell sizes is incorrect because
+ # icebox_vlog.py won't correctly interpret the meaning of particular bits.
+ iolatch_db = {
++    "ul1k": [
++        ( 5,  0),
++        ( 5, 15),
++    ],
+     "1k": [
+         ( 0,  7),
+         (13, 10),
+@@ -1676,6 +1763,11 @@ iolatch_db = {
+ # The x, y cell locations of the WARMBOOT controls. Run tests/sb_warmboot.v
+ # through icecube.sh to determine these values.
+ warmbootinfo_db = {
++    "ul1k": {
++        "BOOT": ( 13, 12, "lutff_3/in_1" ),
++        "S0":   ( 13, 12, "lutff_4/in_1" ),
++        "S1":   ( 13, 12, "lutff_5/in_1" ),
++    },
+     "1k": {
+         "BOOT": ( 12, 0, "fabout" ),
+         "S0":   ( 13, 1, "fabout" ),
+@@ -1712,6 +1804,7 @@ warmbootinfo_db = {
+ }
+ 
+ noplls_db = {
++    "ul1k-swg16": [ "ul1k" ],
+     "1k-swg16tr": [ "1k" ],
+     "1k-cm36": [ "1k" ],
+     "1k-cm49": [ "1k" ],
+@@ -2265,9 +2358,98 @@ pllinfo_db = {
+         "SDI":                  ( 22, 33, "fabout"),
+         "SCLK":                 ( 21, 33, "fabout"),
+     },
++    # iCE40 UltraLite (the PLL is bonded in CM36A only). The configuration
++    # bits are those of the u4k PLL moved to the bottom IO tiles 4-8
++    # (PLLCONFIG_1-9 in tiles 4-7, 1-7 in tile 8, at the u4k positions). Every
++    # bit and port below is set or routed in iCEcube2 builds of the PLL types
++    # and parameters (dynamic and fixed delays, ICEGATE, TEST_MODE).
++    "ul1k": {
++        "LOC" : (6, 0),
++        "PLLTYPE_0":            ( 6, 0, "PLLCONFIG_5"),
++        "PLLTYPE_1":            ( 8, 0, "PLLCONFIG_1"),
++        "PLLTYPE_2":            ( 8, 0, "PLLCONFIG_3"),
++        "FEEDBACK_PATH_0":      ( 8, 0, "PLLCONFIG_5"),
++        "FEEDBACK_PATH_1":      ( 5, 0, "PLLCONFIG_9"),
++        "FEEDBACK_PATH_2":      ( 6, 0, "PLLCONFIG_1"),
++        "PLLOUT_SELECT_A_0":    ( 6, 0, "PLLCONFIG_6"),
++        "PLLOUT_SELECT_A_1":    ( 6, 0, "PLLCONFIG_7"),
++        "PLLOUT_SELECT_B_0":    ( 6, 0, "PLLCONFIG_2"),
++        "PLLOUT_SELECT_B_1":    ( 6, 0, "PLLCONFIG_3"),
++        "SHIFTREG_DIV_MODE":    ( 6, 0, "PLLCONFIG_4"),
++        "FDA_FEEDBACK_0":       ( 6, 0, "PLLCONFIG_9"),
++        "FDA_FEEDBACK_1":       ( 7, 0, "PLLCONFIG_1"),
++        "FDA_FEEDBACK_2":       ( 7, 0, "PLLCONFIG_2"),
++        "FDA_FEEDBACK_3":       ( 7, 0, "PLLCONFIG_3"),
++        "FDA_RELATIVE_0":       ( 7, 0, "PLLCONFIG_5"),
++        "FDA_RELATIVE_1":       ( 7, 0, "PLLCONFIG_6"),
++        "FDA_RELATIVE_2":       ( 7, 0, "PLLCONFIG_7"),
++        "FDA_RELATIVE_3":       ( 7, 0, "PLLCONFIG_8"),
++        "DIVR_0":               ( 4, 0, "PLLCONFIG_1"),
++        "DIVR_1":               ( 4, 0, "PLLCONFIG_2"),
++        "DIVR_2":               ( 4, 0, "PLLCONFIG_3"),
++        "DIVR_3":               ( 4, 0, "PLLCONFIG_4"),
++        "DIVF_0":               ( 4, 0, "PLLCONFIG_5"),
++        "DIVF_1":               ( 4, 0, "PLLCONFIG_6"),
++        "DIVF_2":               ( 4, 0, "PLLCONFIG_7"),
++        "DIVF_3":               ( 4, 0, "PLLCONFIG_8"),
++        "DIVF_4":               ( 4, 0, "PLLCONFIG_9"),
++        "DIVF_5":               ( 5, 0, "PLLCONFIG_1"),
++        "DIVF_6":               ( 5, 0, "PLLCONFIG_2"),
++        "DIVQ_0":               ( 5, 0, "PLLCONFIG_3"),
++        "DIVQ_1":               ( 5, 0, "PLLCONFIG_4"),
++        "DIVQ_2":               ( 5, 0, "PLLCONFIG_5"),
++        "FILTER_RANGE_0":       ( 5, 0, "PLLCONFIG_6"),
++        "FILTER_RANGE_1":       ( 5, 0, "PLLCONFIG_7"),
++        "FILTER_RANGE_2":       ( 5, 0, "PLLCONFIG_8"),
++        "TEST_MODE":            ( 6, 0, "PLLCONFIG_8"),
++        "DELAY_ADJMODE_FB":     ( 7, 0, "PLLCONFIG_4"),
++        "DELAY_ADJMODE_REL":    ( 7, 0, "PLLCONFIG_9"),
++        "ENABLE_ICEGATE_PORTA": ( 8, 0, "PLLCONFIG_2"),
++        "ENABLE_ICEGATE_PORTB": ( 8, 0, "PLLCONFIG_4"),
++        "PLLOUT_A":             ( 6, 0, 1),
++        "PLLOUT_B":             ( 7, 0, 0),
++        "REFERENCECLK":         ( 1, 0, "fabout"),
++        "EXTFEEDBACK":          ( 2, 0, "fabout"),
++        "DYNAMICDELAY_0":       ( 0, 1, "lutff_2/in_3"),
++        "DYNAMICDELAY_1":       ( 0, 1, "lutff_3/in_3"),
++        "DYNAMICDELAY_2":       ( 0, 1, "lutff_4/in_3"),
++        "DYNAMICDELAY_3":       ( 0, 1, "lutff_5/in_3"),
++        "DYNAMICDELAY_4":       ( 0, 1, "lutff_6/in_3"),
++        "DYNAMICDELAY_5":       ( 0, 1, "lutff_7/in_3"),
++        "DYNAMICDELAY_6":       ( 0, 1, "lutff_0/in_1"),
++        "DYNAMICDELAY_7":       ( 0, 1, "lutff_1/in_1"),
++        # LOCK and SDO: the neighbour wires iCEcube2 routes them on
++        "LOCK":                 ( 1, 1, "neigh_op_bnl_1"),
++        "BYPASS":               ( 9, 0, "fabout"),
++        "RESETB":               ( 8, 0, "fabout"),
++        # the IO latch signal of the bottom IOs (iolatch_db)
++        "LATCHINPUTVALUE":      ( 5, 0, "fabout"),
++        "SDO":                  (12, 1, "neigh_op_bnr_3"),
++        "SDI":                  ( 0, 1, "lutff_1/in_3"),
++        "SCLK":                 ( 0, 1, "lutff_0/in_3"),
++    },
++}
++
++# IO sites whose pads are open drain (the iCE40 UltraLite LED pads RGB0-2,
++# IRLED and BARCODE: they can only pull low, iCEcube2 needs SB_IO_OD there).
++open_drain_db = {
++    "ul1k": [(2, 15, 0), (2, 15, 1), (3, 15, 0), (10, 15, 0), (10, 15, 1)],
+ }
+ 
+ padin_pio_db = {
++    # ul1k: 4 and 5 are driven by the oscillators, 0 has no pad in CM36A and
++    # SWG16 (None). The PLL global outputs also drive 3 (PLLOUTGLOBALB) and 6
++    # (PLLOUTGLOBALA).
++    "ul1k": [
++        None,         # glb_netwk_0
++        ( 3,  0, 1),  # glb_netwk_1
++        ( 7, 15, 0),  # glb_netwk_2
++        ( 7,  0, 0),  # glb_netwk_3
++        None,         # glb_netwk_4
++        None,         # glb_netwk_5
++        ( 6,  0, 1),  # glb_netwk_6
++        ( 6, 15, 1),  # glb_netwk_7
++    ],
+     "1k": [
+         (13,  8, 1),  # glb_netwk_0
+         ( 0,  8, 1),  # glb_netwk_1
+@@ -2336,6 +2518,59 @@ padin_pio_db = {
+ }
+ 
+ ieren_db = {
++    # ul1k: IE/REN bits of each IO in its own tile, with the other index (as
++    # u4k). In iCEcube2 bitstreams an input at z=1 sets B9[3] (IE_0 here,
++    # "IE_1" in iCEcube2 naming), outputs set no IE bit.
++    "ul1k": [
++        ( 1,  0, 0,  1,  0, 1),
++        ( 1,  0, 1,  1,  0, 0),
++        ( 2,  0, 0,  2,  0, 1),
++        ( 2,  0, 1,  2,  0, 0),
++        ( 3,  0, 0,  3,  0, 1),
++        ( 3,  0, 1,  3,  0, 0),
++        ( 4,  0, 0,  4,  0, 1),
++        ( 4,  0, 1,  4,  0, 0),
++        ( 5,  0, 0,  5,  0, 1),
++        ( 5,  0, 1,  5,  0, 0),
++        ( 6,  0, 0,  6,  0, 1),
++        ( 6,  0, 1,  6,  0, 0),
++        ( 7,  0, 0,  7,  0, 1),
++        ( 7,  0, 1,  7,  0, 0),
++        ( 8,  0, 0,  8,  0, 1),
++        ( 8,  0, 1,  8,  0, 0),
++        ( 9,  0, 0,  9,  0, 1),
++        ( 9,  0, 1,  9,  0, 0),
++        (10,  0, 0, 10,  0, 1),
++        (10,  0, 1, 10,  0, 0),
++        (11,  0, 0, 11,  0, 1),
++        (11,  0, 1, 11,  0, 0),
++        (12,  0, 0, 12,  0, 1),
++        (12,  0, 1, 12,  0, 0),
++        ( 1, 15, 0,  1, 15, 1),
++        ( 1, 15, 1,  1, 15, 0),
++        ( 2, 15, 0,  2, 15, 1),
++        ( 2, 15, 1,  2, 15, 0),
++        ( 3, 15, 0,  3, 15, 1),
++        ( 3, 15, 1,  3, 15, 0),
++        ( 4, 15, 0,  4, 15, 1),
++        ( 4, 15, 1,  4, 15, 0),
++        ( 5, 15, 0,  5, 15, 1),
++        ( 5, 15, 1,  5, 15, 0),
++        ( 6, 15, 0,  6, 15, 1),
++        ( 6, 15, 1,  6, 15, 0),
++        ( 7, 15, 0,  7, 15, 1),
++        ( 7, 15, 1,  7, 15, 0),
++        ( 8, 15, 0,  8, 15, 1),
++        ( 8, 15, 1,  8, 15, 0),
++        ( 9, 15, 0,  9, 15, 1),
++        ( 9, 15, 1,  9, 15, 0),
++        (10, 15, 0, 10, 15, 1),
++        (10, 15, 1, 10, 15, 0),
++        (11, 15, 0, 11, 15, 1),
++        (11, 15, 1, 11, 15, 0),
++        (12, 15, 0, 12, 15, 1),
++        (12, 15, 1, 12, 15, 0)
++    ],
+     "1k": [
+         # IO-block (X, Y, Z) <-> IeRen-block (X, Y, Z)
+         ( 0,  2, 0,  0,  2, 1),
+@@ -2834,6 +3069,48 @@ ieren_db = {
+ # corresponding grid location (x, y, block). This is most easily found through
+ # the package view in iCEcube2 by hovering the mouse over each pin.
+ pinloc_db = {
++    # iCE40 UltraLite (UL1K, UL640). Sites seen in iCEcube2 placements, except
++    # "pair": the other pad of a verified A/B pair (A = 0, B = 1).
++    "ul1k-cm36a": [
++        ( "A1",  3, 15, 0), # RGB2
++        ( "A2",  2, 15, 0), # RGB0
++        ( "A3",  5, 15, 0), # IOT_25A
++        ( "A4",  9, 15, 0), # IOT_19A
++        ( "A5", 10, 15, 1), # BARCODE
++        ( "A6", 10, 15, 0), # IRLED
++        ( "B1",  2, 15, 1), # RGB1
++        ( "B2",  5, 15, 1), # IOT_24B
++        ( "B5",  9, 15, 1), # IOT_18B
++        ( "B6",  7, 15, 0), # IOT_21A_G1
++        ( "C1",  4,  0, 1), # IOB_5B
++        ( "C2",  4, 15, 0), # IOT_27A
++        ( "C6",  6, 15, 1), # IOT_22B_G0
++        ( "D1",  4,  0, 0), # IOB_4A
++        ( "D2",  7,  0, 0), # IOB_8A_G4
++        ( "D5",  9,  0, 1), # IOB_11B_CDONE  pair
++        ( "D6",  9,  0, 0), # IOB_10A
++        ( "E1",  2,  0, 1), # IOB_1B
++        ( "E2",  6,  0, 0), # IOB_6A
++        ( "E5", 11,  0, 1), # IOB_15B_SI     pair
++        ( "E6", 12,  0, 0), # IOB_16A_SCK
++        ( "F1",  2,  0, 0), # IOB_0A
++        ( "F2",  3,  0, 1), # IOB_3B_G6
++        ( "F3",  6,  0, 1), # IOB_7B_G5
++        ( "F5", 12,  0, 1), # IOB_17B_SS
++        ( "F6", 11,  0, 0), # IOB_14A_SO
++    ],
++    "ul1k-swg16": [
++        ( "A1", 10, 15, 0), # IRLED
++        ( "A2", 10, 15, 1), # BARCODE
++        ( "A4",  2, 15, 1), # RGB1
++        ( "B4",  2, 15, 0), # RGB0
++        ( "C1", 12,  0, 0), # IOB_16A_SCK
++        ( "C2", 11,  0, 0), # IOB_14A_SO
++        ( "C3",  7,  0, 0), # IOB_8A_G4_CDONE
++        ( "C4",  3, 15, 0), # RGB2
++        ( "D1", 12,  0, 1), # IOB_17B_SS
++        ( "D2", 11,  0, 1), # IOB_15B_SI     pair
++    ],
+     "1k-swg16tr": [
+         ( "A2",  6, 17, 1),
+         ( "A4",  2, 17, 0),
+@@ -6052,6 +6329,296 @@ extra_cells_db = {
+             "RGB1":                         (12, 21, 0),
+             "RGB2":                         (8, 21, 0)
+         },
++    },
++    # iCE40 UltraLite. Ports from the iCEcube2 routes of hard IP pins, config
++    # bits from iCEcube2 designs with known parameters. Locations as iCEcube2
++    # places the cells, LFOSC (not placed in any known design) at the
++    # opposite corner.
++    "ul1k" : {
++        ("HFOSC", (0, 0, 0)) : {
++            "CLKHFPU":                      (0, 3, "lutff_5/in_1"),
++            "CLKHFEN":                      (0, 3, "lutff_4/in_1"),
++            "CLKHF":                        (0, 3, "glb_netwk_4"),
++            # clock into the fabric in designs with the HFOSC enables driven
++            # and no padin bit set
++            "CLKHF_FABRIC":                 (0, 1, "slf_op_4"),
++            # divider bits (iCEcube2 builds with each CLKHF_DIV value)
++            "CLKHF_DIV_0":                  (0, 13, "CBIT_2"),
++            "CLKHF_DIV_1":                  (0, 13, "CBIT_3"),
++            # VPP_2V5_TO_1P8V="1"/"true" (VPP_2V5 at 1.8 V), as iCEcube2 sets
++            # it for each cell; the LED drivers share one bit
++            "VPP_2V5_TO_1P8V":              (0, 13, "CBIT_4"),
++        },
++        ("LFOSC", (13, 0, 0)) : {
++            "CLKLFEN":                      (13, 3, "lutff_4/in_3"),
++            "CLKLFPU":                      (13, 3, "lutff_3/in_3"),
++            "CLKLF":                        (13, 3, "glb_netwk_5"),
++            "CLKLF_FABRIC":                 (13, 1, "slf_op_4"),
++            "VPP_2V5_TO_1P8V":              (0, 13, "CBIT_1"),
++        },
++        # RGBx_CURRENT is a thermometer code; the designs use bits 0-2 and
++        # all bits; bits 3-5 follow the order of the others.
++        ("RGBA_DRV", (0, 15, 1)) : {
++            "RGBA_DRV_EN":                  (0, 1, "CBIT_0"),
++            "RGB0_CURRENT_0":               (0, 1, "CBIT_1"),
++            "RGB0_CURRENT_1":               (0, 1, "CBIT_2"),
++            "RGB0_CURRENT_2":               (0, 1, "CBIT_3"),
++            "RGB0_CURRENT_3":               (0, 1, "CBIT_4"),
++            "RGB0_CURRENT_4":               (0, 1, "CBIT_5"),
++            "RGB0_CURRENT_5":               (0, 1, "CBIT_6"),
++            "RGB1_CURRENT_0":               (0, 1, "CBIT_7"),
++            "RGB1_CURRENT_1":               (0, 2, "CBIT_0"),
++            "RGB1_CURRENT_2":               (0, 2, "CBIT_1"),
++            "RGB1_CURRENT_3":               (0, 2, "CBIT_2"),
++            "RGB1_CURRENT_4":               (0, 2, "CBIT_3"),
++            "RGB1_CURRENT_5":               (0, 2, "CBIT_4"),
++            "RGB2_CURRENT_0":               (0, 2, "CBIT_5"),
++            "RGB2_CURRENT_1":               (0, 2, "CBIT_6"),
++            "RGB2_CURRENT_2":               (0, 2, "CBIT_7"),
++            "RGB2_CURRENT_3":               (0, 3, "CBIT_0"),
++            "RGB2_CURRENT_4":               (0, 3, "CBIT_1"),
++            "RGB2_CURRENT_5":               (0, 3, "CBIT_2"),
++            "CURRENT_MODE":                 (0, 3, "CBIT_3"),
++            # set whenever the RGB driver is used, as LED_DRV_CUR_EN on the u4k
++            "LED_DRV_CUR_EN":               (13, 1, "CBIT_1"),
++            "VPP_2V5_TO_1P8V":              (0, 13, "CBIT_0"),
++            "CURREN":                       (13, 2, "lutff_0/in_1"),
++            "RGBLEDEN":                     (0, 2, "lutff_1/in_1"),
++            "RGB0PWM":                      (0, 14, "lutff_5/in_0"),
++            "RGB1PWM":                      (0, 14, "lutff_6/in_0"),
++            "RGB2PWM":                      (0, 14, "lutff_7/in_0"),
++            "RGB0":                         (2, 15, 0),
++            "RGB1":                         (2, 15, 1),
++            "RGB2":                         (3, 15, 0)
++        },
++        # The I2C cores (SB_I2C_FIFO). The enable (cbit2usealt) and SDA delay
++        # bits are in the tile of the core's SCL/SDA pads. Every port and bit
++        # is used in iCEcube2 builds of both cores. The slave address is not in
++        # the bitstream (it selects the core: ..01 left, ..10 right).
++        ("I2C_FIFO", (0, 0, 1)) : {
++            "ACKO":                         (0, 3, "slf_op_2"),
++            "ADRI0":                        (0, 2, "lutff_0/in_3"),
++            "ADRI1":                        (0, 2, "lutff_1/in_3"),
++            "ADRI2":                        (0, 2, "lutff_2/in_3"),
++            "ADRI3":                        (0, 2, "lutff_3/in_3"),
++            "CLKI":                         (0, 1, "clk"),
++            "CSI":                          (0, 2, "lutff_4/in_3"),
++            "DATI0":                        (0, 1, "lutff_6/in_1"),
++            "DATI1":                        (0, 1, "lutff_7/in_1"),
++            "DATI2":                        (0, 1, "lutff_0/in_0"),
++            "DATI3":                        (0, 1, "lutff_1/in_0"),
++            "DATI4":                        (0, 1, "lutff_2/in_0"),
++            "DATI5":                        (0, 1, "lutff_3/in_0"),
++            "DATI6":                        (0, 1, "lutff_4/in_0"),
++            "DATI7":                        (0, 1, "lutff_5/in_0"),
++            "DATI8":                        (0, 1, "lutff_6/in_0"),
++            "DATI9":                        (0, 1, "lutff_7/in_0"),
++            "DATO0":                        (0, 2, "slf_op_0"),
++            "DATO1":                        (0, 2, "slf_op_1"),
++            "DATO2":                        (0, 2, "slf_op_2"),
++            "DATO3":                        (0, 2, "slf_op_3"),
++            "DATO4":                        (0, 2, "slf_op_4"),
++            "DATO5":                        (0, 2, "slf_op_5"),
++            "DATO6":                        (0, 2, "slf_op_6"),
++            "DATO7":                        (0, 2, "slf_op_7"),
++            "DATO8":                        (0, 3, "slf_op_0"),
++            "DATO9":                        (0, 3, "slf_op_1"),
++            "FIFORST":                      (0, 2, "lutff_5/in_3"),
++            "I2CIRQ":                       (0, 3, "slf_op_3"),
++            "I2CWKUP":                      (0, 1, "slf_op_6"),
++            "MRDCMPL":                      (0, 1, "slf_op_5"),
++            "RXFIFOAFULL":                  (0, 3, "slf_op_7"),
++            "RXFIFOEMPTY":                  (0, 12, "slf_op_0"),
++            "RXFIFOFULL":                   (0, 12, "slf_op_1"),
++            "SCLI":                         (0, 1, "lutff_3/in_1"),
++            "SCLO":                         (0, 1, "slf_op_2"),
++            "SCLOE":                        (0, 1, "slf_op_3"),
++            "SDAI":                         (0, 1, "lutff_2/in_1"),
++            "SDAO":                         (0, 1, "slf_op_0"),
++            "SDAOE":                        (0, 1, "slf_op_1"),
++            "SRWO":                         (0, 1, "slf_op_7"),
++            "STBI":                         (0, 1, "lutff_4/in_1"),
++            "TXFIFOAEMPTY":                 (0, 3, "slf_op_4"),
++            "TXFIFOEMPTY":                  (0, 3, "slf_op_5"),
++            "TXFIFOFULL":                   (0, 3, "slf_op_6"),
++            "WEI":                          (0, 1, "lutff_5/in_1"),
++            "I2C_ENABLE_0":                 (3, 0, "cbit2usealt_in_0"),
++            "I2C_ENABLE_1":                 (3, 0, "cbit2usealt_in_1"),
++            "SDA_INPUT_DELAYED":            (3, 0, "SDA_input_delay"),
++            "SDA_OUTPUT_DELAYED":           (3, 0, "SDA_output_delay"),
++        },
++        ("I2C_FIFO", (13, 0, 1)) : {
++            "ACKO":                         (13, 3, "slf_op_2"),
++            "ADRI0":                        (13, 2, "lutff_0/in_3"),
++            "ADRI1":                        (13, 2, "lutff_1/in_3"),
++            "ADRI2":                        (13, 2, "lutff_2/in_3"),
++            "ADRI3":                        (13, 2, "lutff_3/in_3"),
++            "CLKI":                         (13, 1, "clk"),
++            "CSI":                          (13, 2, "lutff_4/in_3"),
++            "DATI0":                        (13, 1, "lutff_6/in_1"),
++            "DATI1":                        (13, 1, "lutff_7/in_1"),
++            "DATI2":                        (13, 1, "lutff_0/in_0"),
++            "DATI3":                        (13, 1, "lutff_1/in_0"),
++            "DATI4":                        (13, 1, "lutff_2/in_0"),
++            "DATI5":                        (13, 1, "lutff_3/in_0"),
++            "DATI6":                        (13, 1, "lutff_4/in_0"),
++            "DATI7":                        (13, 1, "lutff_5/in_0"),
++            "DATI8":                        (13, 1, "lutff_6/in_0"),
++            "DATI9":                        (13, 1, "lutff_7/in_0"),
++            "DATO0":                        (13, 2, "slf_op_0"),
++            "DATO1":                        (13, 2, "slf_op_1"),
++            "DATO2":                        (13, 2, "slf_op_2"),
++            "DATO3":                        (13, 2, "slf_op_3"),
++            "DATO4":                        (13, 2, "slf_op_4"),
++            "DATO5":                        (13, 2, "slf_op_5"),
++            "DATO6":                        (13, 2, "slf_op_6"),
++            "DATO7":                        (13, 2, "slf_op_7"),
++            "DATO8":                        (13, 3, "slf_op_0"),
++            "DATO9":                        (13, 3, "slf_op_1"),
++            "FIFORST":                      (13, 2, "lutff_5/in_3"),
++            "I2CIRQ":                       (13, 3, "slf_op_3"),
++            "I2CWKUP":                      (13, 1, "slf_op_6"),
++            "MRDCMPL":                      (13, 1, "slf_op_5"),
++            "RXFIFOAFULL":                  (13, 3, "slf_op_7"),
++            "RXFIFOEMPTY":                  (13, 12, "slf_op_0"),
++            "RXFIFOFULL":                   (13, 12, "slf_op_1"),
++            "SCLI":                         (13, 1, "lutff_3/in_1"),
++            "SCLO":                         (13, 1, "slf_op_2"),
++            "SCLOE":                        (13, 1, "slf_op_3"),
++            "SDAI":                         (13, 1, "lutff_2/in_1"),
++            "SDAO":                         (13, 1, "slf_op_0"),
++            "SDAOE":                        (13, 1, "slf_op_1"),
++            "SRWO":                         (13, 1, "slf_op_7"),
++            "STBI":                         (13, 1, "lutff_4/in_1"),
++            "TXFIFOAEMPTY":                 (13, 3, "slf_op_4"),
++            "TXFIFOEMPTY":                  (13, 3, "slf_op_5"),
++            "TXFIFOFULL":                   (13, 3, "slf_op_6"),
++            "WEI":                          (13, 1, "lutff_5/in_1"),
++            "I2C_ENABLE_0":                 (9, 0, "cbit2usealt_in_0"),
++            "I2C_ENABLE_1":                 (9, 0, "cbit2usealt_in_1"),
++            "SDA_INPUT_DELAYED":            (9, 0, "SDA_input_delay"),
++            "SDA_OUTPUT_DELAYED":           (9, 0, "SDA_output_delay"),
++        },
++        # LED PWM controller, IR and barcode drivers, IR transceiver: every
++        # port and configuration bit is used in iCEcube2 builds
++        # (SB_LEDDA_IP and SB_IR_IP have no configuration bits).
++        # CURREN is shared with SB_RGBA_DRV (icebox_vlog connects it but does
++        # not count it as use), the TRIM0-9 inputs of the LED drivers are left
++        # out. SB_IR500_DRV is the IR and barcode drivers together, with one
++        # 12-bit current (barcode current bits first); icebox_vlog emits it
++        # instead of the two when its enable bit is set.
++        ("LEDDA_IP", (0, 15, 0)) : {
++            "LEDDADDR0":                    (0, 2, "lutff_6/in_0"),
++            "LEDDADDR1":                    (0, 2, "lutff_7/in_0"),
++            "LEDDADDR2":                    (0, 3, "lutff_0/in_3"),
++            "LEDDADDR3":                    (0, 3, "lutff_1/in_3"),
++            "LEDDCLK":                      (0, 14, "clk"),
++            "LEDDCS":                       (0, 2, "lutff_4/in_0"),
++            "LEDDDAT0":                     (0, 2, "lutff_4/in_1"),
++            "LEDDDAT1":                     (0, 2, "lutff_5/in_1"),
++            "LEDDDAT2":                     (0, 2, "lutff_6/in_1"),
++            "LEDDDAT3":                     (0, 2, "lutff_7/in_1"),
++            "LEDDDAT4":                     (0, 2, "lutff_0/in_0"),
++            "LEDDDAT5":                     (0, 2, "lutff_1/in_0"),
++            "LEDDDAT6":                     (0, 2, "lutff_2/in_0"),
++            "LEDDDAT7":                     (0, 2, "lutff_3/in_0"),
++            "LEDDDEN":                      (0, 2, "lutff_3/in_1"),
++            "LEDDEXE":                      (0, 2, "lutff_2/in_1"),
++            "LEDDON":                       (0, 12, "slf_op_2"),
++            "PWMOUT0":                      (0, 12, "slf_op_3"),
++            "PWMOUT1":                      (0, 12, "slf_op_4"),
++            "PWMOUT2":                      (0, 12, "slf_op_5"),
++        },
++        ("BARCODE_DRV", (13, 15, 0)) : {
++            "BARCODE_DRV_EN":               (13, 2, "CBIT_7"),
++            "BARCODE_CURRENT_0":            (13, 1, "CBIT_2"),
++            "BARCODE_CURRENT_1":            (13, 1, "CBIT_3"),
++            "BARCODE_CURRENT_2":            (13, 1, "CBIT_4"),
++            "BARCODE_CURRENT_3":            (13, 1, "CBIT_5"),
++            "CURRENT_MODE":                 (13, 2, "CBIT_6"),
++            "VPP_2V5_TO_1P8V":              (0, 13, "CBIT_0"),
++            "CURREN":                       (13, 2, "lutff_0/in_1"),
++            "BARCODEEN":                    (13, 2, "lutff_3/in_0"),
++            "BARCODEPWM":                   (13, 14, "lutff_6/in_0"),
++            "BARCODE":                      (10, 15, 1),
++        },
++        ("IR400_DRV", (13, 15, 1)) : {
++            "IR400_DRV_EN":                 (13, 1, "CBIT_0"),
++            "IR400_CURRENT_0":              (13, 1, "CBIT_6"),
++            "IR400_CURRENT_1":              (13, 1, "CBIT_7"),
++            "IR400_CURRENT_2":              (13, 2, "CBIT_0"),
++            "IR400_CURRENT_3":              (13, 2, "CBIT_1"),
++            "IR400_CURRENT_4":              (13, 2, "CBIT_2"),
++            "IR400_CURRENT_5":              (13, 2, "CBIT_3"),
++            "IR400_CURRENT_6":              (13, 2, "CBIT_4"),
++            "IR400_CURRENT_7":              (13, 2, "CBIT_5"),
++            "CURRENT_MODE":                 (13, 2, "CBIT_6"),
++            "VPP_2V5_TO_1P8V":              (0, 13, "CBIT_0"),
++            "CURREN":                       (13, 2, "lutff_0/in_1"),
++            "IRLEDEN":                      (13, 2, "lutff_4/in_0"),
++            "IRPWM":                        (13, 14, "lutff_7/in_0"),
++            "IRLED":                        (10, 15, 0),
++        },
++        ("IR500_DRV", (13, 15, 3)) : {
++            "IR500_DRV_EN":                 (13, 3, "CBIT_0"),
++            # iCEcube2 also sets the enables of the two drivers it uses
++            "IR500_IR_EN":                  (13, 1, "CBIT_0"),
++            "IR500_BARCODE_EN":             (13, 2, "CBIT_7"),
++            "IR500_CURRENT_0":              (13, 1, "CBIT_2"),
++            "IR500_CURRENT_1":              (13, 1, "CBIT_3"),
++            "IR500_CURRENT_2":              (13, 1, "CBIT_4"),
++            "IR500_CURRENT_3":              (13, 1, "CBIT_5"),
++            "IR500_CURRENT_4":              (13, 1, "CBIT_6"),
++            "IR500_CURRENT_5":              (13, 1, "CBIT_7"),
++            "IR500_CURRENT_6":              (13, 2, "CBIT_0"),
++            "IR500_CURRENT_7":              (13, 2, "CBIT_1"),
++            "IR500_CURRENT_8":              (13, 2, "CBIT_2"),
++            "IR500_CURRENT_9":              (13, 2, "CBIT_3"),
++            "IR500_CURRENT_10":             (13, 2, "CBIT_4"),
++            "IR500_CURRENT_11":             (13, 2, "CBIT_5"),
++            "CURRENT_MODE":                 (13, 2, "CBIT_6"),
++            "VPP_2V5_TO_1P8V":              (0, 13, "CBIT_0"),
++            "CURREN":                       (13, 2, "lutff_0/in_1"),
++            "IRLEDEN":                      (13, 2, "lutff_4/in_0"),
++            "IRLEDEN2":                     (13, 2, "lutff_3/in_0"),
++            "IRPWM":                        (13, 14, "lutff_7/in_0"),
++            "IRPWM2":                       (13, 14, "lutff_6/in_0"),
++            "IRLED1":                       (10, 15, 0),
++            "IRLED2":                       (10, 15, 1),
++        },
++        ("IR_IP", (13, 15, 2)) : {
++            "ADRI0":                        (13, 12, "lutff_2/in_3"),
++            "ADRI1":                        (13, 12, "lutff_3/in_3"),
++            "ADRI2":                        (13, 12, "lutff_4/in_3"),
++            "ADRI3":                        (13, 12, "lutff_5/in_3"),
++            "CLKI":                         (13, 14, "clk"),
++            "CSI":                          (13, 12, "lutff_0/in_1"),
++            "DENI":                         (13, 12, "lutff_7/in_3"),
++            "EXE":                          (13, 12, "lutff_2/in_1"),
++            "IRIN":                         (13, 3, "lutff_0/in_0"),
++            "LEARN":                        (13, 3, "lutff_1/in_0"),
++            "WDATA0":                       (13, 3, "lutff_2/in_0"),
++            "WDATA1":                       (13, 3, "lutff_3/in_0"),
++            "WDATA2":                       (13, 3, "lutff_4/in_0"),
++            "WDATA3":                       (13, 3, "lutff_5/in_0"),
++            "WDATA4":                       (13, 3, "lutff_6/in_0"),
++            "WDATA5":                       (13, 3, "lutff_7/in_0"),
++            "WDATA6":                       (13, 12, "lutff_0/in_3"),
++            "WDATA7":                       (13, 12, "lutff_1/in_3"),
++            "WEI":                          (13, 12, "lutff_6/in_3"),
++            "BUSY":                         (13, 12, "slf_op_3"),
++            "DRDY":                         (13, 12, "slf_op_4"),
++            "ERR":                          (13, 12, "slf_op_5"),
++            "RDATA0":                       (13, 12, "slf_op_6"),
++            "RDATA1":                       (13, 12, "slf_op_7"),
++            "RDATA2":                       (13, 13, "slf_op_0"),
++            "RDATA3":                       (13, 13, "slf_op_1"),
++            "RDATA4":                       (13, 13, "slf_op_2"),
++            "RDATA5":                       (13, 13, "slf_op_3"),
++            "RDATA6":                       (13, 13, "slf_op_4"),
++            "RDATA7":                       (13, 13, "slf_op_5"),
++            "IROUT":                        (13, 13, "slf_op_6"),
++        },
+     }
+ }
+ 
+@@ -6183,5 +6750,15 @@ for db in [iotile_l_db, iotile_r_db, iotile_t_db, iotile_b_db, iotile_t_5k_db, i
+     for key in sorted(unique_entries):
+         db.append(unique_entries[key])
+ 
++# ul1k: hard IP inputs reach the IPConnect tiles of the side columns also over
++# the diagonal neighbour wires, with the logic tile encoding (iCEcube2 routes
++# I2C and IR transceiver ports this way). Only these switches are added; the
++# other logic tile inputs of the muxes are not seen in any iCEcube2 bitstream.
++ipcon_ul1k_db = list(ipcon_5k_db)
++for entry in logictile_5k_db:
++    if entry[1] == "buffer" and (entry[2], entry[3]) in (("neigh_op_tnl_1", "local_g3_1"), ("neigh_op_tnl_4", "local_g3_4"),
++            ("neigh_op_tnl_7", "local_g2_7"), ("neigh_op_tnr_1", "local_g3_1"), ("neigh_op_tnr_4", "local_g3_4")):
++        ipcon_ul1k_db.append(entry)
++
+ if __name__ == "__main__":
+     run_checks()
+diff --git a/icebox/icebox_chipdb.py b/icebox/icebox_chipdb.py
+index 5673791..b5f64fa 100755
+--- a/icebox/icebox_chipdb.py
++++ b/icebox/icebox_chipdb.py
+@@ -23,6 +23,7 @@ mode_lm4k = False
+ mode_5k = False
+ mode_u4k = False
+ mode_8k = False
++mode_ul1k = False
+ 
+ def usage():
+     print("""
+@@ -42,11 +43,14 @@ Usage: %s [options] [bitmap.asc]
+ 
+     -u
+         create chipdb for u4k device
++
++    -U
++        create chipdb for ul1k device (iCE40 UltraLite)
+ """ % os.path.basename(sys.argv[0]))
+     sys.exit(0)
+ 
+ try:
+-    opts, args = getopt.getopt(sys.argv[1:], "3584u")
++    opts, args = getopt.getopt(sys.argv[1:], "3584uU")
+ except:
+     usage()
+ 
+@@ -61,6 +65,8 @@ for o, a in opts:
+         mode_lm4k = True
+     elif o == "-u":
+         mode_u4k = True
++    elif o == "-U":
++        mode_ul1k = True
+     else:
+         usage()
+ 
+@@ -75,6 +81,8 @@ elif mode_lm4k:
+     ic.setup_empty_lm4k()
+ elif mode_u4k:
+     ic.setup_empty_u4k()
++elif mode_ul1k:
++    ic.setup_empty_ul1k()
+ else:
+     ic.setup_empty_1k()
+ 
+@@ -223,6 +231,8 @@ print()
+ 
+ print(".gbufpin")
+ for padin, pio in enumerate(ic.padin_pio_db()):
++    if pio is None:
++        continue
+     entry = pio + (padin,)
+     print(" ".join(["%d" % k for k in entry]))
+ print()
+@@ -298,15 +308,17 @@ if not mode_384:
+ 
+ if ic.is_ultra():
+     for dsp_idx in range(4):
+-        print_tile_nonrouting_bits("dsp%d" % dsp_idx, list(ic.dsp_tiles[dsp_idx].keys())[0])
++        if ic.dsp_tiles[dsp_idx]:
++            print_tile_nonrouting_bits("dsp%d" % dsp_idx, list(ic.dsp_tiles[dsp_idx].keys())[0])
+     print_tile_nonrouting_bits("ipcon", list(ic.ipcon_tiles.keys())[0])
+-if ic.is_ultra():
+-    print(".extra_cell %d 0 WARMBOOT" % ic.max_x)
+-else:
+-    print(".extra_cell 0 0 WARMBOOT")
+-for key in sorted(icebox.warmbootinfo_db[ic.device]):
+-    print("%s %s" % (key, " ".join([str(k) for k in icebox.warmbootinfo_db[ic.device][key]])))
+-print()
++if ic.device in icebox.warmbootinfo_db:
++    if ic.is_ultra():
++        print(".extra_cell %d 0 WARMBOOT" % ic.max_x)
++    else:
++        print(".extra_cell 0 0 WARMBOOT")
++    for key in sorted(icebox.warmbootinfo_db[ic.device]):
++        print("%s %s" % (key, " ".join([str(k) for k in icebox.warmbootinfo_db[ic.device][key]])))
++    print()
+ 
+ for pllid in ic.pll_list():
+     pllinfo = icebox.pllinfo_db[pllid]
+diff --git a/icebox/icebox_vlog.py b/icebox/icebox_vlog.py
+index 4799037..3947868 100755
+--- a/icebox/icebox_vlog.py
++++ b/icebox/icebox_vlog.py
+@@ -211,6 +211,9 @@ for bit in ic.extra_bits:
+     if entry[0] == "padin_glb_netwk":
+         glb = int(entry[1])
+         pin_entry = ic.padin_pio_db()[glb]
++        if pin_entry is None:
++            # driven by a hard IP cell (e.g. an oscillator), see extra cells below
++            continue
+         if pin_entry in iocells_pll:
+             pll_gbuf[pin_entry] = (pin_entry[0], pin_entry[1], "padin_%d" % pin_entry[2])
+             extra_segments.append(pll_gbuf[pin_entry])
+@@ -263,8 +266,10 @@ for segs in sorted(ic.group_segments()):
+                     iocells_out.add(cell)
+                 extra_segments.append((seg[0], seg[1], "io_%d/PAD" % int(match.group(1))))
+ 
++open_drain = set(icebox.open_drain_db.get(ic.device, []))
++
+ for cell in iocells:
+-    if iocells_type[cell] == "100110" and not cell in iocells_special:
++    if iocells_type[cell] == "100110" and not cell in iocells_special and not cell in open_drain:
+         s1 = (cell[0], cell[1], "io_%d/PAD" % cell[2])
+         s2 = (cell[0], cell[1], "io_%d/D_OUT_0" % cell[2])
+         extra_connections.append((s1, s2))
+@@ -328,7 +333,7 @@ for segs in sorted(ic.group_segments(extra_connections=extra_connections, extra_
+         match =  re_match_cached(r"lutff_(\d+)/", s[2])
+         if match:
+             #IpCon and DSP tiles look like logic tiles, but aren't.
+-            if ic.device in ["5k", "u4k"] and (s[0] == 0 or s[0] == ic.max_x):
++            if ic.device in ["5k", "u4k", "ul1k"] and (s[0] == 0 or s[0] == ic.max_x) and (s[0], s[1]) not in ic.logic_tiles:
+                 special_5k_queue.add((s[0], s[1]))
+             else:
+                 luts_queue.add((s[0], s[1], int(match.group(1))))
+@@ -414,15 +419,139 @@ if lookup_symbols:
+     text_func.append("")
+ 
+ #print(nets)
+-wb_boot = seg_to_net(icebox.warmbootinfo_db[ic.device]["BOOT"], "")
+-wb_s0 = seg_to_net(icebox.warmbootinfo_db[ic.device]["S0"], "")
+-wb_s1 = seg_to_net(icebox.warmbootinfo_db[ic.device]["S1"], "")
++if ic.device in icebox.warmbootinfo_db:
++    wb_boot = seg_to_net(icebox.warmbootinfo_db[ic.device]["BOOT"], "")
++    wb_s0 = seg_to_net(icebox.warmbootinfo_db[ic.device]["S0"], "")
++    wb_s1 = seg_to_net(icebox.warmbootinfo_db[ic.device]["S1"], "")
++else:
++    wb_boot = wb_s0 = wb_s1 = ""
+ 
+ if wb_boot != "" or wb_s0 != "" or wb_s1 != "":
+-    text_func.append("SB_WARMBOOT (")
++    text_func.append("SB_WARMBOOT warmboot (")
+     text_func.append("  .BOOT(%s)," % wb_boot)
+     text_func.append("  .S0(%s)," % wb_s0)
+-    text_func.append("  .S1(%s)," % wb_s1)
++    text_func.append("  .S1(%s)" % wb_s1)
++    text_func.append(");")
++    text_func.append("")
++
++# Hard IP of the iCE40 Ultra devices (extra_cells_db): one instance for each
++# cell that has a configuration bit set, a used global network output (its
++# padin bit set) or a port on a net that leaves the IP's own tiles.
++def ec_config_bit(x, y, name):
++    tc = icebox.tileconfig(ic.tile(x, y))
++    for entry in ic.tile_db(x, y):
++        if entry[1] == "IpConfig" and entry[2] == name:
++            return tc.match(entry[0])
++    return None
++
++def ec_net_used(seg):
++    if seg not in seg2net:
++        return False
++    return any(s[:2] != seg[:2] and not s[2].startswith("glb_netwk_") for s in nets[seg2net[seg]])
++
++def ec_pad_port(site):
++    p = "io_%d_%d_%d" % site
++    if lookup_pins or pcf_data:
++        for entry in ic.pinloc_db(package):
++            if site == (entry[1], entry[2], entry[3]):
++                if (entry[0],) in pcf_data:
++                    p = pcf_data[(entry[0],)]
++                elif site in pcf_data:
++                    p = pcf_data[site]
++                elif lookup_pins:
++                    p = "pin_%s" % entry[0]
++    unmatched_ports.discard(p)
++    text_ports.append("output %s" % p)
++    return p
++
++def ec_params(name, bits):
++    def code(prefix, n):
++        if "%s_0" % prefix not in bits:
++            return None
++        return "\"0b%s\"" % "".join("1" if bits.get("%s_%d" % (prefix, i)) else "0" for i in range(n - 1, -1, -1))
++    params = []
++    if name == "HFOSC" and "CLKHF_DIV_0" in bits:
++        params.append(("CLKHF_DIV", code("CLKHF_DIV", 2)))
++    if name in ("RGBA_DRV", "RGB_DRV", "IR400_DRV", "IR500_DRV", "BARCODE_DRV") and "CURRENT_MODE" in bits:
++        params.append(("CURRENT_MODE", "\"0b%d\"" % bits["CURRENT_MODE"]))
++    if name in ("RGBA_DRV", "RGB_DRV"):
++        for i in range(3):
++            params.append(("RGB%d_CURRENT" % i, code("RGB%d_CURRENT" % i, 6)))
++    for prefix, n in (("IR400_CURRENT", 8), ("IR500_CURRENT", 12), ("BARCODE_CURRENT", 4)):
++        if name == prefix.split("_")[0] + "_DRV":
++            params.append((prefix, code(prefix, n)))
++    return [p for p in params if p[1] is not None]
++
++# inputs and configuration bits that several cells share (e.g. CURREN of the
++# UltraLite LED drivers) connect each cell but do not make it used. SB_IR500_DRV
++# is the IR and barcode drivers together: these are alternatives, not sharers.
++ec_alternatives = {"IR500_DRV": {"IR400_DRV", "BARCODE_DRV"}, "IR400_DRV": {"IR500_DRV"}, "BARCODE_DRV": {"IR500_DRV"}}
++ec_owners = dict()
++for (name, loc), info in icebox.extra_cells_db.get(ic.device, {}).items():
++    for v in info.values():
++        if not isinstance(v[2], int):
++            ec_owners.setdefault(v, set()).add(name)
++def ec_shared(name, val):
++    return bool(ec_owners[val] - ec_alternatives.get(name, set()) - {name})
++ec_used = set()
++vpp_1p8v = False
++for (ec_name, ec_loc), ec_info in sorted(icebox.extra_cells_db.get(ic.device, {}).items(),
++                                         key=lambda e: (e[0][0] != "IR500_DRV", e[0])):
++    # SB_IR500_DRV is the IR and barcode drivers together
++    if ec_name in ("IR400_DRV", "BARCODE_DRV") and "IR500_DRV" in ec_used:
++        continue
++    bits, ports, pads = dict(), dict(), dict()
++    used = False
++    for key, val in sorted(ec_info.items()):
++        if isinstance(val[2], int):
++            pads[key] = val
++            continue
++        b = ec_config_bit(*val)
++        if b is not None:
++            bits[key] = b
++            used |= b and not ec_shared(ec_name, val)
++            continue
++        m = re_match_cached(r"glb_netwk_(\d)$", val[2])
++        if m:
++            if ("padin_glb_netwk", m.group(1)) in [ic.lookup_extra_bit(eb) for eb in ic.extra_bits]:
++                ports[key] = seg_to_net(val)
++                used = True
++            continue
++        if ec_net_used(val):
++            ports[key] = seg_to_net(val)
++            used |= not ec_shared(ec_name, val)
++    if not used or (ec_name == "IR500_DRV" and not bits.get("IR500_DRV_EN")):
++        continue
++    ec_used.add(ec_name)
++    params = ec_params(ec_name, bits)
++    # oscillator clock into the fabric: the primitive port is CLKHF/CLKLF, with
++    # the ROUTE_THROUGH_FABRIC attribute
++    fabric = [k for k in ports if k.endswith("_FABRIC")]
++    for k in fabric:
++        ports[k[:-len("_FABRIC")]] = ports.pop(k)
++    if fabric:
++        text_func.append("(* ROUTE_THROUGH_FABRIC=1 *)")
++    # UltraLite: VPP_2V5 at 1.8 V, an attribute of the top-level module (iCEcube2)
++    if bits.get("VPP_2V5_TO_1P8V"):
++        vpp_1p8v = True
++    # UltraLite SB_IR500_DRV: iCEcube2's cell has one enable and one PWM input for both drivers
++    if ec_name == "IR500_DRV":
++        for p1, p2 in (("IRLEDEN", "IRLEDEN2"), ("IRPWM", "IRPWM2")):
++            if p2 in ports and ports.get(p1) == ports[p2]:
++                del ports[p2]
++    if not strip_comments:
++        text_func.append("// %s at %d %d %d, config bits set: %s" % ((ec_name,) + ec_loc +
++                         (" ".join(k for k in sorted(bits) if bits[k]) or "none",)))
++    text_func.append("SB_%s %s%s_%d_%d_%d (" % (ec_name, "#(\n" + ",\n".join("  .%s(%s)" % p for p in params) + "\n) " if params else "",
++                     ec_name, ec_loc[0], ec_loc[1], ec_loc[2]))
++    conns = ["  .%s(%s)" % (k, v) for k, v in sorted(ports.items())]
++    # pads of the cell (RGB/IR drivers): only the channels with a current set,
++    # and only if not also used as a normal IO
++    for k, v in sorted(pads.items()):
++        current = [bits[b] for b in bits if b.startswith(k + "_CURRENT_")]
++        if v not in iocells and (not current or any(current)):
++            conns.append("  .%s(%s)" % (k, ec_pad_port(v)))
++    text_func.append(",\n".join(conns))
+     text_func.append(");")
+     text_func.append("")
+ 
+@@ -440,6 +569,12 @@ def get_pll_adjmode(pllinfo, name):
+     if v == "1": return "DYNAMIC"
+     assert False
+ 
++# Ports missing in pllinfo_db (not known for the device) are left open.
++def pll_port(pllinfo, name, default=None):
++    if name not in pllinfo:
++        return "" if default is None else default
++    return seg_to_net(pllinfo[name], default)
++
+ def get_pll_outsel(pllinfo, name):
+     v = get_pll_bits(pllinfo, name, 2)
+     if v == "00": return "GENCLK"
+@@ -514,15 +649,15 @@ for pllid in ic.pll_list():
+             text_func.append("  .PLLOUTCOREB(%s)," % seg_to_net(pad_segment))
+             if pllinfo["PLLOUT_B"] in pll_gbuf:
+                 text_func.append("  .PLLOUTGLOBALB(%s)," % seg_to_net(pll_gbuf[pllinfo["PLLOUT_B"]]))
+-        text_func.append("  .EXTFEEDBACK(%s)," % seg_to_net(pllinfo["EXTFEEDBACK"], "1'b0"))
+-        text_func.append("  .DYNAMICDELAY({%s})," % ", ".join([seg_to_net(pllinfo["DYNAMICDELAY_%d" % i], "1'b0") for i in range(7, -1, -1)]))
+-        text_func.append("  .LOCK(%s)," % seg_to_net(pllinfo["LOCK"]))
+-        text_func.append("  .BYPASS(%s)," % seg_to_net(pllinfo["BYPASS"], "1'b0"))
+-        text_func.append("  .RESETB(%s)," % seg_to_net(pllinfo["RESETB"], "1'b0"))
+-        text_func.append("  .LATCHINPUTVALUE(%s)," % seg_to_net(pllinfo["LATCHINPUTVALUE"], "1'b0"))
+-        text_func.append("  .SDO(%s)," % seg_to_net(pllinfo["SDO"]))
+-        text_func.append("  .SDI(%s)," % seg_to_net(pllinfo["SDI"], "1'b0"))
+-        text_func.append("  .SCLK(%s)" % seg_to_net(pllinfo["SCLK"], "1'b0"))
++        text_func.append("  .EXTFEEDBACK(%s)," % pll_port(pllinfo, "EXTFEEDBACK", "1'b0"))
++        text_func.append("  .DYNAMICDELAY({%s})," % ", ".join([pll_port(pllinfo, "DYNAMICDELAY_%d" % i, "1'b0") for i in range(7, -1, -1)]))
++        text_func.append("  .LOCK(%s)," % pll_port(pllinfo, "LOCK"))
++        text_func.append("  .BYPASS(%s)," % pll_port(pllinfo, "BYPASS", "1'b0"))
++        text_func.append("  .RESETB(%s)," % pll_port(pllinfo, "RESETB", "1'b0"))
++        text_func.append("  .LATCHINPUTVALUE(%s)," % pll_port(pllinfo, "LATCHINPUTVALUE", "1'b0"))
++        text_func.append("  .SDO(%s)," % pll_port(pllinfo, "SDO"))
++        text_func.append("  .SDI(%s)," % pll_port(pllinfo, "SDI", "1'b0"))
++        text_func.append("  .SCLK(%s)" % pll_port(pllinfo, "SCLK", "1'b0"))
+         text_func.append(");")
+ 
+     if plltype in ["011", "111"]:
+@@ -550,7 +685,7 @@ for pllid in ic.pll_list():
+             text_func.append("  .ENABLE_ICEGATE_PORTB(1'b0),")
+         text_func.append("  .TEST_MODE(1'b%s)" % get_pll_bit(pllinfo, "TEST_MODE"))
+         text_func.append(") PLL_%d_%d (" % pllinfo["LOC"])
+-        text_func.append("  .REFERENCECLK(%s)," % seg_to_net(pllinfo["REFERENCECLK"], "1'b0"))
++        text_func.append("  .REFERENCECLK(%s)," % pll_port(pllinfo, "REFERENCECLK", "1'b0"))
+         if plltype == "011":
+             pad_segment = (pllinfo["PLLOUT_A"][0], pllinfo["PLLOUT_A"][1], "io_%d/D_IN_0" % pllinfo["PLLOUT_A"][2])
+             text_func.append("  .PLLOUTCORE(%s)," % seg_to_net(pad_segment))
+@@ -565,15 +700,15 @@ for pllid in ic.pll_list():
+             text_func.append("  .PLLOUTCOREB(%s)," % seg_to_net(pad_segment))
+             if pllinfo["PLLOUT_B"] in pll_gbuf:
+                 text_func.append("  .PLLOUTGLOBALB(%s)," % seg_to_net(pll_gbuf[pllinfo["PLLOUT_B"]]))
+-        text_func.append("  .EXTFEEDBACK(%s)," % seg_to_net(pllinfo["EXTFEEDBACK"], "1'b0"))
+-        text_func.append("  .DYNAMICDELAY({%s})," % ", ".join([seg_to_net(pllinfo["DYNAMICDELAY_%d" % i], "1'b0") for i in range(7, -1, -1)]))
+-        text_func.append("  .LOCK(%s)," % seg_to_net(pllinfo["LOCK"]))
+-        text_func.append("  .BYPASS(%s)," % seg_to_net(pllinfo["BYPASS"], "1'b0"))
+-        text_func.append("  .RESETB(%s)," % seg_to_net(pllinfo["RESETB"], "1'b0"))
+-        text_func.append("  .LATCHINPUTVALUE(%s)," % seg_to_net(pllinfo["LATCHINPUTVALUE"], "1'b0"))
+-        text_func.append("  .SDO(%s)," % seg_to_net(pllinfo["SDO"]))
+-        text_func.append("  .SDI(%s)," % seg_to_net(pllinfo["SDI"], "1'b0"))
+-        text_func.append("  .SCLK(%s)" % seg_to_net(pllinfo["SCLK"], "1'b0"))
++        text_func.append("  .EXTFEEDBACK(%s)," % pll_port(pllinfo, "EXTFEEDBACK", "1'b0"))
++        text_func.append("  .DYNAMICDELAY({%s})," % ", ".join([pll_port(pllinfo, "DYNAMICDELAY_%d" % i, "1'b0") for i in range(7, -1, -1)]))
++        text_func.append("  .LOCK(%s)," % pll_port(pllinfo, "LOCK"))
++        text_func.append("  .BYPASS(%s)," % pll_port(pllinfo, "BYPASS", "1'b0"))
++        text_func.append("  .RESETB(%s)," % pll_port(pllinfo, "RESETB", "1'b0"))
++        text_func.append("  .LATCHINPUTVALUE(%s)," % pll_port(pllinfo, "LATCHINPUTVALUE", "1'b0"))
++        text_func.append("  .SDO(%s)," % pll_port(pllinfo, "SDO"))
++        text_func.append("  .SDI(%s)," % pll_port(pllinfo, "SDI", "1'b0"))
++        text_func.append("  .SCLK(%s)" % pll_port(pllinfo, "SCLK", "1'b0"))
+         text_func.append(");")
+ 
+     text_func.append("")
+@@ -696,7 +831,13 @@ for cell in iocells:
+                 text_func.append("reg %s;" % eff_dout)
+                 text_func.append("always @(%s %s) %s%s <= !%s;" % (posedge, net_oclk, ocen_cond, eff_dout, net_dout0))
+ 
+-            if eff_oen == "1":
++            if cell in open_drain:
++                # the pad only pulls low
++                if eff_oen == "1":
++                    text_func.append("assign %s = %s ? 1'bz : 1'b0;" % (net_pad, eff_dout))
++                else:
++                    text_func.append("assign %s = (%s && !%s) ? 1'b0 : 1'bz;" % (net_pad, eff_oen, eff_dout))
++            elif eff_oen == "1":
+                 text_func.append("assign %s = %s;" % (net_pad, eff_dout))
+             else:
+                 text_func.append("assign %s = %s ? %s : 1'bz;" % (net_pad, eff_oen, eff_dout))
+@@ -714,15 +855,31 @@ for tile in ic.ramb_tiles:
+             assert entry[2] not in ram_config_bitidx
+             ram_config_bitidx[entry[2]] = ('B', entry[0])
+     for entry in ic.tile_db(tile[0], tile[1]+1):
+-        if entry[1] == "RamConfig":
++        if entry[1] == "RamConfig" or (ic.device == "ul1k" and entry[1] == "RamCascade"):
+             assert entry[2] not in ram_config_bitidx
+             ram_config_bitidx[entry[2]] = ('T', entry[0])
+     break
+ 
++# ul1k: iCEcube2 feeds equal addresses to the RAM at the top of a column and
++# passes them down: RamCascade CBIT_5/CBIT_7 (in the RAMT tile) drive the address
++# buses to the RAM below, CBIT_4/CBIT_6 take them from the RAM above. The two
++# bits of each pair are always set together in the known bitstreams, so which
++# pair is WADDR and which RADDR is not known; CBIT_4 is taken as WADDR.
++ram_cascade_in = {"WADDR": "CBIT_4", "RADDR": "CBIT_6"} if ic.device == "ul1k" else {}
++
++def ram_address_tile(tile, bus):
++    while bus in ram_cascade_in:
++        ramt = icebox.tileconfig(ic.tile(tile[0], tile[1]+1))
++        if not ramt.match(ram_config_bitidx[ram_cascade_in[bus]][1]):
++            break
++        tile = (tile[0], tile[1]+2)
++    return tile
++
+ for tile in ic.ramb_tiles:
+     ramb_config = icebox.tileconfig(ic.tile(tile[0], tile[1]))
+     ramt_config = icebox.tileconfig(ic.tile(tile[0], tile[1]+1))
+-    if ic.device == "8k":
++    # ul1k: RCLK polarity in the RAMB tile, as iCEcube2 netlists show
++    if ic.device in ("8k", "ul1k"):
+         negclk_rd = icebox.get_negclk_bit(ic.tile(tile[0], tile[1])) == "1"
+         negclk_wr = icebox.get_negclk_bit(ic.tile(tile[0], tile[1]+1)) == "1"
+     else:
+@@ -738,18 +895,19 @@ for tile in ic.ramb_tiles:
+             assert False
+     def get_ram_wire(name, msb, lsb, default="1'b0"):
+         wire_bits = []
++        src = ram_address_tile(tile, name)
+         for i in range(msb, lsb-1, -1):
+             if msb != lsb:
+                 n = "ram/%s_%d" % (name, i)
+             else:
+                 n = "ram/" + name
+-            b = seg_to_net((tile[0], tile[1], n), default)
+-            b = seg_to_net((tile[0], tile[1]+1, n), b)
++            b = seg_to_net((src[0], src[1], n), default)
++            b = seg_to_net((src[0], src[1]+1, n), b)
+             wire_bits.append(b)
+         if len(wire_bits) > 1:
+             return "{%s}" % ", ".join(wire_bits)
+         return wire_bits[0]
+-    if get_ram_config('PowerUp') == (ic.device in ("8k", "5k", "u4k")):
++    if get_ram_config('PowerUp') == (ic.device in ("8k", "5k", "u4k", "ul1k")):
+         if not strip_comments:
+             text_func.append("// RAM TILE %d %d" % tile)
+         text_func.append("SB_RAM40_4K%s%s #(" % ("NR" if negclk_rd else "", "NW" if negclk_wr else ""));
+@@ -890,6 +1048,12 @@ if do_collect:
+         new_text_ports.add("%s [%d:%d] %s " % (direct, max_idx, min_idx, port))
+     text_ports = list(new_text_ports)
+ 
++port_regs = set(p for p in port_wire_names if p in wire_to_reg)
++text_ports = ["%s reg %s = 0" % (t.split(" ", 1)[0], t.split(" ", 1)[1]) if t.split(" ", 1)[1] in port_regs else t
++              for t in text_ports]
++
++if vpp_1p8v:
++    print("(* VPP_2V5_TO_1P8V = 1 *)")
+ print("module %s (%s);\n" % (modname, ", ".join(text_ports)))
+ 
+ new_text_wires = list()
+@@ -898,6 +1062,8 @@ new_text_raw = list()
+ for line in text_wires:
+     match = re_match_cached(r"wire ([^ ;]+)(.*)", line)
+     if match:
++        if match.group(1) in port_wire_names:
++            continue
+         if strip_comments:
+             name = match.group(1)
+             if name.startswith("\\"):
+diff --git a/icefuzz/timings_ul1k.txt b/icefuzz/timings_ul1k.txt
+new file mode 100644
+index 0000000..45e05ba
+--- /dev/null
++++ b/icefuzz/timings_ul1k.txt
+@@ -0,0 +1,633 @@
++CELL CascadeBuf
++IOPATH  I  O  103.252:180.527:278.135  127.835:223.509:344.358
++
++CELL CascadeMux
++IOPATH  I  O  0:0:0  0:0:0
++
++CELL CEMux
++IOPATH  I  O  260.588:455.615:701.96  181.92:318.071:490.048
++
++CELL ClkMux
++IOPATH  I  O  329.422:575.966:887.384  344.172:601.755:927.118
++
++CELL DummyBuf
++IOPATH  I  O  0:0:0  0:0:0
++
++CELL gio2CtrlBuf
++IOPATH  I  O  0:0:0  0:0:0
++
++CELL Glb2LocalMux
++IOPATH  I  O  216.337:378.246:582.76  196.67:343.86:529.781
++
++CELL GlobalMux
++IOPATH  I  O  295.005:515.79:794.672  255.671:447.018:688.716
++
++CELL ICE_CARRY_IN_MUX
++IOPATH  carryinitin  carryinitout  206.503:361.053:556.271  167.169:292.281:450.314
++
++CELL ICE_GB
++IOPATH  USERSIGNALTOGLOBALBUFFER  GLOBALBUFFEROUTPUT  88.5015:154.737:238.402  78.668:137.544:211.913
++
++CELL InMux
++IOPATH  I  O  245.837:429.825:662.227  186.836:326.667:503.292
++
++CELL INV
++IOPATH  I  O  0:0:0  0:0:0
++
++CELL IO_PAD
++IOPATH  DIN         PACKAGEPIN  1914:1914:1914  2088:2088:2088
++IOPATH  OE          PACKAGEPIN  1768:1768:1768  1634:1634:1634
++IOPATH  OE          PACKAGEPIN  1914:1914:1914  2088:2088:2088
++IOPATH  PACKAGEPIN  DOUT        510:510:510     460:460:460
++
++CELL IO_PAD_OD
++IOPATH  DIN         PACKAGEPIN  1.79769e+308:1.79769e+308:1.79769e+308  2088:2088:2088
++IOPATH  OE          PACKAGEPIN  1.79769e+308:1.79769e+308:1.79769e+308  2088:2088:2088
++IOPATH  OE          PACKAGEPIN  2510:2510:2510                          2350:2350:2350
++IOPATH  PACKAGEPIN  DOUT        720:720:720                             960:960:960
++
++CELL IoInMux
++IOPATH  I  O  245.837:429.825:662.227  186.836:326.667:503.292
++
++CELL IoSpan4Mux
++IOPATH  I  O  231.087:404.036:622.493  275.338:481.404:741.694
++
++CELL LocalMux
++IOPATH  I  O  408.09:713.51:1099.3  285.171:498.597:768.183
++
++CELL LogicCell40
++HOLD      negedge:ce   posedge:clk  0:0:0
++HOLD      negedge:in0  posedge:clk  0:0:0
++HOLD      negedge:in1  posedge:clk  0:0:0
++HOLD      negedge:in2  posedge:clk  0:0:0
++HOLD      negedge:in3  posedge:clk  0:0:0
++HOLD      negedge:sr   posedge:clk  -191.753:-335.264:-516.537
++HOLD      posedge:ce   posedge:clk  0:0:0
++HOLD      posedge:in0  posedge:clk  0:0:0
++HOLD      posedge:in1  posedge:clk  0:0:0
++HOLD      posedge:in2  posedge:clk  0:0:0
++HOLD      posedge:in3  posedge:clk  0:0:0
++HOLD      posedge:sr   posedge:clk  -177.003:-309.474:-476.803
++RECOVERY  negedge:sr   posedge:clk  157.336:275.088:423.825
++RECOVERY  posedge:sr   posedge:clk  0:0:0
++REMOVAL   negedge:sr   posedge:clk  0:0:0
++REMOVAL   posedge:sr   posedge:clk  0:0:0
++SETUP     negedge:ce   posedge:clk  0:0:0
++SETUP     negedge:in0  posedge:clk  393.34:687.72:1059.56
++SETUP     negedge:in1  posedge:clk  373.673:653.334:1006.58
++SETUP     negedge:in2  posedge:clk  319.589:558.773:860.895
++SETUP     negedge:in3  posedge:clk  216.337:378.246:582.76
++SETUP     negedge:sr   posedge:clk  142.586:249.299:384.092
++SETUP     posedge:ce   posedge:clk  0:0:0
++SETUP     posedge:in0  posedge:clk  457.258:799.475:1231.74
++SETUP     posedge:in1  posedge:clk  393.34:687.72:1059.56
++SETUP     posedge:in2  posedge:clk  363.839:636.141:980.096
++SETUP     posedge:in3  posedge:clk  270.421:472.808:728.45
++SETUP     posedge:sr   posedge:clk  196.67:343.86:529.781
++IOPATH    carryin      carryout     103.252:180.527:278.135     103.252:180.527:278.135
++IOPATH    in0          lcout        462.174:808.071:1244.99     476.925:833.861:1284.72
++IOPATH    in0          ltout        314.672:550.176:847.65      334.339:584.562:900.628
++IOPATH    in1          carryout     250.754:438.422:675.471     245.837:429.825:662.227
++IOPATH    in1          lcout        437.591:765.089:1178.76     457.258:799.475:1231.74
++IOPATH    in1          ltout        275.338:481.404:741.694     329.422:575.966:887.384
++IOPATH    in2          carryout     226.17:395.439:609.249      132.752:232.106:357.602
++IOPATH    in2          lcout        437.591:765.089:1178.76     447.424:782.282:1205.25
++IOPATH    in2          ltout        260.588:455.615:701.96      290.088:507.194:781.428
++IOPATH    in3          lcout        319.589:558.773:860.895     324.505:567.369:874.139
++IOPATH    in3          ltout        216.337:378.246:582.76      226.17:395.439:609.249
++IOPATH    posedge:clk  lcout        516.259:902.633:1390.68     516.259:902.633:1390.68
++IOPATH    sr           lcout        0:0:0                       590.01:1031.58:1589.34
++
++CELL Odrv4
++IOPATH  I  O  221.254:386.843:596.004  240.921:421.229:648.982
++
++CELL Odrv12
++IOPATH  I  O  398.257:696.317:1072.81  457.258:799.475:1231.74
++
++CELL PLL40
++IOPATH  PLLIN  PLLOUTCORE    *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBAL  *:*:*  *:*:*
++
++CELL PLL40_2
++IOPATH  PLLIN  PLLOUTCOREA    *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTCOREB    *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALA  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALB  *:*:*  *:*:*
++
++CELL PLL40_2F
++IOPATH  PLLIN  PLLOUTCOREA    *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTCOREB    *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALA  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALB  *:*:*  *:*:*
++
++CELL PRE_IO
++HOLD    negedge:CLOCKENABLE  posedge:INPUTCLK  0:0:0
++HOLD    negedge:PADIN        negedge:INPUTCLK  0:0:0
++HOLD    negedge:PADIN        posedge:INPUTCLK  0:0:0
++HOLD    posedge:CLOCKENABLE  posedge:INPUTCLK  0:0:0
++HOLD    posedge:PADIN        negedge:INPUTCLK  0:0:0
++HOLD    posedge:PADIN        posedge:INPUTCLK  0:0:0
++SETUP   negedge:CLOCKENABLE  posedge:INPUTCLK  69.3753:121.297:186.88
++SETUP   negedge:PADIN        negedge:INPUTCLK  1546.86:2704.55:4166.86
++SETUP   negedge:PADIN        posedge:INPUTCLK  1546.86:2704.55:4166.86
++SETUP   posedge:CLOCKENABLE  posedge:INPUTCLK  75.3246:131.698:202.906
++SETUP   posedge:PADIN        negedge:INPUTCLK  1552.81:2714.95:4182.89
++SETUP   posedge:PADIN        posedge:INPUTCLK  1552.81:2714.95:4182.89
++IOPATH  DOUT0                PADOUT            280.255:490.001:754.939  285.171:498.597:768.183
++IOPATH  negedge:INPUTCLK     DIN1              369.74:646.457:995.989   295.988:517.51:797.321
++IOPATH  OUTPUTENABLE         PADOEN            169.284:295.978:456.009  198.292:346.697:534.152
++IOPATH  PADIN                DIN0              181.92:318.071:490.048   181.92:318.071:490.048
++IOPATH  posedge:INPUTCLK     DIN0              373.181:652.475:1005.26  327.947:573.387:883.411
++
++CELL PRE_IO_GBUF
++IOPATH  PADSIGNALTOGLOBALBUFFER  GLOBALBUFFEROUTPUT  639.177:1117.55:1721.79  889.932:1555.97:2397.26
++
++CELL SB_I2C_FIFO
++HOLD    negedge:ADRI0    posedge:CLKI  -63.2874:-110.652:-170.481
++HOLD    negedge:ADRI1    posedge:CLKI  -66.3589:-116.023:-178.755
++HOLD    negedge:ADRI2    posedge:CLKI  -83.6742:-146.297:-225.398
++HOLD    negedge:ADRI3    posedge:CLKI  -75.9933:-132.868:-204.708
++HOLD    negedge:CSI      posedge:CLKI  -72.7163:-127.138:-195.88
++HOLD    negedge:DATI0    posedge:CLKI  -54.0754:-94.5461:-145.666
++HOLD    negedge:DATI1    posedge:CLKI  -39.7829:-69.5569:-107.166
++HOLD    negedge:DATI2    posedge:CLKI  -50.5363:-88.3583:-136.133
++HOLD    negedge:DATI3    posedge:CLKI  -39.8439:-69.6635:-107.33
++HOLD    negedge:DATI4    posedge:CLKI  -17.1191:-29.9313:-46.1148
++HOLD    negedge:DATI5    posedge:CLKI  -52.9844:-92.6385:-142.727
++HOLD    negedge:DATI6    posedge:CLKI  -49.5313:-86.6012:-133.425
++HOLD    negedge:DATI7    posedge:CLKI  -38.535:-67.3751:-103.804
++HOLD    negedge:DATI8    posedge:CLKI  -85.5839:-149.636:-230.542
++HOLD    negedge:DATI9    posedge:CLKI  -52.4371:-91.6817:-141.253
++HOLD    negedge:FIFORST  posedge:CLKI  -70.2004:-122.739:-189.103
++HOLD    negedge:SDAI     posedge:SCLI  -50072.4:-50126.6:-50195
++HOLD    negedge:SDAI     posedge:SCLO  -50072.4:-50126.6:-50195
++HOLD    negedge:STBI     posedge:CLKI  -77.7884:-136.006:-209.543
++HOLD    negedge:WEI      posedge:CLKI  -96.1667:-168.139:-259.05
++HOLD    posedge:ADRI0    posedge:CLKI  -58.1209:-101.619:-156.564
++HOLD    posedge:ADRI1    posedge:CLKI  -58.6568:-102.556:-158.007
++HOLD    posedge:ADRI2    posedge:CLKI  -80.9297:-141.498:-218.005
++HOLD    posedge:ADRI3    posedge:CLKI  -71.3863:-124.813:-192.297
++HOLD    posedge:CSI      posedge:CLKI  -73.644:-128.76:-198.379
++HOLD    posedge:DATI0    posedge:CLKI  -46.3271:-80.9989:-124.794
++HOLD    posedge:DATI1    posedge:CLKI  -31.3423:-54.7993:-84.4286
++HOLD    posedge:DATI2    posedge:CLKI  -45.5606:-79.6587:-122.729
++HOLD    posedge:DATI3    posedge:CLKI  -41.4069:-72.3963:-111.54
++HOLD    posedge:DATI4    posedge:CLKI  -29.7109:-51.947:-80.0341
++HOLD    posedge:DATI5    posedge:CLKI  -48.2161:-84.3016:-129.883
++HOLD    posedge:DATI6    posedge:CLKI  -43.8933:-76.7436:-118.238
++HOLD    posedge:DATI7    posedge:CLKI  -45.7105:-79.9209:-123.133
++HOLD    posedge:DATI8    posedge:CLKI  -72.0387:-125.953:-194.055
++HOLD    posedge:DATI9    posedge:CLKI  -43.1809:-75.4979:-116.319
++HOLD    posedge:FIFORST  posedge:CLKI  -42.0062:-73.4442:-113.155
++HOLD    posedge:SDAI     posedge:SCLI  -50091.7:-50160.2:-50246.9
++HOLD    posedge:SDAI     posedge:SCLO  -50091.7:-50160.2:-50246.9
++HOLD    posedge:STBI     posedge:CLKI  -77.9024:-136.206:-209.85
++HOLD    posedge:WEI      posedge:CLKI  -79.6184:-139.206:-214.473
++SETUP   negedge:ADRI0    posedge:CLKI  843.18:1474.23:2271.32
++SETUP   negedge:ADRI1    posedge:CLKI  846.076:1479.29:2279.12
++SETUP   negedge:ADRI2    posedge:CLKI  831.503:1453.81:2239.87
++SETUP   negedge:ADRI3    posedge:CLKI  799.022:1397.02:2152.37
++SETUP   negedge:CSI      posedge:CLKI  694.925:1215.02:1871.96
++SETUP   negedge:DATI0    posedge:CLKI  377.358:659.777:1016.51
++SETUP   negedge:DATI1    posedge:CLKI  325.454:569.028:876.694
++SETUP   negedge:DATI2    posedge:CLKI  311.184:544.079:838.256
++SETUP   negedge:DATI3    posedge:CLKI  350.024:611.986:942.88
++SETUP   negedge:DATI4    posedge:CLKI  362.628:634.023:976.832
++SETUP   negedge:DATI5    posedge:CLKI  365.151:638.434:983.628
++SETUP   negedge:DATI6    posedge:CLKI  317.04:554.316:854.029
++SETUP   negedge:DATI7    posedge:CLKI  364.943:638.071:983.069
++SETUP   negedge:DATI8    posedge:CLKI  319.077:557.879:859.517
++SETUP   negedge:DATI9    posedge:CLKI  312.664:546.666:842.241
++SETUP   negedge:FIFORST  posedge:CLKI  643.54:1125.17:1733.54
++SETUP   negedge:SDAI     posedge:SCLI  50202.9:50354.8:50546.7
++SETUP   negedge:SDAI     posedge:SCLO  50202.9:50354.8:50546.7
++SETUP   negedge:STBI     posedge:CLKI  686.915:1201.01:1850.38
++SETUP   negedge:WEI      posedge:CLKI  723.355:1264.72:1948.54
++SETUP   posedge:ADRI0    posedge:CLKI  821.068:1435.56:2211.76
++SETUP   posedge:ADRI1    posedge:CLKI  814.71:1424.45:2194.63
++SETUP   posedge:ADRI2    posedge:CLKI  810.325:1416.78:2182.82
++SETUP   posedge:ADRI3    posedge:CLKI  823.866:1440.46:2219.3
++SETUP   posedge:CSI      posedge:CLKI  791.871:1384.52:2133.11
++SETUP   posedge:DATI0    posedge:CLKI  376.866:658.918:1015.19
++SETUP   posedge:DATI1    posedge:CLKI  328.726:574.749:885.509
++SETUP   posedge:DATI2    posedge:CLKI  334.425:584.713:900.86
++SETUP   posedge:DATI3    posedge:CLKI  378.032:660.955:1018.33
++SETUP   posedge:DATI4    posedge:CLKI  393.074:687.256:1058.85
++SETUP   posedge:DATI5    posedge:CLKI  370.827:648.358:998.918
++SETUP   posedge:DATI6    posedge:CLKI  328.461:574.285:884.795
++SETUP   posedge:DATI7    posedge:CLKI  369.49:646.02:995.316
++SETUP   posedge:DATI8    posedge:CLKI  281.023:491.344:757.009
++SETUP   posedge:DATI9    posedge:CLKI  278.121:486.27:749.19
++SETUP   posedge:FIFORST  posedge:CLKI  597.562:1044.79:1609.69
++SETUP   posedge:SDAI     posedge:SCLI  50186.5:50326:50502.3
++SETUP   posedge:SDAI     posedge:SCLO  50186.5:50326:50502.3
++SETUP   posedge:STBI     posedge:CLKI  782.048:1367.34:2106.65
++SETUP   posedge:WEI      posedge:CLKI  767.937:1342.67:2068.64
++IOPATH  negedge:SCLI     SDAO          920.098:1608.71:2478.52     905.616:1583.39:2439.51
++IOPATH  negedge:SCLI     SDAOE         843.772:1475.26:2272.92     871.401:1523.57:2347.34
++IOPATH  negedge:SCLO     SDAO          920.098:1608.71:2478.52     905.616:1583.39:2439.51
++IOPATH  negedge:SCLO     SDAOE         843.772:1475.26:2272.92     871.401:1523.57:2347.34
++IOPATH  posedge:CLKI     ACKO          290.443:507.814:782.384     272.292:476.08:733.49
++IOPATH  posedge:CLKI     DATO0         257.513:450.239:693.679     269.217:470.702:725.205
++IOPATH  posedge:CLKI     DATO1         246.832:431.563:664.905     257.375:449.998:693.306
++IOPATH  posedge:CLKI     DATO2         247.814:433.281:667.551     262.775:459.439:707.853
++IOPATH  posedge:CLKI     DATO3         249.332:435.936:671.641     257.994:451.08:694.974
++IOPATH  posedge:CLKI     DATO4         272.464:476.379:733.951     291.504:509.67:785.242
++IOPATH  posedge:CLKI     DATO5         244.507:427.5:658.644       255.854:447.339:689.21
++IOPATH  posedge:CLKI     DATO6         245.845:429.838:662.247     257.391:450.026:693.35
++IOPATH  posedge:CLKI     DATO7         243.32:425.423:655.444      255.995:447.586:689.59
++IOPATH  posedge:CLKI     DATO8         279.397:488.502:752.629     275.971:482.512:743.4
++IOPATH  posedge:CLKI     DATO9         287.352:502.411:774.058     282.434:493.811:760.809
++IOPATH  posedge:CLKI     RXFIFOAFULL   723.192:1264.44:1948.11     717.838:1255.08:1933.68
++IOPATH  posedge:CLKI     RXFIFOEMPTY   577.581:1009.85:1555.86     477.165:834.281:1285.37
++IOPATH  posedge:CLKI     RXFIFOFULL    544.592:952.171:1467        479.333:838.072:1291.21
++IOPATH  posedge:CLKI     SCLO          316.071:552.622:851.418     308.838:539.976:831.934
++IOPATH  posedge:CLKI     SCLOE         264.019:461.613:711.202     277.448:485.094:747.379
++IOPATH  posedge:CLKI     SRWO          407.208:711.968:1096.92     402.485:703.709:1084.2
++IOPATH  posedge:CLKI     TXFIFOAEMPTY  705.665:1233.79:1900.89     711.536:1244.06:1916.71
++IOPATH  posedge:CLKI     TXFIFOEMPTY   501.366:876.594:1350.56     435.061:760.667:1171.95
++IOPATH  posedge:CLKI     TXFIFOFULL    556.582:973.136:1499.3      493.17:862.264:1328.48
++IOPATH  posedge:SCLI     SDAO          533.417:932.633:1436.9      503.367:880.093:1355.95
++IOPATH  posedge:SCLI     SDAOE         441.522:771.963:1189.35     484.72:847.49:1305.72
++IOPATH  posedge:SCLO     SDAO          533.417:932.633:1436.9      503.367:880.093:1355.95
++IOPATH  posedge:SCLO     SDAOE         441.522:771.963:1189.35     484.72:847.49:1305.72
++
++CELL SB_PLL40_CORE
++IOPATH  REFERENCECLK  PLLOUTCORE    *:*:*  *:*:*
++IOPATH  REFERENCECLK  PLLOUTGLOBAL  *:*:*  *:*:*
++
++CELL SB_RAM40_4K
++HOLD    negedge:MASK[0]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[1]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[2]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[3]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[4]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[5]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[6]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[7]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[8]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[9]    posedge:WCLK  0:0:0
++HOLD    negedge:MASK[10]   posedge:WCLK  0:0:0
++HOLD    negedge:MASK[11]   posedge:WCLK  0:0:0
++HOLD    negedge:MASK[12]   posedge:WCLK  0:0:0
++HOLD    negedge:MASK[13]   posedge:WCLK  0:0:0
++HOLD    negedge:MASK[14]   posedge:WCLK  0:0:0
++HOLD    negedge:MASK[15]   posedge:WCLK  0:0:0
++HOLD    negedge:RADDR[0]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[1]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[2]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[3]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[4]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[5]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[6]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[7]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[8]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[9]   posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RADDR[10]  posedge:RCLK  39.334:68.772:105.956
++HOLD    negedge:RCLKE      posedge:RCLK  36.8756:64.4738:99.334
++HOLD    negedge:RE         posedge:RCLK  59.001:103.158:158.934
++HOLD    negedge:WADDR[0]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[1]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[2]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[3]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[4]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[5]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[6]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[7]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[8]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[9]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WADDR[10]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WCLKE      posedge:WCLK  19.1753:33.5264:51.6537
++HOLD    negedge:WDATA[0]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[1]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[2]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[3]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[4]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[5]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[6]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[7]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[8]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[9]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[10]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[11]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[12]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[13]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[14]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WDATA[15]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    negedge:WE         posedge:WCLK  34.4172:60.1755:92.7118
++HOLD    posedge:MASK[0]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[1]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[2]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[3]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[4]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[5]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[6]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[7]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[8]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[9]    posedge:WCLK  0:0:0
++HOLD    posedge:MASK[10]   posedge:WCLK  0:0:0
++HOLD    posedge:MASK[11]   posedge:WCLK  0:0:0
++HOLD    posedge:MASK[12]   posedge:WCLK  0:0:0
++HOLD    posedge:MASK[13]   posedge:WCLK  0:0:0
++HOLD    posedge:MASK[14]   posedge:WCLK  0:0:0
++HOLD    posedge:MASK[15]   posedge:WCLK  0:0:0
++HOLD    posedge:RADDR[0]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[1]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[2]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[3]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[4]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[5]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[6]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[7]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[8]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[9]   posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RADDR[10]  posedge:RCLK  39.334:68.772:105.956
++HOLD    posedge:RCLKE      posedge:RCLK  36.8756:64.4738:99.334
++HOLD    posedge:RE         posedge:RCLK  59.001:103.158:158.934
++HOLD    posedge:WADDR[0]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[1]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[2]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[3]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[4]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[5]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[6]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[7]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[8]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[9]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WADDR[10]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WCLKE      posedge:WCLK  19.1753:33.5264:51.6537
++HOLD    posedge:WDATA[0]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[1]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[2]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[3]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[4]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[5]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[6]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[7]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[8]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[9]   posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[10]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[11]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[12]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[13]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[14]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WDATA[15]  posedge:WCLK  24.5837:42.9825:66.2227
++HOLD    posedge:WE         posedge:WCLK  34.4172:60.1755:92.7118
++SETUP   negedge:MASK[0]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[1]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[2]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[3]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[4]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[5]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[6]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[7]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[8]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[9]    posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[10]   posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[11]   posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[12]   posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[13]   posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[14]   posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:MASK[15]   posedge:WCLK  191.753:335.264:516.537
++SETUP   negedge:RADDR[0]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[1]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[2]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[3]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[4]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[5]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[6]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[7]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[8]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[9]   posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RADDR[10]  posedge:RCLK  142.586:249.299:384.092
++SETUP   negedge:RCLKE      posedge:RCLK  186.836:326.667:503.292
++SETUP   negedge:RE         posedge:RCLK  68.8345:120.351:185.424
++SETUP   negedge:WADDR[0]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[1]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[2]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[3]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[4]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[5]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[6]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[7]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[8]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[9]   posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WADDR[10]  posedge:WCLK  157.336:275.088:423.825
++SETUP   negedge:WCLKE      posedge:WCLK  186.836:326.667:503.292
++SETUP   negedge:WDATA[0]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[1]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[2]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[3]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[4]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[5]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[6]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[7]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[8]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[9]   posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[10]  posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[11]  posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[12]  posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[13]  posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[14]  posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WDATA[15]  posedge:WCLK  113.085:197.72:304.624
++SETUP   negedge:WE         posedge:WCLK  93.4182:163.334:251.646
++SETUP   posedge:MASK[0]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[1]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[2]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[3]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[4]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[5]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[6]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[7]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[8]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[9]    posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[10]   posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[11]   posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[12]   posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[13]   posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[14]   posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:MASK[15]   posedge:WCLK  191.753:335.264:516.537
++SETUP   posedge:RADDR[0]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[1]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[2]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[3]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[4]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[5]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[6]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[7]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[8]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[9]   posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RADDR[10]  posedge:RCLK  142.586:249.299:384.092
++SETUP   posedge:RCLKE      posedge:RCLK  186.836:326.667:503.292
++SETUP   posedge:RE         posedge:RCLK  68.8345:120.351:185.424
++SETUP   posedge:WADDR[0]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[1]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[2]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[3]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[4]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[5]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[6]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[7]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[8]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[9]   posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WADDR[10]  posedge:WCLK  157.336:275.088:423.825
++SETUP   posedge:WCLKE      posedge:WCLK  186.836:326.667:503.292
++SETUP   posedge:WDATA[0]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[1]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[2]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[3]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[4]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[5]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[6]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[7]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[8]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[9]   posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[10]  posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[11]  posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[12]  posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[13]  posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[14]  posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WDATA[15]  posedge:WCLK  113.085:197.72:304.624
++SETUP   posedge:WE         posedge:WCLK  93.4182:163.334:251.646
++IOPATH  posedge:RCLK       RDATA[0]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[1]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[2]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[3]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[4]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[5]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[6]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[7]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[8]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[9]      437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[10]     437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[11]     437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[12]     437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[13]     437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[14]     437.591:765.089:1178.76  437.591:765.089:1178.76
++IOPATH  posedge:RCLK       RDATA[15]     437.591:765.089:1178.76  437.591:765.089:1178.76
++
++CELL SB_RGBA_DRV
++IOPATH  RGB0PWM   RGB0  36875.6:64473.8:99334       51625.9:90263.3:139068
++IOPATH  RGB1PWM   RGB1  36875.6:64473.8:99334       51625.9:90263.3:139068
++IOPATH  RGB2PWM   RGB2  36875.6:64473.8:99334       51625.9:90263.3:139068
++IOPATH  RGBLEDEN  RGB0  49167.5:85965.1:132445      49167.5:85965.1:132445
++IOPATH  RGBLEDEN  RGB0  491675:859651:1.32445e+006  491675:859651:1.32445e+006
++IOPATH  RGBLEDEN  RGB1  49167.5:85965.1:132445      49167.5:85965.1:132445
++IOPATH  RGBLEDEN  RGB1  491675:859651:1.32445e+006  491675:859651:1.32445e+006
++IOPATH  RGBLEDEN  RGB2  49167.5:85965.1:132445      49167.5:85965.1:132445
++IOPATH  RGBLEDEN  RGB2  491675:859651:1.32445e+006  491675:859651:1.32445e+006
++
++CELL Sp12to4
++IOPATH  I  O  221.254:386.843:596.004  314.672:550.176:847.65
++
++CELL Span4Mux_h0
++IOPATH  I  O  93.4182:163.334:251.646  88.5015:154.737:238.402
++
++CELL Span4Mux_h1
++IOPATH  I  O  113.085:197.72:304.624  108.168:189.123:291.38
++
++CELL Span4Mux_h2
++IOPATH  I  O  127.835:223.509:344.358  127.835:223.509:344.358
++
++CELL Span4Mux_h3
++IOPATH  I  O  147.502:257.895:397.336  147.502:257.895:397.336
++
++CELL Span4Mux_h4
++IOPATH  I  O  191.753:335.264:516.537  201.587:352.457:543.026
++
++CELL Span4Mux_v0
++IOPATH  I  O  127.835:223.509:344.358  127.835:223.509:344.358
++
++CELL Span4Mux_v1
++IOPATH  I  O  127.835:223.509:344.358  127.835:223.509:344.358
++
++CELL Span4Mux_v2
++IOPATH  I  O  162.253:283.685:437.07  167.169:292.281:450.314
++
++CELL Span4Mux_v3
++IOPATH  I  O  201.587:352.457:543.026  216.337:378.246:582.76
++
++CELL Span4Mux_v4
++IOPATH  I  O  221.254:386.843:596.004  240.921:421.229:648.982
++
++CELL Span12Mux_h0
++IOPATH  I  O  113.085:197.72:304.624  122.919:214.913:331.113
++
++CELL Span12Mux_h1
++IOPATH  I  O  108.168:189.123:291.38  113.085:197.72:304.624
++
++CELL Span12Mux_h2
++IOPATH  I  O  127.835:223.509:344.358  142.586:249.299:384.092
++
++CELL Span12Mux_h3
++IOPATH  I  O  137.669:240.702:370.847  152.419:266.492:410.581
++
++CELL Span12Mux_h4
++IOPATH  I  O  157.336:275.088:423.825  181.92:318.071:490.048
++
++CELL Span12Mux_h5
++IOPATH  I  O  186.836:326.667:503.292  216.337:378.246:582.76
++
++CELL Span12Mux_h6
++IOPATH  I  O  206.503:361.053:556.271  240.921:421.229:648.982
++
++CELL Span12Mux_h7
++IOPATH  I  O  231.087:404.036:622.493  275.338:481.404:741.694
++
++CELL Span12Mux_h8
++IOPATH  I  O  280.255:490.001:754.939  324.505:567.369:874.139
++
++CELL Span12Mux_h9
++IOPATH  I  O  319.589:558.773:860.895  363.839:636.141:980.096
++
++CELL Span12Mux_h10
++IOPATH  I  O  349.089:610.352:940.362  398.257:696.317:1072.81
++
++CELL Span12Mux_h11
++IOPATH  I  O  383.506:670.527:1033.07  442.507:773.685:1192.01
++
++CELL Span12Mux_h12
++IOPATH  I  O  398.257:696.317:1072.81  457.258:799.475:1231.74
++
++CELL Span12Mux_v0
++IOPATH  I  O  73.7512:128.948:198.668  73.7512:128.948:198.668
++
++CELL Span12Mux_v1
++IOPATH  I  O  73.7512:128.948:198.668  78.668:137.544:211.913
++
++CELL Span12Mux_v2
++IOPATH  I  O  103.252:180.527:278.135  113.085:197.72:304.624
++
++CELL Span12Mux_v3
++IOPATH  I  O  113.085:197.72:304.624  122.919:214.913:331.113
++
++CELL Span12Mux_v4
++IOPATH  I  O  137.669:240.702:370.847  152.419:266.492:410.581
++
++CELL Span12Mux_v5
++IOPATH  I  O  172.086:300.878:463.559  196.67:343.86:529.781
++
++CELL Span12Mux_v6
++IOPATH  I  O  191.753:335.264:516.537  216.337:378.246:582.76
++
++CELL Span12Mux_v7
++IOPATH  I  O  206.503:361.053:556.271  236.004:412.632:635.738
++
++CELL Span12Mux_v8
++IOPATH  I  O  265.504:464.211:715.205  295.005:515.79:794.672
++
++CELL Span12Mux_v9
++IOPATH  I  O  280.255:490.001:754.939  309.755:541.58:834.406
++
++CELL Span12Mux_v10
++IOPATH  I  O  290.088:507.194:781.428  324.505:567.369:874.139
++
++CELL Span12Mux_v11
++IOPATH  I  O  299.922:524.387:807.917  339.256:593.159:913.873
++
++CELL Span12Mux_v12
++IOPATH  I  O  363.839:636.141:980.096  398.257:696.317:1072.81
++IOPATH  I  O  398.257:696.317:1072.81  457.258:799.475:1231.74
++
++CELL SRMux
++IOPATH  I  O  236.004:412.632:635.738  196.67:343.86:529.781
+diff --git a/icepack/icepack.cc b/icepack/icepack.cc
+index 5c2ae72..cb1fcf3 100644
+--- a/icepack/icepack.cc
++++ b/icepack/icepack.cc
+@@ -133,6 +133,9 @@ struct FpgaConfig
+ 	int chip_width() const;
+ 	int chip_height() const;
+ 	vector<int> chip_cols() const;
++	int cram_bank_height(int bank) const;
++	int bram_bank_width(int bank) const;
++	int top_half_y() const;
+ 
+ 	// query tile metadata
+ 	string tile_type(int x, int y) const;
+@@ -423,10 +426,19 @@ void FpgaConfig::read_bits(std::istream &ifs)
+ 		this->device = "u4k";
+ 	else if (this->cram_width == 656 && this->cram_height == 176)
+ 		this->device = "lm4k";
++	else if (this->cram_width == 368 && this->cram_height == 144)
++		this->device = "ul1k";
+ 	else
+ 		error("Failed to detect chip type.\n");
+ 
+ 	info("Chip type is '%s'.\n", this->device.c_str());
++
++	// Banks with different heights (ul1k: bottom banks are shorter than the
++	// top banks, read last) are padded to the full height, so that all banks
++	// can be indexed with the same range.
++	for (auto &bank : this->cram)
++		for (auto &col : bank)
++			col.resize(this->cram_height);
+ }
+ 
+ void FpgaConfig::write_bits(std::ostream &ofs) const
+@@ -487,7 +499,7 @@ void FpgaConfig::write_bits(std::ostream &ofs) const
+ 	write_byte(ofs, crc_value, file_offset, 0x62);
+ 	write_byte(ofs, crc_value, file_offset, (this->cram_width-1) >> 8);
+ 	write_byte(ofs, crc_value, file_offset, (this->cram_width-1));
+-	if(this->device != "5k") {
++	if(this->device != "5k" && this->device != "ul1k") {
+ 		debug("CRAM: Setting bank height to %d.\n", this->cram_height);
+ 		write_byte(ofs, crc_value, file_offset, 0x72);
+ 		write_byte(ofs, crc_value, file_offset, this->cram_height >> 8);
+@@ -502,14 +514,12 @@ void FpgaConfig::write_bits(std::ostream &ofs) const
+ 	for (int cram_bank = 0; cram_bank < 4; cram_bank++)
+ 	{
+ 		vector<bool> cram_bits;
+-		int height = this->cram_height;
+-		if(this->device == "5k" && ((cram_bank % 2) == 1))
+-			height = height / 2 + 8;
++		int height = this->cram_bank_height(cram_bank);
+ 		for (int cram_y = 0; cram_y < height; cram_y++)
+ 		for (int cram_x = 0; cram_x < this->cram_width; cram_x++)
+ 			cram_bits.push_back(this->cram[cram_bank][cram_x][cram_y]);
+ 
+-		if(this->device == "5k") {
++		if(this->device == "5k" || this->device == "ul1k") {
+ 			debug("CRAM: Setting bank height to %d.\n", height);
+ 			write_byte(ofs, crc_value, file_offset, 0x72);
+ 			write_byte(ofs, crc_value, file_offset, height >> 8);
+@@ -538,7 +548,7 @@ void FpgaConfig::write_bits(std::ostream &ofs) const
+ 
+ 	if (this->bram_width && this->bram_height)
+ 	{
+-		if(this->device != "5k") {
++		if(this->device != "5k" && this->device != "ul1k") {
+ 			debug("BRAM: Setting bank width to %d.\n", this->bram_width);
+ 			write_byte(ofs, crc_value, file_offset, 0x62);
+ 			write_byte(ofs, crc_value, file_offset, (this->bram_width-1) >> 8);
+@@ -557,12 +567,19 @@ void FpgaConfig::write_bits(std::ostream &ofs) const
+ 			write_byte(ofs, crc_value, file_offset, 0x11);
+ 			write_byte(ofs, crc_value, file_offset, bram_bank);
+ 
++			// ul1k: the banks have different widths, set once per bank
++			if(this->device == "ul1k") {
++				int width = this->bram_bank_width(bram_bank);
++				debug("BRAM: Setting bank width to %d.\n", width);
++				write_byte(ofs, crc_value, file_offset, 0x62);
++				write_byte(ofs, crc_value, file_offset, (width-1) >> 8);
++				write_byte(ofs, crc_value, file_offset, (width-1));
++			}
++
+ 			for (int offset = 0; offset < this->bram_height; offset += bram_chunk_size)
+ 			{
+ 				vector<bool> bram_bits;
+-				int width = this->bram_width;
+-				if(this->device == "5k" && ((bram_bank % 2) == 1))
+-					width = width / 2;
++				int width = this->bram_bank_width(bram_bank);
+ 				for (int bram_y = 0; bram_y < bram_chunk_size; bram_y++)
+ 				for (int bram_x = 0; bram_x < width; bram_x++)
+ 					bram_bits.push_back(this->bram[bram_bank][bram_x][bram_y+offset]);
+@@ -703,10 +720,32 @@ void FpgaConfig::read_ascii(std::istream &ifs, bool nosleep)
+ 				this->cram_height = 176;
+ 				this->bram_width = 80;
+ 				this->bram_height = 2 * 128;
++			} else
++			if (this->device == "ul1k") {
++				this->cram_width = 368;
++				this->cram_height = 144;
++				this->bram_width = 64;
++				this->bram_height = 2 * 128;
+ 			} else
+ 				error("Unsupported chip type '%s'.\n", this->device.c_str());
+ 
+ 			this->cram.resize(4);
++			if(this->device == "ul1k") {
++				// all banks full height (see read_bits), BRAM banks of their own width
++				for (int i = 0; i < 4; i++) {
++					this->cram[i].resize(this->cram_width);
++					for (int x = 0; x < this->cram_width; x++)
++						this->cram[i][x].resize(this->cram_height);
++				}
++
++				this->bram.resize(4);
++				for (int i = 0; i < 4; i++) {
++					int width = this->bram_bank_width(i);
++					this->bram[i].resize(width);
++					for (int x = 0; x < width; x++)
++						this->bram[i][x].resize(this->bram_height);
++				}
++			} else
+ 			if(this->device == "5k") {
+ 				for (int i = 0; i < 4; i++) {
+ 					this->cram[i].resize(this->cram_width);
+@@ -1071,6 +1110,7 @@ int FpgaConfig::chip_width() const
+ 	if (this->device == "u4k") return 24;
+ 	if (this->device == "lm4k") return 24;
+ 	if (this->device == "8k") return 32;
++	if (this->device == "ul1k") return 12;
+ 	panic("Unknown chip type '%s'.\n", this->device.c_str());
+ }
+ 
+@@ -1082,9 +1122,35 @@ int FpgaConfig::chip_height() const
+ 	if (this->device == "u4k") return 20;
+ 	if (this->device == "lm4k") return 20;
+ 	if (this->device == "8k") return 32;
++	if (this->device == "ul1k") return 14;
+ 	panic("Unknown chip type '%s'.\n", this->device.c_str());
+ }
+ 
++// Height of one CRAM bank. The 5k top banks are shorter, the ul1k (iCE40
++// UltraLite, die T01) has 7 tile rows in the bottom banks and 9 in the top.
++int FpgaConfig::cram_bank_height(int bank) const
++{
++	if (this->device == "5k" && (bank % 2) == 1) return this->cram_height / 2 + 8;
++	if (this->device == "ul1k" && (bank % 2) == 0) return 7 * 16;
++	return this->cram_height;
++}
++
++// Width of one BRAM bank. ul1k: 3 RAM blocks per bottom bank, 4 per top bank.
++int FpgaConfig::bram_bank_width(int bank) const
++{
++	if (this->device == "5k" && (bank % 2) == 1) return this->bram_width / 2;
++	if (this->device == "ul1k" && (bank % 2) == 0) return 48;
++	return this->bram_width;
++}
++
++// Lowest tile row that is in the top banks.
++int FpgaConfig::top_half_y() const
++{
++	if (this->device == "5k") return chip_height() * 2 / 3 + 1;
++	if (this->device == "ul1k") return 7;
++	return chip_height() / 2 + 1;
++}
++
+ vector<int> FpgaConfig::chip_cols() const
+ {
+ 	if (this->device == "384") return vector<int>({18, 54, 54, 54, 54});
+@@ -1094,6 +1160,8 @@ vector<int> FpgaConfig::chip_cols() const
+ 	// Its IPConnect or Mutiplier block, five logic, ram, six logic.
+ 	if (this->device == "5k") return vector<int>({54, 54, 54, 54, 54, 54, 42, 54, 54, 54, 54, 54, 54});
+ 	if (this->device == "8k") return vector<int>({18, 54, 54, 54, 54, 54, 54, 54, 42, 54, 54, 54, 54, 54, 54, 54, 54});
++	// IPConnect/logic column, two logic, ram, three logic
++	if (this->device == "ul1k") return vector<int>({54, 54, 54, 42, 54, 54, 54});
+ 	panic("Unknown chip type '%s'.\n", this->device.c_str());
+ }
+ 
+@@ -1124,12 +1192,20 @@ string FpgaConfig::tile_type(int x, int y) const
+ 			return "dsp3";
+ 		return "ipcon";
+ 	}
+-	
++
++	// ul1k: no left/right IO. The side columns hold IPConnect tiles in rows
++	// 1-3 and 12-14 and logic tiles in between.
++	if (this->device == "ul1k" && (x == 0 || x == this->chip_width()+1)) {
++		if ((1 <= y && y <= 3) || (12 <= y && y <= 14))
++			return "ipcon";
++		return "logic";
++	}
++
+ 	if ((x == 0 || x == this->chip_width()+1) || (y == 0 || y == this->chip_height()+1)) return "io";
+ 
+ 	if (this->device == "384") return "logic";
+ 
+-	if (this->device == "1k") {
++	if (this->device == "1k" || this->device == "ul1k") {
+ 		if (x == 3 || x == 10) return y % 2 == 1 ? "ramb" : "ramt";
+ 		return "logic";
+ 	}
+@@ -1219,11 +1295,7 @@ CramIndexConverter::CramIndexConverter(const FpgaConfig *fpga, int tile_x, int t
+ 
+ 	this->left_right_io = this->tile_x == 0 || this->tile_x == chip_width+1;
+ 	this->right_half = this->tile_x > chip_width / 2;
+-	if (this->fpga->device == "5k") {
+-		this->top_half = this->tile_y > (chip_height * 2 / 3);
+-	} else {
+-		this->top_half = this->tile_y > chip_height / 2;
+-	}
++	this->top_half = this->tile_y >= fpga->top_half_y();
+ 
+ 	this->bank_num = 0;
+ 	if (this->top_half) this->bank_num |= 1;
+@@ -1310,6 +1382,12 @@ BramIndexConverter::BramIndexConverter(const FpgaConfig *fpga, int tile_x, int t
+ 		} else {
+ 			//y_offset = this->tile_y - (2 * chip_height / 3);
+ 		}
++	} else if (this->fpga->device == "ul1k") {
++		// RAM blocks start at y=1 (bottom banks) and y=7 (top banks)
++		if (this->tile_y >= fpga->top_half_y()) {
++			this->bank_num |= 1;
++			y_offset = this->tile_y - fpga->top_half_y();
++		}
+ 	} else if (top_half) {
+ 		this->bank_num |= 1;
+ 		y_offset = this->tile_y - chip_height / 2;
+diff --git a/icetime/Makefile b/icetime/Makefile
+index 1dfc926..4a1d6b5 100644
+--- a/icetime/Makefile
++++ b/icetime/Makefile
+@@ -8,7 +8,7 @@ endif
+ 
+ all: $(PROGRAM_PREFIX)icetime$(EXE)
+ 
+-CHIPS=lp384 lp1k lp8k hx1k hx8k up5k u4k
++CHIPS=lp384 lp1k lp8k hx1k hx8k up5k u4k ul1k
+ 
+ ifeq ($(EXE),.js)
+ $(PROGRAM_PREFIX)icetime$(EXE): | share/$(CHIPDB_SUBDIR)/chipdb-384.txt share/$(CHIPDB_SUBDIR)/chipdb-1k.txt share/$(CHIPDB_SUBDIR)/chipdb-8k.txt share/$(CHIPDB_SUBDIR)/chipdb-5k.txt
+diff --git a/icetime/icetime.cc b/icetime/icetime.cc
+index 9a6aaff..faf2444 100644
+--- a/icetime/icetime.cc
++++ b/icetime/icetime.cc
+@@ -765,6 +765,7 @@ double get_delay_hx1k(std::string cell_type, std::string in_port, std::string ou
+ double get_delay_hx8k(std::string cell_type, std::string in_port, std::string out_port);
+ double get_delay_up5k(std::string cell_type, std::string in_port, std::string out_port);
+ double get_delay_u4k(std::string cell_type, std::string in_port, std::string out_port);
++double get_delay_ul1k(std::string cell_type, std::string in_port, std::string out_port);
+ 
+ double get_delay(std::string cell_type, std::string in_port, std::string out_port)
+ {
+@@ -791,6 +792,9 @@ double get_delay(std::string cell_type, std::string in_port, std::string out_por
+ 
+ 	if (device_type == "u4k" || device_type == "u1k" || device_type == "u2k")
+ 		return get_delay_u4k(cell_type, in_port, out_port);
++
++	if (device_type == "ul1k" || device_type == "ul640")
++		return get_delay_ul1k(cell_type, in_port, out_port);
+ 	fprintf(stderr, "No built-in timing database for '%s' devices!\n", device_type.c_str());
+ 	exit(1);
+ }
+@@ -1640,6 +1644,10 @@ void make_seg_cell(int net, const net_segment_t &seg)
+ 	}
+ 
+ 	if (sscanf(seg.name.c_str(), "lutff_%d/in_%d", &a, &b) == 2) {
++		// ul1k: the side columns hold logic and IPConnect tiles; the inputs
++		// of the IPConnect tiles (hard IP) end timing paths
++		if (config_device == "ul1k" && config_tile_type[seg.x][seg.y] == "ipcon")
++			return;
+ 		//"logic" wires at the side of the device are actually IP or DSP
+ 		if((device_type == "up5k" || device_type == "up3k") && ((seg.x == 0) || (seg.x == int(config_tile_type.size()) - 1))) {
+ 			std::string primnet;
+@@ -1683,6 +1691,9 @@ void make_seg_cell(int net, const net_segment_t &seg)
+ 
+ 	if (sscanf(seg.name.c_str(), "slf_op_%d", &a) == 1)
+ 	{
++		// ul1k: hard IP outputs start timing paths (no IP timing model)
++		if (config_device == "ul1k")
++			return;
+ 		std::string primnet;
+ 		auto cell = make_dsp_ip(seg.x, seg.y, seg.name, primnet);
+ 		if(cell != "") {
+@@ -2399,6 +2410,8 @@ int main(int argc, char **argv)
+ 	if (device_type.empty()) {
+ 		if(config_device == "5k")
+ 			device_type = "up" + config_device;
++		else if(config_device == "ul1k")
++			device_type = config_device;
+ 		else
+ 			device_type = "lp" + config_device;
+ 		printf("// Warning: Missing -d parameter. Assuming '%s' device.\n", device_type.c_str());
+@@ -2425,6 +2438,10 @@ int main(int argc, char **argv)
+ 	if (device_type == "u4k" || device_type == "u1k" || device_type == "u2k") {
+ 		if (config_device != "u4k")
+ 			goto device_chip_mismatch;
++	} else
++	if (device_type == "ul1k" || device_type == "ul640") {
++		if (config_device != "ul1k")
++			goto device_chip_mismatch;
+ 	} else {
+ 		fprintf(stderr, "Error: Invalid device type '%s'.\n", device_type.c_str());
+ 		exit(1);
+diff --git a/tests/ul1k/README.md b/tests/ul1k/README.md
+new file mode 100644
+index 0000000..48d72b5
+--- /dev/null
++++ b/tests/ul1k/README.md
+@@ -0,0 +1,14 @@
++# iCE40 UltraLite (ul1k) test bitstreams
++
++Bitstreams written by Lattice iCEcube2 for the iCE40UL1K, used by `run.sh` to
++check `iceunpack`/`icepack` (bit-exact round trip of the configuration),
++`icebox_explain` (every set bit has a database entry) and `icebox_vlog`.
++
++| File | Part | Source | Licence |
++|---|---|---|---|
++| `voxlink_core_module_bringup.bin` | iCE40UL1K-CM36A, iCEcube2 2020.12 | github.com/MichalVarsanyi/VoxLink c040553, `Firmware/Lattice/Projects/Core_Module_BringUp` (PLL, RGB driver) | MIT, (c) 2025 Michal Varsanyi |
++| `voxlink_protocol.bin` | iCE40UL1K-CM36A, iCEcube2 2020.12 | same repository, `Firmware/Lattice/Projects/VoxLink_Protocol` (1151 logic cells, 6 global buffers, PLL, RGB driver) | MIT, (c) 2025 Michal Varsanyi |
++| `dipsydownloader_ex01.bin` | iCE40UL1K-SWG16, iCEcube2 2015.04 | github.com/crteensy/dipsydownloader 2a0f7d2, `examples/ex01_arrayConfig` (HFOSC through the fabric, RGB driver) | MIT, (c) 2015 crteensy |
++
++The header comment of `voxlink_protocol.bin` (before the 7EAA997E preamble)
++is one byte shorter than what icepack writes; the configuration is identical.
+diff --git a/tests/ul1k/dipsydownloader_ex01.bin b/tests/ul1k/dipsydownloader_ex01.bin
+new file mode 100755
+index 0000000000000000000000000000000000000000..d3797bb6610fd4d782c3b8bb3327cf740a6b1771
+GIT binary patch
+literal 30942
+zcmeI3KWGzC9LIlm>7Nuzn?R5XQVy|Dv1%IAXoJv*ii1V1QUrBqQ>qjTmXIzY<=UxZ
+zQ4qR0J2^Ubc5rsnxl<QWT;lt4iAi76`#obwV!k(AF7LkYn_oWneeZJDYl&tTi^Y|t
+zWm>s@b7?)lobpo1$*Bv;^o7*rbaI;REf$JdPwY%5=VvExpMUW1)?|imEEbou-nI2-
+zUTRu(@KTqu$t&4ZhN!ghes^PzoZi>u<((H>L<L%lljG2zC8jrX>P7FU-liVCKUjPE
+z)mJaBT32sVR5f7*0xcyVb3B;zm^ElMQ><isZz&&4wu5&q6Ft(8ugkLT)S2V$YW7-s
+zvyY|x5O~+1R&T7Bj9TT}<$Kp=(5%vI;d{%zR&^sMCT=Sx5%4~epm#)Ty{5Lwx80bx
+z$_WkGjLSVc?`CIkyxx&J+-_U<;r@6J0wB;@0>Q;_Yl~>>Pv=}WRDA)zY8#s%00JFC
+zpg=ou2R8~k<Y=MH1_(6o63opt&zr6`(Yw7a!7Pp~n3%9Sn2E)&O`BT`@<yS_seTK*
+zO*UWxCME&11vzPyiP;}5An-pCh**7@2=)6m9V~uC2-^WGZ<{)xZJ2;OHe+(dT72=m
+z)7VZd#}X6u3-3*)R>}%vADC)~9E!5*7TS@QY;Usimic}pz57_D%Ymut&avb~%9|Eg
+zYGE$D(=4%gvdo4FMfto1!Oi;?yaVq9?Uy*EpA_CP%FzCgaJ4@mnYff7nh#aGepF^q
+zJcZ|cnO_K%OM%Sy1WPGID&HPQUCDQ5l_8Im^WDe$+iH32OnqgTm-9_CC7&Vh)fsd>
+zhL%JIRlXCo&qUViD(4el?0lLNLzJ<oe2-3ia`khS$M?|rPMljiUZ(d3`SyCBh-`%~
+z+Pi0*<xL{rABnuPs|;^ne7Ir~`59h@E7U53M4x3x#v=2bn4s?rY2clqU*YN?-!Yag
+zRq}m`r!VI_$C3y0H}S?!Io~X6A=3Hgs`atts{dmCPS7ik`<$M?J?E|;A|E~wf^Btf
+zNVs=G#58;`LXllDe~WxSe;npb<n9PZm2cM3*)HdsH=ii)@FIjvFKX<ZD8H-sDxU~<
+zoyr6i%nwm1uih2}w1cl-^g8IK>aX4=3dTyVT8(WGXcd82a<39-Mh#NUUX(XmP4G5Z
+zfl1>`zL^$vTfo~y113i@88Tbzv|t`I!GH;vm;}%Q0wB;a1m0OynzK?v%p(A*JWf!7
+zKvM|FC&DARQP>o=Fl`?KxD8+)3oro_lYrTRoPdc*z-&QIz{DhAwjd`a6SRN;2!H?x
+zfB*=900@8p2!H?xfWSW?P#`}}dAhhI{;^2@0~i(%=wbp}<YO3g@$tu3R|Mito@Q`L
+zKpH@x>j~hL*!2+r01$|~xJpC{KtK|}DG@mU0g6X(m53OC00`iehzx)L2+-*_Z=F8+
+E4a+<SkpKVy
+
+literal 0
+HcmV?d00001
+
+diff --git a/tests/ul1k/run.sh b/tests/ul1k/run.sh
+new file mode 100755
+index 0000000..0ae5322
+--- /dev/null
++++ b/tests/ul1k/run.sh
+@@ -0,0 +1,17 @@
++#!/usr/bin/env bash
++# iCE40 UltraLite checks on iCEcube2 bitstreams (see README.md). Uses the tools
++# of this source tree (icepack, icebox); run after "make".
++set -e
++cd "$(dirname "$0")"
++TOP=../..
++export PYTHONPATH=$TOP/icebox
++w=$(mktemp -d); trap 'rm -rf $w' EXIT
++for b in *.bin; do
++	$TOP/icepack/icepack -u $b $w/t.asc
++	$TOP/icepack/icepack $w/t.asc $w/t.bin
++	# compare from the 7EAA997E preamble (the header comment before it is not configuration)
++	python3 -c 'import sys; a, b = (open(f, "rb").read() for f in sys.argv[1:]); s = lambda d: d[d.index(b"\x7e\xaa\x99\x7e"):]; sys.exit(s(a) != s(b))' $b $w/t.bin
++	! python3 $TOP/icebox/icebox_explain.py $w/t.asc | grep -q -e "No DB entries" -e UNKNOWN_FUNCTION
++	python3 $TOP/icebox/icebox_vlog.py $w/t.asc > $w/t.v
++	echo "ok  $b"
++done
+diff --git a/tests/ul1k/voxlink_core_module_bringup.bin b/tests/ul1k/voxlink_core_module_bringup.bin
+new file mode 100755
+index 0000000000000000000000000000000000000000..36bbdb02a8fbe7091c825f492dcc963cf00790e1
+GIT binary patch
+literal 30942
+zcmeI4J!~9B6vyB0=4>l+5?>JsQB43L8l3gn`La&Q+5u4zBtV3U;(U=Ur6M|+Hk!Ce
+z8zDt<I!kFHgs3Sm&`^LxN$HX@6|LF%*pJ(p-F<V%#+T(?u{-<b|K7a$&AZ*(^(H59
+zXJ>!^{=HqefBWNm-wk(rtQYpe)wSMg@7j%xb@+T|w7<#X&W-TyowZLty#3kw)h+mF
+zXMcB-Z9N#V-nwwO%GR!JUfI~Zas%Mx;SbLqegR(RdtgKF+XH|RJm`YwLH1cu%}DN4
+zN4~9k(=AgiE_c4%=G(9&O_<G@Sft0EkPEy0!!olPIXkXy`Qz&T27B>5R1()`%7qoZ
+z^+G31lf9CKMRnnLxo~Vh)HAd#rNv<~1B<|FVpeO>n2Rmuy&MX+pr11rJ@m0s%Y%N2
+zq+nLD3&zsJ<vP;BGfLcxvF#<q&VDH!P_f}m=SZuW+*fR(tgkY5N9rcj3_PBBSGQ#B
+z8ud60QDl;KSR0jj8y@blxe=qx;2ygyl4)-+_Ian+e$%|oxtCd-@{Z3CWpQlw24hDq
+zv4hjjTVGTJBbU5|+Qzla)>Q25+E6xf(T>SGN}Za@TMU4TonDGDd8cXPVyAM7ouWt^
+zZcI`)Y7hY;Km>>Y5g-CYU@i!Z;7QkWdQdp|oQ0`baJif5L7@sn+r|jw?&oU9I1d)}
+z<jU8^XiQ*#QdTxx`l!|IXFKW^Opoa|dCS{xF7J7{RTmgtcvIfCVy8MWsSp!lViGVd
+zR42s5Bw$*atP^vz87*gL^q+LE`dfU!C$(?pQPm918L2;vn)Z3Hq<<QyNd~K{2{Z5A
+zE8HQ&=&(5|k<7z#YgLusaaHG>_C5M4LS_~MEMB^c6ay1N<jWfXAH=cW{S_Nq>iTl=
+zFTBDyC9yBOLR8EO@IL+o^XTz&hrC7X_!XD|CTW1fj)?6=ICZQNycdvi85^y3Sj#wv
+zMHeQ(1rvbPW8h+6{dw!6s*}~ft980p$Hr(w@SdvJ7&Q~3=Ia}iisN@j)gX4|b$uhN
+zO2>wqN0`J_eFNNlfl<dA@!c8z@h3{HzB`{R{{^_GVIub4KO7ZX*0;C)^bn<Xs6l|F
+zzEP1ueRsTVOxj6(2YX|v|1cqmnRwAT1n=bh9Sko2Rv%j`)cG4HPR`#bwXDGi7CA~S
+z>w64~C~^FLtU6cW)Jc8g)Uis`;4cwQuIl?3CyrHdY`v*>iR+sK4BmU8F5@*0vc7}p
+z{c(*>cB}gK2A!WVYF*z0j5e+B2%~1=X>%WVwEg?JA8Q?SeINO7@!)G#D;I+P5`h2H
+z6O>lgx3_m9nTR*S{p=4t`lm=7Esm$6$u=Zw!<A8OJ++gkynH)-wL8kI^KGrpo2YFg
+zz?seZT5X}*XiINPJ^n|n4$tw!Fq|}ZDP9T3X+a~Lg&O^lvC(Rv*d{AtGBcBx$7YC9
+zOZc+1%j}@~CMG5U(-PN-{;gp4SuEi=uvkk>RD&iMV$vQa=1j;!1c(3;AOb{y2oQnO
+zCLrDj4_^O+!qc8MjsHI*K#!u#1t%uN#3W!^s7{E9Nx-yFoe&d~fN7yRF`1Bs2oQle
+zBjEh9!<^+$=@0=TKm>>Y5g-Ep1p)a2G&YdmU%*O9S3v;xUlu3t9=p7(R59puT|9F;
+z)jYB^lGX@#7lv^8ApYkV4sU2B?zATYZ6a_0oW2HaT2PwHGz7Zd5N^>WVH$MgLj+ny
+zfG&xxT27h_5txQR*QdM0X}FP3`v}k_v3+YwGjb--4d^b>85%hdfff>=OJWNbm8L`l
+N+z7n$&6c+S{{rk@643wv
+
+literal 0
+HcmV?d00001
+
+diff --git a/tests/ul1k/voxlink_protocol.bin b/tests/ul1k/voxlink_protocol.bin
+new file mode 100755
+index 0000000000000000000000000000000000000000..7b32be8c2c57f358fd1d3b757c4b497d67651b6b
+GIT binary patch
+literal 30941
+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
+
+literal 0
+HcmV?d00001
+

@@ -1,0 +1,38 @@
+[package]
+name = "fpgaflow-studio"
+version = "1.0.0-beta.1"
+publish = false
+edition = "2021"
+license = "ISC"
+repository = "https://github.com/leonaffi-byte/logicrook-studio"
+description = "LogicRook Studio, a standalone native cross-platform FPGA IDE and toolchain orchestrator for Lattice, Xilinx 7-series and Gowin FPGAs"
+
+[[bin]]
+name = "fpgaflow-studio"
+path = "src/main.rs"
+
+[[bin]]
+name = "fpgaflow"
+path = "src/bin/fpgaflow.rs"
+
+[dependencies]
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow", "persistence"] }
+rfd = "0.15"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10.9"
+egui-phosphor = "0.7"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+# Optimize the engine, parsers and interactive views for latency. Keep the
+# desktop framework and platform dependencies on the smaller release profile.
+[profile.release.package.fpgaflow-studio]
+opt-level = 3

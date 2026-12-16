@@ -1,0 +1,9 @@
+top,part,simulation,formal,native_reference_match,readback,physical_luts,mhz,lut,ff,carry,dsp,bram,fasm_sha256
+fir,xc7a12tcpg238-1,pass,pass,True,True,304,196.194,422,243,17,8,0,effdf4fcc5ca3bbe792d2b31a74bfbfce2f4dbe224c21bf4414cf699cfa0cde1
+fir,xc7a15tftg256-3,pass,pass,True,True,311,205.761,422,243,17,8,0,b12d5c0805cae21ab1fe5a052da54d2515d31b7b1874cb476c3212ce3b39122d
+fir,xc7a25tcsg325-2L,pass,pass,True,True,298,208.681,422,243,17,8,0,8b731b7284bed7b8698da7e6b07200f9020407a3bc029a103f9b95862af3aedf
+fir,xc7a75tfgg676-2,pass,pass,True,True,303,210.659,422,243,17,8,0,3d6ede1b7e371a6fe83cf042232ec9cadbe8836a458474666ab09fbe65e6459b
+multi_rv,xc7a12tcpg238-1,pass,pass,True,True,1154,167.926,1535,471,66,0,0,d867bf495b220603f38741a0d69f68553c458ba06b45e8fe1c9321e2c087cc61
+multi_rv,xc7a15tftg256-3,pass,pass,True,True,1180,171.116,1535,471,66,0,0,7e3b907c20f57c211eec5bd70b83500eae0e689ace18d42e35becbd4d1951172
+multi_rv,xc7a25tcsg325-2L,pass,pass,True,True,1154,160.128,1535,471,66,0,0,f9b418ac778df06bfbc5babf2d8a6c84c1154570207578b5d3932c6d8781f2f6
+multi_rv,xc7a75tfgg676-2,pass,pass,True,True,1172,145.539,1535,471,66,0,0,66dda03b542a6715c4f7464a2e0e83a171b83664696526eb613cca9fe0d45e3f

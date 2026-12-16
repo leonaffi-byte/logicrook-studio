@@ -1,0 +1,169 @@
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1175,12 +1175,14 @@
+         CellInfo *iol = cell.get();
+         for (auto p : {"PADDI", "DI", "OPOS", "ONEG", "TS", "CE", "LSR", "CLK", "ECLK", "SLIP"})
+             iol->addInput(ctx->id(p));
+-        for (int i = 0; i < 4; i++)
++        for (int i = 0; i < 8; i++)
+             iol->addInput(ctx->idf("TDX%d", i));
+         for (auto p : {"IN", "IP", "INDD", "IOLDO", "IOLTO"})
+             iol->addOutput(ctx->id(p));
+         for (int i = 0; i < 4; i++)
+             iol->addOutput(ctx->idf("RXD%d", i));
++        for (int i = 0; i < 8; i++)
++            iol->addOutput(ctx->idf("RXDA%d", i));
+         iol->attrs[id_BEL] = ctx->getBelName(bel).str(ctx);
+         iol->params[id_MODE] = std::string("IREG_OREG");
+         new_cells.push_back(std::move(cell));
+@@ -1188,6 +1190,25 @@
+         return iol;
+     }
+ 
++    // The vendor flow's rules for gearing (x2, x4, 7:1): ECLK straight from an ECLKSYNCA (only then are the edge clock and the SCLK
++    // domain aligned), and an input cell's ALIGNWD also on the CLKDIVC (word alignment slips both)
++    void gearing_rules(CellInfo *ci, bool input)
++    {
++        NetInfo *e = ci->getPort(id_ECLK);
++        if (e == nullptr || e->driver.cell == nullptr || e->driver.cell->type != ctx->id("ECLKSYNCA") ||
++            e->driver.port != ctx->id("ECLKO"))
++            log_error("%s '%s': ECLK must come straight from the ECLKO of an ECLKSYNCA (the edge clock and the SCLK domain are "
++                      "aligned only then)\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
++        NetInfo *a = input ? ci->getPort(ctx->id("ALIGNWD")) : nullptr;
++        if (a == nullptr || net_is_const(a, id_GND))
++            return;
++        for (auto &u : a->users)
++            if (u.cell != ci && u.cell->type == ctx->id("CLKDIVC") && u.port == ctx->id("ALIGNWD"))
++                return;
++        log_error("%s '%s': ALIGNWD ('%s') must also drive the ALIGNWD of the CLKDIVC that makes its SCLK (word alignment slips "
++                  "both)\n", ci->type.c_str(ctx), ci->name.c_str(ctx), a->name.c_str(ctx));
++    }
++
+     bool net_is_const(NetInfo *n, IdString type) { return n != nullptr && n->driver.cell != nullptr && n->driver.cell->type == type; }
+ 
+     // Only the pin of the IOLOGIC that the design uses is kept: one clock, enable and reset per pad
+@@ -1295,50 +1316,74 @@
+         for (auto &cell : ctx->cells)
+             cells.push_back(cell.second.get());
+         pool<IdString> delays_packed;
++        for (CellInfo *ci : cells)
++            if (ci->type == ctx->id("ECLKSYNCA") && net_is_const(ci->getPort(ctx->id("STOP")), id_GND))
++                ci->disconnectPort(ctx->id("STOP"));
+         for (CellInfo *ci : cells) {
+-            if (ci->type == ctx->id("IDDRXE") || ci->type == ctx->id("IDDRX2E")) {
++            if (ci->type.in(ctx->id("IDDRXE"), ctx->id("IDDRX2E"), ctx->id("IDDRX4B"), ctx->id("IDDRX71A"))) {
+                 CellInfo *delay;
+                 CellInfo *pio = iol_input_pad(ci->getPort(d), &delay);
+                 if (pio == nullptr)
+                     log_error("%s '%s': D must come from a pad\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
+                 CellInfo *iol = get_iologic(pio, ci);
+-                bool x2 = ci->type == ctx->id("IDDRX2E");
+-                iol->params[id_MODE] = std::string(x2 ? "IDDR2" : "IDDR_ODDR");
++                bool x2 = ci->type == ctx->id("IDDRX2E"), l71 = ci->type == ctx->id("IDDRX71A");
++                bool x4 = l71 || ci->type == ctx->id("IDDRX4B");
++                iol->params[id_MODE] = std::string(x4 ? "IDDR4" : x2 ? "IDDR2" : "IDDR_ODDR");
++                if (x4)
++                    iol->params[ctx->id("IDDR4.LVDS71")] = std::string(l71 ? "YES" : "NO");
+                 if (x2 && !iol->type.in(id_BIOLOGIC, id_BSIOLOGIC))
+                     log_error("IDDRX2E '%s': only on pads A and C of the bottom side\n", ci->name.c_str(ctx));
++                if (x4 && iol->type != id_BIOLOGIC)
++                    log_error("%s '%s': only on pad A of the bottom side\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
++                if (x2 || x4)
++                    gearing_rules(ci, true);
+                 iol_clk(iol, ci, ctx->id("SCLK"), true);
+-                iol_lsr(iol, ci, id_RST, true);
++                iol_lsr(iol, ci, id_RST, !(x2 || x4));
++                if (x2 || x4) // the vendor flow: gearing takes its clock on both muxes, its reset through the output side's
++                    iol->params[ctx->id("CLKOMUX")] = iol->params.at(ctx->id("CLKIMUX"));
+                 iol_delay(iol, delay);
+                 if (delay != nullptr)
+                     delays_packed.insert(delay->name);
+                 iol->connectPort(id_PADDI, pio->getPort(id_O));
+                 ci->disconnectPort(d);
+-                if (x2) {
++                if (x2 || x4) {
+                     iol_share(iol, ci, id_ECLK, id_ECLK, "edge clock");
+                     ci->movePortTo(ctx->id("ALIGNWD"), iol, ctx->id("SLIP"));
+-                    for (int i = 0; i < 4; i++)
+-                        ci->movePortTo(ctx->idf("Q%d", i), iol, ctx->idf("RXD%d", i));
++                    for (int i = 0; i < (x4 ? (l71 ? 7 : 8) : 4); i++)
++                        ci->movePortTo(ctx->idf("Q%d", i), iol, ctx->idf(x4 ? "RXDA%d" : "RXD%d", i));
+                 } else {
+                     ci->movePortTo(ctx->id("Q0"), iol, pin_q0);
+                     ci->movePortTo(ctx->id("Q1"), iol, pin_q1);
+                 }
+                 packed_cells.insert(ci->name);
+-            } else if (ci->type == ctx->id("ODDRXE") || ci->type == ctx->id("ODDRX2E")) {
++            } else if (ci->type.in(ctx->id("ODDRXE"), ctx->id("ODDRX2E"), ctx->id("ODDRX4B"), ctx->id("ODDRX71A"))) {
+                 CellInfo *pio = net_only_drives(ctx, ci->getPort(q), is_trellis_io, id_I, true);
+                 if (pio == nullptr)
+                     log_error("%s '%s': Q must drive only a pad\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
+                 CellInfo *iol = get_iologic(pio, ci);
+-                bool x2 = ci->type == ctx->id("ODDRX2E");
+-                iol->params[id_MODE] = std::string(x2 ? "ODDR2" : "IDDR_ODDR");
++                bool x2 = ci->type == ctx->id("ODDRX2E"), l71 = ci->type == ctx->id("ODDRX71A");
++                bool x4 = l71 || ci->type == ctx->id("ODDRX4B");
++                iol->params[id_MODE] = std::string(x4 ? "ODDR4" : x2 ? "ODDR2" : "IDDR_ODDR");
++                if (x4)
++                    iol->params[ctx->id("ODDR4.LVDS71")] = std::string(l71 ? "YES" : "NO");
+                 if (x2 && !iol->type.in(id_TIOLOGIC, id_TSIOLOGIC))
+                     log_error("ODDRX2E '%s': only on pads A and C of the top side\n", ci->name.c_str(ctx));
++                if (x4 && iol->type != id_TIOLOGIC)
++                    log_error("%s '%s': only on pad A of the top side\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
++                if (x2 || x4)
++                    gearing_rules(ci, false);
+                 iol_clk(iol, ci, ctx->id("SCLK"), false);
+                 iol_lsr(iol, ci, id_RST, false);
++                if (x2 || x4) { // the vendor flow: clock on both muxes, both reset muxes on (a constant reset too), GSR off unless set
++                    iol->params[ctx->id("CLKIMUX")] = iol->params.at(ctx->id("CLKOMUX"));
++                    iol->params[ctx->id("LSRIMUX")] = iol->params[ctx->id("LSROMUX")] = std::string("LSRMUX");
++                    iol->params[id_GSR] = str_or_default(ci->params, id_GSR, "DISABLED");
++                }
+                 ci->disconnectPort(q);
+                 iol_to_pad(iol, pio, false, id_DATAMUX_ODDR);
+-                if (x2) {
++                if (x2 || x4) {
+                     iol_share(iol, ci, id_ECLK, id_ECLK, "edge clock");
+-                    for (int i = 0; i < 4; i++)
++                    for (int i = 0; i < (x4 ? (l71 ? 7 : 8) : 4); i++)
+                         ci->movePortTo(ctx->idf("D%d", i), iol, ctx->idf("TDX%d", i));
+                 } else {
+                     ci->movePortTo(ctx->id("D0"), iol, id_OPOS);
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -286,14 +286,12 @@
+         cc.tiles[tile].add_arc(sink, source);
+ 
+         // Special case pips whose config bits are spread across tiles.
+-        if (source == "G_PCLKCIBVIQT0" && sink == "G_VPRXCLKI0") {
++        if (sink == "G_VPRXCLKI0" && source != "N2_PCLKCIBULQ0" && source != "N3_PCLKCIBULQ0" && source != "G_JLPLLCLK0") {
+             if (tile_type == "CENTER7") {
+                 cc.tiles[ctx->get_tile_by_type("CENTER8")].add_arc(sink, source);
+             } else if (tile_type == "CENTER8") {
+                 cc.tiles[ctx->get_tile_by_type("CENTER7")].add_arc(sink, source);
+-            } else {
+-                NPNR_ASSERT_FALSE("Tile does not contain special-cased pip");
+-            }
++            } // other dies (256, 640): the mux is in one tile
+         }
+     }
+ 
+@@ -807,7 +805,7 @@
+         auto &t = cc.tiles[tile];
+         t.add_enum(prim + ".MODE", str_or_default(ci->params, id_MODE, "IREG_OREG"));
+         for (auto s : {"CLKIMUX", "CLKOMUX", "LSRIMUX", "LSROMUX", "CEIMUX", "CEOMUX", "SRMODE", "GSR", "FF.INREGMODE", "FF.REGSET",
+-                       "OUTREG.OUTREGMODE", "OUTREG.REGSET", "TSREG.OUTREGMODE", "TSREG.REGSET"})
++                       "OUTREG.OUTREGMODE", "OUTREG.REGSET", "TSREG.OUTREGMODE", "TSREG.REGSET", "IDDR4.LVDS71", "ODDR4.LVDS71"})
+             if (ci->params.count(ctx->id(s)))
+                 t.add_enum(prim + "." + s, str_or_default(ci->params, ctx->id(s)));
+         if (ci->getPort(id_LSR))
+@@ -1150,7 +1148,8 @@
+             } else if (ci->type == id_DCMA) {
+                 write_dcm(ci);
+             } else if (ci->type == ctx->id("ECLKSYNCA")) {
+-                cc.tiles[edge_tile(ci)].add_enum(std::string(ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get()) +
++                if (ci->getPort(ctx->id("STOP")) != nullptr) // STOP constant low: the vendor flow leaves the cell unset (a straight path)
++                    cc.tiles[edge_tile(ci)].add_enum(std::string(ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get()) +
+                                                          ".MODE",
+                                                  "ECLKSYNCA");
+             } else if (ci->type == ctx->id("ECLKBRIDGECS")) {

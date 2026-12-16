@@ -1,0 +1,30 @@
+diff --git a/icebox/icebox.py b/icebox/icebox.py
+index 5f11189..5b839bd 100644
+--- a/icebox/icebox.py
++++ b/icebox/icebox.py
+@@ -6329,6 +6329,25 @@ extra_cells_db = {
+             "RGB1":                         (12, 21, 0),
+             "RGB2":                         (8, 21, 0)
+         },
++        # SB_IR_DRV, from Project Combine's database (codeberg.org/prjunnamed/prjcombine, ice40t04 IR_DRV), the same
++        # bits as an iCEcube2 build (IR_CURRENT 0b0000000011: CBIT_4, 6 and 7 of (25, 19)). The pad (21, 21, 0) is not
++        # bonded in SG48 (CM36: ball A6). Its current reference is LED_DRV_CUR, as for RGB_DRV.
++        ("IR_DRV", (25, 21, 3)) : {
++            "IR_DRV_EN":                    (25, 19, "CBIT_4"),
++            "IR_CURRENT_0":                (25, 19, "CBIT_6"),
++            "IR_CURRENT_1":                (25, 19, "CBIT_7"),
++            "IR_CURRENT_2":                (25, 20, "CBIT_0"),
++            "IR_CURRENT_3":                (25, 20, "CBIT_1"),
++            "IR_CURRENT_4":                (25, 20, "CBIT_2"),
++            "IR_CURRENT_5":                (25, 20, "CBIT_3"),
++            "IR_CURRENT_6":                (25, 20, "CBIT_4"),
++            "IR_CURRENT_7":                (25, 20, "CBIT_5"),
++            "IR_CURRENT_8":                (25, 20, "CBIT_6"),
++            "IR_CURRENT_9":                (25, 20, "CBIT_7"),
++            "IRLEDEN":                      (25, 17, "lutff_7/in_0"),
++            "IRPWM":                        (25, 17, "lutff_6/in_0"),
++            "IRLED":                        (21, 21, 0)
++        },
+     },
+     # iCE40 UltraLite. Ports from the iCEcube2 routes of hard IP pins, config
+     # bits from iCEcube2 designs with known parameters. Locations as iCEcube2

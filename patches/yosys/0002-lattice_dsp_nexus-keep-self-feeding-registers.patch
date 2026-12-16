@@ -1,0 +1,37 @@
+From: ice40opt
+Subject: [PATCH] lattice_dsp_nexus: do not absorb a register that feeds itself
+
+A flip-flop on a multiplier input whose D takes bits of its own Q (a shift register) is its own other user, so the
+nusers check of 0001 passes it, and nexus_mul_reg moves it into the DSP's input register. The feedback is gone: the
+shifted bits read as zero. Found by the functional check of the Nexus flow on a 36 x 36 multiplier fed by a shift
+register (designs/cov_mul36_lifcl): Yosys' own netlist, simulated with its own models, differs from the source.
+
+Keep the flip-flop when any bit of its D, enable or reset is its own Q.
+
+--- a/techlibs/lattice/lattice_dsp_nexus.pmg
++++ b/techlibs/lattice/lattice_dsp_nexus.pmg
+@@ -405,6 +405,24 @@
+ 		}
+ 	}
+ 
++	// a flip-flop that reads its own Q (a shift register: D takes bits of Q) is its own other user, which nusers does not see; absorbed, that feedback is lost
++	{
++		pool<SigBit> q;
++		for (auto bit : sigmap(port(ff, \Q)))
++			q.insert(bit);
++		for (auto bit : sigmap(port(ff, \D)))
++			if (q.count(bit))
++				reject;
++		if (ff->hasPort(\EN))
++			for (auto bit : sigmap(port(ff, \EN)))
++				if (q.count(bit))
++					reject;
++		if (ff->hasPort(\SRST))
++			for (auto bit : sigmap(port(ff, \SRST)))
++				if (q.count(bit))
++					reject;
++	}
++
+ 	dff = ff;
+ 	dffD = port(ff, \D);
+ 	dffclk = sigmap(port(ff, \CLK)[0]);

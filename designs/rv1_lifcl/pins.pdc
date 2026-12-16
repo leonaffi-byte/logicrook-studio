@@ -1,0 +1,8 @@
+ldc_set_location -site {J2} [get_ports {clk}]
+ldc_set_port -iobuf {IO_TYPE=LVCMOS33} [get_ports {clk}]
+ldc_set_location -site {D3} [get_ports {resetn}]
+ldc_set_port -iobuf {IO_TYPE=LVCMOS33} [get_ports {resetn}]
+ldc_set_location -site {D4} [get_ports {din}]
+ldc_set_port -iobuf {IO_TYPE=LVCMOS33} [get_ports {din}]
+ldc_set_location -site {D5} [get_ports {dout}]
+ldc_set_port -iobuf {IO_TYPE=LVCMOS33} [get_ports {dout}]

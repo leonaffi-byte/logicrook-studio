@@ -1,0 +1,446 @@
+{
+  "date": "2026-12-14",
+  "scope": "Isolated software builds only. Test pin locations. No hardware, equivalence or silicon timing validation.",
+  "target_MHz": 50,
+  "synthesizer": "FPGAFlow bundled Yosys 0.70+post",
+  "synth_sha256": "16f267ce5e5996fe30c2cf7df6b7b0bcb5e5811e6e2f2d45de9877a6a8b2faa9",
+  "tools": {
+    "Artix-7": {
+      "release": "2026-09-24",
+      "nextpnr-xilinx": "0eae9fbb19dfb83cdd30d5048d8b0ba744180ad0",
+      "windows_archive_sha256": "57efc44b0e4421d2c3505f90e05f60bcd3e33404726ba127eccb4aae593d8066",
+      "chipdb_sha256": "ca3a95cd1061bc49c9c789417362191d6c9a4bbb660634e3672f7c82ab45e937"
+    },
+    "Cyclone V": {
+      "source_tarballs_sha256": {
+        "nextpnr.tar.gz": "bfe2dbbe4df41b403bc4beadb67e49985190d7622978b8deb6e029f36d1ac503",
+        "mistral.tar.gz": "4450ef72eb9f366d8ccfd75b04ec9a4d9acb45d8973215dc45b11ac9d3310bd7"
+      }
+    }
+  },
+  "designs": [
+    {
+      "top": "crc8",
+      "source": "designs/crc8_hx1k/crc8.v",
+      "sha256": "16d482d9b8ca224abc6e5bc5fe553c32edfa5fe1c80771800162cac73f6734ec",
+      "synthesis_check": {
+        "xc7": {
+          "mapped_cells_excluding_internal": 980
+        },
+        "cyclonev": {
+          "mapped_cells_excluding_internal": 988
+        },
+        "cycloneiv": {
+          "mapped_cells_excluding_internal": 1257
+        }
+      },
+      "trials": [
+        {
+          "device": "xc7a35tcpg236-1",
+          "options": "default",
+          "status": "generated",
+          "test_pins_in_port_order": [
+            "W5",
+            "V17",
+            "V16",
+            "W16",
+            "W17",
+            "W15",
+            "V15",
+            "W14",
+            "W13",
+            "V2",
+            "T3",
+            "T2",
+            "R3",
+            "U16",
+            "E19",
+            "U19",
+            "V19",
+            "W18",
+            "U15",
+            "U14",
+            "V14",
+            "V13",
+            "V3",
+            "W3",
+            "U3",
+            "P3",
+            "N3",
+            "P1",
+            "L1"
+          ],
+          "clock_report": {
+            "(internal) o10": {
+              "achieved": 286.62,
+              "constraint": 50.0
+            }
+          },
+          "resources_used": {
+            "BUFGCTRL": 1,
+            "CARRY4": 1,
+            "IOB33_INBUF_EN": 13,
+            "IOB33_OUTBUF": 16,
+            "PAD": 29,
+            "PSEUDO_GND": 1,
+            "PSEUDO_VCC": 1,
+            "SLICE_FFX": 400,
+            "SLICE_LUTX": 556
+          },
+          "file": "crc8.bit",
+          "bytes": 2192114,
+          "artifact_sha256": "ac0453b45bd1e6c887f14a94725837df30b523fe1257d7891e10a3d1061b3185",
+          "frame_readback": {
+            "tool": "bitread -z -y",
+            "expected_set_bits": 31421,
+            "decoded_set_bits": 31421,
+            "missing": 0,
+            "extra": 0
+          }
+        },
+        {
+          "device": "5CEBA4F23C7",
+          "options": "default",
+          "status": "generated",
+          "test_pins_in_port_order": [
+            "M9",
+            "U7",
+            "W9",
+            "M7",
+            "M6",
+            "U13",
+            "V13",
+            "T13",
+            "T12",
+            "AA15",
+            "AB15",
+            "AA14",
+            "AA13",
+            "U21",
+            "V21",
+            "W22",
+            "W21",
+            "Y22",
+            "Y21",
+            "AA22",
+            "AA20",
+            "AB20",
+            "AA19",
+            "AA18",
+            "AB18",
+            "AA17",
+            "U22",
+            "Y19",
+            "AB17"
+          ],
+          "clock_report": {
+            "clk_MISTRAL_IB_PAD_O_MISTRAL_CLKBUF_A_Q": {
+              "achieved": 192.2707061767578,
+              "constraint": 50
+            }
+          },
+          "resources_used": {
+            "MISTRAL_BUF": 234,
+            "MISTRAL_CLKENA": 1,
+            "MISTRAL_COMB": 560,
+            "MISTRAL_FF": 400,
+            "MISTRAL_IO": 29
+          },
+          "file": "crc8.rbf",
+          "bytes": 2632660,
+          "artifact_sha256": "86cd2a66891cfd7c288db580c72962c7137e37c807b94caf452531e834964ee3"
+        }
+      ]
+    },
+    {
+      "top": "acc8",
+      "source": "designs/acc8_ecp5/acc8.v",
+      "sha256": "29fd16e06ce6ebc1c0482d8082f7b0f8a5001d5148d6d8dbec6ff524df2bb660",
+      "synthesis_check": {
+        "xc7": {
+          "mapped_cells_excluding_internal": 932
+        },
+        "cyclonev": {
+          "mapped_cells_excluding_internal": 1153
+        },
+        "cycloneiv": {
+          "mapped_cells_excluding_internal": 1585
+        }
+      },
+      "trials": [
+        {
+          "device": "xc7a35tcpg236-1",
+          "options": "default",
+          "status": "generated",
+          "test_pins_in_port_order": [
+            "W5",
+            "V17",
+            "V16",
+            "W16",
+            "W17",
+            "W15",
+            "V15",
+            "W14",
+            "W13",
+            "V2",
+            "T3",
+            "T2",
+            "R3",
+            "W2",
+            "U1",
+            "T1",
+            "R2",
+            "U18",
+            "T18",
+            "W19",
+            "T17",
+            "U16",
+            "E19",
+            "U19",
+            "V19",
+            "W18",
+            "U15",
+            "U14",
+            "V14",
+            "V13",
+            "V3",
+            "W3",
+            "U3",
+            "P3",
+            "N3",
+            "P1",
+            "L1"
+          ],
+          "clock_report": {
+            "(internal) o1000": {
+              "achieved": 183.45,
+              "constraint": 50.0
+            }
+          },
+          "resources_used": {
+            "BUFGCTRL": 1,
+            "CARRY4": 76,
+            "IOB33_INBUF_EN": 21,
+            "IOB33_OUTBUF": 16,
+            "PAD": 37,
+            "PSEUDO_GND": 1,
+            "PSEUDO_VCC": 1,
+            "SLICE_FFX": 288,
+            "SLICE_LUTX": 888
+          },
+          "file": "acc8.bit",
+          "bytes": 2192114,
+          "artifact_sha256": "3a8868eb1a1d2472635bf9b995b5d1acbe3d46ba0b709c99d1f0725c54ad8058",
+          "frame_readback": {
+            "tool": "bitread -z -y",
+            "expected_set_bits": 32173,
+            "decoded_set_bits": 32173,
+            "missing": 0,
+            "extra": 0
+          }
+        },
+        {
+          "device": "5CEBA4F23C7",
+          "options": "default",
+          "status": "generated",
+          "test_pins_in_port_order": [
+            "M9",
+            "U7",
+            "W9",
+            "M7",
+            "M6",
+            "U13",
+            "V13",
+            "T13",
+            "T12",
+            "AA15",
+            "AB15",
+            "AA14",
+            "AA13",
+            "AB13",
+            "AB12",
+            "B6",
+            "B7",
+            "A8",
+            "A7",
+            "L7",
+            "K7",
+            "U21",
+            "V21",
+            "W22",
+            "W21",
+            "Y22",
+            "Y21",
+            "AA22",
+            "AA20",
+            "AB20",
+            "AA19",
+            "AA18",
+            "AB18",
+            "AA17",
+            "U22",
+            "Y19",
+            "AB17"
+          ],
+          "clock_report": {
+            "clk_MISTRAL_IB_PAD_O_MISTRAL_CLKBUF_A_Q": {
+              "achieved": 97.66578674316406,
+              "constraint": 50
+            }
+          },
+          "resources_used": {
+            "MISTRAL_BUF": 146,
+            "MISTRAL_CLKENA": 1,
+            "MISTRAL_COMB": 822,
+            "MISTRAL_FF": 287,
+            "MISTRAL_IO": 37
+          },
+          "file": "acc8.rbf",
+          "bytes": 2632660,
+          "artifact_sha256": "fd4e76477ba3498efa200ec52a015263fee9b7eefad2b318aca7b6cb01286bd4"
+        }
+      ]
+    },
+    {
+      "top": "fir",
+      "source": "designs/fir_ecp5/fir.v",
+      "sha256": "a67e2ad2f57e1de37060c135d89d91c207ec462d1106591bce05c9c77e2768fe",
+      "synthesis_check": {
+        "xc7": {
+          "mapped_cells_excluding_internal": 244
+        },
+        "cyclonev": {
+          "mapped_cells_excluding_internal": 1206
+        },
+        "cycloneiv": {
+          "mapped_cells_excluding_internal": 7699
+        }
+      },
+      "trials": [
+        {
+          "device": "xc7a35tcpg236-1",
+          "options": "default",
+          "status": "generated",
+          "test_pins_in_port_order": [
+            "W5",
+            "V17",
+            "V16",
+            "W16",
+            "W17",
+            "W15",
+            "V15",
+            "W14",
+            "W13",
+            "V2",
+            "T3",
+            "T2",
+            "R3",
+            "W2",
+            "U16",
+            "E19",
+            "U19",
+            "V19",
+            "W18",
+            "U15",
+            "U14",
+            "V14",
+            "V13",
+            "V3",
+            "W3",
+            "U3",
+            "P3",
+            "N3",
+            "P1",
+            "L1"
+          ],
+          "clock_report": {
+            "(internal) 84.CLK": {
+              "achieved": 453.1,
+              "constraint": 50.0
+            }
+          },
+          "resources_used": {
+            "BUFGCTRL": 1,
+            "DSP48E1_DSP48E1": 8,
+            "IOB33_INBUF_EN": 14,
+            "IOB33_OUTBUF": 16,
+            "PAD": 30,
+            "PSEUDO_GND": 1,
+            "PSEUDO_VCC": 1,
+            "SLICE_FFX": 176,
+            "SLICE_LUTX": 36
+          },
+          "file": "fir.bit",
+          "bytes": 2192113,
+          "artifact_sha256": "a330ecf5fc326f4a3120add98c2cb8f2c93ac13426616e900ecb93a6bb2e4eaf",
+          "frame_readback": {
+            "tool": "bitread -z -y",
+            "expected_set_bits": 14042,
+            "decoded_set_bits": 14042,
+            "missing": 0,
+            "extra": 0
+          }
+        },
+        {
+          "device": "5CEBA4F23C7",
+          "options": "default",
+          "status": "failed placement",
+          "error": "ERROR: Unable to place cell 'p[9]_MISTRAL_FF_Q_DATAIN_MISTRAL_MUL18X18_Y', no BELs remaining to implement cell type 'MISTRAL_MUL18X18'"
+        },
+        {
+          "device": "5CEBA4F23C7",
+          "options": "-nodsp",
+          "status": "generated",
+          "test_pins_in_port_order": [
+            "M9",
+            "U7",
+            "W9",
+            "M7",
+            "M6",
+            "U13",
+            "V13",
+            "T13",
+            "T12",
+            "AA15",
+            "AB15",
+            "AA14",
+            "AA13",
+            "AB13",
+            "U21",
+            "V21",
+            "W22",
+            "W21",
+            "Y22",
+            "Y21",
+            "AA22",
+            "AA20",
+            "AB20",
+            "AA19",
+            "AA18",
+            "AB18",
+            "AA17",
+            "U22",
+            "Y19",
+            "AB17"
+          ],
+          "clock_report": {
+            "clk_MISTRAL_IB_PAD_O_MISTRAL_CLKBUF_A_Q": {
+              "achieved": 54.165313720703125,
+              "constraint": 50
+            }
+          },
+          "resources_used": {
+            "MISTRAL_BUF": 350,
+            "MISTRAL_CLKENA": 1,
+            "MISTRAL_COMB": 5587,
+            "MISTRAL_FF": 611,
+            "MISTRAL_IO": 30
+          },
+          "file": "fir-soft.rbf",
+          "bytes": 2632660,
+          "artifact_sha256": "0091c823f152fe77599b829bd62df5f51a5a5b484b31e0476f1428d00d9c1043"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+# design kind place outcome ...   caught 6, escaped 6, n/a 0, not planted 0, pack fail 0, error 0
+cov_lramsp_lifcl base 0 CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl lram_init 2 CAUGHT trace CHECK FAIL: first difference at cycle 438: RTL 438 0101101001000011, bitstream 438 0101101001000010
+cov_lramsp_lifcl lram_init 1 CAUGHT trace CHECK FAIL: first difference at cycle 12395: RTL 12395 0101101001110011, bitstream 12395 0101101001110010
+cov_lramsp_lifcl lram_init 0 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000100100011010;IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000100100011010; | CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl lram_init 3 CAUGHT trace CHECK FAIL: first difference at cycle 12625: RTL 12625 1001100110011001, bitstream 12625 1001100110011000
+cov_lramsp_lifcl lram_init 5 CAUGHT trace CHECK FAIL: first difference at cycle 12509: RTL 12509 1001100110011001, bitstream 12509 1001100110011000
+cov_lramsp_lifcl lram_init 4 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000100100011010;IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000100100011010; | CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl base 0 CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_init 0 CAUGHT trace CHECK FAIL: first difference at cycle 26: RTL 26 0010001000100010, bitstream 26 0010001000100011
+cov_lrampdp_lifcl lram_init 2 CAUGHT trace CHECK FAIL: first difference at cycle 192: RTL 192 0010001000100010, bitstream 192 0010001000100011
+cov_lrampdp_lifcl lram_init 1 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111;IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111; | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_init 5 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111;IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111; | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_init 3 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111;IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111; | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_init 4 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111;IP_LRAM_CORE_R18C86.INITVAL_00[5119:0] = 5120'b00000000000011110001111; | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)

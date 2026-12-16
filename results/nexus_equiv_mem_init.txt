@@ -1,0 +1,8 @@
+cov_lrampdp_lifcl base | EQUIV PASS (123 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets)
+cov_lrampdp_lifcl lram_init.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m: 1 words differ in the start contents
+cov_lrampdp_lifcl lram_init.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m: 1 words differ in the start contents
+cov_lrampdp_lifcl lram_init.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m: 1 words differ in the start contents
+cov_lramsp_lifcl base | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets)
+cov_lramsp_lifcl lram_init.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m: 1 words differ in the start contents
+cov_lramsp_lifcl lram_init.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m: 1 words differ in the start contents
+cov_lramsp_lifcl lram_init.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m: 1 words differ in the start contents

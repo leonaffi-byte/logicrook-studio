@@ -1,0 +1,140 @@
+--- a/machxo2/arch.cc
++++ b/machxo2/arch.cc
+@@ -780,12 +780,17 @@
+             return TMG_GEN_CLOCK;
+         else
+             return TMG_IGNORE;
++    } else if (cell->type == id_DCMA || cell->type == id("ECLKSYNCA") || cell->type == id("ECLKBRIDGECS")) {
++        return TMG_IGNORE; // clock muxes and buffers: ideal, as a DCC
++    } else if (cell->type == id("PCNTR") || cell->type == id("START") || cell->type == id_TSALL ||
++               cell->type == id("DQSDLLC")) {
++        return (cell->ports.at(port).type == PORT_OUT) ? TMG_STARTPOINT : TMG_ENDPOINT;
+     } else if (cell->type == id_CLKDIVC) {
+         if (port == id_CLKI)
+             return TMG_CLOCK_INPUT;
+         else if (port.in(id_RST, id_ALIGNWD))
+             return TMG_ENDPOINT;
+-        else if (port == id_CDIVX)
++        else if (port == id_CDIVX || port == id("CDIV1"))
+             return TMG_GEN_CLOCK;
+         else
+             NPNR_ASSERT_FALSE("bad clkdiv port");
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -549,6 +549,73 @@
+                 log_warning("bank %d: no bank settings in the database for this die, its VCCIO is not written\n", b.first);
+     }
+ 
++    // The tile of the first of these types on the die
++    std::string tile_of_types(const std::set<std::string> &types)
++    {
++        for (int i = 0; i < ctx->chip_info->height * ctx->chip_info->width; i++)
++            for (auto &tn : ctx->chip_info->tile_info[i].tile_names)
++                if (types.count(ctx->chip_info->tiletype_names[tn.type_idx].get()))
++                    return tn.name.get();
++        log_error("no tile for a bel of this die, first type '%s'\n", types.begin()->c_str());
++    }
++
++    // The tile with the settings of the edge clock cells, by the bel's name: T.. or B..
++    std::string edge_tile(CellInfo *ci)
++    {
++        std::string bel = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
++        if (bel[0] == 'T')
++            return tile_of_types({"PIC_T_DUMMY_VIQ"});
++        return tile_of_types({"PIC_B_DUMMY_VIQ", "PIC_B_DUMMY_VIQ_VREF"});
++    }
++
++    void write_dcm(CellInfo *ci)
++    {
++        static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
++        std::string belname = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
++        cc.tiles[ctx->get_tile_by_type_loc(ci->bel.location.y - 2, ci->bel.location.x, dcc)].add_enum(belname + ".MODE",
++                                                                                                     "DCMA");
++    }
++
++    void write_pcntr(CellInfo *ci)
++    {
++        std::string cfg1 = ctx->get_tile_by_type("CFG1"), cfg2 = ctx->get_tile_by_type("CFG2"),
++                    cfg3 = ctx->get_tile_by_type("CFG3");
++        if (ci->params.count(ctx->id("BGOFF"))) {
++            std::string v = str_or_default(ci->params, ctx->id("BGOFF"));
++            cc.tiles[cfg1].add_enum("PCNTR.BGOFF", v);
++            cc.tiles[cfg2].add_enum("PCNTR.BGOFF", v);
++        }
++        for (auto s : {"STDBYOPT", "TIMEOUT", "WAKEUP"})
++            if (ci->params.count(ctx->id(s)))
++                cc.tiles[cfg3].add_enum(std::string("PCNTR.") + s, str_or_default(ci->params, ctx->id(s)));
++        if (ci->params.count(ctx->id("POROFF")))
++            cc.tiles[tile_of_types({"PIC_T_DUMMY_OSC"})].add_enum("PCNTR.POROFF",
++                                                                  str_or_default(ci->params, ctx->id("POROFF")));
++    }
++
++    void write_sed(CellInfo *ci)
++    {
++        std::string cfg2 = ctx->get_tile_by_type("CFG2"), cfg3 = ctx->get_tile_by_type("CFG3");
++        cc.tiles[cfg2].add_enum("SED.MODE", "SEDFA");
++        cc.tiles[cfg3].add_enum("SED.MODE", "SEDFA");
++        cc.tiles[cfg3].add_enum("SED.CLK_FREQ", str_or_default(ci->params, ctx->id("SED_CLK_FREQ"), "2.08"));
++        cc.tiles[cfg3].add_enum("SED.CHECKALWAYS", str_or_default(ci->params, ctx->id("CHECKALWAYS"), "DISABLED"));
++        if (ci->getPort(ctx->id("SEDEXCLK")))
++            cc.tiles[cfg3].add_enum("SED.SEDEXCLK_USED", "YES");
++    }
++
++    void write_dqsdll(CellInfo *ci)
++    {
++        std::string bel = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
++        std::string tile = tile_of_types({bel[0] == 'B' ? "DQSDLL_L" : "DQSDLL_R"});
++        cc.tiles[tile].add_enum(bel + ".MODE", "DQSDLLC");
++        cc.tiles[tile].add_enum(bel + ".DEL_ADJ", str_or_default(ci->params, ctx->id("DEL_ADJ"), "PLUS"));
++        cc.tiles[tile].add_enum(bel + ".GSR", str_or_default(ci->params, id_GSR, "ENABLED"));
++        cc.tiles[tile].add_enum(bel + ".LOCK_SENSITIVITY", str_or_default(ci->params, ctx->id("LOCK_SENSITIVITY"), "LOW"));
++        cc.tiles[tile].add_enum(bel + ".FORCE_MAX_DELAY", str_or_default(ci->params, ctx->id("FORCE_MAX_DELAY"), "NO"));
++        cc.tiles[tile].add_word(bel + ".DEL_VAL", int_to_bitvector(int_or_default(ci->params, ctx->id("DEL_VAL"), 0), 7));
++    }
++
+     void write_dcc(CellInfo *ci)
+     {
+         static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
+@@ -846,12 +913,26 @@
+                 cc.tiles[ctx->get_tile_by_type("CIB_CFG0")].add_enum(
+                         "START.STARTCLK", str_or_default(ci->params, id_STARTCLK, "STARTCLK"));
+             } else if (ci->type == id_CLKDIVC) {
+-                Loc loc = ctx->getBelLocation(ci->bel);
+-                bool t = loc.y < 2;
+-                std::string clkdiv = (t ? "T" : "B") + std::string("CLKDIV") + std::to_string(loc.z);
+-                std::string tile = ctx->get_tile_by_type(t ? "PIC_T_DUMMY_VIQ" : "PIC_B_DUMMY_VIQ_VREF");
++                std::string clkdiv = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
++                std::string tile = edge_tile(ci);
+                 cc.tiles[tile].add_enum(clkdiv + ".DIV", str_or_default(ci->params, id_DIV, "2.0"));
+                 cc.tiles[tile].add_enum(clkdiv + ".GSR", str_or_default(ci->params, id_GSR, "DISABLED"));
++            } else if (ci->type == id_DCMA) {
++                write_dcm(ci);
++            } else if (ci->type == ctx->id("ECLKSYNCA")) {
++                cc.tiles[edge_tile(ci)].add_enum(std::string(ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get()) +
++                                                         ".MODE",
++                                                 "ECLKSYNCA");
++            } else if (ci->type == ctx->id("ECLKBRIDGECS")) {
++                cc.tiles[tile_of_types({"CENTER_EBR_CIB", "CENTER_EBR_CIB_4K", "CENTER_EBR_CIB_SP"})].add_enum(
++                        std::string(ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get()) + ".MODE",
++                        "ECLKBRIDGECS");
++            } else if (ci->type == ctx->id("PCNTR")) {
++                write_pcntr(ci);
++            } else if (ci->type == id_SEDFA) {
++                write_sed(ci);
++            } else if (ci->type == ctx->id("DQSDLLC")) {
++                write_dqsdll(ci);
+             } else {
+                 NPNR_ASSERT_FALSE("unsupported cell type");
+             }
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1292,6 +1292,9 @@
+                     copy_constraint(ci, id_CLK1, id_ECSOUT, 1);
+                 } else if (ci->type == id_DCCA) {
+                     copy_constraint(ci, id_CLKI, id_CLKO, 1);
++                } else if (ci->type == id_DCMA) {
++                    copy_constraint(ci, id_CLK0, id_DCMOUT, 1);
++                    copy_constraint(ci, id_CLK1, id_DCMOUT, 1);
+                 } else if (ci->type == id_EHXPLLJ) {
+                     delay_t period_in;
+                     if (!get_period(ci, id_CLKI, period_in))

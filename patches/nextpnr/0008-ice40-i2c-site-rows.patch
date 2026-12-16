@@ -1,0 +1,17 @@
+diff --git a/ice40/pack.cc b/ice40/pack.cc
+index 006c065d..600900e8 100644
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -1388,9 +1388,10 @@ static void pack_special(Context *ctx)
+         } else if (is_sb_i2c(ctx, ci) || is_sb_spi(ctx, ci)) {
+             const std::map<std::tuple<IdString, std::string>, Loc> map_ba74 = {
+                     {std::make_tuple(id_SB_SPI, "0b0000"), Loc(0, 0, 0)},
+-                    {std::make_tuple(id_SB_I2C, "0b0001"), Loc(0, 31, 0)},
++                    // the I2C cores are in the top corners: y 31 on the UP5K, 21 on the iCE5LP
++                    {std::make_tuple(id_SB_I2C, "0b0001"), Loc(0, ctx->getGridDimY() - 1, 0)},
+                     {std::make_tuple(id_SB_SPI, "0b0010"), Loc(25, 0, 1)},
+-                    {std::make_tuple(id_SB_I2C, "0b0011"), Loc(25, 31, 0)},
++                    {std::make_tuple(id_SB_I2C, "0b0011"), Loc(25, ctx->getGridDimY() - 1, 0)},
+             };
+             std::string bus_addr74 =
+                     str_or_default(ci->params, id_BUS_ADDR74, is_sb_i2c(ctx, ci) ? "0b0001" : "0b0000");

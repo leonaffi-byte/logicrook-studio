@@ -1,0 +1,188 @@
+From: ice40opt
+Subject: [PATCH] lattice_dsp_nexus: correct pre-adder, guard MAC and dot product inference
+
+Found by simulating Yosys' own netlists (its own cell models) against the source, on 22 small cases
+(multiply-add, pre-add, dot product; tests/yosys_dsp in this project):
+
+- pre-adder: MULTPREADD18X18 computes A * (B + C), but the sum was put on A and C and the other factor on B, so
+  (a + c) * b gave a * (b + c). Now the factor goes on A, the sum's operands on B and C. Also: $sub was taken as an
+  add; signed operands were zero-extended; a sum that wraps at its own width was moved to 18 bits; the output
+  flip-flop's enable, reset and clock polarity were dropped; a sum or product read elsewhere lost its driver.
+- multiply-add: a truncated product, a product read elsewhere, or an adder extending its operands otherwise than
+  the multiplier's sign gave another sum. Rejected.
+- dot product (MULTADDSUB9X9WIDE): the map left the pipeline, add/sub and load registers at their default
+  REGISTER with no clock, and LOADC open, so the result never moved. Now all bypassed and C (zero) loaded. The
+  tree must be whole products added in order, read by no one else, with no narrower intermediate sum.
+
+Cases the hardware cannot do as written are left to the plain multiplier mapping.
+
+--- a/techlibs/lattice/dsp_map_nexus.v
++++ b/techlibs/lattice/dsp_map_nexus.v
+@@ -171,6 +171,10 @@
+ 		.REGINPUTAB2("BYPASS"),
+ 		.REGINPUTAB3("BYPASS"),
+ 		.REGINPUTC("BYPASS"),
++		.REGADDSUB("BYPASS"),
++		.REGLOADC("BYPASS"),
++		.REGLOADC2("BYPASS"),
++		.REGPIPELINE("BYPASS"),
+ 		.REGOUTPUT("BYPASS")
+ 	) _TECHMAP_REPLACE_ (
+ 		.A0(A0), .B0(B0),
+@@ -180,6 +184,7 @@
+ 		.C(54'b0),
+ 		.SIGNED(SIGNED ? 1'b1 : 1'b0),
+ 		.ADDSUB(4'b0000),
++		.LOADC(1'b1),
+ 		.Z(Y)
+ 	);
+ endmodule
+--- a/techlibs/lattice/lattice_dsp_nexus.pmg
++++ b/techlibs/lattice/lattice_dsp_nexus.pmg
+@@ -23,14 +23,23 @@
+ 		SigSpec mul_out = port(mul, \Y);
+ 		IdString add_AB;
+ 
+-		if (GetSize(port(add, \A)) >= GetSize(mul_out) && port(add, \A).extract(0, GetSize(mul_out)) == mul_out) {
++		if (port(add, \A) == mul_out) {
+ 			add_AB = \A;
+-		} else if (GetSize(port(add, \B)) >= GetSize(mul_out) && port(add, \B).extract(0, GetSize(mul_out)) == mul_out) {
++		} else if (port(add, \B) == mul_out) {
+ 			add_AB = \B;
+ 		} else {
+ 			reject;
+ 		}
+ 
++		// the MAC adds the whole product: a truncated one, one read elsewhere (it is removed), or an adder that extends either operand
++		// otherwise than the multiplier's sign would give another sum
++		if (GetSize(mul_out) < GetSize(port(mul, \A)) + GetSize(port(mul, \B)))
++			reject;
++		if (nusers(mul_out) != 2)
++			reject;
++		if (add->getParam(\A_SIGNED).as_bool() != mul->getParam(\A_SIGNED).as_bool() || add->getParam(\B_SIGNED).as_bool() != mul->getParam(\A_SIGNED).as_bool())
++			reject;
++
+ 		if (add->type == $sub && add_AB == \A)
+ 			reject;
+ 
+@@ -62,8 +71,8 @@
+ pattern nexus_preadd18
+ 
+ match preadd
+-	select preadd->type.in($add, $sub)
+-	select GetSize(port(preadd, \Y)) <= 19
++	select preadd->type == $add
++	select GetSize(port(preadd, \Y)) <= 18
+ endmatch
+ 
+ match mul
+@@ -74,7 +83,8 @@
+ endmatch
+ 
+ match pipe_ff
+-	select pipe_ff->type.in($dff, $dffe, $sdff, $sdffe)
++	select pipe_ff->type == $dff
++	select param(pipe_ff, \CLK_POLARITY).as_bool()
+ 	index <SigBit> port(pipe_ff, \D)[0] === port(mul, \Y)[0]
+ 	optional
+ endmatch
+@@ -83,32 +93,47 @@
+ 	SigSpec preadd_out = port(preadd, \Y);
+ 	IdString actual_mul_AB;
+ 
+-	if (GetSize(port(mul, \A)) >= GetSize(preadd_out) && port(mul, \A).extract(0, GetSize(preadd_out)) == preadd_out) {
++	if (port(mul, \A) == preadd_out) {
+ 		actual_mul_AB = \A;
+-	} else if (GetSize(port(mul, \B)) >= GetSize(preadd_out) && port(mul, \B).extract(0, GetSize(preadd_out)) == preadd_out) {
++	} else if (port(mul, \B) == preadd_out) {
+ 		actual_mul_AB = \B;
+ 	} else {
+ 		reject;
+ 	}
+ 
+ 	{
+-		Cell *mac = module->addCell(NEW_ID, "$__NX_PREADD18X18");
+-
+ 		IdString mul_other = (actual_mul_AB == \A) ? \B : \A;
+-		IdString sgn_AC = (mul_other == \A) ? \B_SIGNED : \A_SIGNED;
+-		IdString sgn_B = (mul_other == \A) ? \A_SIGNED : \B_SIGNED;
++		IdString sgn_sum = (actual_mul_AB == \A) ? \A_SIGNED : \B_SIGNED;
++		IdString sgn_other = (mul_other == \A) ? \A_SIGNED : \B_SIGNED;
++		bool sum_signed = mul->getParam(sgn_sum).as_bool();
++		bool other_signed = mul->getParam(sgn_other).as_bool();
++
++		// the hardware adds at 18 bits: the adder's sum must not wrap at its own width (one bit wider than either operand) and extend as the
++		// multiplier reads it; the other factor fits A; the product fits Z; the sum and the product are read only where they are absorbed
++		if (GetSize(port(preadd, \A)) >= GetSize(preadd_out) || GetSize(port(preadd, \B)) >= GetSize(preadd_out))
++			reject;
++		if (preadd->getParam(\A_SIGNED).as_bool() != sum_signed || preadd->getParam(\B_SIGNED).as_bool() != sum_signed)
++			reject;
++		if (GetSize(port(mul, mul_other)) > 18 || GetSize(port(mul, \Y)) > 36)
++			reject;
++		if (nusers(preadd_out) != 2)
++			reject;
++		if (pipe_ff && (port(pipe_ff, \D) != port(mul, \Y) || nusers(port(mul, \Y)) != 2))
++			reject;
+ 
+-		SigSpec sig_A = port(preadd, \A);
++		Cell *mac = module->addCell(NEW_ID, "$__NX_PREADD18X18");
++
++		SigSpec sig_B = port(preadd, \A);
+ 		SigSpec sig_C = port(preadd, \B);
+-		SigSpec sig_B = port(mul, mul_other);
++		SigSpec sig_A = port(mul, mul_other);
+ 
+-		sig_A.extend_u0(18, false);
+-		sig_C.extend_u0(18, false);
+-		sig_B.extend_u0(18, false);
+-
+-		mac->setPort(\A, sig_A.extract(0, 18));
+-		mac->setPort(\C, sig_C.extract(0, 18));
+-		mac->setPort(\B, sig_B.extract(0, 18));
++		sig_B.extend_u0(18, sum_signed);
++		sig_C.extend_u0(18, sum_signed);
++		sig_A.extend_u0(18, other_signed);
++
++		mac->setPort(\A, sig_A);
++		mac->setPort(\B, sig_B);
++		mac->setPort(\C, sig_C);
+ 
+ 		if (pipe_ff) {
+ 			mac->setPort(\Y, port(pipe_ff, \Q));
+@@ -120,9 +145,9 @@
+ 			mac->setParam(\PIPELINED, State::S0);
+ 		}
+ 
+-		mac->setParam(\A_SIGNED, mul->getParam(sgn_AC));
+-		mac->setParam(\B_SIGNED, mul->getParam(sgn_B));
+-		mac->setParam(\C_SIGNED, mul->getParam(sgn_AC));
++		mac->setParam(\A_SIGNED, other_signed ? State::S1 : State::S0);
++		mac->setParam(\B_SIGNED, sum_signed ? State::S1 : State::S0);
++		mac->setParam(\C_SIGNED, sum_signed ? State::S1 : State::S0);
+ 
+ 		if (pipe_ff) autoremove(pipe_ff);
+ 		autoremove(mul);
+@@ -187,6 +212,23 @@
+ 		reject;
+ 	}
+ 
++	// the tree must be exactly mul0 + mul1 -> add_bot, + mul2 -> add_mid, + mul3 -> add_top, on whole products and sums that no one else reads
++	for (auto m : {mul0, mul1, mul2, mul3}) {
++		if (GetSize(port(m, \Y)) < GetSize(port(m, \A)) + GetSize(port(m, \B)) || nusers(port(m, \Y)) != 2)
++			reject;
++	}
++	if (port(add_bot, \A) != port(mul0, \Y) || port(add_bot, \B) != port(mul1, \Y) || port(add_mid, \A) != port(add_bot, \Y) ||
++			port(add_mid, \B) != port(mul2, \Y) || port(add_top, \A) != port(add_mid, \Y) || port(add_top, \B) != port(mul3, \Y))
++		reject;
++	if (nusers(port(add_bot, \Y)) != 2 || nusers(port(add_mid, \Y)) != 2)
++		reject;
++	for (auto a : {add_bot, add_mid, add_top}) {
++		if (a->getParam(\A_SIGNED).as_bool() != is_signed || a->getParam(\B_SIGNED).as_bool() != is_signed)
++			reject;
++	}
++	if (GetSize(port(add_bot, \Y)) < GetSize(port(add_top, \Y)) || GetSize(port(add_mid, \Y)) < GetSize(port(add_top, \Y)) || GetSize(port(add_top, \Y)) > 54)
++		reject;
++
+ 	{
+ 		Cell *mac = module->addCell(NEW_ID, "$__NX_MAC9X9WIDE_4LANE");
+ 

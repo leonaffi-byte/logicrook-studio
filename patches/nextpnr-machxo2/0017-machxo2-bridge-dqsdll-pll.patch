@@ -1,0 +1,75 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -825,11 +825,20 @@
+         std::string bel = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
+         std::string tile = tile_of_types({bel[0] == 'B' ? "DQSDLL_L" : "DQSDLL_R"});
+         cc.tiles[tile].add_enum(bel + ".MODE", "DQSDLLC");
+-        cc.tiles[tile].add_enum(bel + ".DEL_ADJ", str_or_default(ci->params, ctx->id("DEL_ADJ"), "PLUS"));
+-        cc.tiles[tile].add_enum(bel + ".GSR", str_or_default(ci->params, id_GSR, "ENABLED"));
++        // the vendor flow writes GSR DISABLED, DEL_ADJ PLUS and DEL_VAL 0 whatever the parameters say
++        for (auto &p : {std::make_pair("DEL_ADJ", "PLUS"), std::make_pair("GSR", "DISABLED"), std::make_pair("DEL_VAL", "0")})
++            if (ci->params.count(ctx->id(p.first))) {
++                Property v = ci->params.at(ctx->id(p.first));
++                std::string s = v.is_string ? v.as_string() : std::to_string(v.as_int64());
++                if (s != p.second)
++                    log_warning("DQSDLLC '%s': %s = %s has no effect, the vendor flow writes %s\n", ci->name.c_str(ctx), p.first,
++                                s.c_str(), p.second);
++            }
++        cc.tiles[tile].add_enum(bel + ".DEL_ADJ", "PLUS");
++        cc.tiles[tile].add_enum(bel + ".GSR", "DISABLED");
+         cc.tiles[tile].add_enum(bel + ".LOCK_SENSITIVITY", str_or_default(ci->params, ctx->id("LOCK_SENSITIVITY"), "LOW"));
+         cc.tiles[tile].add_enum(bel + ".FORCE_MAX_DELAY", str_or_default(ci->params, ctx->id("FORCE_MAX_DELAY"), "NO"));
+-        cc.tiles[tile].add_word(bel + ".DEL_VAL", int_to_bitvector(int_or_default(ci->params, ctx->id("DEL_VAL"), 0), 7));
++        cc.tiles[tile].add_word(bel + ".DEL_VAL", int_to_bitvector(0, 7));
+     }
+ 
+     // Settings of an IOLOGIC, in the tile of its pad. The inverter on CE exists only on the left and right sides.
+@@ -1000,11 +1009,16 @@
+         tg.config.add_enum("FEEDBK_PATH", str_or_default(ci->params, id_FEEDBK_PATH, "CLKOP"));
+         tg.config.add_enum("CLKOP_TRIM_POL", str_or_default(ci->params, id_CLKOP_TRIM_POL, "RISING"));
+ 
+-        tg.config.add_enum("CLKOP_TRIM_DELAY", intstr_or_default(ci->params, id_CLKOP_TRIM_DELAY, "0"));
++        // CLKOP_TRIM_DELAY sets F2B14-F2B17, CLKOS_TRIM_DELAY F2B15: a zero delay on one must not clear the other's bit
++        std::string op_trim = intstr_or_default(ci->params, id_CLKOP_TRIM_DELAY, "0");
++        std::string os_trim = intstr_or_default(ci->params, id_CLKOS_TRIM_DELAY, "0");
++        if (op_trim != "0" || os_trim == "0")
++            tg.config.add_enum("CLKOP_TRIM_DELAY", op_trim);
+ 
+         tg.config.add_enum("CLKOS_TRIM_POL", str_or_default(ci->params, id_CLKOS_TRIM_POL, "RISING"));
+ 
+-        tg.config.add_enum("CLKOS_TRIM_DELAY", intstr_or_default(ci->params, id_CLKOS_TRIM_DELAY, "0"));
++        if (os_trim != "0" || op_trim == "0")
++            tg.config.add_enum("CLKOS_TRIM_DELAY", os_trim);
+ 
+         tg.config.add_enum("VCO_BYPASS_A0", str_or_default(ci->params, id_VCO_BYPASS_A0, "DISABLED"));
+         tg.config.add_enum("VCO_BYPASS_B0", str_or_default(ci->params, id_VCO_BYPASS_B0, "DISABLED"));
+@@ -1064,12 +1078,12 @@
+         tg.config.add_word("MFG_ENABLE_FILTEROPAMP",
+                            int_to_bitvector(int_or_default(ci->attrs, id_MFG_ENABLE_FILTEROPAMP, 1), 1));
+ 
+-        tg.config.add_enum("CLOCK_ENABLE_PORTS", str_or_default(ci->params, id_DDRST_ENA, "DISABLED"));
++        // CLOCK_ENABLE_PORTS: the four CLKOx_ENABLE bits together, written above
+         tg.config.add_enum("PLL_EXPERT", str_or_default(ci->params, id_PLL_EXPERT, "DISABLED"));
+         tg.config.add_enum("PLL_USE_WB", str_or_default(ci->params, id_PLL_USE_WB, "DISABLED"));
+ 
+         tg.config.add_enum("FRACN_ENABLE", str_or_default(ci->params, id_FRACN_ENABLE, "DISABLED"));
+-        tg.config.add_word("FRACN_DIV", int_to_bitvector(int_or_default(ci->attrs, id_FRACN_DIV, 0), 16));
++        tg.config.add_word("FRACN_DIV", int_to_bitvector(int_or_default(ci->params, id_FRACN_DIV, int_or_default(ci->attrs, id_FRACN_DIV, 0)), 16));
+         tg.config.add_word("FRACN_ORDER", int_to_bitvector(int_or_default(ci->attrs, id_FRACN_ORDER, 0), 2));
+         cc.tilegroups.push_back(tg);
+     }
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1210,6 +1210,12 @@
+             e->driver.port != ctx->id("ECLKO"))
+             log_error("%s '%s': ECLK must come straight from the ECLKO of an ECLKSYNCA (the edge clock and the SCLK domain are "
+                       "aligned only then)\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
++        if (input && ci->type.in(ctx->id("IDDRX2E"), ctx->id("IDDRX4B"))) {
++            NetInfo *ei = e->driver.cell->getPort(id_ECLKI);
++            if (ei != nullptr && ei->driver.cell != nullptr && ei->driver.cell->type == id_ECLKBRIDGECS)
++                log_error("%s '%s' has the ECLKBRIDGECS '%s' in its ECLK path: the bridge serves only IDDRX71A inputs and x2, x4 and 7:1 "
++                          "outputs\n", ci->type.c_str(ctx), ci->name.c_str(ctx), ei->driver.cell->name.c_str(ctx));
++        }
+         NetInfo *a = input ? ci->getPort(ctx->id("ALIGNWD")) : nullptr;
+         if (a == nullptr || net_is_const(a, id_GND))
+             return;

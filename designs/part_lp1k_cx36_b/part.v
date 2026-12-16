@@ -1,0 +1,28 @@
+// Part matrix design: lp1k cx36, variant b, 19 pins (tests/parts/README.md)
+// ISC licence, see LICENSE.
+module part_top (input clk, input i0, input i1, input i2, input i3, input i4, input i5, input i6, input i7, input i8, output o0, output o1, output o2, output o3, output o4, output o5, output o6, output o7, output o8);
+	reg [8:0] s = 0;
+	reg [8:0] q = 0;
+	wire [8:0] d = {i8, i7, i6, i5, i4, i3, i2, i1, i0};
+	always @(posedge clk) begin
+		s <= {s[7:0], s[8]} ^ d;
+		q[0] <= q[8] ^ s[0];
+		q[1] <= q[0] ^ s[1];
+		q[2] <= q[1] ^ s[2];
+		q[3] <= q[2] ^ s[3];
+		q[4] <= q[3] ^ s[4];
+		q[5] <= q[4] ^ s[5];
+		q[6] <= q[5] ^ s[6];
+		q[7] <= q[6] ^ s[7];
+		q[8] <= q[7] ^ s[8];
+	end
+	assign o0 = q[0];
+	assign o1 = q[1];
+	assign o2 = q[2];
+	assign o3 = q[3];
+	assign o4 = q[4];
+	assign o5 = q[5];
+	assign o6 = q[6];
+	assign o7 = q[7];
+	assign o8 = q[8];
+endmodule

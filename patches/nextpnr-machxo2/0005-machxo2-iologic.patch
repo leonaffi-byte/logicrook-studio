@@ -1,0 +1,381 @@
+--- a/machxo2/arch.cc
++++ b/machxo2/arch.cc
+@@ -787,6 +787,13 @@
+     } else if (cell->type == id("PCNTR") || cell->type == id("START") || cell->type == id_TSALL ||
+                cell->type == id("DQSDLLC")) {
+         return (cell->ports.at(port).type == PORT_OUT) ? TMG_STARTPOINT : TMG_ENDPOINT;
++    } else if (cell->type.in(id_IOLOGIC, id_BIOLOGIC, id_BSIOLOGIC, id_TIOLOGIC, id_TSIOLOGIC, id_RIOLOGIC)) {
++        // No timing data for these in the database: paths end and start at them, the pad side is not timed
++        if (port.in(id_PADDI, id_IOLDO, id_IOLTO, id_ECLK))
++            return TMG_IGNORE;
++        if (port == id_CLK)
++            return TMG_CLOCK_INPUT;
++        return (cell->ports.at(port).type == PORT_OUT) ? TMG_STARTPOINT : TMG_ENDPOINT;
+     } else if (cell->type == id_CLKDIVC) {
+         if (port == id_CLKI)
+             return TMG_CLOCK_INPUT;
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -437,6 +437,10 @@
+ 
+         if (ci->attrs.count(id_SLEWRATE) && !is_differential(io_type) && dir != "INPUT")
+             cc.tiles[pic_tile].add_enum(pio + ".SLEWRATE", str_or_default(ci->attrs, id_SLEWRATE, "SLOW"));
++        // only when set: the corner tiles do not all have these, and the default has no bits
++        for (auto s : {"DATAMUX_OREG", "DATAMUX_ODDR", "TRIMUX_TSREG"})
++            if (str_or_default(ci->params, ctx->id(s), "PADDO") != "PADDO")
++                cc.tiles[pic_tile].add_enum(pio + "." + s, str_or_default(ci->params, ctx->id(s)));
+         if (ci->attrs.count(id_DIFFRESISTOR))
+             cc.tiles[pic_tile].add_enum(pio + ".DIFFRESISTOR", str_or_default(ci->attrs, id_DIFFRESISTOR, "OFF"));
+ 
+@@ -616,6 +620,30 @@
+         cc.tiles[tile].add_word(bel + ".DEL_VAL", int_to_bitvector(int_or_default(ci->params, ctx->id("DEL_VAL"), 0), 7));
+     }
+ 
++    // Settings of an IOLOGIC, in the tile of its pad. The inverter on CE exists only on the left and right sides.
++    void write_iologic(CellInfo *ci)
++    {
++        Loc loc = ctx->getBelLocation(ci->bel);
++        loc.z -= 4;
++        std::string tile = get_pic_tile(ctx->getBelByLocation(loc));
++        std::string prim = std::string("IOLOGIC") + "ABCD"[loc.z];
++        auto &t = cc.tiles[tile];
++        t.add_enum(prim + ".MODE", str_or_default(ci->params, id_MODE, "IREG_OREG"));
++        for (auto s : {"CLKIMUX", "CLKOMUX", "LSRIMUX", "LSROMUX", "CEIMUX", "CEOMUX", "SRMODE", "GSR", "FF.INREGMODE", "FF.REGSET",
++                       "OUTREG.OUTREGMODE", "OUTREG.REGSET", "TSREG.OUTREGMODE", "TSREG.REGSET"})
++            if (ci->params.count(ctx->id(s)))
++                t.add_enum(prim + "." + s, str_or_default(ci->params, ctx->id(s)));
++        if (ci->getPort(id_LSR))
++            t.add_enum(prim + ".LSRMUX", "LSR");
++        if (ci->params.count(id_CEMUX)) {
++            if (loc.y == 0 || loc.y == ctx->chip_info->height - 1)
++                log_error("IOLOGIC '%s': no CE inverter on the top and bottom sides\n", ci->name.c_str(ctx));
++            t.add_enum(prim + ".CEMUX", str_or_default(ci->params, id_CEMUX));
++        }
++        if (ci->params.count(ctx->id("DELAY_USED")))
++            t.add_word(prim + ".DELAY.DEL_VALUE", int_to_bitvector(int_or_default(ci->params, ctx->id("DEL_VALUE"), 0), 5));
++    }
++
+     void write_dcc(CellInfo *ci)
+     {
+         static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
+@@ -941,6 +969,8 @@
+                 std::string tile = edge_tile(ci);
+                 cc.tiles[tile].add_enum(clkdiv + ".DIV", str_or_default(ci->params, id_DIV, "2.0"));
+                 cc.tiles[tile].add_enum(clkdiv + ".GSR", str_or_default(ci->params, id_GSR, "DISABLED"));
++            } else if (ci->type.in(id_IOLOGIC, id_BIOLOGIC, id_BSIOLOGIC, id_TIOLOGIC, id_TSIOLOGIC, id_RIOLOGIC)) {
++                write_iologic(ci);
+             } else if (ci->type == id_DCMA) {
+                 write_dcm(ci);
+             } else if (ci->type == ctx->id("ECLKSYNCA")) {
+--- a/machxo2/globals.cc
++++ b/machxo2/globals.cc
+@@ -142,6 +142,9 @@
+         if ((sink.cell->type == id_TRELLIS_COMB && sink.port != id_WCK) ||
+             (sink.cell->type == id_TRELLIS_FF && sink.port != id_CLK))
+             return true;
++        // the clock pin of an IOLOGIC is reached over the routing of its tile, not over a slice's clock wire
++        if (sink.cell->type.in(id_IOLOGIC, id_BIOLOGIC, id_BSIOLOGIC, id_TIOLOGIC, id_TSIOLOGIC, id_RIOLOGIC))
++            return true;
+         return false;
+     }
+ 
+--- a/machxo2/main.cc
++++ b/machxo2/main.cc
+@@ -54,6 +54,10 @@
+     specific.add_options()("lpf-allow-unconstrained", "don't require LPF file(s) to constrain all IO");
+ 
+     specific.add_options()("disable-router-lutperm", "don't allow the router to permute LUT inputs");
++    specific.add_options()("xo2-ioff", "put IO flip-flops (IFS1P3xx, OFS1P3xx) into the IOLOGIC instead of the fabric");
++    specific.add_options()("xo2-iol-q", po::value<std::string>(),
++                           "IOLOGIC pin of an input register and of Q0 of a DDR input, IP (default) or IN: not known for "
++                           "certain, see patches/nextpnr-machxo2/README.md");
+ 
+     return specific;
+ }
+@@ -81,6 +85,10 @@
+     auto ctx = std::unique_ptr<Context>(new Context(chipArgs));
+     if (vm.count("disable-router-lutperm"))
+         ctx->settings[ctx->id("arch.disable_router_lutperm")] = 1;
++    if (vm.count("xo2-ioff"))
++        ctx->settings[ctx->id("arch.xo2_ioff")] = 1;
++    if (vm.count("xo2-iol-q"))
++        ctx->settings[ctx->id("arch.xo2_iol_q")] = vm["xo2-iol-q"].as<std::string>();
+     return ctx;
+ }
+ 
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1153,6 +1153,265 @@
+         }
+     }
+ 
++    // IOLOGIC of a pad: one per pad, shared by its registers, placed by the pad's own bel
++    dict<IdString, CellInfo *> pio_iologic;
++
++    CellInfo *get_iologic(CellInfo *pio, CellInfo *curr)
++    {
++        auto found = pio_iologic.find(pio->name);
++        if (found != pio_iologic.end())
++            return found->second;
++        if (!pio->attrs.count(id_BEL))
++            log_error("%s '%s' needs its pad '%s' constrained to a pin.\n", curr->type.c_str(ctx), curr->name.c_str(ctx),
++                      pio->name.c_str(ctx));
++        BelId pbel = ctx->getBelByNameStr(pio->attrs.at(id_BEL).as_string());
++        Loc loc = ctx->getBelLocation(pbel);
++        loc.z += 4;
++        BelId bel = ctx->getBelByLocation(loc);
++        if (bel == BelId())
++            log_error("no IOLOGIC at the pad of '%s'\n", curr->name.c_str(ctx));
++        IdString type = ctx->getBelType(bel);
++        auto cell = std::make_unique<CellInfo>(ctx, ctx->id(pio->name.str(ctx) + "$iologic"), type);
++        CellInfo *iol = cell.get();
++        for (auto p : {"PADDI", "DI", "OPOS", "ONEG", "TS", "CE", "LSR", "CLK", "ECLK", "SLIP"})
++            iol->addInput(ctx->id(p));
++        for (int i = 0; i < 4; i++)
++            iol->addInput(ctx->idf("TDX%d", i));
++        for (auto p : {"IN", "IP", "INDD", "IOLDO", "IOLTO"})
++            iol->addOutput(ctx->id(p));
++        for (int i = 0; i < 4; i++)
++            iol->addOutput(ctx->idf("RXD%d", i));
++        iol->attrs[id_BEL] = ctx->getBelName(bel).str(ctx);
++        iol->params[id_MODE] = std::string("IREG_OREG");
++        new_cells.push_back(std::move(cell));
++        pio_iologic[pio->name] = iol;
++        return iol;
++    }
++
++    bool net_is_const(NetInfo *n, IdString type) { return n != nullptr && n->driver.cell != nullptr && n->driver.cell->type == type; }
++
++    // Only the pin of the IOLOGIC that the design uses is kept: one clock, enable and reset per pad
++    void iol_share(CellInfo *iol, CellInfo *prim, IdString prim_port, IdString iol_port, const char *what)
++    {
++        NetInfo *n = prim->getPort(prim_port);
++        if (n == nullptr)
++            return;
++        NetInfo *cur = iol->getPort(iol_port);
++        if (cur != nullptr && cur != n)
++            log_error("IOLOGIC '%s' has conflicting %s nets '%s' and '%s'\n", iol->name.c_str(ctx), what, cur->name.c_str(ctx),
++                      n->name.c_str(ctx));
++        prim->disconnectPort(prim_port);
++        if (cur == nullptr)
++            iol->connectPort(iol_port, n);
++    }
++
++    void iol_clk(CellInfo *iol, CellInfo *prim, IdString port, bool input, bool inv = false)
++    {
++        // CLK and INV have the same bits in the database's CLKIMUX and CLKOMUX: an inverted clock cannot be told from a plain one
++        if (inv)
++            log_error("IO register '%s': no inverted clock, the database has no bits for it\n", prim->name.c_str(ctx));
++        iol->params[ctx->id(input ? "CLKIMUX" : "CLKOMUX")] = std::string(prim->getPort(port) ? "CLK" : "0");
++        iol_share(iol, prim, port, id_CLK, "clock");
++    }
++
++    void iol_lsr(CellInfo *iol, CellInfo *prim, IdString port, bool input)
++    {
++        NetInfo *n = prim->getPort(port);
++        if (net_is_const(n, id_GND))
++            prim->disconnectPort(port), n = nullptr;
++        iol->params[ctx->id(input ? "LSRIMUX" : "LSROMUX")] = std::string(n ? "LSRMUX" : "0");
++        iol_share(iol, prim, port, id_LSR, "reset");
++    }
++
++    void iol_ce(CellInfo *iol, CellInfo *prim, bool input)
++    {
++        NetInfo *n = prim->getPort(id_CE);
++        std::string mux = str_or_default(prim->params, id_CEMUX, "CE");
++        IdString which = ctx->id(input ? "CEIMUX" : "CEOMUX");
++        if (n == nullptr || net_is_const(n, id_VCC) || mux == "1") {
++            if (n != nullptr)
++                prim->disconnectPort(id_CE);
++            iol->params[which] = std::string("1");
++            return;
++        }
++        iol->params[which] = std::string("CEMUX");
++        if (mux == "INV")
++            iol->params[id_CEMUX] = std::string("INV");
++        iol_share(iol, prim, id_CE, id_CE, "enable");
++    }
++
++    // The pad behind a DDR or register input, past a DELAYE if there is one: its setting goes to the IOLOGIC of the pad
++    CellInfo *iol_input_pad(NetInfo *d, CellInfo **delay)
++    {
++        *delay = nullptr;
++        if (d != nullptr && d->driver.cell != nullptr && d->driver.cell->type.in(ctx->id("DELAYE"), ctx->id("DELAYD"))) {
++            *delay = d->driver.cell;
++            d = (*delay)->getPort(id_A);
++        }
++        return net_driven_by(ctx, d, is_trellis_io, id_O);
++    }
++
++    void iol_delay(CellInfo *iol, CellInfo *delay)
++    {
++        if (delay == nullptr)
++            return;
++        std::string mode = str_or_default(delay->params, ctx->id("DEL_MODE"), "USER_DEFINED");
++        if (mode != "USER_DEFINED")
++            log_error("DELAYE '%s': DEL_MODE %s has no settings in the database, only USER_DEFINED with DEL_VALUE\n",
++                      delay->name.c_str(ctx), mode.c_str());
++        iol->params[ctx->id("DELAY_USED")] = 1;
++        int value = 0;
++        auto found = delay->params.find(ctx->id("DEL_VALUE"));
++        if (found != delay->params.end()) {
++            std::string v = found->second.is_string ? found->second.as_string() : "";
++            if (v.rfind("DELAY", 0) == 0)
++                v = v.substr(5);
++            value = v.empty() ? int(found->second.as_int64()) : std::stoi(v);
++        }
++        iol->params[ctx->id("DEL_VALUE")] = value;
++    }
++
++    // Connect the pad's output pin: register or DDR output of the IOLOGIC drives the pad through IOLDO or IOLTO
++    void iol_to_pad(CellInfo *iol, CellInfo *pio, bool tri, IdString setting)
++    {
++        IdString pad_pin = tri ? id_T : id_I, wire = tri ? id_IOLTO : id_IOLDO;
++        pio->disconnectPort(pad_pin);
++        NetInfo *n = ctx->createNet(ctx->id(iol->name.str(ctx) + (tri ? "$iolto" : "$ioldo")));
++        iol->connectPort(wire, n);
++        pio->addInput(wire);
++        pio->connectPort(wire, n);
++        pio->params[setting] = std::string(tri ? "IOLTO" : "IOLDO");
++    }
++
++    void pack_iologic()
++    {
++        IdString d = id_D, q = id_Q;
++        bool ioff = bool_or_default(ctx->settings, ctx->id("arch.xo2_ioff"));
++        std::string qp = str_or_default(ctx->settings, ctx->id("arch.xo2_iol_q"), "IP");
++        if (qp != "IP" && qp != "IN")
++            log_error("--xo2-iol-q: IP or IN\n");
++        IdString pin_q0 = ctx->id(qp), pin_q1 = ctx->id(qp == "IP" ? "IN" : "IP");
++        std::vector<CellInfo *> cells;
++        for (auto &cell : ctx->cells)
++            cells.push_back(cell.second.get());
++        pool<IdString> delays_packed;
++        for (CellInfo *ci : cells) {
++            if (ci->type == ctx->id("IDDRXE") || ci->type == ctx->id("IDDRX2E")) {
++                CellInfo *delay;
++                CellInfo *pio = iol_input_pad(ci->getPort(d), &delay);
++                if (pio == nullptr)
++                    log_error("%s '%s': D must come from a pad\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
++                CellInfo *iol = get_iologic(pio, ci);
++                bool x2 = ci->type == ctx->id("IDDRX2E");
++                iol->params[id_MODE] = std::string(x2 ? "IDDR2" : "IDDR_ODDR");
++                if (x2 && !iol->type.in(id_BIOLOGIC, id_BSIOLOGIC))
++                    log_error("IDDRX2E '%s': only on pads A and C of the bottom side\n", ci->name.c_str(ctx));
++                iol_clk(iol, ci, ctx->id("SCLK"), true);
++                iol_lsr(iol, ci, id_RST, true);
++                iol_delay(iol, delay);
++                if (delay != nullptr)
++                    delays_packed.insert(delay->name);
++                iol->connectPort(id_PADDI, pio->getPort(id_O));
++                ci->disconnectPort(d);
++                if (x2) {
++                    iol_share(iol, ci, id_ECLK, id_ECLK, "edge clock");
++                    ci->movePortTo(ctx->id("ALIGNWD"), iol, ctx->id("SLIP"));
++                    for (int i = 0; i < 4; i++)
++                        ci->movePortTo(ctx->idf("Q%d", i), iol, ctx->idf("RXD%d", i));
++                } else {
++                    ci->movePortTo(ctx->id("Q0"), iol, pin_q0);
++                    ci->movePortTo(ctx->id("Q1"), iol, pin_q1);
++                }
++                packed_cells.insert(ci->name);
++            } else if (ci->type == ctx->id("ODDRXE") || ci->type == ctx->id("ODDRX2E")) {
++                CellInfo *pio = net_only_drives(ctx, ci->getPort(q), is_trellis_io, id_I, true);
++                if (pio == nullptr)
++                    log_error("%s '%s': Q must drive only a pad\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
++                CellInfo *iol = get_iologic(pio, ci);
++                bool x2 = ci->type == ctx->id("ODDRX2E");
++                iol->params[id_MODE] = std::string(x2 ? "ODDR2" : "IDDR_ODDR");
++                if (x2 && !iol->type.in(id_TIOLOGIC, id_TSIOLOGIC))
++                    log_error("ODDRX2E '%s': only on pads A and C of the top side\n", ci->name.c_str(ctx));
++                iol_clk(iol, ci, ctx->id("SCLK"), false);
++                iol_lsr(iol, ci, id_RST, false);
++                ci->disconnectPort(q);
++                iol_to_pad(iol, pio, false, id_DATAMUX_ODDR);
++                if (x2) {
++                    iol_share(iol, ci, id_ECLK, id_ECLK, "edge clock");
++                    for (int i = 0; i < 4; i++)
++                        ci->movePortTo(ctx->idf("D%d", i), iol, ctx->idf("TDX%d", i));
++                } else {
++                    ci->movePortTo(ctx->id("D0"), iol, id_OPOS);
++                    ci->movePortTo(ctx->id("D1"), iol, id_ONEG);
++                }
++                packed_cells.insert(ci->name);
++            } else if (ci->type == id_TRELLIS_FF && ioff && bool_or_default(ci->attrs, ctx->id("syn_useioff"))) {
++                std::string dir = str_or_default(ci->attrs, ctx->id("ioff_dir"), "");
++                CellInfo *delay = nullptr;
++                CellInfo *pio = dir != "output" ? iol_input_pad(ci->getPort(id_DI), &delay) : nullptr;
++                bool inv = str_or_default(ci->params, id_CLKMUX, "CLK") == "INV";
++                if (pio != nullptr) {
++                    CellInfo *iol = get_iologic(pio, ci);
++                    iol_clk(iol, ci, id_CLK, true, inv);
++                    iol_lsr(iol, ci, id_LSR, true);
++                    iol_ce(iol, ci, true);
++                    iol_delay(iol, delay);
++                    if (delay != nullptr)
++                        delays_packed.insert(delay->name);
++                    iol->params[ctx->id("FF.INREGMODE")] = std::string("FF");
++                    iol->params[ctx->id("FF.REGSET")] = str_or_default(ci->params, id_REGSET, "RESET");
++                    iol->params[id_SRMODE] = str_or_default(ci->params, id_SRMODE, "ASYNC");
++                    iol->params[id_GSR] = str_or_default(ci->params, id_GSR, "DISABLED");
++                    iol->connectPort(id_PADDI, pio->getPort(id_O));
++                    ci->disconnectPort(id_DI);
++                    ci->movePortTo(id_Q, iol, pin_q0);
++                    packed_cells.insert(ci->name);
++                    continue;
++                }
++                CellInfo *pio_t = dir != "input" ? net_only_drives(ctx, ci->getPort(id_Q), is_trellis_io, id_T, true) : nullptr;
++                CellInfo *pio_i = dir != "input" ? net_only_drives(ctx, ci->getPort(id_Q), is_trellis_io, id_I, true) : nullptr;
++                if (pio_t == nullptr && pio_i == nullptr)
++                    log_error("flip-flop '%s' with syn_useioff: neither fed by a pad nor driving only a pad\n",
++                              ci->name.c_str(ctx));
++                bool tri = pio_t != nullptr;
++                CellInfo *po = tri ? pio_t : pio_i;
++                CellInfo *iol = get_iologic(po, ci);
++                iol_clk(iol, ci, id_CLK, false, inv);
++                iol_lsr(iol, ci, id_LSR, false);
++                iol_ce(iol, ci, false);
++                ci->disconnectPort(id_Q);
++                iol_to_pad(iol, po, tri, tri ? ctx->id("TRIMUX_TSREG") : ctx->id("DATAMUX_OREG"));
++                iol->params[ctx->id(tri ? "TSREG.OUTREGMODE" : "OUTREG.OUTREGMODE")] = std::string("FF");
++                iol->params[ctx->id(tri ? "TSREG.REGSET" : "OUTREG.REGSET")] = str_or_default(ci->params, id_REGSET, "RESET");
++                iol->params[id_SRMODE] = str_or_default(ci->params, id_SRMODE, "ASYNC");
++                iol->params[id_GSR] = str_or_default(ci->params, id_GSR, "DISABLED");
++                ci->movePortTo(id_DI, iol, tri ? id_TS : id_OPOS);
++                packed_cells.insert(ci->name);
++            }
++        }
++        // A delay on the way to the fabric, or the one left behind by the registers above
++        for (CellInfo *ci : cells) {
++            if (!ci->type.in(ctx->id("DELAYE"), ctx->id("DELAYD")))
++                continue;
++            NetInfo *z = ci->getPort(id_Z);
++            if (delays_packed.count(ci->name) && (z == nullptr || z->users.entries() == 0)) {
++                ci->disconnectPort(id_A);
++                ci->disconnectPort(id_Z);
++                packed_cells.insert(ci->name);
++                continue;
++            }
++            CellInfo *pio = net_driven_by(ctx, ci->getPort(id_A), is_trellis_io, id_O);
++            if (pio == nullptr)
++                log_error("%s '%s': A must come from a pad\n", ci->type.c_str(ctx), ci->name.c_str(ctx));
++            CellInfo *iol = get_iologic(pio, ci);
++            iol_delay(iol, ci);
++            ci->movePortTo(id_A, iol, id_PADDI);
++            ci->movePortTo(id_Z, iol, id_INDD);
++            packed_cells.insert(ci->name);
++        }
++        flush_cells();
++    }
++
+     // Miscellaneous packer tasks
+     void pack_misc()
+     {
+@@ -1733,6 +1992,7 @@
+         prepack_checks();
+         print_logic_usage();
+         pack_io();
++        pack_iologic();
+         pack_ebr();
+         pack_misc();
+         pack_constants();

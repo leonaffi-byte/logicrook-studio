@@ -1,0 +1,1452 @@
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+index ea19f9c8..a7fcfeb0 100644
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -420,6 +420,9 @@ class SAPlacer
+     // Initial random placement
+     void place_initial(CellInfo *cell)
+     {
++        // near full utilisation the rip-up chain may never end
++        const int64_t max_attempts = std::max<int64_t>(100000, 100 * int64_t(ctx->cells.size()));
++        int64_t attempts = 0;
+         while (cell) {
+             CellInfo *ripup_target = nullptr;
+             if (cell->bel != BelId()) {
+@@ -429,6 +432,10 @@ class SAPlacer
+             auto type_cnt = fast_bels.getBelsForCellType(cell->type, &bel_data);
+ 
+             while (true) {
++                if (++attempts > max_attempts)
++                    log_error("Unable to find legal placement for cell '%s' of type '%s' after %lld attempts, check "
++                              "constraints and utilisation.\n",
++                              ctx->nameOf(cell), cell->type.c_str(ctx), (long long)max_attempts);
+                 int nx = ctx->rng(max_x + 1), ny = ctx->rng(max_y + 1);
+                 if (cfg.minBelsForGridPick >= 0 && type_cnt < cfg.minBelsForGridPick)
+                     nx = ny = 0;
+diff --git a/common/place/placer_heap.cc b/common/place/placer_heap.cc
+index 702fc004..dd17ead8 100644
+--- a/common/place/placer_heap.cc
++++ b/common/place/placer_heap.cc
+@@ -1112,6 +1112,10 @@ class HeAPPlacer
+             chain_ripup_radius = std::max(p->max_x, p->max_y); // only ripup chains as last resort
+             total_iters = 0;
+             total_iters_noreset = 0;
++            // Attempts for the whole legalisation, 1000 per cell of the design: placeable designs need up to ~150;
++            // without a bound an unplaceable one rips cells up for hours before the fallback (--pack-tiles) can run.
++            total_attempts = 0;
++            attempt_budget = int64_t(1000) * ctx->cells.size();
+             while (!remaining.empty()) {
+                 auto top = remaining.top();
+                 remaining.pop();
+@@ -1272,6 +1276,10 @@ class HeAPPlacer
+                 }
+ 
+                 total_iters_for_cell++;
++                if (++total_attempts > attempt_budget)
++                    log_error("Unable to find legal placement for all cells after %lld attempts, design is probably at "
++                              "utilisation limit.\n",
++                              (long long)total_attempts);
+             }
+         }
+ 
+@@ -1280,6 +1288,7 @@ class HeAPPlacer
+         Context *ctx;
+ 
+         int ripup_radius, chain_ripup_radius, total_iters, total_iters_noreset;
++        int64_t total_attempts, attempt_budget;
+ 
+         FastBels::FastBelsData *fb;
+ 
+diff --git a/common/place/placer_static.cc b/common/place/placer_static.cc
+index cf4b3f3f..f24e91e5 100644
+--- a/common/place/placer_static.cc
++++ b/common/place/placer_static.cc
+@@ -1411,7 +1411,14 @@ class StaticPlacer
+                 log_error("Unable to find legal placement for all cells, design is probably at utilisation limit.\n");
+             }
+ 
++            // A cell that fits no location even at the largest radius (e.g. its control set conflicts with every
++            // tile) must not search forever
++            int64_t search_iters = 0;
++            const int64_t max_search_iters = std::max<int64_t>(100000, int64_t(1000) * (bel_width + 2) * (bel_height + 2));
+             while (!placed) {
++                if (++search_iters > max_search_iters)
++                    log_error("Unable to find legal placement for cell '%s', design is probably at utilisation limit.\n",
++                              ctx->nameOf(ci));
+                 // Determine a search radius around the solver location (which increases over time) that is clamped to
+                 // the region constraint for the cell (if applicable)
+                 int rx = radius, ry = radius;
+diff --git a/ice40/CMakeLists.txt b/ice40/CMakeLists.txt
+index 13dc83c0..52347a1a 100644
+--- a/ice40/CMakeLists.txt
++++ b/ice40/CMakeLists.txt
+@@ -40,7 +40,7 @@ add_nextpnr_architecture(${family}
+     MAIN_SOURCE  main.cc
+ )
+ 
+-set(ALL_ICE40_DEVICES 384 1k 5k u4k 8k)
++set(ALL_ICE40_DEVICES 384 1k 5k u4k 8k ul1k)
+ set(ICE40_DEVICES ${ALL_ICE40_DEVICES} CACHE STRING
+     "Include support for these iCE40 devices (available: ${ALL_ICE40_DEVICES})")
+ message(STATUS "Enabled iCE40 devices: ${ICE40_DEVICES}")
+@@ -56,6 +56,9 @@ foreach (device ${ICE40_DEVICES})
+     elseif (device STREQUAL "u4k")
+         set(timing_opts
+             --slow ${ICEBOX_DATADIR}/timings_u4k.txt)
++    elseif (device STREQUAL "ul1k")
++        set(timing_opts
++            --slow ${ICEBOX_DATADIR}/timings_ul1k.txt)
+     elseif (device STREQUAL "384")
+         set(timing_opts
+             --slow ${ICEBOX_DATADIR}/timings_lp384.txt)
+diff --git a/ice40/arch.cc b/ice40/arch.cc
+index f451ff0b..ee097687 100644
+--- a/ice40/arch.cc
++++ b/ice40/arch.cc
+@@ -21,6 +21,7 @@
+ #include <algorithm>
+ #include <cmath>
+ #include "cells.h"
++#include "chains.h"
+ #include "embed.h"
+ #include "gfx.h"
+ #include "log.h"
+@@ -57,6 +58,8 @@ static const ChipInfoPOD *get_chip_info(ArchArgs::ArchArgsTypes chip)
+         chipdb = "ice40/chipdb-u4k.bin";
+     } else if (chip == ArchArgs::UP3K || chip == ArchArgs::UP5K) {
+         chipdb = "ice40/chipdb-5k.bin";
++    } else if (chip == ArchArgs::UL1K) {
++        chipdb = "ice40/chipdb-ul1k.bin";
+     } else if (chip == ArchArgs::LP8K || chip == ArchArgs::HX8K || chip == ArchArgs::LP4K || chip == ArchArgs::HX4K) {
+         chipdb = "ice40/chipdb-8k.bin";
+     } else {
+@@ -153,6 +156,8 @@ std::string Arch::getChipName() const
+         return "Lattice iCE5LP2K";
+     } else if (args.type == ArchArgs::U4K) {
+         return "Lattice iCE5LP4K";
++    } else if (args.type == ArchArgs::UL1K) {
++        return "Lattice iCE40UL1K";
+     } else if (args.type == ArchArgs::LP4K) {
+         return "Lattice iCE40LP4K";
+     } else if (args.type == ArchArgs::LP8K) {
+@@ -186,6 +191,8 @@ IdString Arch::archArgsToId(ArchArgs args) const
+         return id_u2k;
+     if (args.type == ArchArgs::U4K)
+         return id_u4k;
++    if (args.type == ArchArgs::UL1K)
++        return id_ul1k;
+     if (args.type == ArchArgs::LP4K)
+         return id_lp4k;
+     if (args.type == ArchArgs::LP8K)
+@@ -656,6 +663,7 @@ std::vector<GroupId> Arch::getGroupGroups(GroupId group) const
+ bool Arch::place()
+ {
+     std::string placer = str_or_default(settings, id_placer, defaultPlacer);
++    auto run_placer = [&]() -> bool {
+     if (placer == "heap") {
+         PlacerHeapCfg cfg(getCtx());
+         cfg.ioBufTypes.insert(id_SB_IO);
+@@ -722,7 +730,7 @@ bool Arch::place()
+             cfg.timing_mx = 90;
+             cfg.timing_my = 90;
+         } else if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U1K ||
+-                   args.type == ArchArgs::U2K || args.type == ArchArgs::U4K) {
++                   args.type == ArchArgs::U2K || args.type == ArchArgs::U4K || args.type == ArchArgs::UL1K) {
+             cfg.timing_c = 2400;
+             cfg.timing_mx = 130;
+             cfg.timing_my = 130;
+@@ -744,6 +752,48 @@ bool Arch::place()
+     } else {
+         log_error("iCE40 architecture does not support placer '%s'\n", placer.c_str());
+     }
++    return true;
++    };
++    // Near full utilisation the placers can fail to find a legal tile for the last logic cells; then the cells are
++    // packed into tile-sized clusters (pack_tiles, also forced with --pack-tiles) and placed again.
++    bool tiles = bool_or_default(settings, id_pack_tiles, false);
++    TilePacking packing;
++    if (tiles)
++        packing = pack_tiles(getCtx());
++    pool<IdString> user_bels; // cells with a BEL attribute before placement (the SA placer writes one for every cell)
++    for (auto &cell : cells)
++        if (cell.second->attrs.count(id_BEL))
++            user_bels.insert(cell.first);
++    bool placed = false;
++    try {
++        placed = run_placer();
++    } catch (log_execution_error_exception) {
++        if (tiles)
++            throw;
++    }
++    if (!placed && !tiles) {
++        log_info("Placement failed; placing again with the logic cells packed into tiles (--pack-tiles).\n");
++        // the SA placer places cells one by one, ignoring the tile clusters
++        if (placer == "sa")
++            placer = "heap";
++        for (auto &cell : cells) {
++            if (cell.second->bel != BelId())
++                unbindBel(cell.second->bel);
++            if (!user_bels.count(cell.first))
++                cell.second->attrs.erase(id_BEL);
++        }
++        packing = pack_tiles(getCtx());
++        tiles = placed = run_placer();
++    }
++    if (!placed)
++        return false;
++    if (tiles) {
++        // the tile clusters were only a way to a legal placement: refine it cell by cell
++        unpack_tiles(packing);
++        log_info("Refining the placement cell by cell.\n");
++        if (!placer1_refine(getCtx(), Placer1Cfg(getCtx())))
++            return false;
++    }
+     bool retVal = true;
+     if (bool_or_default(settings, id_opt_timing, false)) {
+         TimingOptCfg tocfg(getCtx());
+@@ -1120,6 +1170,18 @@ TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, in
+         if (port.in(id_RGB0, id_RGB1, id_RGB2))
+             return TMG_IGNORE;
+         return TMG_ENDPOINT;
++    } else if (cell->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV)) {
++        if (port.in(id_IRLED, id_IRLED1, id_IRLED2, id_BARCODE))
++            return TMG_IGNORE;
++        return TMG_ENDPOINT;
++    } else if (cell->type.in(id_SB_I2C_FIFO, id_SB_IR_IP)) {
++        if (port == id_CLKI)
++            return TMG_CLOCK_INPUT;
++        clockInfoCount = 1;
++        if (cell->ports.at(port).type == PORT_OUT)
++            return TMG_REGISTER_OUTPUT;
++        else
++            return TMG_REGISTER_INPUT;
+     } else if (cell->type == id_SB_LEDDA_IP) {
+         if (port.in(id_CLK, id_CLOCK))
+             return TMG_CLOCK_INPUT;
+@@ -1163,7 +1225,8 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
+                     args.type == ArchArgs::LP384) {
+                     info.setup = DelayPair(30 + dlut.maxDelay());
+                 } else if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U4K ||
+-                           args.type == ArchArgs::U1K || args.type == ArchArgs::U2K) { // XXX verify u4k
++                           args.type == ArchArgs::U1K || args.type == ArchArgs::U2K ||
++                           args.type == ArchArgs::UL1K) { // XXX verify u4k
+                     info.setup = DelayPair(dlut.maxDelay() - 50);
+                 } else {
+                     info.setup = DelayPair(20 + dlut.maxDelay());
+@@ -1194,7 +1257,7 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
+             io_setup = 115;
+             io_clktoq = 210;
+         } else if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U4K ||
+-                   args.type == ArchArgs::U1K || args.type == ArchArgs::U2K) {
++                   args.type == ArchArgs::U1K || args.type == ArchArgs::U2K || args.type == ArchArgs::UL1K) {
+             io_setup = 205;
+             io_clktoq = 1005;
+         }
+@@ -1235,8 +1298,8 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
+             info.setup = DelayPair(100);
+             info.hold = DelayPair(0);
+         }
+-    } else if (cell->type.in(id_SB_I2C, id_SB_SPI)) {
+-        info.clock_port = id_SBCLKI;
++    } else if (cell->type.in(id_SB_I2C, id_SB_SPI, id_SB_I2C_FIFO, id_SB_IR_IP)) {
++        info.clock_port = cell->type.in(id_SB_I2C_FIFO, id_SB_IR_IP) ? id_CLKI : id_SBCLKI;
+         info.edge = RISING_EDGE;
+         if (cell->ports.at(port).type == PORT_OUT) {
+             /* Dummy number */
+diff --git a/ice40/arch.h b/ice40/arch.h
+index 2e8940ad..5dd3ebae 100644
+--- a/ice40/arch.h
++++ b/ice40/arch.h
+@@ -373,7 +373,8 @@ struct ArchArgs
+         UP5K,
+         U1K,
+         U2K,
+-        U4K
++        U4K,
++        UL1K
+     } type = NONE;
+     std::string package;
+ };
+diff --git a/ice40/arch_place.cc b/ice40/arch_place.cc
+index 1d69d62f..04df8119 100644
+--- a/ice40/arch_place.cc
++++ b/ice40/arch_place.cc
+@@ -99,6 +99,17 @@ bool Arch::isBelLocationValid(BelId bel, bool explain_invalid) const
+         if (cell == nullptr)
+             return true;
+         else if (cell->type == id_SB_IO) {
++            // UL1K: the LED pads (RGB0-2, IRLED, BARCODE) are open drain and need SB_IO_OD
++            if (args.type == ArchArgs::UL1K) {
++                Loc l = getBelLocation(bel);
++                bool led_pad = l.y == 15 && (l.x == 2 || l.x == 10 || (l.x == 3 && l.z == 0));
++                if (led_pad != bool_or_default(cell->attrs, id_OPEN_DRAIN)) {
++                    if (explain_invalid)
++                        log_nonfatal_error("Cell '%s': %s\n", nameOf(cell),
++                                           led_pad ? "LED pads need SB_IO_OD" : "SB_IO_OD is only for the LED pads");
++                    return false;
++                }
++            }
+             // Do not allow placement of input SB_IOs on blocks where there a PLL is outputting to.
+ 
+             // Find shared PLL by looking for driving bel siblings from D_IN_0
+diff --git a/ice40/arch_pybindings.cc b/ice40/arch_pybindings.cc
+index 0a9615d1..4102fcc8 100644
+--- a/ice40/arch_pybindings.cc
++++ b/ice40/arch_pybindings.cc
+@@ -56,6 +56,7 @@ void arch_wrap_python(py::module &m)
+             .value("U1K", ArchArgs::U1K)
+             .value("U2K", ArchArgs::U2K)
+             .value("U4K", ArchArgs::U4K)
++            .value("UL1K", ArchArgs::UL1K)
+             .export_values();
+ 
+     py::class_<BelId>(m, "BelId").def_readwrite("index", &BelId::index);
+diff --git a/ice40/bitstream.cc b/ice40/bitstream.cc
+index dd245d42..f689151f 100644
+--- a/ice40/bitstream.cc
++++ b/ice40/bitstream.cc
+@@ -19,6 +19,7 @@
+  *
+  */
+ #include "bitstream.h"
++#include <algorithm>
+ #include <cctype>
+ #include <vector>
+ #include "cells.h"
+@@ -160,6 +161,22 @@ static void set_ec_cbit(chipconfig_t &config, const Context *ctx, const BelConfi
+                     name.c_str());
+ }
+ 
++// UL1K VPP_2V5_TO_1P8V: an attribute of the top-level module (iCEcube2 ignores it on cells)
++static bool ul1k_vpp_1p8v(const Context *ctx)
++{
++    auto found = ctx->attrs.find(id_VPP_2V5_TO_1P8V);
++    if (found == ctx->attrs.end())
++        return false;
++    if (!found->second.is_string)
++        return found->second.as_bool();
++    std::string v = found->second.as_string();
++    if (v == "1" || v == "true")
++        return true;
++    if (v == "0" || v == "false" || v.empty())
++        return false;
++    log_error("VPP_2V5_TO_1P8V of the top-level module must be 1, 0, \"true\" or \"false\", not \"%s\"\n", v.c_str());
++}
++
+ void configure_extra_cell(chipconfig_t &config, const Context *ctx, CellInfo *cell,
+                           const std::vector<std::pair<std::string, int>> &params, bool string_style, std::string prefix)
+ {
+@@ -323,6 +340,9 @@ void write_asc(const Context *ctx, std::ostream &out)
+     case ArchArgs::U4K:
+         out << ".device u4k" << std::endl;
+         break;
++    case ArchArgs::UL1K:
++        out << ".device ul1k" << std::endl;
++        break;
+     default:
+         NPNR_ASSERT_FALSE("unsupported device type\n");
+     }
+@@ -392,6 +412,7 @@ void write_asc(const Context *ctx, std::ostream &out)
+ 
+     // Scan for PLL and collects the affected SB_IOs
+     pool<Loc> sb_io_used_by_pll_out;
++    pool<Loc> sb_io_used_by_pll_out_a;
+     pool<Loc> sb_io_used_by_pll_pad;
+ 
+     for (auto &cell : ctx->cells) {
+@@ -423,6 +444,8 @@ void write_asc(const Context *ctx, std::ostream &out)
+ 
+             // Mark this SB_IO as being used by a PLL output path
+             sb_io_used_by_pll_out.insert(io_bel_loc);
++            if (port == id_PLLOUT_A)
++                sb_io_used_by_pll_out_a.insert(io_bel_loc);
+ 
+             // If this is a PAD PLL, and this is the 'PLLOUT_A' port, then the same SB_IO is also PAD
+             if (port == id_PLLOUT_A && is_sb_pll40_pad(ctx, cell.second.get()))
+@@ -565,7 +588,10 @@ void write_asc(const Context *ctx, std::ostream &out)
+                     set_config(ti, config.at(iey).at(iex), "IoCtrl.REN_" + std::to_string(iez), !pullup);
+                 }
+ 
+-                if (ctx->args.type == ArchArgs::UP5K || ctx->args.type == ArchArgs::UP3K) {
++                // UL1K: iCEcube2 encodes the pull-up resistors as on the UP5K (same code), except on the IO of the
++                // PLL's port A (the input pad of the SB_PLL40_*PAD types)
++                if (ctx->args.type == ArchArgs::UP5K || ctx->args.type == ArchArgs::UP3K ||
++                    (ctx->args.type == ArchArgs::UL1K && !used_by_pll_out)) {
+                     std::string pullup_resistor = "100K";
+                     if (cell.second->attrs.count(id_PULLUP_RESISTOR))
+                         pullup_resistor = cell.second->attrs.at(id_PULLUP_RESISTOR).as_string();
+@@ -661,7 +687,43 @@ void write_asc(const Context *ctx, std::ostream &out)
+                     {"CURRENT_MODE", 1}, {"RGB0_CURRENT", 6}, {"RGB1_CURRENT", 6}, {"RGB2_CURRENT", 6}};
+             configure_extra_cell(config, ctx, cell.second.get(), rgba_params, true, std::string("IpConfig."));
+             set_ec_cbit(config, ctx, get_ec_config(ctx->chip_info, cell.second->bel), "RGBA_DRV_EN", true, "IpConfig.");
+-        } else if (cell.second->type.in(id_SB_WARMBOOT, id_ICESTORM_LFOSC, id_SB_LEDDA_IP)) {
++            // UL1K: iCEcube2 also sets this bit whenever the RGB driver is used
++            if (ctx->args.type == ArchArgs::UL1K)
++                set_ec_cbit(config, ctx, get_ec_config(ctx->chip_info, cell.second->bel), "LED_DRV_CUR_EN", true,
++                            "IpConfig.");
++        } else if (cell.second->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV)) {
++            // UL1K IR and barcode drivers, encoded as in iCEcube2 builds
++            const auto &ec = get_ec_config(ctx->chip_info, cell.second->bel);
++            if (cell.second->type == id_SB_IR400_DRV) {
++                configure_extra_cell(config, ctx, cell.second.get(), {{"CURRENT_MODE", 1}, {"IR400_CURRENT", 8}}, true,
++                                     std::string("IpConfig."));
++                set_ec_cbit(config, ctx, ec, "IR400_DRV_EN", true, "IpConfig.");
++            } else if (cell.second->type == id_SB_IR500_DRV) {
++                configure_extra_cell(config, ctx, cell.second.get(), {{"CURRENT_MODE", 1}, {"IR500_CURRENT", 12}}, true,
++                                     std::string("IpConfig."));
++                for (auto en : {"IR500_DRV_EN", "IR500_IR_EN", "IR500_BARCODE_EN"})
++                    set_ec_cbit(config, ctx, ec, en, true, "IpConfig.");
++            } else {
++                configure_extra_cell(config, ctx, cell.second.get(), {{"CURRENT_MODE", 1}, {"BARCODE_CURRENT", 4}},
++                                     true, std::string("IpConfig."));
++                set_ec_cbit(config, ctx, ec, "BARCODE_DRV_EN", true, "IpConfig.");
++            }
++        } else if (cell.second->type == id_SB_I2C_FIFO) {
++            // UL1K I2C: the enable bits of the core's pad tile and the SDA delays (iCEcube2 defaults: input delay on,
++            // output delay off)
++            const auto &ec = get_ec_config(ctx->chip_info, cell.second->bel);
++            auto flag = [&](IdString name, bool def) {
++                if (cell.second->attrs.count(name))
++                    return cell.second->attrs.at(name).as_bool();
++                if (cell.second->params.count(name))
++                    return cell.second->params.at(name).as_bool();
++                return def;
++            };
++            set_ec_cbit(config, ctx, ec, "SDA_INPUT_DELAYED", flag(id_SDA_INPUT_DELAYED, true), "IpConfig.");
++            set_ec_cbit(config, ctx, ec, "SDA_OUTPUT_DELAYED", flag(id_SDA_OUTPUT_DELAYED, false), "IpConfig.");
++            set_ec_cbit(config, ctx, ec, "I2C_ENABLE_0", true, "IpConfig.");
++            set_ec_cbit(config, ctx, ec, "I2C_ENABLE_1", true, "IpConfig.");
++        } else if (cell.second->type.in(id_SB_WARMBOOT, id_ICESTORM_LFOSC, id_SB_LEDDA_IP, id_SB_IR_IP)) {
+             // No config needed
+         } else if (cell.second->type == id_SB_I2C) {
+             bool sda_in_dly = !cell.second->attrs.count(id_SDA_INPUT_DELAYED) ||
+@@ -735,7 +797,8 @@ void write_asc(const Context *ctx, std::ostream &out)
+             configure_extra_cell(config, ctx, cell.second.get(), mac16_params, false, std::string("IpConfig."));
+         } else if (cell.second->type == id_ICESTORM_HFOSC) {
+             std::vector<std::pair<std::string, int>> hfosc_params = {{"CLKHF_DIV", 2}};
+-            if (ctx->args.type != ArchArgs::U4K && ctx->args.type != ArchArgs::U1K && ctx->args.type != ArchArgs::U2K)
++            if (ctx->args.type != ArchArgs::U4K && ctx->args.type != ArchArgs::U1K && ctx->args.type != ArchArgs::U2K &&
++                ctx->args.type != ArchArgs::UL1K)
+                 hfosc_params.push_back(std::pair<std::string, int>("TRIM_EN", 1));
+             configure_extra_cell(config, ctx, cell.second.get(), hfosc_params, true, std::string("IpConfig."));
+ 
+@@ -761,6 +824,16 @@ void write_asc(const Context *ctx, std::ostream &out)
+             NPNR_ASSERT(false);
+         }
+     }
++    // UL1K: VPP_2V5_TO_1P8V (VPP_2V5 at 1.8 V) of the top-level module sets one bit for each oscillator and one shared
++    // by the LED drivers in the design, as iCEcube2 does
++    if (ctx->args.type == ArchArgs::UL1K && ul1k_vpp_1p8v(ctx)) {
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type.in(id_ICESTORM_HFOSC, id_ICESTORM_LFOSC, id_SB_RGBA_DRV, id_SB_IR400_DRV, id_SB_IR500_DRV,
++                            id_SB_BARCODE_DRV))
++                set_ec_cbit(config, ctx, get_ec_config(ctx->chip_info, ci->bel), "VPP_2V5_TO_1P8V", true, "IpConfig.");
++        }
++    }
+     // Set config bits in unused IO and RAM
+     for (auto bel : ctx->getBels()) {
+         if (ctx->bel_to_cell[bel.index] == nullptr && ctx->getBelType(bel) == id_SB_IO) {
+@@ -822,9 +895,26 @@ void write_asc(const Context *ctx, std::ostream &out)
+             } else if (ctx->args.type == ArchArgs::U4K || ctx->args.type == ArchArgs::U1K ||
+                        ctx->args.type == ArchArgs::U2K) {
+                 setColBufCtrl = (y == 4 || y == 5 || y == 16 || y == 17);
++            } else if (ctx->args.type == ArchArgs::UL1K) {
++                setColBufCtrl = (y == 2 || y == 3 || y == 10 || y == 11);
+             } else if (ctx->args.type == ArchArgs::LP384) {
+                 setColBufCtrl = false;
+             }
++
++            // UL1K: iCEcube2 sets padeb_test_<z> for every IO z that does not drive
++            // an output (unused and input-only), and clears it for outputs and for the
++            // IO of the PLL's port A.
++            if (ctx->args.type == ArchArgs::UL1K && tile == TILE_IO) {
++                for (int z = 0; z < 2; z++) {
++                    BelId io_bel = ctx->getBelByLocation(Loc(x, y, z));
++                    const CellInfo *io_cell = (io_bel != BelId()) ? ctx->getBoundBelCell(io_bel) : nullptr;
++                    bool drives = false;
++                    if (io_cell != nullptr && io_cell->type == id_SB_IO)
++                        drives = ((get_param_or_def(ctx, io_cell, id_PIN_TYPE) >> 2) & 0xF) != 0;
++                    drives |= sb_io_used_by_pll_out_a.count(Loc(x, y, z)) > 0;
++                    set_config(ti, config.at(y).at(x), "IoCtrl.padeb_test_" + std::to_string(z), !drives);
++                }
++            }
+             if (setColBufCtrl) {
+                 set_config(ti, config.at(y).at(x), "ColBufCtrl.glb_netwk_0", true);
+                 set_config(ti, config.at(y).at(x), "ColBufCtrl.glb_netwk_1", true);
+@@ -967,6 +1057,9 @@ void read_config(Context *ctx, std::istream &in, chipconfig_t &config)
+                 case ArchArgs::U4K:
+                     expected = "u4k";
+                     break;
++                case ArchArgs::UL1K:
++                    expected = "ul1k";
++                    break;
+                 default:
+                     log_error("unsupported device type\n");
+                 }
+diff --git a/ice40/cells.cc b/ice40/cells.cc
+index 419ee434..1d488454 100644
+--- a/ice40/cells.cc
++++ b/ice40/cells.cc
+@@ -20,6 +20,8 @@
+  */
+ 
+ #include "cells.h"
++#include <algorithm>
++#include <sstream>
+ #include "design_utils.h"
+ #include "log.h"
+ #include "util.h"
+@@ -305,6 +307,53 @@ std::unique_ptr<CellInfo> create_ice_cell(Context *ctx, IdString type, std::stri
+         new_cell->addOutput(id_SCLOE);
+         new_cell->addOutput(id_SDAO);
+         new_cell->addOutput(id_SDAOE);
++    } else if (type == id_SB_IR400_DRV) {
++        new_cell->params[id_CURRENT_MODE] = std::string("0b0");
++        new_cell->params[id_IR400_CURRENT] = std::string("0b00000000");
++        new_cell->addInput(id_CURREN);
++        new_cell->addInput(id_IRLEDEN);
++        new_cell->addInput(id_IRPWM);
++        new_cell->addOutput(id_IRLED);
++    } else if (type == id_SB_IR500_DRV) {
++        new_cell->params[id_CURRENT_MODE] = std::string("0b0");
++        new_cell->params[id_IR500_CURRENT] = std::string("0b000000000000");
++        new_cell->addInput(id_CURREN);
++        new_cell->addInput(id_IRLEDEN);
++        new_cell->addInput(id_IRLEDEN2);
++        new_cell->addInput(id_IRPWM);
++        new_cell->addInput(id_IRPWM2);
++        new_cell->addOutput(id_IRLED1);
++        new_cell->addOutput(id_IRLED2);
++    } else if (type == id_SB_BARCODE_DRV) {
++        new_cell->params[id_CURRENT_MODE] = std::string("0b0");
++        new_cell->params[id_BARCODE_CURRENT] = std::string("0b0000");
++        new_cell->addInput(id_CURREN);
++        new_cell->addInput(id_BARCODEEN);
++        new_cell->addInput(id_BARCODEPWM);
++        new_cell->addOutput(id_BARCODE);
++    } else if (type == id_SB_I2C_FIFO) {
++        for (const char *p : {"CLKI", "CSI", "WEI", "STBI", "SCLI", "SDAI", "FIFORST"})
++            new_cell->addInput(ctx->id(p));
++        for (int i = 0; i < 4; i++)
++            new_cell->addInput(ctx->id("ADRI" + std::to_string(i)));
++        for (int i = 0; i < 10; i++) {
++            new_cell->addInput(ctx->id("DATI" + std::to_string(i)));
++            new_cell->addOutput(ctx->id("DATO" + std::to_string(i)));
++        }
++        for (const char *p : {"ACKO", "I2CIRQ", "I2CWKUP", "SCLO", "SCLOE", "SDAO", "SDAOE", "SRWO", "TXFIFOAEMPTY",
++                              "TXFIFOEMPTY", "TXFIFOFULL", "RXFIFOAFULL", "RXFIFOFULL", "RXFIFOEMPTY", "MRDCMPL"})
++            new_cell->addOutput(ctx->id(p));
++    } else if (type == id_SB_IR_IP) {
++        for (const char *p : {"CLKI", "CSI", "WEI", "EXE", "LEARN", "IRIN", "DENI"})
++            new_cell->addInput(ctx->id(p));
++        for (int i = 0; i < 4; i++)
++            new_cell->addInput(ctx->id("ADRI" + std::to_string(i)));
++        for (int i = 0; i < 8; i++) {
++            new_cell->addInput(ctx->id("WDATA" + std::to_string(i)));
++            new_cell->addOutput(ctx->id("RDATA" + std::to_string(i)));
++        }
++        for (const char *p : {"IROUT", "BUSY", "DRDY", "ERR"})
++            new_cell->addOutput(ctx->id(p));
+     } else if (type == id_SB_SPI) {
+         new_cell->params[id_BUS_ADDR74] = std::string("0b0000");
+         for (int i = 0; i < 8; i++) {
+@@ -523,6 +572,8 @@ bool is_clock_port(const BaseCtx *ctx, const PortRef &port)
+         return port.port == id_CLOCK;
+     if (is_sb_i2c(ctx, port.cell) || is_sb_spi(ctx, port.cell))
+         return port.port == id_SBCLKI;
++    if (port.cell->type.in(id_SB_I2C_FIFO, id_SB_IR_IP))
++        return port.port == id_CLKI;
+     if (is_sb_ledda_ip(ctx, port.cell))
+         return port.port == id_LEDDCLK;
+     if (is_sb_io(ctx, port.cell))
+diff --git a/ice40/cells.h b/ice40/cells.h
+index 56c8bd05..014fa310 100644
+--- a/ice40/cells.h
++++ b/ice40/cells.h
+@@ -73,6 +73,12 @@ inline bool is_sb_rgb_drv(const BaseCtx * /*ctx*/, const CellInfo *cell) { retur
+ 
+ inline bool is_sb_led_drv_cur(const BaseCtx * /*ctx*/, const CellInfo *cell) { return cell->type == id_SB_LED_DRV_CUR; }
+ 
++// UL1K IR and barcode LED drivers (open-drain pads like SB_RGBA_DRV)
++inline bool is_sb_ir_drv(const BaseCtx * /*ctx*/, const CellInfo *cell)
++{
++    return cell->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV);
++}
++
+ inline bool is_sb_ledda_ip(const BaseCtx * /*ctx*/, const CellInfo *cell) { return cell->type == id_SB_LEDDA_IP; }
+ 
+ inline bool is_sb_i2c(const BaseCtx * /*ctx*/, const CellInfo *cell) { return cell->type == id_SB_I2C; }
+diff --git a/ice40/chains.cc b/ice40/chains.cc
+index 6af7eb3f..6bbe0192 100644
+--- a/ice40/chains.cc
++++ b/ice40/chains.cc
+@@ -19,6 +19,12 @@
+ 
+ #include "chains.h"
+ #include <algorithm>
++#include <array>
++#include <map>
++#include <set>
++#include <tuple>
++#include <unordered_map>
++#include <unordered_set>
+ #include <vector>
+ #include "cells.h"
+ #include "chain_utils.h"
+@@ -282,4 +288,327 @@ void constrain_chains(Context *ctx)
+     ChainConstrainer(ctx).constrain_chains();
+ }
+ 
++// Tile packing: group the logic cells into clusters of one tile each, every cluster with one control set (clock,
++// enable, set/reset, clock polarity) and at most 32 local inputs, chosen by shared nets. Free slots of carry chain
++// tiles are filled the same way. The placers then move legal tiles; placing cells one by one, they can fail to find a
++// legal tile for the last cells of a design near full utilisation.
++struct TilePacker
++{
++    Context *ctx;
++    TilePacker(Context *ctx) : ctx(ctx) {};
++
++    struct Bin
++    {
++        std::array<CellInfo *, 8> cells{};
++        CellInfo *chain_root = nullptr; // carry chain tile: its cells stay, free slots are filled
++        int dy = 0;
++        bool has_ff = false, neg = false;
++        const NetInfo *clk = nullptr, *cen = nullptr, *sr = nullptr;
++        int locals = 0, used = 0;
++        std::unordered_map<const NetInfo *, int> nets;
++    };
++    std::vector<Bin> bins;
++    TilePacking packing;
++    std::unordered_map<const CellInfo *, int> bin_of;
++    std::unordered_map<const CellInfo *, std::vector<const NetInfo *>> cell_nets;
++
++    static int ctrl_locals(const CellInfo *ci)
++    {
++        int n = 0;
++        for (auto net : {ci->lcInfo.clk, ci->lcInfo.cen, ci->lcInfo.sr})
++            if (net != nullptr && !net->is_global)
++                n++;
++        return n;
++    }
++
++    const std::vector<const NetInfo *> &nets_of(const CellInfo *ci)
++    {
++        auto found = cell_nets.find(ci);
++        if (found != cell_nets.end())
++            return found->second;
++        auto &nets = cell_nets[ci];
++        for (auto port : {id_I0, id_I1, id_I2, id_I3, id_O}) {
++            const NetInfo *net = ci->getPort(port);
++            // global and high fanout nets say little about which cells belong together
++            if (net != nullptr && !net->is_global && net->users.entries() <= 32)
++                nets.push_back(net);
++        }
++        return nets;
++    }
++
++    bool fits(const Bin &b, const CellInfo *ci) const
++    {
++        if (b.used >= 8)
++            return false;
++        int locals = b.locals + ci->lcInfo.inputCount;
++        if (ci->lcInfo.dffEnable) {
++            if (b.has_ff) {
++                if (ci->lcInfo.clk != b.clk || ci->lcInfo.cen != b.cen || ci->lcInfo.sr != b.sr ||
++                    ci->lcInfo.negClk != b.neg)
++                    return false;
++            } else {
++                locals += ctrl_locals(ci);
++            }
++        }
++        return locals <= 32;
++    }
++
++    void add(int bi, CellInfo *ci, int slot)
++    {
++        Bin &b = bins.at(bi);
++        NPNR_ASSERT(b.cells.at(slot) == nullptr);
++        b.cells.at(slot) = ci;
++        b.used++;
++        b.locals += ci->lcInfo.inputCount;
++        if (ci->lcInfo.dffEnable && !b.has_ff) {
++            b.has_ff = true;
++            b.clk = ci->lcInfo.clk;
++            b.cen = ci->lcInfo.cen;
++            b.sr = ci->lcInfo.sr;
++            b.neg = ci->lcInfo.negClk;
++            b.locals += ctrl_locals(ci);
++        }
++        for (auto net : nets_of(ci))
++            b.nets[net]++;
++        bin_of[ci] = bi;
++    }
++
++    void add(int bi, CellInfo *ci)
++    {
++        Bin &b = bins.at(bi);
++        for (int z = 0; z < 8; z++)
++            if (b.cells.at(z) == nullptr) {
++                add(bi, ci, z);
++                return;
++            }
++        NPNR_ASSERT_FALSE("no free slot");
++    }
++
++    // the unassigned cell of the candidate list that shares the most nets with the bin and fits; nullptr if none
++    // shares a net
++    CellInfo *best_connected(int bi, const std::unordered_set<CellInfo *> &candidates)
++    {
++        const Bin &b = bins.at(bi);
++        CellInfo *best = nullptr;
++        int best_score = 0;
++        for (auto &net_count : b.nets) {
++            const NetInfo *net = net_count.first;
++            auto consider = [&](CellInfo *ci) {
++                if (ci == nullptr || !candidates.count(ci) || !fits(b, ci))
++                    return;
++                int score = 0;
++                for (auto n : nets_of(ci)) {
++                    auto f = b.nets.find(n);
++                    if (f != b.nets.end())
++                        score += f->second;
++                }
++                if (score > best_score || (score == best_score && best != nullptr && ci->name < best->name)) {
++                    best = ci;
++                    best_score = score;
++                }
++            };
++            consider(net->driver.cell);
++            for (auto &usr : net->users)
++                consider(usr.cell);
++        }
++        return best;
++    }
++
++    // fill the bin from the candidates: connected cells first, then (if fill_any) any cell that fits
++    void fill(int bi, std::unordered_set<CellInfo *> &candidates, std::vector<CellInfo *> &order, size_t &next, bool fill_any)
++    {
++        while (bins.at(bi).used < 8) {
++            CellInfo *ci = best_connected(bi, candidates);
++            if (ci == nullptr && fill_any) {
++                // next only skips cells already assigned: a cell that does not fit this bin may fit the next one
++                while (next < order.size() && !candidates.count(order.at(next)))
++                    next++;
++                for (size_t i = next; i < order.size(); i++)
++                    if (candidates.count(order.at(i)) && fits(bins.at(bi), order.at(i))) {
++                        ci = order.at(i);
++                        break;
++                    }
++            }
++            if (ci == nullptr)
++                return;
++            candidates.erase(ci);
++            add(bi, ci);
++        }
++    }
++
++    void run()
++    {
++        int tiles = 0;
++        {
++            std::set<std::pair<int, int>> lc_tiles;
++            for (auto bel : ctx->getBels())
++                if (ctx->getBelType(bel) == id_ICESTORM_LC) {
++                    Loc l = ctx->getBelLocation(bel);
++                    lc_tiles.insert(std::make_pair(l.x, l.y));
++                }
++            tiles = int(lc_tiles.size());
++        }
++        // carry chain tiles
++        int chain_bins = 0;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type != id_ICESTORM_LC || ci->cluster != ci->name)
++                continue;
++            packing.chains.emplace_back(ci, ci->constr_children.size());
++            std::map<int, int> bin_at;
++            auto place = [&](CellInfo *c, int dy, int z) {
++                if (!bin_at.count(dy)) {
++                    bin_at[dy] = int(bins.size());
++                    bins.emplace_back();
++                    bins.back().chain_root = ci;
++                    bins.back().dy = dy;
++                    chain_bins++;
++                }
++                add(bin_at.at(dy), c, z);
++            };
++            place(ci, 0, ci->constr_z);
++            for (auto child : ci->constr_children)
++                place(child, child->constr_y, child->constr_z);
++        }
++        // the free cells, flip-flops by control set
++        std::vector<CellInfo *> comb;
++        std::vector<std::vector<CellInfo *>> ff_sets;
++        std::map<std::tuple<const NetInfo *, const NetInfo *, const NetInfo *, bool>, int> set_index;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type != id_ICESTORM_LC || ci->cluster != ClusterId() || ci->attrs.count(id_BEL))
++                continue;
++            // constant drivers ($PACKER_GND/VCC) are placed on their own by the placers
++            if (!ci->lcInfo.dffEnable && ci->lcInfo.inputCount == 0)
++                continue;
++            if (!ci->lcInfo.dffEnable) {
++                comb.push_back(ci);
++                continue;
++            }
++            auto key = std::make_tuple(ci->lcInfo.clk, ci->lcInfo.cen, ci->lcInfo.sr, bool(ci->lcInfo.negClk));
++            if (!set_index.count(key)) {
++                set_index[key] = int(ff_sets.size());
++                ff_sets.emplace_back();
++            }
++            ff_sets.at(set_index.at(key)).push_back(ci);
++        }
++        int packed = 0;
++        for (auto &set : ff_sets) {
++            std::unordered_set<CellInfo *> candidates(set.begin(), set.end());
++            size_t next = 0;
++            // chain tiles with this control set first, then new tiles
++            for (int bi = 0; bi < chain_bins; bi++) {
++                const Bin &b = bins.at(bi);
++                if (b.has_ff && b.clk == set.front()->lcInfo.clk && b.cen == set.front()->lcInfo.cen &&
++                    b.sr == set.front()->lcInfo.sr && b.neg == bool(set.front()->lcInfo.negClk))
++                    fill(bi, candidates, set, next, true);
++            }
++            while (!candidates.empty()) {
++                for (; next < set.size(); next++)
++                    if (candidates.count(set.at(next)))
++                        break;
++                NPNR_ASSERT(next < set.size());
++                CellInfo *seed = set.at(next);
++                candidates.erase(seed);
++                bins.emplace_back();
++                add(int(bins.size()) - 1, seed);
++                fill(int(bins.size()) - 1, candidates, set, next, true);
++            }
++            packed += int(set.size());
++        }
++        // combinational cells: into free slots of tiles they connect to, the rest into new tiles
++        {
++            std::unordered_set<CellInfo *> candidates(comb.begin(), comb.end());
++            size_t next = 0;
++            int nbins = int(bins.size());
++            for (int bi = 0; bi < nbins; bi++)
++                fill(bi, candidates, comb, next, false);
++            next = 0;
++            // without enough free tiles for the rest (and a few spare, which the placers need to legalise), use the free
++            // slots of the other tiles too
++            int spare = std::max(2, tiles / 50);
++            if (nbins + (int(candidates.size()) + 7) / 8 > tiles - spare)
++                for (int bi = 0; bi < nbins && !candidates.empty(); bi++)
++                    fill(bi, candidates, comb, next, true);
++            next = 0;
++            while (!candidates.empty()) {
++                for (; next < comb.size(); next++)
++                    if (candidates.count(comb.at(next)))
++                        break;
++                NPNR_ASSERT(next < comb.size());
++                CellInfo *seed = comb.at(next);
++                candidates.erase(seed);
++                bins.emplace_back();
++                add(int(bins.size()) - 1, seed);
++                fill(int(bins.size()) - 1, candidates, comb, next, true);
++            }
++            packed += int(comb.size());
++        }
++        // clusters
++        int clusters = 0;
++        for (auto &b : bins) {
++            if (b.chain_root != nullptr) {
++                for (int z = 0; z < 8; z++) {
++                    CellInfo *ci = b.cells.at(z);
++                    if (ci == nullptr || ci->cluster != ClusterId())
++                        continue;
++                    ci->cluster = b.chain_root->name;
++                    ci->constr_x = 0;
++                    ci->constr_y = b.dy;
++                    ci->constr_z = z;
++                    ci->constr_abs_z = true;
++                    b.chain_root->constr_children.push_back(ci);
++                    packing.cells.push_back(ci);
++                }
++                continue;
++            }
++            if (b.used == 0)
++                continue;
++            CellInfo *root = nullptr;
++            for (int z = 0; z < 8; z++) {
++                CellInfo *ci = b.cells.at(z);
++                if (ci == nullptr)
++                    continue;
++                ci->constr_abs_z = true;
++                ci->constr_z = z;
++                packing.cells.push_back(ci);
++                if (root == nullptr) {
++                    root = ci;
++                    ci->cluster = ci->name;
++                } else {
++                    ci->cluster = root->name;
++                    ci->constr_x = 0;
++                    ci->constr_y = 0;
++                    root->constr_children.push_back(ci);
++                }
++            }
++            clusters++;
++        }
++        int used_tiles = int(bins.size());
++        log_info("Tile packing: %d LCs into %d tiles (%d with carry chains) of %d, %d control sets\n", packed,
++                 used_tiles, chain_bins, tiles, int(ff_sets.size()));
++        if (used_tiles > tiles)
++            log_warning("Tile packing needs %d tiles, the device has %d logic tiles\n", used_tiles, tiles);
++    }
++};
++
++TilePacking pack_tiles(Context *ctx)
++{
++    TilePacker packer(ctx);
++    packer.run();
++    return packer.packing;
++}
++
++void unpack_tiles(const TilePacking &packing)
++{
++    for (auto &chain : packing.chains)
++        chain.first->constr_children.resize(chain.second);
++    for (auto ci : packing.cells) {
++        ci->cluster = ClusterId();
++        ci->constr_x = ci->constr_y = ci->constr_z = 0;
++        ci->constr_abs_z = false;
++        ci->constr_children.clear();
++    }
++}
++
+ NEXTPNR_NAMESPACE_END
+diff --git a/ice40/chains.h b/ice40/chains.h
+index 78416aba..bcccbe60 100644
+--- a/ice40/chains.h
++++ b/ice40/chains.h
+@@ -24,4 +24,14 @@ NEXTPNR_NAMESPACE_BEGIN
+ // This finds chains, inserts LCs to legalise them as needed, and sets relative constraints as appropriate
+ void constrain_chains(Context *ctx);
+ 
++// Groups the logic cells into tile-sized clusters, each legal on its own (one control set, local input limit)
++struct TilePacking
++{
++    std::vector<CellInfo *> cells;                     // cells put into tile clusters
++    std::vector<std::pair<CellInfo *, size_t>> chains; // carry chain roots and their number of children before
++};
++TilePacking pack_tiles(Context *ctx);
++// Dissolves the tile clusters (the carry chains stay), so that a placement can be refined cell by cell
++void unpack_tiles(const TilePacking &packing);
++
+ NEXTPNR_NAMESPACE_END
+diff --git a/ice40/chipdb.py b/ice40/chipdb.py
+index f6f5c7cd..960609da 100644
+--- a/ice40/chipdb.py
++++ b/ice40/chipdb.py
+@@ -36,7 +36,8 @@ ierens = list()
+ extra_cells = dict()
+ extra_cell_config = dict()
+ packages = list()
+-glbinfo = dict([(i, {}) for i in range(8)])
++glbinfo = dict([(i, {'gb_x': 255, 'gb_y': 255, 'pi_gb_x': 255, 'pi_gb_y': 255, 'pi_gb_pio': 255,
++                     'pi_eb_bank': 255, 'pi_eb_x': 65535, 'pi_eb_y': 65535}) for i in range(8)])
+ 
+ wire_belports = dict()
+ 
+@@ -84,6 +85,11 @@ constids["RGBA_DRV"] = constids["SB_RGBA_DRV"]
+ constids["SPRAM"] = constids["ICESTORM_SPRAM"]
+ constids["LED_DRV_CUR"] = constids["SB_LED_DRV_CUR"]
+ constids["RGB_DRV"] = constids["SB_RGB_DRV"]
++constids["I2C_FIFO"] = constids["SB_I2C_FIFO"]
++constids["IR400_DRV"] = constids["SB_IR400_DRV"]
++constids["IR500_DRV"] = constids["SB_IR500_DRV"]
++constids["BARCODE_DRV"] = constids["SB_BARCODE_DRV"]
++constids["IR_IP"] = constids["SB_IR_IP"]
+ 
+ with open(args.gfxh) as f:
+     state = 0
+@@ -495,7 +501,7 @@ def wiredelay(wire_idx, db):
+ 
+ def init_tiletypes(device):
+     global num_tile_types, tile_sizes, tile_bits
+-    if device in ["5k", "u4k"]:
++    if device in ["5k", "u4k", "ul1k"]:
+         num_tile_types = 10
+     else:
+         num_tile_types = 5
+@@ -845,7 +851,8 @@ def add_bel_io(x, y, z):
+ 
+     wire_cen   = wire_names[(x, y, "io_global/cen")]
+     wire_iclk  = wire_names[(x, y, "io_global/inclk")]
+-    wire_latch = wire_names[(x, y, "io_global/latch")]
++    # not every device has a known IO latch source
++    wire_latch = wire_names.get((x, y, "io_global/latch"))
+     wire_oclk  = wire_names[(x, y, "io_global/outclk")]
+ 
+     wire_din_0  = wire_names[(x, y, "io_%d/D_IN_0"  % z)]
+@@ -857,7 +864,8 @@ def add_bel_io(x, y, z):
+     add_bel_input(bel, wire_cen,    "CLOCK_ENABLE")
+     add_bel_input(bel, wire_iclk,   "INPUT_CLK")
+     add_bel_input(bel, wire_oclk,   "OUTPUT_CLK")
+-    add_bel_input(bel, wire_latch,  "LATCH_INPUT_VALUE")
++    if wire_latch is not None:
++        add_bel_input(bel, wire_latch,  "LATCH_INPUT_VALUE")
+ 
+     add_bel_output(bel, wire_din_0, "D_IN_0")
+     add_bel_output(bel, wire_din_1, "D_IN_1")
+diff --git a/ice40/constids.inc b/ice40/constids.inc
+index d6f45652..53afe5bd 100644
+--- a/ice40/constids.inc
++++ b/ice40/constids.inc
+@@ -515,6 +515,16 @@ X(NEG_CLK_R)
+ X(NEG_CLK_W)
+ X(NEG_TRIGGER)
+ X(PACKAGEPIN)
++X(SB_IO_OD)
++X(DOUT0)
++X(DOUT1)
++X(DIN0)
++X(DIN1)
++X(OUTPUTENABLE)
++X(CLOCKENABLE)
++X(INPUTCLK)
++X(OUTPUTCLK)
++X(OPEN_DRAIN)
+ X(PIN_TYPE)
+ X(PIPELINE_16x16_MULT_REG1)
+ X(PIPELINE_16x16_MULT_REG2)
+@@ -579,6 +589,8 @@ X(SB_RAM40_4KNW)
+ X(SB_SPRAM256KA)
+ X(SDA_INPUT_DELAYED)
+ X(SDA_OUTPUT_DELAYED)
++X(VPP_2V5_TO_1P8V)
++X(USE_DEDICATED_PINS)
+ X(SET_NORESET)
+ X(SHIFTREG_DIVMODE)
+ X(SHIFTREG_DIV_MODE)
+@@ -607,6 +619,7 @@ X(lp4k)
+ X(lp8k)
+ X(no_promote_globals)
+ X(opt_timing)
++X(pack_tiles)
+ X(pack)
+ X(pcf_allow_unconstrained)
+ X(place)
+@@ -617,7 +630,88 @@ X(router)
+ X(u1k)
+ X(u2k)
+ X(u4k)
++X(ul1k)
+ X(up3k)
+ X(up5k)
+ X(noglobal)
+ X(no_promote_ce)
++X(SB_IR400_DRV)
++X(SB_IR500_DRV)
++X(SB_BARCODE_DRV)
++X(SB_I2C_FIFO)
++X(SB_IR_IP)
++X(IRLEDEN)
++X(IRLEDEN2)
++X(IRPWM)
++X(IRPWM2)
++X(IRLED)
++X(IRLED1)
++X(IRLED2)
++X(BARCODEEN)
++X(BARCODEPWM)
++X(BARCODE)
++X(IR400_CURRENT)
++X(IR500_CURRENT)
++X(BARCODE_CURRENT)
++X(CLKI)
++X(CSI)
++X(WEI)
++X(STBI)
++X(FIFORST)
++X(ACKO)
++X(SRWO)
++X(TXFIFOAEMPTY)
++X(TXFIFOEMPTY)
++X(TXFIFOFULL)
++X(RXFIFOAFULL)
++X(RXFIFOFULL)
++X(RXFIFOEMPTY)
++X(MRDCMPL)
++X(EXE)
++X(LEARN)
++X(IRIN)
++X(DENI)
++X(IROUT)
++X(BUSY)
++X(DRDY)
++X(ERR)
++X(ADRI0)
++X(ADRI1)
++X(ADRI2)
++X(ADRI3)
++X(DATI0)
++X(DATI1)
++X(DATI2)
++X(DATI3)
++X(DATI4)
++X(DATI5)
++X(DATI6)
++X(DATI7)
++X(DATI8)
++X(DATI9)
++X(DATO0)
++X(DATO1)
++X(DATO2)
++X(DATO3)
++X(DATO4)
++X(DATO5)
++X(DATO6)
++X(DATO7)
++X(DATO8)
++X(DATO9)
++X(WDATA0)
++X(WDATA1)
++X(WDATA2)
++X(WDATA3)
++X(WDATA4)
++X(WDATA5)
++X(WDATA6)
++X(WDATA7)
++X(RDATA0)
++X(RDATA1)
++X(RDATA2)
++X(RDATA3)
++X(RDATA4)
++X(RDATA5)
++X(RDATA6)
++X(RDATA7)
+diff --git a/ice40/delay.cc b/ice40/delay.cc
+index ca2436a3..5aa63f9e 100644
+--- a/ice40/delay.cc
++++ b/ice40/delay.cc
+@@ -65,7 +65,7 @@ struct model_params_t
+             return model_lp8k;
+ 
+         if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U1K ||
+-            args.type == ArchArgs::U2K || args.type == ArchArgs::U4K)
++            args.type == ArchArgs::U2K || args.type == ArchArgs::U4K || args.type == ArchArgs::UL1K)
+             return model_up5k;
+ 
+         NPNR_ASSERT(0);
+diff --git a/ice40/main.cc b/ice40/main.cc
+index 7afaa1fb..27eb41e1 100644
+--- a/ice40/main.cc
++++ b/ice40/main.cc
+@@ -72,6 +72,8 @@ po::options_description Ice40CommandHandler::getArchOptions()
+         specific.add_options()("u2k", "set device type to iCE5LP2K");
+     if (Arch::is_available(ArchArgs::U4K))
+         specific.add_options()("u4k", "set device type to iCE5LP4K");
++    if (Arch::is_available(ArchArgs::UL1K))
++        specific.add_options()("ul1k", "set device type to iCE40UL1K (experimental)");
+     specific.add_options()("package", po::value<std::string>(), "set device package");
+     specific.add_options()("pcf", po::value<std::string>(), "PCF constraints file to ingest");
+     specific.add_options()("asc", po::value<std::string>(), "asc bitstream file to write");
+@@ -81,6 +83,8 @@ po::options_description Ice40CommandHandler::getArchOptions()
+     specific.add_options()("no-promote-globals", "disable all global promotion");
+     specific.add_options()("no-promote-ce", "disable promotion of 'ce' globals");
+     specific.add_options()("opt-timing", "run post-placement timing optimisation pass (experimental)");
++    specific.add_options()("pack-tiles", "pack logic cells into tile-sized clusters before placement (for designs near "
++                                         "full utilisation)");
+     specific.add_options()("pcf-allow-unconstrained", "don't require PCF to constrain all IO");
+ 
+     return specific;
+@@ -90,7 +94,7 @@ void Ice40CommandHandler::validate()
+     conflicting_options(vm, "read", "json");
+     if ((vm.count("lp384") + vm.count("lp1k") + vm.count("lp4k") + vm.count("lp8k") + vm.count("hx1k") +
+          vm.count("hx4k") + vm.count("hx8k") + vm.count("up3k") + vm.count("up5k") + vm.count("u1k") + vm.count("u2k") +
+-         vm.count("u4k")) > 1)
++         vm.count("u4k") + vm.count("ul1k")) > 1)
+         log_error("Only one device type can be set\n");
+ }
+ 
+@@ -188,6 +192,11 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         chipArgs.package = "sg48";
+     }
+ 
++    if (vm.count("ul1k")) {
++        chipArgs.type = ArchArgs::UL1K;
++        chipArgs.package = "cm36a";
++    }
++
+     if (vm.count("package"))
+         chipArgs.package = vm["package"].as<std::string>();
+     else
+@@ -240,6 +249,9 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         if (arch_type == "u4k") {
+             chipArgs.type = ArchArgs::U4K;
+         }
++        if (arch_type == "ul1k") {
++            chipArgs.type = ArchArgs::UL1K;
++        }
+         if (chipArgs.type == ArchArgs::NONE)
+             log_error("Unsupported FPGA type '%s'.\n", arch_type.c_str());
+     }
+@@ -267,6 +279,8 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         ctx->settings[id_no_promote_ce] = Property::State::S1;
+     if (vm.count("opt-timing"))
+         ctx->settings[id_opt_timing] = Property::State::S1;
++    if (vm.count("pack-tiles"))
++        ctx->settings[id_pack_tiles] = Property::State::S1;
+     if (vm.count("pcf-allow-unconstrained"))
+         ctx->settings[id_pcf_allow_unconstrained] = Property::State::S1;
+     return ctx;
+diff --git a/ice40/pack.cc b/ice40/pack.cc
+index 16eb5a11..5e575633 100644
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -541,7 +541,8 @@ static void pack_io(Context *ctx)
+                 NetInfo *net = ci->ports.at(id_I).net;
+                 sb = net_only_drives(ctx, net, is_ice_iob, id_PACKAGE_PIN, true, ci);
+                 if (net && net->driver.cell &&
+-                    (is_sb_rgba_drv(ctx, net->driver.cell) || is_sb_rgb_drv(ctx, net->driver.cell)))
++                    (is_sb_rgba_drv(ctx, net->driver.cell) || is_sb_rgb_drv(ctx, net->driver.cell) ||
++                     is_sb_ir_drv(ctx, net->driver.cell)))
+                     rgb = net->driver.cell;
+             }
+             if (sb != nullptr) {
+@@ -604,8 +605,17 @@ static void pack_io(Context *ctx)
+     }
+     for (auto &cell : ctx->cells) {
+         CellInfo *ci = cell.second.get();
+-        if (is_sb_gb_io(ctx, ci)) {
+-            // If something is connecto the GLOBAL OUTPUT, create the fake 'matching' SB_GB
++        if (is_sb_gb_io(ctx, ci) && (!ci->ports.count(id_GLOBAL_BUFFER_OUTPUT) ||
++                                     ci->ports.at(id_GLOBAL_BUFFER_OUTPUT).net == nullptr ||
++                                     ci->ports.at(id_GLOBAL_BUFFER_OUTPUT).net->users.entries() == 0)) {
++            // Global output unused: a plain SB_IO, also on pads without a global buffer (as iCEcube2)
++            if (ci->ports.count(id_GLOBAL_BUFFER_OUTPUT)) {
++                ci->disconnectPort(id_GLOBAL_BUFFER_OUTPUT);
++                ci->ports.erase(id_GLOBAL_BUFFER_OUTPUT);
++            }
++            ci->type = id_SB_IO;
++        } else if (is_sb_gb_io(ctx, ci)) {
++            // If something is connected to the GLOBAL OUTPUT, create the fake 'matching' SB_GB
+             std::unique_ptr<CellInfo> gb =
+                     create_padin_gbuf(ctx, ci, id_GLOBAL_BUFFER_OUTPUT, "$gbuf_" + ci->name.str(ctx) + "_io");
+             new_cells.push_back(std::move(gb));
+@@ -704,7 +714,14 @@ static void promote_globals(Context *ctx)
+         }
+     }
+     int prom_globals = 0, prom_resets = 0, prom_cens = 0, prom_logics = 0;
+-    int gbs_available = 8, resets_available = 4, cens_available = 4;
++    int gbs_available = 0, resets_available = 4, cens_available = 4;
++    // not every device offers all 8 global buffers (ul1k)
++    for (auto bel : ctx->getBels())
++        if (ctx->getBelType(bel) == id_SB_GB)
++            ++gbs_available;
++    gbs_available = std::min(gbs_available, 8);
++    resets_available = std::min(resets_available, gbs_available);
++    cens_available = std::min(cens_available, gbs_available);
+     for (auto &cell : ctx->cells)
+         if (is_gbuf(ctx, cell.second.get())) {
+             /* One less buffer available */
+@@ -1204,7 +1221,6 @@ bool get_period(Context *ctx, CellInfo *ci, IdString port, delay_t &period)
+     period = from->clkconstr->period.maxDelay();
+     return true;
+ };
+-
+ } // namespace
+ 
+ // Pack special functions
+@@ -1351,7 +1367,22 @@ static void pack_special(Context *ctx)
+             ci->ports.erase(id_RGB0);
+             ci->ports.erase(id_RGB1);
+             ci->ports.erase(id_RGB2);
+-        } else if (is_sb_ledda_ip(ctx, ci)) {
++        } else if (is_sb_ir_drv(ctx, ci)) {
++            // UL1K IR/barcode drivers: like SB_RGBA_DRV, the pads are fixed
++            cell_place_unique(ctx, ci);
++            for (IdString p : {id_IRLED, id_IRLED1, id_IRLED2, id_BARCODE}) {
++                if (!ci->ports.count(p))
++                    continue;
++                NetInfo *net = ci->ports.at(p).net;
++                if (net != nullptr) {
++                    if (net->users.entries() > 0)
++                        log_error("%s '%s': port %s connected to more than just a package pin\n", ci->type.c_str(ctx),
++                                  ctx->nameOf(ci), p.c_str(ctx));
++                    ctx->nets.erase(net->name);
++                }
++                ci->ports.erase(p);
++            }
++        } else if (is_sb_ledda_ip(ctx, ci) || ci->type == id_SB_IR_IP) {
+             /* Force placement (no choices anyway) */
+             cell_place_unique(ctx, ci);
+         } else if (is_sb_i2c(ctx, ci) || is_sb_spi(ctx, ci)) {
+@@ -1717,13 +1748,153 @@ void pack_plls(Context *ctx)
+     }
+ }
+ 
++// UL1K: SB_IO_OD (the open-drain IO of the LED pads) has the same IO cell
++// configuration as SB_IO, so it becomes an SB_IO marked OPEN_DRAIN; the
++// placer keeps OPEN_DRAIN IOs on the LED pads and other IOs off them.
++static void convert_sb_io_od(Context *ctx)
++{
++    static const std::vector<std::pair<IdString, IdString>> port_map = {
++            {id_PACKAGEPIN, id_PACKAGE_PIN},     {id_LATCHINPUTVALUE, id_LATCH_INPUT_VALUE},
++            {id_CLOCKENABLE, id_CLOCK_ENABLE},   {id_INPUTCLK, id_INPUT_CLK},
++            {id_OUTPUTCLK, id_OUTPUT_CLK},       {id_OUTPUTENABLE, id_OUTPUT_ENABLE},
++            {id_DOUT0, id_D_OUT_0},              {id_DOUT1, id_D_OUT_1},
++            {id_DIN0, id_D_IN_0},                {id_DIN1, id_D_IN_1}};
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (ci->type != id_SB_IO_OD)
++            continue;
++        if (ctx->args.type != ArchArgs::UL1K)
++            log_error("SB_IO_OD '%s' is only supported on the UL1K\n", ctx->nameOf(ci));
++        for (auto &pm : port_map)
++            if (ci->ports.count(pm.first))
++                ci->renamePort(pm.first, pm.second);
++        ci->type = id_SB_IO;
++        ci->attrs[id_OPEN_DRAIN] = Property::State::S1;
++    }
++}
++
++// UL1K: low two bits of a binary parameter given as "0b..." string or as a bit vector (-1: not binary)
++static int ul1k_low2(const Property &p)
++{
++    if (!p.is_string)
++        return (p.str.size() > 0 && p.str[0] == '1') | ((p.str.size() > 1 && p.str[1] == '1') << 1);
++    const std::string &v = p.as_string();
++    if (v.size() < 4 || v.compare(0, 2, "0b") != 0)
++        return -1;
++    return (v[v.size() - 1] == '1') | ((v[v.size() - 2] == '1') << 1);
++}
++
++// UL1K: hard IP rules of iCEcube2 2020.12 (checked against its output, see the iCE40UL project's tests/vendor)
++static void check_ul1k_hard_ip(Context *ctx)
++{
++    // the IR and barcode drivers share pads and current bits (what iCEcube2 accepts and refuses)
++    CellInfo *ir400 = nullptr, *ir500 = nullptr, *barcode = nullptr;
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (ci->type == id_SB_IR400_DRV)
++            ir400 = ci;
++        else if (ci->type == id_SB_IR500_DRV)
++            ir500 = ci;
++        else if (ci->type == id_SB_BARCODE_DRV)
++            barcode = ci;
++    }
++    if (ir500 != nullptr && (ir400 != nullptr || barcode != nullptr))
++        log_error("SB_IR500_DRV '%s' uses the IR and barcode drivers and cannot be used with SB_IR400_DRV or "
++                  "SB_BARCODE_DRV\n",
++                  ctx->nameOf(ir500));
++    if (ir400 != nullptr && barcode != nullptr &&
++        str_or_default(ir400->params, id_CURRENT_MODE, "0b0") != str_or_default(barcode->params, id_CURRENT_MODE, "0b0"))
++        log_error("SB_IR400_DRV '%s' and SB_BARCODE_DRV '%s' must have the same CURRENT_MODE\n", ctx->nameOf(ir400),
++                  ctx->nameOf(barcode));
++    // current settings: only the values of iCEcube2's technology library (iCEcube2 refuses the others)
++    auto check_current = [&](CellInfo *ci, IdString param, const std::vector<std::string> &allowed) {
++        std::string v = str_or_default(ci->params, param, allowed.front());
++        if (std::find(allowed.begin(), allowed.end(), v) != allowed.end())
++            return;
++        std::string list;
++        for (auto &a : allowed)
++            list += (list.empty() ? "" : ", ") + a;
++        log_error("%s '%s': invalid %s \"%s\" (allowed: %s)\n", ci->type.c_str(ctx), ctx->nameOf(ci), param.c_str(ctx),
++                  v.c_str(), list.c_str());
++    };
++    auto thermometer = [](int width, int min_ones) {
++        std::vector<std::string> v = {"0b" + std::string(width, '0')};
++        for (int n = min_ones; n <= width; n++)
++            v.push_back("0b" + std::string(width - n, '0') + std::string(n, '1'));
++        return v;
++    };
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (ci->type == id_SB_RGBA_DRV) {
++            for (auto p : {id_RGB0_CURRENT, id_RGB1_CURRENT, id_RGB2_CURRENT})
++                check_current(ci, p, thermometer(6, 1));
++        } else if (ci->type == id_SB_IR400_DRV) {
++            check_current(ci, id_IR400_CURRENT, thermometer(8, 1));
++        } else if (ci->type == id_SB_BARCODE_DRV) {
++            check_current(ci, id_BARCODE_CURRENT, {"0b0000", "0b0001", "0b0011", "0b0111", "0b1001", "0b1010", "0b1111"});
++        } else if (ci->type == id_SB_IR500_DRV) {
++            check_current(ci, id_IR500_CURRENT, thermometer(12, 3));
++            // iCEcube2's SB_IR500_DRV has one enable and one PWM input; they drive both halves of the driver
++            for (auto pp : {std::make_pair(id_IRLEDEN, id_IRLEDEN2), std::make_pair(id_IRPWM, id_IRPWM2)}) {
++                NetInfo *net = ci->getPort(pp.first), *net2 = ci->getPort(pp.second);
++                if (net2 != nullptr && net2 != net)
++                    log_error("SB_IR500_DRV '%s': %s is not a port of iCEcube2's SB_IR500_DRV; %s drives both drivers\n",
++                              ctx->nameOf(ci), pp.second.c_str(ctx), pp.first.c_str(ctx));
++                if (net != nullptr && net2 == nullptr) {
++                    if (!ci->ports.count(pp.second))
++                        ci->addInput(pp.second);
++                    ci->connectPort(pp.second, net);
++                }
++            }
++        } else if (ci->type == id_SB_I2C_FIFO) {
++            // iCEcube2 ignores USE_DEDICATED_PINS (SCL/SDA always run through the fabric); so does nextpnr
++            for (auto *m : {&ci->attrs, &ci->params})
++                if (m->erase(id_USE_DEDICATED_PINS))
++                    log_warning("SB_I2C_FIFO '%s': USE_DEDICATED_PINS ignored (as iCEcube2), SCL/SDA are routed through "
++                                "the fabric\n",
++                                ctx->nameOf(ci));
++            // the core is selected by I2C_SLAVE_ADDR[1:0]: 01 left (the default 0b1111100001), 10 right
++            IdString addr = ctx->id("I2C_SLAVE_ADDR");
++            int low2 = ci->params.count(addr) ? ul1k_low2(ci->params.at(addr)) : 1;
++            if (low2 != 1 && low2 != 2)
++                log_error("SB_I2C_FIFO '%s': I2C_SLAVE_ADDR must end in 01 (left core) or 10 (right core)\n",
++                          ctx->nameOf(ci));
++            std::string bel = ctx->getBelName(ctx->getBelByLocation(Loc(low2 == 1 ? 0 : 13, 0, 1))).str(ctx);
++            if (ci->attrs.count(id_BEL) && ci->attrs.at(id_BEL).as_string() != bel)
++                log_error("SB_I2C_FIFO '%s': BEL constraint does not match the core selected by I2C_SLAVE_ADDR\n",
++                          ctx->nameOf(ci));
++            ci->attrs[id_BEL] = bel;
++        }
++        if (ci->type.in(id_SB_HFOSC, id_SB_LFOSC, id_SB_RGBA_DRV, id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV) &&
++            (ci->attrs.count(id_VPP_2V5_TO_1P8V) || ci->params.count(id_VPP_2V5_TO_1P8V)))
++            log_warning("%s '%s': VPP_2V5_TO_1P8V on a cell is ignored (as iCEcube2), set it on the top-level module\n",
++                        ci->type.c_str(ctx), ctx->nameOf(ci));
++    }
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (ci->type == id_SB_HFOSC) {
++            // the UL1K oscillator has no trim inputs
++            for (int i = 0; i < 10; i++)
++                if (ci->getPort(ctx->id("TRIM" + std::to_string(i))) != nullptr)
++                    log_error("SB_HFOSC '%s': TRIM inputs are not supported on the UL1K\n", ctx->nameOf(ci));
++        } else if (ci->type.in(id_SB_I2C, id_SB_SPI, id_SB_RGB_DRV, id_SB_LED_DRV_CUR)) {
++            // not on this die (the UL1K I2C is SB_I2C_FIFO)
++            log_error("%s '%s' is not supported on the UL1K\n", ci->type.c_str(ctx), ctx->nameOf(ci));
++        }
++    }
++}
++
+ // Main pack function
+ bool Arch::pack()
+ {
+     Context *ctx = getCtx();
+     try {
+         log_break();
++        convert_sb_io_od(ctx);
+         pack_constants(ctx);
++        // after pack_constants, so that inputs tied to the same constant share a net
++        if (ctx->args.type == ArchArgs::UL1K)
++            check_ul1k_hard_ip(ctx);
+         pack_io(ctx);
+         pack_lut_lutffs(ctx);
+         pack_nonlut_ffs(ctx);
+diff --git a/ice40/pcf.cc b/ice40/pcf.cc
+index ba14275a..17be0a1c 100644
+--- a/ice40/pcf.cc
++++ b/ice40/pcf.cc
+@@ -64,8 +64,9 @@ bool apply_pcf(Context *ctx, std::string filename, std::istream &in)
+                             log_error("Invalid value '%s' for -pullup (on line %d)\n", value.c_str(), lineno);
+                     } else if (setting == "-pullup_resistor") {
+                         const auto &value = words.at(++args_end);
+-                        if (ctx->args.type != ArchArgs::UP5K && ctx->args.type != ArchArgs::UP3K)
+-                            log_error("Pullup resistance can only be set on UP5K/UP3K (on line %d)\n", lineno);
++                        if (ctx->args.type != ArchArgs::UP5K && ctx->args.type != ArchArgs::UP3K &&
++                            ctx->args.type != ArchArgs::UL1K)
++                            log_error("Pullup resistance can only be set on UP5K/UP3K/UL1K (on line %d)\n", lineno);
+                         if (value != "3P3K" && value != "6P8K" && value != "10K" && value != "100K")
+                             log_error("Invalid value '%s' for -pullup_resistor (on line %d)\n", value.c_str(), lineno);
+                         extra_attrs.emplace_back(std::make_pair(id_PULLUP_RESISTOR, value));

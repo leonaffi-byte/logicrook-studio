@@ -1,0 +1,4 @@
+xp_gearb_xo2 1.29 s 126336 kB EQUIV PASS (30 proven; gate nets 158, named 34, ambiguous 0; 10 flip-flops, 0 RAM bits, 0 EBR, 1 other hard cells, 1 IO registers, 0 latches, 0 pads with an enable or a mux) 
+xp_geart_xo2 1.54 s 126784 kB EQUIV PASS (23 proven; gate nets 157, named 29, ambiguous 0; 9 flip-flops, 0 RAM bits, 0 EBR, 2 other hard cells, 1 IO registers, 0 latches, 0 pads with an enable or a mux) 
+xp_gearb_xo3 1.34 s 125664 kB EQUIV PASS (30 proven; gate nets 121, named 34, ambiguous 0; 10 flip-flops, 0 RAM bits, 0 EBR, 1 other hard cells, 1 IO registers, 0 latches, 0 pads with an enable or a mux) 
+xp_geart_xo3 1.60 s 125888 kB EQUIV PASS (23 proven; gate nets 151, named 29, ambiguous 0; 9 flip-flops, 0 RAM bits, 0 EBR, 2 other hard cells, 1 IO registers, 0 latches, 0 pads with an enable or a mux) 

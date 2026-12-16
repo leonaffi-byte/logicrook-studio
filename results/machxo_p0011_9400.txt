@@ -1,0 +1,1 @@
+multi_rv2_xo3 LCMXO3LF-9400C-6BG256C TRELLIS_COMB:6331/9400,67% DP8KC:8/48,16% | SUMMARY n=4 best=66.70 median=65.79 worst=64.20 | CHECK PASS (48001 cycles, 69 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 51 output changes, 100.0 % of output bits known in RTL))

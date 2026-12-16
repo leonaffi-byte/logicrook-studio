@@ -1,0 +1,5 @@
+family,previous_sites,updated_sites,site_reduction_pct,previous_mhz,updated_mhz,frequency_change_pct,build_speedup,route_speedup
+spartan7,4674,3960,15.28,55.757,62.59,12.25,1.242,1.37
+kintex7,4677,3961,15.31,77.113,76.47,-0.83,1.143,1.263
+zynq7,4669,3962,15.14,63.452,61.35,-3.31,1.756,1.134
+artix7,4668,3956,15.25,63.379,60.408,-4.69,1.928,2.698

@@ -1,0 +1,127 @@
+diff --git a/ice40/chains.cc b/ice40/chains.cc
+index 49bcc6de..76dee8f9 100644
+--- a/ice40/chains.cc
++++ b/ice40/chains.cc
+@@ -195,8 +195,11 @@ class ChainConstrainer
+     // pass-out cell (O = I3) and a second LUT level.
+     void carry_onto_i3(NetInfo *cout)
+     {
+-        if (cout->users.entries() != 1)
++        if (cout->users.entries() != 1) {
++            if (absorb_multi)
++                carry_onto_i3_multi(cout);
+             return;
++        }
+         PortRef usr = *cout->users.begin();
+         CellInfo *ci = usr.cell;
+         if (!is_lc(ctx, ci) || bool_or_default(ci->params, id_CARRY_ENABLE) || ci->getPort(id_COUT))
+@@ -223,9 +226,69 @@ class ChainConstrainer
+         ++absorbed;
+     }
+ 
++    // A COUT with several LUT users and no CIN user: the most critical one (pre-placement timing estimate) takes the
++    // carry on I3 at the top of the chain; split_carry_chain then inserts a pass-out cell below it that also feeds
++    // the other users (O) and continues the chain into it (COUT -> CIN -> I3).
++    void carry_onto_i3_multi(NetInfo *cout)
++    {
++        static const IdString in[4] = {id_I0, id_I1, id_I2, id_I3};
++        PortRef best;
++        float best_crit = -1;
++        for (auto &usr : cout->users) {
++            if (usr.port == id_CIN)
++                return;
++            if (usr.port == id_I3 && is_lc(ctx, usr.cell) && !usr.cell->getPort(id_COUT))
++                return; // a user already takes the carry on I3
++        }
++        if (!tmg) {
++            ctx->assignArchInfo();
++            tmg.reset(new TimingAnalyser(ctx));
++            tmg->setup_only = true;
++            tmg->setup();
++            const delay_t est = ctx->getDelayFromNS(2.5);
++            for (auto &net : ctx->nets)
++                if (net.second->driver.cell != nullptr)
++                    for (auto &u : net.second->users)
++                        tmg->set_route_delay(CellPortKey(u), DelayPair(est));
++            tmg->run(false);
++        }
++        for (auto &usr : cout->users) {
++            CellInfo *ci = usr.cell;
++            if (!is_lc(ctx, ci) || bool_or_default(ci->params, id_CARRY_ENABLE) || ci->getPort(id_COUT) ||
++                !usr.port.in(id_I0, id_I1, id_I2))
++                continue;
++            float c = tmg->get_criticality(CellPortKey(usr));
++            if (c > best_crit) {
++                best_crit = c;
++                best = usr;
++            }
++        }
++        if (best.cell == nullptr || best_crit < 0.5)
++            return;
++        CellInfo *ci = best.cell;
++        int a = best.port == id_I0 ? 0 : best.port == id_I1 ? 1 : 2;
++        NetInfo *other = ci->getPort(id_I3);
++        int init = int_or_default(ci->params, id_LUT_INIT, 0), perm = 0;
++        for (int idx = 0; idx < 16; idx++) {
++            int ba = (idx >> a) & 1, b3 = (idx >> 3) & 1;
++            int j = (idx & ~((1 << a) | 8)) | (b3 << a) | (ba << 3);
++            if ((init >> idx) & 1)
++                perm |= 1 << j;
++        }
++        ci->disconnectPort(in[a]);
++        if (other)
++            ci->disconnectPort(id_I3);
++        ci->connectPort(id_I3, cout);
++        if (other)
++            ci->connectPort(in[a], other);
++        ci->params[id_LUT_INIT] = Property(perm, 16);
++        ++absorbed_multi;
++    }
++
+     void process_carries()
+     {
+         absorb_carry_user = !bool_or_default(ctx->settings, ctx->id("no_carry_absorb"));
++        absorb_multi = absorb_carry_user && bool_or_default(ctx->settings, ctx->id("carry_absorb_multi"));
+         // Find carry roots
+         std::vector<CellChain> carry_chains;
+         pool<IdString> processed;
+@@ -314,10 +377,14 @@ class ChainConstrainer
+         log_info("    %4d LCs used to legalise carry chains.\n", feedio_lcs);
+         if (absorb_carry_user)
+             log_info("    %4d carry outputs moved onto I3 of their user.\n", absorbed);
++        if (absorb_multi)
++            log_info("    %4d carry outputs with several users moved onto I3 of the most critical one.\n",
++                     absorbed_multi);
+     }
+ 
+-    bool absorb_carry_user = false;
+-    int absorbed = 0;
++    bool absorb_carry_user = false, absorb_multi = false;
++    int absorbed = 0, absorbed_multi = 0;
++    std::unique_ptr<TimingAnalyser> tmg;
+ 
+   public:
+     ChainConstrainer(Context *ctx) : ctx(ctx) {};
+diff --git a/ice40/main.cc b/ice40/main.cc
+index 3a3bc588..3e666d12 100644
+--- a/ice40/main.cc
++++ b/ice40/main.cc
+@@ -86,6 +86,9 @@ po::options_description Ice40CommandHandler::getArchOptions()
+     specific.add_options()("pack-tiles", "pack logic cells into tile-sized clusters before placement (for designs near "
+                                          "full utilisation)");
+     specific.add_options()("no-carry-absorb", "don't move a carry output that feeds one LUT onto that LUT's I3 input");
++    specific.add_options()("carry-absorb-multi",
++                           "a carry output with several users goes onto I3 of the most critical one (the others keep "
++                           "a pass-out cell)");
+     specific.add_options()("lut-cascade", "feed timing-critical LUT-to-LUT connections through the LUT cascade wires");
+     specific.add_options()("lut-cascade-crit", po::value<float>(),
+                            "minimum criticality (0-1) of a connection for the LUT cascade (default 0.6)");
+@@ -287,6 +290,8 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         ctx->settings[id_pack_tiles] = Property::State::S1;
+     if (vm.count("no-carry-absorb"))
+         ctx->settings[ctx->id("no_carry_absorb")] = Property::State::S1;
++    if (vm.count("carry-absorb-multi"))
++        ctx->settings[ctx->id("carry_absorb_multi")] = Property::State::S1;
+     if (vm.count("lut-cascade"))
+         ctx->settings[ctx->id("lut_cascade")] = Property::State::S1;
+     if (vm.count("lut-cascade-crit"))

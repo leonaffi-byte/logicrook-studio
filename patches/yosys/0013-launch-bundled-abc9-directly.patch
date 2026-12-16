@@ -1,0 +1,101 @@
+Launch the bundled ABC9 worker directly on Windows
+
+Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557). Send both
+output streams to the existing filter and collect the child's exit status.
+Only the default sibling executable is eligible. Keep the command runner
+for user overrides and fall back only before a child has started.
+
+Regression coverage in tests/yosys/compare_abc9.py.
+
+diff --git a/passes/techmap/abc9_exe.cc b/passes/techmap/abc9_exe.cc
+--- a/passes/techmap/abc9_exe.cc
++++ b/passes/techmap/abc9_exe.cc
+@@ -26,6 +26,11 @@
+ #include "kernel/log.h"
+ #include "liberty_cache.h"
+ 
++#if defined(_WIN32) && !defined(YOSYS_LINK_ABC)
++#  include <optional>
++#  include <windows.h>
++#endif
++
+ #ifndef _WIN32
+ #  include <unistd.h>
+ #  include <dirent.h>
+@@ -167,6 +172,61 @@
+ 			next_char(ch);
+ 	}
+ };
++
++#if defined(_WIN32) && !defined(YOSYS_LINK_ABC)
++// For the bundled executable both arguments are filenames. Avoid starting
++// cmd.exe just to merge stderr into stdout. Keep the command runner for
++// external ABC tools, wrappers and nonstandard installation layouts.
++static std::optional<int> run_bundled_abc9(const std::string &exe, const std::string &dir, abc9_output_filter &filter)
++{
++	if (exe != proc_self_dirname() + "yosys-abc" || dir.find('"') != std::string::npos)
++		return std::nullopt;
++	auto wide = [](const std::string &s) {
++		std::wstring result(s.size(), L'\0');
++		int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), s.size(), result.data(), result.size());
++		result.resize(n);
++		return result;
++	};
++	std::wstring app = wide(exe + ".exe"), script = wide(dir + "/abc.script");
++	if (app.empty() || script.empty())
++		return std::nullopt;
++	std::wstring args = L"\"" + app + L"\" -s -f \"" + script + L"\"";
++
++	SECURITY_ATTRIBUTES sa = {sizeof(sa), nullptr, TRUE};
++	HANDLE reader, writer;
++	if (!CreatePipe(&reader, &writer, &sa, 0))
++		return std::nullopt;
++
++	STARTUPINFOW si = {};
++	si.cb = sizeof(si);
++	si.dwFlags = STARTF_USESTDHANDLES;
++	si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
++	si.hStdOutput = si.hStdError = writer;
++	PROCESS_INFORMATION child = {};
++	bool started = SetHandleInformation(reader, HANDLE_FLAG_INHERIT, 0) &&
++		CreateProcessW(app.c_str(), args.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &child);
++	CloseHandle(writer);
++	if (!started) {
++		CloseHandle(reader);
++		return std::nullopt;
++	}
++
++	// Drain while the child is running. The filter already handles CRLF
++	// and progress updates split across reads.
++	CloseHandle(child.hThread);
++	char buf[4096];
++	DWORD size;
++	while (ReadFile(reader, buf, sizeof(buf), &size, nullptr) && size)
++		for (DWORD i = 0; i < size; ++i)
++			filter.next_char(buf[i]);
++	CloseHandle(reader);
++	DWORD code;
++	bool finished = WaitForSingleObject(child.hProcess, INFINITE) == WAIT_OBJECT_0 &&
++		GetExitCodeProcess(child.hProcess, &code);
++	CloseHandle(child.hProcess);
++	return finished ? int(code) : -1;
++}
++#endif
+ 
+ void abc9_module(RTLIL::Design *design, std::string script_file, std::string exe_file,
+ 		vector<int> lut_costs, bool dff_mode, std::string delay_target,
+@@ -291,7 +351,13 @@
+ 
+ #ifndef YOSYS_LINK_ABC
+ 	abc9_output_filter filt(tempdir_name, show_tempdir);
+-	int ret = run_command(buffer, std::bind(&abc9_output_filter::next_line, filt, std::placeholders::_1));
++	int ret;
++#ifdef _WIN32
++	if (auto status = run_bundled_abc9(exe_file, tempdir_name, filt))
++		ret = *status;
++	else
++#endif
++		ret = run_command(buffer, std::bind(&abc9_output_filter::next_line, filt, std::placeholders::_1));
+ #else
+ 	string temp_stdouterr_name = stringf("%s/stdouterr.txt", tempdir_name);
+ 	FILE *temp_stdouterr_w = fopen(temp_stdouterr_name.c_str(), "w");

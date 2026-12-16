@@ -1,0 +1,51 @@
+--- a/ice40/arch.cc
++++ b/ice40/arch.cc
+@@ -1158,6 +1158,8 @@
+         if (port.in(id_PLLOUT_A, id_PLLOUT_B, id_PLLOUT_A_GLOBAL, id_PLLOUT_B_GLOBAL))
+             return TMG_GEN_CLOCK;
+         return TMG_IGNORE;
++    } else if (cell->type == id_SMCCLK) {
++        return port == id_CLK ? TMG_GEN_CLOCK : TMG_IGNORE;
+     } else if (cell->type == id_ICESTORM_LFOSC) {
+         if (port == id_CLKLF)
+             return TMG_GEN_CLOCK;
+--- a/ice40/bitstream.cc
++++ b/ice40/bitstream.cc
+@@ -725,6 +725,8 @@
+             set_ec_cbit(config, ctx, ec, "SDA_OUTPUT_DELAYED", flag(id_SDA_OUTPUT_DELAYED, false), "IpConfig.");
+             set_ec_cbit(config, ctx, ec, "I2C_ENABLE_0", true, "IpConfig.");
+             set_ec_cbit(config, ctx, ec, "I2C_ENABLE_1", true, "IpConfig.");
++        } else if (cell.second->type == id_SMCCLK) {
++            // a clock output: no configuration bits in IceStorm's database
+         } else if (cell.second->type.in(id_SB_WARMBOOT, id_ICESTORM_LFOSC, id_SB_LEDDA_IP, id_SB_IR_IP, id_IO_I3C)) {
+             // No config needed
+         } else if (cell.second->type == id_SB_I2C) {
+--- a/ice40/cells.cc
++++ b/ice40/cells.cc
+@@ -101,6 +101,8 @@
+             new_cell->addInput(ctx->id("RADDR_" + std::to_string(i)));
+             new_cell->addInput(ctx->id("WADDR_" + std::to_string(i)));
+         }
++    } else if (type == id_SMCCLK) {
++        new_cell->addOutput(id_CLK);
+     } else if (type == id_ICESTORM_LFOSC) {
+         new_cell->addInput(id_CLKLFEN);
+         new_cell->addInput(id_CLKLFPU);
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -1253,7 +1253,14 @@
+     }
+     for (auto &cell : ctx->cells) {
+         CellInfo *ci = cell.second.get();
+-        if (is_sb_lfosc(ctx, ci)) {
++        if (ci->type == ctx->id("SB_SMCCLK")) {
++            // iCE5LP: SMCCLK of IceStorm's chip database, one clock output and no configuration. The frequency is not known
++            std::unique_ptr<CellInfo> packed = create_ice_cell(ctx, id_SMCCLK, ci->name.str(ctx) + "_SMCCLK");
++            packed_cells.insert(ci->name);
++            cell_place_unique(ctx, packed.get());
++            ci->movePortTo(id_CLK, packed.get(), id_CLK);
++            new_cells.push_back(std::move(packed));
++        } else if (is_sb_lfosc(ctx, ci)) {
+             std::unique_ptr<CellInfo> packed = create_ice_cell(ctx, id_ICESTORM_LFOSC, ci->name.str(ctx) + "_OSC");
+             packed_cells.insert(ci->name);
+             cell_place_unique(ctx, packed.get());

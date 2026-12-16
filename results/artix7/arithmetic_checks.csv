@@ -1,0 +1,6 @@
+design,oss_sites,previous_area_sites,previous_area_mhz,sites,mhz,lut,ff,carry,dsp,bram,pairs,matched_init_bits,matched_frames,stock_router_match,verdict
+counter,32,32,349.53,22,414.42,43,34,0,0,0,21,1344,True,True,Verified
+crc8,437,377,332.34,377,332.34,496,400,1,0,0,115,7360,True,True,Verified
+acc8,513,454,327.01,429,340.37,706,288,64,0,0,11,704,True,True,Verified
+fir,303,279,200.84,277,206.61,422,243,17,8,0,73,4672,True,True,Verified
+multi_rv,1154,1071,130.01,1071,137.95,1492,471,66,0,0,108,6912,True,True,Verified

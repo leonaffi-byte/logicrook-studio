@@ -1,0 +1,48 @@
+Allow explicit untimed output registers on GW5A-25A only.
+
+diff --git a/himbaechel/uarch/gowin/gowin.cc b/himbaechel/uarch/gowin/gowin.cc
+--- a/himbaechel/uarch/gowin/gowin.cc
++++ b/himbaechel/uarch/gowin/gowin.cc
+@@ -138,6 +138,7 @@
+ {
+     po::options_description specific("Gowin specific options");
+     specific.add_options()("family", po::value<std::string>(), "GOWIN chip family");
++    specific.add_options()("untimed-oreg", "GW5A-25A output registers without a timing model");
+     specific.add_options()("untimed", "allow parts without a characterized speed grade");
+     specific.add_options()("cst", po::value<std::string>(), "name of constraints file");
+     specific.add_options()("ireg_in_iob", "place input registers in IOB");
+@@ -222,7 +223,12 @@
+     IdString package_idx = ctx->id(match[1]);
+     const std::string speed = match[2];
+     ctx->settings[ctx->id("packer.speed")] = speed;
+-    if (untimed) {
++    if (args.options.count("untimed-oreg")) {
++        if (chip != ctx->id("GW5A-25A"))
++            log_error("Untimed output registers require GW5A-25A.\n");
++        ctx->settings[ctx->id("packer.untimed_oreg")] = Property(1);
++        log_warning("No registered MULTALU27X18 timing model. Building without timing analysis.\n");
++    } else if (untimed) {
+         ctx->settings[ctx->id("packer.untimed")] = Property(1);
+         log_warning("No timing data for %s. Building without timing analysis.\n", pn.c_str());
+     } else {
+@@ -299,6 +305,20 @@
+         }
+     }
+     gowin_pack(ctx);
++    if (ctx->settings.count(ctx->id("packer.untimed_oreg"))) {
++        const IdString clock = ctx->id("OREG_CLK");
++        bool found = false;
++        for (auto &entry : ctx->cells) {
++            const CellInfo *ci = entry.second.get();
++            if (ci->type == id_MULTALU27X18 && ci->params.count(clock) &&
++                ci->params.at(clock).as_string() == "CLK0") {
++                found = true;
++                break;
++            }
++        }
++        if (!found)
++            log_error("Expected a registered MULTALU27X18 on CLK0.\n");
++    }
+     // The registered product has setup/hold and clock-to-Q arcs instead
+     // of the combinational A/B-to-DOUT arcs. Never query an untimed part.
+     if (ctx->speed_grade) {

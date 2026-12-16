@@ -1,0 +1,186 @@
+Share clock events and carry logic in the private post-route comparator
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557) after 0012.
+Only enable this for the flattened, attribute-free fpgaflow.sim_luts export.
+Group scalar synchronous registers with the same control signals, polarity
+and priority. Keep each data assignment and reset value separate. Replace
+only private single-use carry expressions with a four-state majority table.
+
+Test with tests/yosys/compare_sim_registers.py and Icarus Verilog.
+
+diff --git a/backends/verilog/verilog_backend.cc b/backends/verilog/verilog_backend.cc
+--- a/backends/verilog/verilog_backend.cc
++++ b/backends/verilog/verilog_backend.cc
+@@ -1165,6 +1165,66 @@
+ // Only the private simulation writer opts in. Each distinct truth table
+ // needs one combinational Verilog user-defined primitive per output file.
+ bool sim_luts;
++// Collapse (a && b) || ((a || b) && c) only when all three
++// intermediates are internal scalar wires with no other users.
++bool sim_carry;
++
++void dump_sim_carries(std::ostream &f, const std::string &indent, RTLIL::Module *module, pool<Cell *> &done)
++{
++	if (module->design->module(RTLIL::escape_id("__fpgaflow_maj3")) || !module->memories.empty())
++		return;
++	dict<Wire *, int> refs;
++	dict<Wire *, Cell *> drivers;
++	for (auto cell : module->cells()) {
++		for (const auto &port : cell->connections())
++			for (auto bit : port.second)
++				if (bit.wire)
++					refs[bit.wire]++;
++		if (cell->type.in(ID($logic_and), ID($logic_or)) &&
++		    GetSize(cell->getPort(ID::A)) == 1 && GetSize(cell->getPort(ID::B)) == 1 &&
++		    GetSize(cell->getPort(ID::Y)) == 1 && cell->getPort(ID::Y)[0].wire)
++			drivers[cell->getPort(ID::Y)[0].wire] = cell;
++	}
++	for (const auto &conn : module->connections())
++		for (const auto *sig : {&conn.first, &conn.second})
++			for (auto bit : *sig)
++				if (bit.wire)
++					refs[bit.wire]++;
++	auto driver = [&](const SigSpec &sig, IdString type) -> Cell * {
++		auto wire = sig[0].wire;
++		if (!wire || wire->width != 1 || wire->port_id || wire->name.isPublic() ||
++		    refs.at(wire) != 2 || !drivers.count(wire))
++			return nullptr;
++		auto cell = drivers.at(wire);
++		return cell->type == type && !done.count(cell) ? cell : nullptr;
++	};
++	for (auto cell : module->cells()) {
++		if (cell->type != ID($logic_or) || done.count(cell) ||
++		    GetSize(cell->getPort(ID::A)) != 1 || GetSize(cell->getPort(ID::B)) != 1 ||
++		    GetSize(cell->getPort(ID::Y)) != 1)
++			continue;
++		auto ab = driver(cell->getPort(ID::A), ID($logic_and));
++		auto cin = driver(cell->getPort(ID::B), ID($logic_and));
++		if (!ab || !cin)
++			continue;
++		auto propagate = driver(cin->getPort(ID::A), ID($logic_or));
++		if (!propagate || propagate == cell || ab->getPort(ID::A) != propagate->getPort(ID::A) ||
++		    ab->getPort(ID::B) != propagate->getPort(ID::B))
++			continue;
++		f << indent << "__fpgaflow_maj3 (";
++		dump_sigspec(f, cell->getPort(ID::Y));
++		for (auto sig : {ab->getPort(ID::A), ab->getPort(ID::B), cin->getPort(ID::B)}) {
++			f << ", ";
++			dump_sigspec(f, sig);
++		}
++		f << ");\n";
++		for (auto gate : {ab, cin, propagate, cell})
++			done.insert(gate);
++		sim_carry = true;
++	}
++}
++
++
+ std::set<std::pair<int, int>> sim_tables;
+
+ std::string sim_lut_name(int width, int mask)
+@@ -1226,6 +1286,13 @@
+
+ void dump_sim_tables(std::ostream &f)
+ {
++	// Two equal known bits determine a carry even when the third is X or Z.
++	if (sim_carry)
++		f << "\n`ifndef __fpgaflow_maj3\n`define __fpgaflow_maj3\n"
++		     "primitive __fpgaflow_maj3 (o, a, b, c);\n  output o;\n  input a, b, c;\n  table\n"
++		     "    0 0 ? : 0;\n    0 ? 0 : 0;\n    ? 0 0 : 0;\n"
++		     "    1 1 ? : 1;\n    1 ? 1 : 1;\n    ? 1 1 : 1;\n"
++		     "  endtable\nendprimitive\n`endif\n";
+ 	for (auto [width, mask] : sim_tables) {
+ 		auto name = sim_lut_name(width, mask);
+ 		// Two gate models can be compiled together for replay. Identical
+@@ -2511,6 +2578,67 @@
+ 	}
+ }
+
++// In the private post-route comparator, registers with identical controls
++// can share one event and one branch. Keep each nonblocking assignment
++// separate so its width, reset value and destination remain unchanged.
++void dump_sim_registers(std::ostream &f, const std::string &indent, RTLIL::Module *module, pool<Cell *> &done)
++{
++	using Controls = std::tuple<SigSpec, bool, SigSpec, bool, SigSpec, bool, bool>;
++	struct Update {
++		std::string reg;
++		SigSpec data;
++		Const reset;
++	};
++	std::map<Controls, std::vector<Update>> groups;
++	for (auto cell : module->cells()) {
++		if (!cell->type.in(ID($dff), ID($sdff), ID($dffe), ID($sdffe), ID($sdffce)))
++			continue;
++		FfData ff(nullptr, cell);
++		std::string reg;
++		if (ff.width != 1 || !ff.sig_clk[0].wire || !is_reg_wire(ff.sig_q, reg))
++			continue;
++		Controls key{ff.sig_clk, ff.pol_clk, ff.sig_srst, ff.has_srst && ff.pol_srst,
++		             ff.sig_ce, ff.has_ce && ff.pol_ce, ff.ce_over_srst};
++		groups[key].push_back({reg, ff.sig_d, ff.val_srst});
++		done.insert(cell);
++	}
++	for (const auto &[control, group] : groups) {
++		const auto &[clk, rising, rst, rst_high, en, en_high, en_first] = control;
++		f << indent << "always @(" << (rising ? "posedge " : "negedge ");
++		dump_sigspec(f, clk);
++		f << ") begin\n";
++		std::string pad = indent + "  ";
++		auto condition = [&](const SigSpec &sig, bool high) {
++			f << pad << "if (" << (high ? "" : "!");
++			dump_sigspec(f, sig);
++			f << ") begin\n";
++			pad += "  ";
++		};
++		if (en_first)
++			condition(en, en_high);
++		if (!rst.empty()) {
++			condition(rst, rst_high);
++			for (const auto &bit : group) {
++				f << pad << bit.reg << " <= ";
++				dump_sigspec(f, bit.reset);
++				f << ";\n";
++			}
++			f << pad.substr(0, pad.size() - 2) << "end else begin\n";
++		}
++		if (!en.empty() && !en_first)
++			condition(en, en_high);
++		for (const auto &bit : group) {
++			f << pad << bit.reg << " <= ";
++			dump_sigspec(f, bit.data);
++			f << ";\n";
++		}
++		while (pad.size() > indent.size()) {
++			pad.resize(pad.size() - 2);
++			f << pad << "end\n";
++		}
++	}
++}
++
+ void dump_module(std::ostream &f, std::string indent, RTLIL::Module *module)
+ {
+ 	std::map<std::pair<RTLIL::SigSpec, RTLIL::Const>, std::vector<const RTLIL::Cell*>> sync_effect_cells;
+@@ -2614,8 +2742,14 @@
+ 	for (auto &mem : Mem::get_all_memories(module))
+ 		dump_memory(f, indent + "  ", mem);
+
++	pool<Cell *> done;
++	if (sim_luts && noattr && !noexpr && !systemverilog && module->processes.empty()) {
++		dump_sim_registers(f, indent + "  ", module, done);
++		dump_sim_carries(f, indent + "  ", module, done);
++	}
+ 	for (auto cell : module->cells())
+-		dump_cell(f, indent + "  ", cell);
++		if (done.empty() || !done.count(cell))
++			dump_cell(f, indent + "  ", cell);
+
+ 	for (auto &it : sync_effect_cells)
+ 		dump_sync_effect(f, indent + "  ", it.first.first, it.first.second, it.second);
+@@ -2841,6 +2975,7 @@
+ 		}
+ 		extra_args(f, filename, args, argidx);
+ 		sim_luts = design->scratchpad_get_bool("fpgaflow.sim_luts");
++		sim_carry = false;
+ 		sim_tables.clear();
+ 		if (extmem)
+ 		{

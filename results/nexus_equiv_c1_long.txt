@@ -1,0 +1,4 @@
+multi_rv2_lfd2nx c1 s4 | EQUIV PASS (8056 proven; 2122 flip-flops, 8 EBR, 0 multipliers, 256 LUT RAM bits, 8058 named nets) | 6321 s
+multi_rv2_lifcl c1 s1 | EQUIV PASS (8056 proven; 2122 flip-flops, 8 EBR, 0 multipliers, 256 LUT RAM bits, 8058 named nets) | 6927 s
+rv1_lfd2nx c1 s4 | EQUIV PASS (4013 proven; 1061 flip-flops, 4 EBR, 0 multipliers, 128 LUT RAM bits, 4014 named nets) | 2928 s
+rv1_lifcl c1 s2 | EQUIV PASS (4013 proven; 1061 flip-flops, 4 EBR, 0 multipliers, 128 LUT RAM bits, 4014 named nets) | 2652 s

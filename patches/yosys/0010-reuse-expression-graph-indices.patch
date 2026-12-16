@@ -1,0 +1,56 @@
+Reuse topological sort indices in opt_expr
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557).
+Build the same ordered dependency graph without repeated tree lookups
+for the same driver, repeated selection checks or copying each entire
+port just to map its bits. Keep the same last-driver and loop handling.
+
+diff --git a/passes/opt/opt_expr.cc b/passes/opt/opt_expr.cc
+--- a/passes/opt/opt_expr.cc
++++ b/passes/opt/opt_expr.cc
+@@ -487,27 +487,33 @@
+ 	}
+ 
+ 	TopoSort<RTLIL::Cell*, RTLIL::IdString::compare_ptr_by_name<RTLIL::Cell>> cells;
+-	dict<RTLIL::SigBit, Cell*> outbit_to_cell;
++	// Preserve the original node and edge order. Each selected cell has
++	// one stable graph index, even when many input bits share its driver.
++	dict<RTLIL::SigBit, int> driver;
++	std::vector<std::pair<Cell *, int>> selected_cells;
+ 
+ 	for (auto cell : module->cells())
+ 	if (design->selected(module, cell) && yosys_celltypes.cell_evaluable(cell->type)) {
+-		for (auto &conn : cell->connections())
++		const int index = cells.node(cell);
++		selected_cells.emplace_back(cell, index);
++		for (const auto &conn : cell->connections())
+ 		if (yosys_celltypes.cell_output(cell->type, conn.first))
+-		for (auto bit : assign_map(conn.second))
+-			outbit_to_cell[bit] = cell;
+-		cells.node(cell);
++		for (auto bit : conn.second)
++			driver[assign_map(bit)] = index;
+ 	}
+ 
+-	for (auto cell : module->cells())
+-	if (design->selected(module, cell) && yosys_celltypes.cell_evaluable(cell->type)) {
+-		const int r_index = cells.node(cell);
+-		for (auto &conn : cell->connections())
++	for (const auto &[cell, index] : selected_cells) {
++		for (const auto &conn : cell->connections())
+ 		if (yosys_celltypes.cell_input(cell->type, conn.first))
+-		for (auto bit : assign_map(conn.second))
+-		if (outbit_to_cell.count(bit))
+-			cells.edge(cells.node(outbit_to_cell.at(bit)), r_index);
++		for (auto bit : conn.second) {
++			auto it = driver.find(assign_map(bit));
++			if (it != driver.end())
++				cells.edge(it->second, index);
++		}
+ 	}
+ 
++// NEW_ID includes the source line in the netlist. Keep the upstream numbering.
++#line 511
+ 	if (!cells.sort()) {
+ 		// There might be a combinational loop, or there might be constants on the output of cells. 'check' may find out more.
+ 		// ...unless this is a coarse-grained cell loop, but not a bit loop, in which case it won't, and all is good.

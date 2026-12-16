@@ -1,0 +1,29 @@
+nexus: LUT RAM. The start contents went to LUT address = word number, but reads reach LUT address through comb0_rad/comb1_rad. Inferred from the pin order and the LUT model, no hardware behind it: results/nexus-coverage.md.
+
+--- a/nexus/pack.cc
++++ b/nexus/pack.cc
+@@ -1046,10 +1046,21 @@
+                 combs[i]->connectPort(id_WCK, int_wck);
+                 combs[i]->connectPort(id_WRE, int_wre);
+                 // Remap init val
++                // A word's LUT address follows the read pins above, not the word number: {D, C, B, A} with RAD on comb*_rad
+                 uint64_t split_init = 0;
+-                for (int j = 0; j < 16; j++)
+-                    if (initval & (1ULL << (4 * j + i)))
+-                        split_init |= (1 << j);
++                const auto &rad_pins = (i % 2) ? comb1_rad : comb0_rad;
++                for (int j = 0; j < 16; j++) {
++                    if (!(initval & (1ULL << (4 * j + i))))
++                        continue;
++                    int lut_addr = 0;
++                    for (int a = 0; a < 4; a++) {
++                        if (!((j >> a) & 1))
++                            continue;
++                        IdString pin = rad_pins[a];
++                        lut_addr |= 1 << (pin == id_A ? 0 : (pin == id_B ? 1 : (pin == id_C ? 2 : 3)));
++                    }
++                    split_init |= (1ULL << lut_addr);
++                }
+                 combs[i]->params[id_INIT] = Property(split_init, 16);
+ 
+                 combs[i]->params[id_MODE] = std::string("DPRAM");

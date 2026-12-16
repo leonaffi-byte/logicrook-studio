@@ -1,0 +1,8 @@
+{
+  "board": "gatemate-evb",
+  "clocks": 66048,
+  "observed_transitions": 388,
+  "comparison": "pass",
+  "image_sha256": "c5f0cd1e54a8dc7afa9cbca364532a72f78405c56c1b1df4bbdc9e1ca8a0d785",
+  "model_sha256": "5df82e640c1b5b1e19f8aef8672d4410fc23341d9af5a10b0f0f16019e350082"
+}

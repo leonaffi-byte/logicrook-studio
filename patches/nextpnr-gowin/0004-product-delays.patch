@@ -1,0 +1,28 @@
+Model both operands of standalone GW5A-25A products in timing analysis
+
+Include the output ALU for both static inputs of the unregistered
+product, following Apicula doc/agent/timing.md and tools/timing/dsp_sdf.py
+at 924a00aff. No accumulator, cascade or register arc is inferred.
+
+diff --git a/himbaechel/uarch/gowin/gowin_arch_gen.py b/himbaechel/uarch/gowin/gowin_arch_gen.py
+--- a/himbaechel/uarch/gowin/gowin_arch_gen.py
++++ b/himbaechel/uarch/gowin/gowin_arch_gen.py
+@@ -2002,6 +2002,18 @@
+                 alu.add_comb_arc("I3", "COUT", group_to_timingvalue(arc["d0_fco"]))
+                 alu.add_comb_arc("CIN", "COUT", group_to_timingvalue(arc["fci_fco"]))
++            elif group == "mult" and chip.name == "GW5A-25A":
++                product = tmg.add_cell_variant(speed, "MULTALU27X18")
++                # Match transition and corner before converting ns to ps.
++                # The B path uses the carry output of the ALU.
++                for bus, width, mul, alu in [("A", 27, "mdia_mout", "md0_dout"),
++                                             ("B", 18, "mdib_mout", "md0_cout")]:
++                    path = [x + y for x, y in zip(arc[mul], groups["alu54"][alu], strict=True)]
++                    delay = TimingValue(round(min(path[:2]) * 1000),
++                                        round(max(path[2:]) * 1000))
++                    for i in range(width):
++                        for j in range(48):
++                            product.add_comb_arc(f"{bus}{i}", f"DOUT{j}", delay)
+             elif group == "sram":
+                 sram = tmg.add_cell_variant(speed, "RAM16SDP4")
+                 for do in range(4):
+                     for rad in range(4):

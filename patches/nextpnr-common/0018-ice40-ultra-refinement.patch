@@ -1,0 +1,105 @@
+Refine selected fixed-pin iCE40 Ultra layouts more frequently
+
+Applies after 0017 at nextpnr 9691ce8c. Shorten sweeps between timing
+updates on selected HeAP trials. Give critical paths more weight on
+densely occupied dies and carry-free logic trials. Retain the original
+search with movable I/O or DSPs, and leave clock analysis unchanged.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -325,6 +325,8 @@
+                      hot_sweeps, warm_sweeps, cold_sweeps, int(ctx->cells.size()), int(tiles));
+         }
+ #endif
++#elif defined(ARCH_ICE40)
++        const int sweeps = ice40_sweeps(refine);
+ #endif
+         auto saplace_start = std::chrono::high_resolution_clock::now();
+ 
+@@ -371,7 +373,7 @@
+ 
+ #if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+             const int sweeps = temp > 0.0001f ? hot_sweeps : (temp < 0.000005f ? cold_sweeps : warm_sweeps);
+-#else
++#elif !defined(ARCH_ICE40)
+             constexpr int sweeps = 15;
+ #endif
+             for (int m = 0; m < sweeps; ++m) {
+@@ -530,6 +532,76 @@
+ 
+   private:
+     std::vector<BelId> all_bels;
++#ifdef ARCH_ICE40
++    int ice40_sweeps(bool refine)
++    {
++        constexpr int standard = 15;
++        if (!refine || !cfg.timing_driven || !bool_or_default(ctx->settings, id_opt_timing, false))
++            return standard;
++        switch (ctx->args.type) {
++        case ArchArgs::U1K:
++        case ArchArgs::U2K:
++        case ArchArgs::U4K:
++        case ArchArgs::UL1K:
++        case ArchArgs::UP3K:
++        case ArchArgs::UP5K:
++            break;
++        default:
++            return standard;
++        }
++
++        // Keep ordinary placements and cascade trials with higher HeAP
++        // criticality exponents as controls. Carry chains already constrain placement.
++        const bool cascade = bool_or_default(ctx->settings, ctx->id("lut_cascade"), false);
++        const int exponent = ctx->setting<int>("placerHeap/criticalityExponent");
++        if ((cascade && exponent != 2) || (!cascade && exponent != 3))
++            return standard;
++        int used = 0;
++        bool has_io = false;
++        for (const auto &entry : ctx->cells) {
++            const CellInfo *cell = entry.second.get();
++            if (cell->type == id_ICESTORM_DSP)
++                return standard;
++            // A movable pad can pull a chain across the die. Allow the
++            // full search unless all pad locations are fixed.
++            if (cell->type == id_SB_IO) {
++                if (cell->belStrength != STRENGTH_USER)
++                    return standard;
++                has_io = true;
++            }
++            if (cell->type == id_ICESTORM_LC) {
++                if (!cascade && cell->lcInfo.carryEnable)
++                    return standard;
++                ++used;
++            }
++        }
++
++        if (!has_io)
++            return standard;
++
++        // On a lightly occupied die, cascades already keep the critical
++        // LUTs close. Recompute timing more frequently as the chains move.
++        bool focus_timing = !cascade;
++        if (cascade) {
++            int sites = 0;
++            for (BelId bel : ctx->getBels())
++                if (ctx->getBelType(bel) == id_ICESTORM_LC)
++                    ++sites;
++            focus_timing = 2 * used >= sites;
++        }
++        const int sweeps = focus_timing ? 6 : 4;
++        if (focus_timing) {
++            // Concentrate moves on critical arcs when local sites are
++            // scarce or the initial placement has no cascade constraints.
++            crit_exp = 12;
++            lambda = 0.75f;
++        }
++        log_info("Ultra refinement: %d sweeps per temperature, criticality exponent %.0f, timing weight %.2f.\n",
++                 sweeps, double(crit_exp), double(lambda));
++        return sweeps;
++    }
++#endif
++
+     // Initial random placement
+     void place_initial(CellInfo *cell)
+     {

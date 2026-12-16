@@ -1,0 +1,200 @@
+--- a/machxo2/iotypes.inc
++++ b/machxo2/iotypes.inc
+@@ -38,4 +38,5 @@
+ X(BLVDS25E)
+ X(MLVDS25E)
+ X(LVPECL33E)
++X(RSDS25E)
+ 
+--- a/machxo2/pio.cc
++++ b/machxo2/pio.cc
+@@ -71,6 +71,9 @@
+ {
+     if (name == "NONE")
+         return IOType::TYPE_NONE;
++    // The database and the vendor flow name nextpnr's LVDS "LVDS25"
++    if (name == "LVDS25")
++        return IOType::LVDS;
+ #define X(t)                                                                                                           \
+     if (name == #t)                                                                                                    \
+         return IOType::t;
+@@ -84,6 +87,7 @@
+     case IOType::LVTTL33:
+     case IOType::LVCMOS33:
+     case IOType::LVCMOS33D:
++    case IOType::LVTTL33D:
+     case IOType::LVPECL33:
+     case IOType::LVPECL33E:
+     case IOType::PCI33:
+@@ -96,6 +100,8 @@
+     case IOType::MLVDS25:
+     case IOType::MLVDS25E:
+     case IOType::BLVDS25:
++    case IOType::BLVDS25E:
++    case IOType::RSDS25E:
+     case IOType::SSTL25_I:
+     case IOType::SSTL25_II:
+     case IOType::SSTL25D_I:
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -424,7 +424,7 @@
+         IOType io_type = ioType_from_str(iotype);
+         std::string dir = str_or_default(ci->params, id_DIR, "INPUT");
+         std::string pic_tile = get_pic_tile(bel);
+-        cc.tiles[pic_tile].add_enum(pio + ".BASE_TYPE", dir + "_" + iotype);
++        cc.tiles[pic_tile].add_enum(pio + ".BASE_TYPE", dir + "_" + (io_type == IOType::LVDS ? std::string("LVDS25") : iotype));
+         bool is_opendrain = false;
+         // Ratioed input standards (LVCMOSxxRyy): not in nextpnr's IO type list; the base type is written by name
+         std::string rsfx = iotype.size() > 4 ? iotype.substr(iotype.size() - 3) : "";
+@@ -443,6 +443,17 @@
+ 
+         if (ci->attrs.count(id_SLEWRATE) && !is_differential(io_type) && dir != "INPUT")
+             cc.tiles[pic_tile].add_enum(pio + ".SLEWRATE", str_or_default(ci->attrs, id_SLEWRATE, "SLOW"));
++        else if (dir != "INPUT" && std::string(ctx->chip_info->device_name.get()).rfind("LCMXO3D", 0) == 0) {
++            // MachXO3D: the vendor flow's default output slew rate is FAST (MachXO2/3: SLOW, the database default), on the pad
++            // and, for a differential, emulated differential or complementary output, on its complement pad too (B of A, D of C)
++            bool pair = is_differential(io_type) || io_type == IOType::LVDS25E || io_type == IOType::BLVDS25E ||
++                        io_type == IOType::MLVDS25E || io_type == IOType::LVPECL33E || io_type == IOType::RSDS25E ||
++                        io_type == IOType::LVTTL33D;
++            if (is_lvcmos(io_type) || pair)
++                cc.tiles[pic_tile].add_enum(pio + ".SLEWRATE", "FAST");
++            if (pair && pio.size() == 4 && (pio[3] == 'A' || pio[3] == 'C'))
++                cc.tiles[pic_tile].add_enum(pio.substr(0, 3) + char(pio[3] + 1) + ".SLEWRATE", "FAST");
++        }
+         // only when set: the corner tiles do not all have these, and the default has no bits
+         for (auto s : {"DATAMUX_OREG", "DATAMUX_ODDR", "TRIMUX_TSREG"})
+             if (str_or_default(ci->params, ctx->id(s), "PADDO") != "PADDO")
+@@ -480,6 +491,34 @@
+         }
+     }
+ 
++    // MachXO3D: the voltage bits of BANK.VCCIO per bank tile type, i.e. each option's bits without the bits all options set (the
++    // bank in use), from the open database (MachXO3D/tiledata/*/bits.db)
++    std::vector<std::pair<int, int>> xo3d_vccio_bits(const std::string &t, IOVoltage v)
++    {
++        typedef std::vector<std::pair<int, int>> bits;
++        int i = v == IOVoltage::VCC_1V2   ? 0
++                : v == IOVoltage::VCC_1V5 ? 1
++                : v == IOVoltage::VCC_1V8 ? 2
++                : v == IOVoltage::VCC_2V5 ? 3
++                                          : 4;
++        static const bits ebr[5] = {{{5, 55}, {5, 56}, {5, 57}, {5, 58}}, {{5, 56}, {5, 57}}, {{5, 57}}, {}, {}};
++        static const bits bot[5] = {
++                {{4, 10}, {4, 11}, {5, 10}, {5, 11}, {5, 14}}, {{4, 11}, {5, 10}, {5, 14}}, {{5, 10}, {5, 14}}, {{5, 14}}, {}};
++        static const bits top[5] = {{{0, 10}, {0, 11}, {1, 10}, {1, 11}}, {{0, 10}, {1, 11}}, {{0, 10}}, {}, {}};
++        static const bits left[5] = {{{25, 0}, {25, 1}, {25, 2}, {25, 3}}, {{25, 1}, {25, 2}}, {{25, 1}}, {}, {}};
++        if (t == "CIB_EBR2_END1" || t == "CIB_EBR2_END1_10K")
++            return ebr[i];
++        if (t == "PIC_B_DUMMY_VIQ_VREF")
++            return bot[i];
++        if (t == "PIC_T_DUMMY_VIQ")
++            return top[i];
++        if (t == "LLC0PIC_I3C_VREF3" || t == "LLC1" || t == "PIC_L0_VREF4" || t == "PIC_L0_VREF5" || t == "PIC_L1_VREF4" ||
++            t == "PIC_L1_VREF5")
++            return left[i];
++        log_warning("bank tile type %s: its VCCIO voltage bits are not known, not written\n", t.c_str());
++        return {};
++    }
++
+     // The bank of a PIO bel, from the chip database
+     int get_pio_bank(BelId bel)
+     {
+@@ -549,6 +588,11 @@
+             if (dir != "INPUT" && type == IOType::LVDS)
+                 lvdso.insert(bank);
+         }
++        // The slave SPI port: on by default on XO3L and XO3D (as written in the CFG1 tile), else as the constraints set it
++        auto spi_set = ctx->settings.find(ctx->id("arch.sysconfig.SLAVE_SPI_PORT"));
++        bool spi_port = spi_set != ctx->settings.end() ? spi_set->second.as_string() == "ENABLE"
++                                                       : (cc.chip_variant.find("LCMXO3L-") != std::string::npos ||
++                                                          cc.chip_variant.find("LCMXO3D-") != std::string::npos);
+         pool<int> found;
+         for (int i = 0; i < ctx->chip_info->height * ctx->chip_info->width; i++)
+             for (auto &tn : ctx->chip_info->tile_info[i].tile_names) {
+@@ -560,11 +604,18 @@
+                 found.insert(bank);
+                 std::string tile = tn.name.get();
+                 bool xo3d = std::string(ctx->chip_info->device_name.get()).rfind("LCMXO3D", 0) == 0;
+-                if (vcc.count(bank) && !(xo3d && !driven.count(bank) &&
+-                                         (vcc.at(bank) == IOVoltage::VCC_3V3 || vcc.at(bank) == IOVoltage::VCC_2V5))) {
++                if (vcc.count(bank) && (!xo3d || driven.count(bank))) {
+                     std::string v = iovoltage_to_str(vcc.at(bank));
+                     v[1] = '.'; // 3V3 -> 3.3
+                     cc.tiles[tile].add_enum("BANK.VCCIO", v);
++                } else if (xo3d && (vcc.count(bank) || (bank == 2 && spi_port))) {
++                    // MachXO3D: the in-use bits only for banks with outputs or referenced inputs, as the vendor flow writes them;
++                    // inputs only, or the SPI port's bank 2 that nothing in the design sets (2.5 V): the voltage bits alone
++                    for (auto fb : xo3d_vccio_bits(type, vcc.count(bank) ? vcc.at(bank) : IOVoltage::VCC_2V5))
++                        cc.tiles[tile].add_unknown(fb.first, fb.second);
++                } else if (!xo3d && bank == 2 && spi_port) {
++                    // MachXO2/3: the SPI port's bank 2 that nothing in the design sets: 2.5 V, as the vendor flow writes it
++                    cc.tiles[tile].add_enum("BANK.VCCIO", "2.5");
+                 }
+                 if (diff.count(bank))
+                     cc.tiles[tile].add_enum("BANK.DIFF_REF", "ON");
+@@ -576,6 +627,44 @@
+         for (auto &b : vcc)
+             if (!found.count(b.first))
+                 log_warning("bank %d: no bank settings in the database for this die, its VCCIO is not written\n", b.first);
++
++        if (spi_port) {
++            IOVoltage v = vcc.count(2) ? vcc.at(2) : IOVoltage::VCC_2V5;
++            std::string vs = v == IOVoltage::VCC_3V3   ? "33"
++                             : v == IOVoltage::VCC_2V5 ? "25"
++                             : v == IOVoltage::VCC_1V8 ? "18"
++                             : v == IOVoltage::VCC_1V5 ? "15"
++                                                       : "12";
++            // Pad bits of BIDIR_LVCMOS<v> in PIC_B0 without the output enable, for pad A (frame 4) and B (frame 5); pads C and D
++            // use the next bit in the same frames. The same in MachXO2, MachXO3 and MachXO3D.
++            static const std::vector<int> b33 = {38}, b18 = {10, 18, 20, 22, 36}, b15 = {6, 8, 10, 12, 14, 22, 36},
++                                          b12 = {6, 8, 10, 14, 18, 22, 36};
++            const std::vector<int> &bidir = (vs == "33" || vs == "25") ? b33 : vs == "18" ? b18 : vs == "15" ? b15 : b12;
++            for (auto &pio : ctx->chip_info->pio_info) {
++                std::string fn = pio.function_name.get() ? pio.function_name.get() : "";
++                if (fn != "SN" && fn != "SI/SISPI" && fn != "SO/SPISO" && fn != "MCLK/CCLK")
++                    continue;
++                BelId bel;
++                bel.location.x = pio.abs_loc.x;
++                bel.location.y = pio.abs_loc.y;
++                bel.index = pio.bel_index;
++                if (ctx->getBoundBelCell(bel) != nullptr)
++                    continue;
++                std::string tile = get_pic_tile(bel), name = ctx->tile_info(bel)->bel_data[bel.index].name.get();
++                char l = name.size() == 4 ? name[3] : '?';
++                if (tile.substr(tile.find(':') + 1) != "PIC_B0" || l < 'A' || l > 'D') {
++                    log_warning("SPI port pad %s (%s %s): not in a bottom pad tile as on the dies compared, not set up\n",
++                                fn.c_str(), tile.c_str(), name.c_str());
++                    continue;
++                }
++                if (fn == "SN")
++                    cc.tiles[tile].add_enum(name + ".BASE_TYPE", "INPUT_LVCMOS" + vs);
++                else
++                    for (int b : bidir)
++                        cc.tiles[tile].add_unknown((l == 'A' || l == 'C') ? 4 : 5, b + ((l == 'C' || l == 'D') ? 1 : 0));
++                cc.tiles[tile].add_enum(name + ".PULLMODE", (fn == "SN" || fn == "MCLK/CCLK") ? "UP" : "NONE");
++            }
++        }
+     }
+ 
+     // The tile of the first of these types on the die
+@@ -916,14 +1005,13 @@
+ 
+         cc.metadata.push_back("Part: " + ctx->getChipName());
+ 
+-        if (cc.chip_variant.find("LCMXO3L-") != std::string::npos) {
+-            // XO3L have this set but not XO3LF
+-            cc.tiles["PT5:CFG1"].add_unknown(5, 36);
+-        }
+-        if (cc.chip_variant.find("LCMXO3D-") != std::string::npos) {
+-            cc.tiles["PT5:CFG1"].add_unknown(5, 36);
++        // XO3L and XO3D have the slave SPI port on by default, XO3LF not (CFG1 F5B36 is SYSCONFIG.SLAVE_SPI_PORT ENABLE); the
++        // constraints' SYSCONFIG SLAVE_SPI_PORT setting replaces the default (before, the bit was fixed and DISABLE had no effect)
++        if ((cc.chip_variant.find("LCMXO3L-") != std::string::npos || cc.chip_variant.find("LCMXO3D-") != std::string::npos) &&
++            !ctx->settings.count(ctx->id("arch.sysconfig.SLAVE_SPI_PORT")))
++            cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("SYSCONFIG.SLAVE_SPI_PORT", "ENABLE");
++        if (cc.chip_variant.find("LCMXO3D-") != std::string::npos)
+             cc.tiles["PT6:CFG2"].add_unknown(5, 37);
+-        }
+ 
+         // Add all set, configurable pips to the config
+         for (auto pip : ctx->getPips()) {

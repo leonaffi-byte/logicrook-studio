@@ -1,0 +1,16 @@
+set_io tx[0] A1
+set_io led[2] A4
+set_io mode[1] A7
+set_io rx[0] A9
+set_io tx[2] B2
+set_io mode[0] B4
+set_io rx[1] B7
+set_io tx[1] C2
+set_io rx[2] C9
+set_io tx[3] D1
+set_io rst D3
+set_io rx[3] D8
+set_io clk E3
+set_io led[0] F1
+set_io led[3] F3
+set_io led[1] G3

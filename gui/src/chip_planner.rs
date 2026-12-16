@@ -1,0 +1,4963 @@
+//! Chip planner (device floorplan with placement, connections and the critical path) and pin
+//! planner (port-to-package-pin assignment merged back into the constraints file).
+//!
+//! Device geometry and package pin lists come from the bundled toolchain databases:
+//! `toolchain/share/icebox` (iCE40 chipdb), `toolchain/share/trellis/database` (ECP5, MachXO2/3)
+//! and `toolchain/share/oxide` (Nexus). When a database is missing the views say so instead of
+//! inventing data.
+
+use crate::editor::{CodeEditor, Lang};
+use crate::theme::{self, icon, pal, Status};
+use eframe::egui;
+use egui::{Align, Align2, Color32, FontId, Layout, Margin, Pos2, Rect, RichText, Rounding, Sense, Vec2};
+use serde_json::Value;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::SystemTime;
+
+// =============================================================================================
+// Shared types
+// =============================================================================================
+
+/// Navigation request emitted by a view; the app shell routes it to the right page.
+#[derive(Clone, Debug)]
+pub enum CrossProbeAction {
+    HighlightChipNet(String),
+    HighlightChipPin { port: String, site: String },
+    JumpToCodeSymbol(String),
+    /// Open `file` (absolute or project-relative path) at 1-based `line`.
+    JumpToSource { file: String, line: usize },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum CellKind {
+    Io,
+    Logic,
+    Ff,
+    Bram,
+    Dsp,
+    Clock,
+    Other,
+}
+
+impl CellKind {
+    pub const ALL: [CellKind; 7] = [
+        CellKind::Logic,
+        CellKind::Ff,
+        CellKind::Io,
+        CellKind::Bram,
+        CellKind::Dsp,
+        CellKind::Clock,
+        CellKind::Other,
+    ];
+
+    pub fn classify(cell_type: &str, params: Option<&serde_json::Map<String, Value>>) -> Self {
+        let t = cell_type.to_uppercase();
+        if t == "PAD" || t.starts_with("IOB") || t.contains("_IO") || t.starts_with("SEIO") || t.starts_with("DIFFIO") || t == "IB" || t == "OB" || t == "BB" {
+            Self::Io
+        } else if t.starts_with("BUFG") || t.contains("MMCM") || t.contains("PLL") || t.contains("_GB") || t == "DCC" || t == "DCCA" || t.starts_with("OSC") || t.contains("HFOSC") || t.contains("LFOSC") {
+            Self::Clock
+        } else if t.contains("RAM") || t.contains("DP16KD") || t.contains("PDPW") || t.contains("EBR") || t.contains("SP16K") || t.contains("LRAM") {
+            Self::Bram
+        } else if t.contains("MAC") || t.contains("MULT") || t.contains("DSP") || t.contains("ALU54") {
+            Self::Dsp
+        } else if t.starts_with("SLICE_FF") || t.contains("DFF") || t.ends_with("_FF") || t.starts_with("FD1") {
+            Self::Ff
+        } else if t == "ICESTORM_LC" {
+            if let Some(pm) = params {
+                if let Some(v) = pm.get("DFF_ENABLE").and_then(|x| x.as_str()) {
+                    if v.ends_with('1') {
+                        return Self::Ff;
+                    }
+                }
+            }
+            Self::Logic
+        } else if t.contains("LUT") || t.contains("COMB") || t.contains("CARRY") || t.contains("CCU2") || t.contains("SLICE") {
+            Self::Logic
+        } else {
+            Self::Other
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Self::Io => 0,
+            Self::Logic => 1,
+            Self::Ff => 2,
+            Self::Bram => 3,
+            Self::Dsp => 4,
+            Self::Clock => 5,
+            Self::Other => 6,
+        }
+    }
+
+    pub fn color(self) -> Color32 {
+        let p = pal();
+        match self {
+            Self::Io => p.cat_io,
+            Self::Logic => p.cat_logic,
+            Self::Ff => p.cat_ff,
+            Self::Bram => p.cat_bram,
+            Self::Dsp => p.cat_dsp,
+            Self::Clock => p.cat_clock,
+            Self::Other => p.cat_other,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Io => "I/O",
+            Self::Logic => "Logic",
+            Self::Ff => "Registers",
+            Self::Bram => "Block RAM",
+            Self::Dsp => "DSP",
+            Self::Clock => "Clocking",
+            Self::Other => "Other",
+        }
+    }
+
+    fn priority(self) -> u8 {
+        match self {
+            Self::Dsp => 6,
+            Self::Bram => 5,
+            Self::Clock => 4,
+            Self::Io => 3,
+            Self::Ff => 2,
+            Self::Logic => 1,
+            Self::Other => 0,
+        }
+    }
+}
+
+// =============================================================================================
+// Toolchain databases: device grid and package pins
+// =============================================================================================
+
+/// Locate `toolchain/share` (cached). Checks `FPGAFLOW_TOOLCHAIN`, the executable's ancestors,
+/// the working directory's ancestors and the source checkout.
+pub fn toolchain_share_dir() -> Option<PathBuf> {
+    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIR.get_or_init(find_share_dir).clone()
+}
+
+fn find_share_dir() -> Option<PathBuf> {
+    let mut cands: Vec<PathBuf> = Vec::new();
+    if let Ok(tc) = std::env::var("FPGAFLOW_TOOLCHAIN") {
+        cands.push(PathBuf::from(tc).join("share"));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for anc in exe.ancestors().skip(1).take(5) {
+            cands.push(anc.join("toolchain").join("share"));
+            cands.push(anc.join("Resources").join("toolchain").join("share"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for anc in cwd.ancestors().take(5) {
+            cands.push(anc.join("toolchain").join("share"));
+        }
+    }
+    // A portable release must never search the machine that compiled it.
+    #[cfg(debug_assertions)]
+    cands.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("toolchain").join("share"));
+    cands
+        .into_iter()
+        .find(|p| ["yosys", "icebox", "trellis", "oxide", "nextpnr"].iter().any(|d| p.join(d).is_dir()))
+}
+
+/// Share folders that can hold device data: the toolchain's, then the installed chip database packs.
+pub fn share_roots() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = toolchain_share_dir().into_iter().collect();
+    let packs = crate::chipdb::packs_dir();
+    if packs.is_dir() {
+        v.push(packs);
+    }
+    v
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TileKind {
+    Logic,
+    Io,
+    Ram,
+}
+
+/// Physical tile grid of a device.
+#[derive(Clone, Debug, Default)]
+pub struct DeviceInfo {
+    /// Database name of the die (`1k`, `LFE5U-25F`, ...).
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// True when Y grows upwards (iCE40); false when row 0 is the top edge (ECP5, MachXO, Nexus).
+    pub y_up: bool,
+    /// Tile types when the database provides them (iCE40).
+    pub tiles: HashMap<(u32, u32), TileKind>,
+}
+
+enum DeviceRef {
+    Ice40 { die: &'static str, is_4k: bool },
+    Trellis { name: String, dir: PathBuf },
+    Nexus { name: String, dir: PathBuf },
+}
+
+/// Map an iCE40 part name (`iCE40HX1K`, `hx1k`, `iCE40UP5K-SG48`) to its chipdb die.
+fn ice40_die(device: &str) -> Option<(&'static str, bool)> {
+    let d: String = device
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    let ice5 = d.starts_with("ice5");
+    let s = d
+        .strip_prefix("ice40")
+        .or_else(|| d.strip_prefix("ice5"))
+        .unwrap_or(&d);
+    if ice5 || s.starts_with("u1k") || s.starts_with("u2k") || s.starts_with("u4k") {
+        return Some(("u4k", false));
+    }
+    if s.starts_with("up") {
+        return Some(("5k", false));
+    }
+    if s.starts_with("ul") {
+        return Some(("ul1k", false));
+    }
+    if s.starts_with("lm") {
+        return Some(("lm4k", false));
+    }
+    if s.starts_with("lp") || s.starts_with("hx") {
+        let rest = &s[2..];
+        if rest.starts_with("384") {
+            return Some(("384", false));
+        }
+        if rest.starts_with("1k") || rest.starts_with("640") {
+            return Some(("1k", false));
+        }
+        if rest.starts_with("4k") {
+            return Some(("8k", true));
+        }
+        if rest.starts_with("8k") {
+            return Some(("8k", false));
+        }
+    }
+    None
+}
+
+fn subdirs(p: &Path) -> Vec<PathBuf> {
+    fs::read_dir(p)
+        .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
+        .unwrap_or_default()
+}
+
+/// Longest database directory name that prefixes `up` (e.g. `LCMXO2-1200HC` -> `LCMXO2-1200`).
+fn find_db_device(roots: &[PathBuf], up: &str) -> Option<(String, PathBuf)> {
+    let mut best: Option<(String, PathBuf)> = None;
+    for root in roots {
+        for fam in subdirs(root) {
+            for dev in subdirs(&fam) {
+                let Some(name) = dev.file_name().map(|n| n.to_string_lossy().to_uppercase()) else {
+                    continue;
+                };
+                if up.starts_with(&name)
+                    && dev.join("iodb.json").is_file()
+                    && best.as_ref().map(|(b, _)| name.len() > b.len()).unwrap_or(true)
+                {
+                    best = Some((name, dev));
+                }
+            }
+        }
+    }
+    best
+}
+
+fn resolve_device(share: &Path, device: &str) -> Option<DeviceRef> {
+    let mut up: String = device.trim().to_uppercase().replace([' ', '_'], "");
+    if up.is_empty() {
+        return None;
+    }
+    if let Some((die, is_4k)) = ice40_die(device) {
+        return Some(DeviceRef::Ice40 { die, is_4k });
+    }
+    for (a, b) in [("LCMXO3LF-", "LCMXO3-"), ("LCMXO3L-", "LCMXO3-")] {
+        if let Some(rest) = up.strip_prefix(a) {
+            up = format!("{b}{rest}");
+        }
+    }
+    if up.starts_with("LFE5") || up.starts_with("LCMXO") {
+        let (name, dir) = find_db_device(&[share.join("trellis").join("database")], &up)?;
+        return Some(DeviceRef::Trellis { name, dir });
+    }
+    if up.starts_with("LIFCL") || up.starts_with("LFD2NX") || up.starts_with("LFCPNX") || up.starts_with("LFMXO5") {
+        let roots = [share.join("oxide"), share.join("oxide").join("database")];
+        let (name, dir) = find_db_device(&roots, &up)?;
+        return Some(DeviceRef::Nexus { name, dir });
+    }
+    None
+}
+
+fn json_grid(path: &Path, name: &str) -> Option<(u32, u32)> {
+    let v: Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    for fam in v.get("families")?.as_object()?.values() {
+        let Some(devs) = fam.get("devices").and_then(|d| d.as_object()) else {
+            continue;
+        };
+        for (dn, dv) in devs {
+            if dn.eq_ignore_ascii_case(name) {
+                let rows = dv.get("max_row")?.as_u64()? as u32 + 1;
+                let cols = dv.get("max_col")?.as_u64()? as u32 + 1;
+                return Some((cols, rows));
+            }
+        }
+    }
+    None
+}
+
+/// Device grid from the toolchain databases, or `None` when the device is unknown.
+// Xilinx site coordinates use independent numbering for each resource type.
+// Use Project X-Ray's common routing grid to align logic, I/O, RAM and DSP.
+#[derive(Default)]
+struct ArtixGrid {
+    info: DeviceInfo,
+    sites: HashMap<String, (u32, u32)>,
+    pins: HashMap<String, String>,
+}
+
+fn artix_grid(device: &str, package: &str) -> Option<ArtixGrid> {
+    let die = crate::engine::artix7::die_name(device)?;
+    let tc = crate::engine::NativeToolchain::detect(&crate::core::find_repo_root())?;
+    let db = crate::engine::artix7::fabric_database(&crate::engine::artix7::root(&tc), &tc.root, device);
+    let data = fs::read(db.join(die).join("tilegrid.json")).ok()?;
+    let grid: Value = serde_json::from_slice(&data).ok()?;
+    let mut result = ArtixGrid::default();
+    let info = &mut result.info;
+    info.name = die.into();
+    for tile in grid.as_object()?.values() {
+        let x = u32::try_from(tile["grid_x"].as_u64()?).ok()?;
+        let y = u32::try_from(tile["grid_y"].as_u64()?).ok()?;
+        info.width = info.width.max(x.checked_add(1)?);
+        info.height = info.height.max(y.checked_add(1)?);
+        if let Some(sites) = tile["sites"].as_object() {
+            for name in sites.keys() {
+                result.sites.insert(name.clone(), (x,y));
+                let kind = if name.starts_with("SLICE_") {
+                    TileKind::Logic
+                } else if name.starts_with("IOB_") {
+                    TileKind::Io
+                } else if name.starts_with("RAMB") {
+                    TileKind::Ram
+                } else { continue };
+                info.tiles.insert((x,y),kind);
+            }
+        }
+    }
+    if !package.is_empty() && [device, package].iter().all(|s| s.bytes().all(|b| b.is_ascii_alphanumeric())) {
+        let part = crate::engine::artix7::default_part(device, package);
+        let path = crate::engine::artix7::package_file(&tc.root, &db, &part).ok()?;
+        if let Ok(csv) = fs::read_to_string(path) {
+            for line in csv.lines().skip(1) {
+                let mut parts = line.split(',');
+                if let (Some(pin), Some(site)) = (parts.next(), parts.nth(1)) {
+                    result.pins.insert(site.to_owned(), pin.to_owned());
+                }
+            }
+        }
+    }
+    Some(result)
+}
+
+pub fn load_device_info(device: &str) -> Option<DeviceInfo> {
+    if let Some(grid) = artix_grid(device, "") {
+        return Some(grid.info);
+    }
+    share_roots().iter().find_map(|r| load_device_info_in(r, device))
+}
+
+pub fn load_device_info_in(share: &Path, device: &str) -> Option<DeviceInfo> {
+    match resolve_device(share, device)? {
+        DeviceRef::Ice40 { die, .. } => {
+            let f = fs::File::open(share.join("icebox").join(format!("chipdb-{die}.txt"))).ok()?;
+            let mut info = DeviceInfo {
+                name: die.to_string(),
+                y_up: true,
+                ..Default::default()
+            };
+            for line in BufReader::new(f).lines() {
+                let Ok(line) = line else { break };
+                if line.starts_with(".logic_tile_bits") || line.starts_with(".net") {
+                    break;
+                }
+                let t: Vec<&str> = line.split_whitespace().collect();
+                let xy = || -> Option<(u32, u32)> { Some((t.get(1)?.parse().ok()?, t.get(2)?.parse().ok()?)) };
+                match t.first().copied() {
+                    Some(".device") => {
+                        info.width = t.get(2).and_then(|s| s.parse().ok()).unwrap_or(0);
+                        info.height = t.get(3).and_then(|s| s.parse().ok()).unwrap_or(0);
+                    }
+                    Some(".io_tile") => {
+                        if let Some(p) = xy() {
+                            info.tiles.insert(p, TileKind::Io);
+                        }
+                    }
+                    Some(".logic_tile") => {
+                        if let Some(p) = xy() {
+                            info.tiles.insert(p, TileKind::Logic);
+                        }
+                    }
+                    Some(".ramb_tile") | Some(".ramt_tile") => {
+                        if let Some(p) = xy() {
+                            info.tiles.insert(p, TileKind::Ram);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            (info.width > 0 && info.height > 0).then_some(info)
+        }
+        DeviceRef::Trellis { name, .. } => {
+            let (w, h) = json_grid(&share.join("trellis").join("database").join("devices.json"), &name)?;
+            Some(DeviceInfo { name, width: w, height: h, y_up: false, tiles: HashMap::new() })
+        }
+        DeviceRef::Nexus { name, .. } => {
+            let (w, h) = json_grid(&share.join("oxide").join("devices.json"), &name)
+                .or_else(|| json_grid(&share.join("oxide").join("database").join("devices.json"), &name))?;
+            Some(DeviceInfo { name, width: w, height: h, y_up: false, tiles: HashMap::new() })
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PackagePin {
+    pub name: String,
+    pub bank: Option<i64>,
+    /// Die tile of the pad (iCE40, ECP5, MachXO).
+    pub tile: Option<(u32, u32)>,
+    /// Pad within the tile: iCE40 `z` index ("0"/"1") or Trellis PIO letter ("A".."D").
+    pub site: Option<String>,
+    /// Special function (VREF, PCLK, ...) when the database lists one.
+    pub function: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PackageLayout {
+    /// Leaded or QFN package with pins numbered counter-clockwise from pin 1.
+    Perimeter { total: usize },
+    /// Ball grid; `rows` are the row letters in physical order.
+    Grid { rows: Vec<String>, cols: u32 },
+}
+
+/// User I/O pins of one package.
+#[derive(Clone, Debug)]
+pub struct PackageInfo {
+    pub package: String,
+    pub pins: Vec<PackagePin>,
+    pub layout: PackageLayout,
+    index: HashMap<String, usize>,
+}
+
+impl PackageInfo {
+    fn new(package: &str, mut pins: Vec<PackagePin>) -> Self {
+        pins.sort_by_cached_key(|p| pin_sort_key(&p.name));
+        let layout = package_layout(package, &pins);
+        let index = pins
+            .iter()
+            .enumerate()
+            .map(|(i, p)| (p.name.to_uppercase(), i))
+            .collect();
+        Self { package: package.to_string(), pins, layout, index }
+    }
+
+    pub fn pin(&self, name: &str) -> Option<&PackagePin> {
+        self.index.get(&name.trim().to_uppercase()).map(|&i| &self.pins[i])
+    }
+
+    pub fn has_pin(&self, name: &str) -> bool {
+        self.pin(name).is_some()
+    }
+}
+
+fn pin_sort_key(name: &str) -> (usize, String, u32) {
+    let letters: String = name.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    let num: u32 = name[letters.len()..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .unwrap_or(0);
+    (letters.len(), letters.to_uppercase(), num)
+}
+
+/// JEDEC ball-row letters (I, O, Q, S, X, Z are skipped).
+fn jedec_rows() -> Vec<String> {
+    let single: Vec<char> = "ABCDEFGHJKLMNPRTUVWY".chars().collect();
+    let mut v: Vec<String> = single.iter().map(|c| c.to_string()).collect();
+    for a in &single {
+        for b in &single {
+            v.push(format!("{a}{b}"));
+        }
+    }
+    v
+}
+
+fn package_layout(package: &str, pins: &[PackagePin]) -> PackageLayout {
+    let numeric = !pins.is_empty() && pins.iter().all(|p| p.name.chars().all(|c| c.is_ascii_digit()));
+    if numeric {
+        let from_name: usize = package
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(|c| c.is_ascii_digit())
+            .collect::<String>()
+            .parse()
+            .unwrap_or(0);
+        let max_pin = pins.iter().filter_map(|p| p.name.parse::<usize>().ok()).max().unwrap_or(0);
+        let total = from_name.max(max_pin).max(4);
+        return PackageLayout::Perimeter { total: total.div_ceil(4) * 4 };
+    }
+    let mut present: Vec<String> = Vec::new();
+    let mut cols = 0u32;
+    for p in pins {
+        let (_, letters, num) = pin_sort_key(&p.name);
+        cols = cols.max(num);
+        if !letters.is_empty() && !present.contains(&letters) {
+            present.push(letters);
+        }
+    }
+    present.sort_by_key(|a| (a.len(), a.clone()));
+    let seq = jedec_rows();
+    let rows = match present.iter().map(|r| seq.iter().position(|s| s == r)).collect::<Option<Vec<_>>>() {
+        Some(pos) => {
+            let last = pos.iter().copied().max().unwrap_or(0);
+            seq[..=last].to_vec()
+        }
+        None => present,
+    };
+    PackageLayout::Grid { rows, cols: cols.max(1) }
+}
+
+/// User I/O pins of `package` on `device`, from the toolchain databases.
+pub fn load_package(device: &str, package: &str) -> Result<PackageInfo, String> {
+    if device.to_ascii_uppercase().starts_with("GW") {
+        let pads = crate::engine::gowin::pins(device,package);
+        if pads.is_empty() { return Err(format!("Unknown Gowin package {device} {package}")); }
+        let pins = pads.into_iter().filter(|p|!p.reserved()).map(|p| PackagePin {
+            name: p.name.into(), bank: p.bank.parse().ok(), function: format!("{} {}",p.site,p.functions),
+            ..Default::default()
+        }).collect();
+        return Ok(PackageInfo::new(package,pins));
+    }
+    if crate::engine::artix7::die_name(device).is_some() {
+        if ![device, package].iter().all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric())) {
+            return Err("Select a valid 7-series package.".into());
+        }
+        let tc = crate::engine::NativeToolchain::detect(&crate::core::find_repo_root())
+            .ok_or("Install the LogicRook toolchain to read the package database.")?;
+        let root = crate::engine::artix7::root(&tc);
+        let part = crate::engine::artix7::default_part(device, package);
+        let db = crate::engine::artix7::fabric_database(&root, &tc.root, &part);
+        let csv = crate::engine::artix7::package_file(&tc.root, &db, &part)?;
+        let pins = crate::engine::artix7::package_pins(&csv)?.into_iter()
+            .map(|(name, bank, function)| PackagePin {
+                name, bank: bank.parse().ok(), function, ..Default::default()
+            }).collect();
+        return Ok(PackageInfo::new(package, pins));
+    }
+    let roots = share_roots();
+    let mut last = Err("The chip database for this device is not installed (Settings > Chip databases).".to_string());
+    for r in &roots {
+        last = load_package_in(r, device, package);
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
+pub fn load_package_in(share: &Path, device: &str, package: &str) -> Result<PackageInfo, String> {
+    let pkg = package.trim();
+    if device.trim().is_empty() || pkg.is_empty() {
+        return Err("Select a device and package to load its pins.".into());
+    }
+    let unknown = || format!("No package data for {device}.");
+    match resolve_device(share, device).ok_or_else(unknown)? {
+        DeviceRef::Ice40 { die, is_4k } => {
+            let f = fs::File::open(share.join("icebox").join(format!("chipdb-{die}.txt")))
+                .map_err(|_| "The iCE40 device database is missing from the toolchain.".to_string())?;
+            let want = pkg.to_lowercase();
+            let mut sections: BTreeMap<String, Vec<PackagePin>> = BTreeMap::new();
+            let mut cur: Option<String> = None;
+            for line in BufReader::new(f).lines() {
+                let Ok(line) = line else { break };
+                let t = line.trim();
+                if let Some(rest) = t.strip_prefix(".pins ") {
+                    cur = Some(rest.trim().to_lowercase());
+                    continue;
+                }
+                if t.starts_with('.') {
+                    if !sections.is_empty() {
+                        break;
+                    }
+                    cur = None;
+                    continue;
+                }
+                let Some(sec) = &cur else { continue };
+                let tok: Vec<&str> = t.split_whitespace().collect();
+                if tok.len() >= 4 {
+                    let tile = match (tok[1].parse::<u32>(), tok[2].parse::<u32>()) {
+                        (Ok(x), Ok(y)) => Some((x, y)),
+                        _ => None,
+                    };
+                    sections.entry(sec.clone()).or_default().push(PackagePin {
+                        name: tok[0].to_string(),
+                        tile,
+                        site: Some(tok[3].to_string()),
+                        ..Default::default()
+                    });
+                }
+            }
+            let key4 = format!("{want}:4k");
+            let pins = if is_4k && sections.contains_key(&key4) {
+                sections.remove(&key4)
+            } else {
+                sections.remove(&want)
+            };
+            match pins {
+                Some(p) => Ok(PackageInfo::new(pkg, p)),
+                None => Err(format!(
+                    "Package {} is not available for this device (available: {}).",
+                    pkg.to_uppercase(),
+                    sections
+                        .keys()
+                        .filter(|k| !k.contains(':'))
+                        .map(|k| k.to_uppercase())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )),
+            }
+        }
+        DeviceRef::Trellis { dir, .. } => {
+            let txt = fs::read_to_string(dir.join("iodb.json")).map_err(|_| unknown())?;
+            let v: Value = serde_json::from_str(&txt).map_err(|_| unknown())?;
+            let mut meta: HashMap<(u64, u64, String), (Option<i64>, String)> = HashMap::new();
+            for m in v.get("pio_metadata").and_then(|m| m.as_array()).into_iter().flatten() {
+                if let (Some(c), Some(r), Some(pio)) = (
+                    m.get("col").and_then(|x| x.as_u64()),
+                    m.get("row").and_then(|x| x.as_u64()),
+                    m.get("pio").and_then(|x| x.as_str()),
+                ) {
+                    let func = m.get("function").and_then(|f| f.as_str()).unwrap_or("").to_string();
+                    meta.insert((c, r, pio.to_string()), (m.get("bank").and_then(|b| b.as_i64()), func));
+                }
+            }
+            let pkgs = v.get("packages").and_then(|p| p.as_object()).ok_or_else(unknown)?;
+            let Some((pname, pobj)) = pkgs.iter().find(|(k, _)| k.eq_ignore_ascii_case(pkg)) else {
+                let mut names: Vec<&String> = pkgs.keys().collect();
+                names.sort();
+                return Err(format!(
+                    "Package {} is not available for this device (available: {}).",
+                    pkg.to_uppercase(),
+                    names.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+                ));
+            };
+            let mut pins = Vec::new();
+            for (name, pv) in pobj.as_object().into_iter().flatten() {
+                let col = pv.get("col").and_then(|x| x.as_u64());
+                let row = pv.get("row").and_then(|x| x.as_u64());
+                let pio = pv.get("pio").and_then(|x| x.as_str()).map(|s| s.to_string());
+                let (bank, function) = match (col, row, &pio) {
+                    (Some(c), Some(r), Some(p)) => meta.get(&(c, r, p.clone())).cloned().unwrap_or((None, String::new())),
+                    _ => (None, String::new()),
+                };
+                pins.push(PackagePin {
+                    name: name.clone(),
+                    bank,
+                    tile: col.zip(row).map(|(c, r)| (c as u32, r as u32)),
+                    site: pio,
+                    function,
+                });
+            }
+            Ok(PackageInfo::new(pname, pins))
+        }
+        DeviceRef::Nexus { dir, .. } => {
+            let txt = fs::read_to_string(dir.join("iodb.json")).map_err(|_| unknown())?;
+            let v: Value = serde_json::from_str(&txt).map_err(|_| unknown())?;
+            let pkgs: Vec<String> = v
+                .get("packages")
+                .and_then(|p| p.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            let Some(idx) = pkgs.iter().position(|k| k.eq_ignore_ascii_case(pkg)) else {
+                return Err(format!(
+                    "Package {} is not available for this device (available: {}).",
+                    pkg.to_uppercase(),
+                    pkgs.join(", ")
+                ));
+            };
+            let mut pins = Vec::new();
+            for pad in v.get("pads").and_then(|p| p.as_array()).into_iter().flatten() {
+                let Some(name) = pad.get("pins").and_then(|p| p.get(idx)).and_then(|p| p.as_str()) else {
+                    continue;
+                };
+                if name == "-" || name.is_empty() {
+                    continue;
+                }
+                let function = pad
+                    .get("func")
+                    .and_then(|f| f.as_array())
+                    .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default();
+                pins.push(PackagePin {
+                    name: name.to_string(),
+                    bank: pad.get("bank").and_then(|b| b.as_i64()),
+                    function,
+                    ..Default::default()
+                });
+            }
+            Ok(PackageInfo::new(&pkgs[idx], pins))
+        }
+    }
+}
+
+// =============================================================================================
+// Critical path reports (nextpnr log)
+// =============================================================================================
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CritHop {
+    /// `clk-to-q`, `routing`, `logic`, `setup`, `source`, ... (empty for older nextpnr logs).
+    pub kind: String,
+    pub incr_ns: f64,
+    pub total_ns: f64,
+    pub source: Option<String>,
+    pub net: Option<String>,
+    pub sink: Option<String>,
+    pub from: Option<(u32, u32)>,
+    pub to: Option<(u32, u32)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CritReport {
+    /// Text after "Critical path report for", e.g. `clock 'clk' (posedge -> posedge)`.
+    pub title: String,
+    pub clock_to_clock: bool,
+    pub hops: Vec<CritHop>,
+    pub logic_ns: f64,
+    pub routing_ns: f64,
+}
+
+impl CritReport {
+    pub fn total_ns(&self) -> f64 {
+        if self.logic_ns + self.routing_ns > 0.0 {
+            self.logic_ns + self.routing_ns
+        } else {
+            self.hops.last().map(|h| h.total_ns).unwrap_or(0.0)
+        }
+    }
+
+    /// Short label: `clk` for clock reports, `<async> → clk` for cross-domain paths.
+    pub fn short_label(&self) -> String {
+        let quoted: Vec<String> = self
+            .title
+            .split('\'')
+            .skip(1)
+            .step_by(2)
+            .map(clean_clock_name)
+            .collect();
+        if quoted.is_empty() {
+            return self.title.clone();
+        }
+        if self.clock_to_clock {
+            quoted[0].clone()
+        } else {
+            quoted.join(" → ")
+        }
+    }
+
+    pub fn nets(&self) -> impl Iterator<Item = &str> {
+        self.hops.iter().filter_map(|h| h.net.as_deref())
+    }
+}
+
+fn clean_clock_name(s: &str) -> String {
+    let s = s.trim();
+    let s = s.strip_prefix("posedge ").or_else(|| s.strip_prefix("negedge ")).unwrap_or(s);
+    match s.split('$').next() {
+        Some(head) if !head.is_empty() => head.to_string(),
+        _ => s.to_string(),
+    }
+}
+
+fn parse_paren_xy(s: &str) -> Option<(u32, u32)> {
+    let inner = s.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let (a, b) = inner.split_once(',')?;
+    Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+}
+
+fn parse_logic_routing(line: &str) -> Option<(f64, f64)> {
+    let (l, r) = line.split_once(" ns logic,")?;
+    let logic = l.split_whitespace().last()?.parse().ok()?;
+    let routing = r.trim().strip_suffix("ns routing")?.trim().parse().ok()?;
+    Some((logic, routing))
+}
+
+/// Split a nextpnr log into its critical path reports. Each report starts with
+/// "Critical path report for ..." and ends with "X ns logic, Y ns routing". When the log holds
+/// several runs, the last report for each title wins.
+pub fn parse_critical_paths(log: &str) -> Vec<CritReport> {
+    let mut out: Vec<CritReport> = Vec::new();
+    let mut cur: Option<CritReport> = None;
+    let finish = |r: CritReport, out: &mut Vec<CritReport>| {
+        if let Some(pos) = out.iter().position(|o| o.title == r.title) {
+            out[pos] = r;
+        } else {
+            out.push(r);
+        }
+    };
+    for raw in log.lines() {
+        let line = raw.trim_end();
+        let body = line
+            .trim_start()
+            .strip_prefix("Info:")
+            .or_else(|| line.trim_start().strip_prefix("Warning:"))
+            .unwrap_or(line)
+            .trim();
+        if let Some(idx) = body.find("Critical path report for ") {
+            if let Some(r) = cur.take() {
+                finish(r, &mut out);
+            }
+            let title = body[idx + "Critical path report for ".len()..].trim().trim_end_matches(':').to_string();
+            cur = Some(CritReport {
+                clock_to_clock: title.starts_with("clock"),
+                title,
+                ..Default::default()
+            });
+            continue;
+        }
+        let Some(rep) = cur.as_mut() else { continue };
+        if let Some((l, r)) = parse_logic_routing(body) {
+            rep.logic_ns = l;
+            rep.routing_ns = r;
+            if let Some(r) = cur.take() {
+                finish(r, &mut out);
+            }
+            continue;
+        }
+        if body.contains("Max frequency for") || body.starts_with("Slack histogram") || body.contains("Total path delay") {
+            if let Some(r) = cur.take() {
+                finish(r, &mut out);
+            }
+            continue;
+        }
+        let toks: Vec<&str> = body.split_whitespace().collect();
+        let Some(kw) = toks.iter().position(|t| matches!(*t, "Source" | "Net" | "Sink")) else {
+            continue;
+        };
+        let nums: Vec<f64> = toks[..kw].iter().filter_map(|t| t.parse::<f64>().ok()).collect();
+        if nums.len() >= 2 {
+            let kind = toks[..kw]
+                .iter()
+                .filter(|t| t.parse::<f64>().is_err() && **t != "ns")
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" ");
+            rep.hops.push(CritHop {
+                kind,
+                incr_ns: nums[0],
+                total_ns: nums[1],
+                ..Default::default()
+            });
+        }
+        let Some(hop) = rep.hops.last_mut() else { continue };
+        let Some(name) = toks.get(kw + 1).map(|s| s.to_string()) else { continue };
+        match toks[kw] {
+            "Source" => hop.source = Some(name),
+            "Sink" => hop.sink = Some(name),
+            _ => {
+                hop.net = Some(name);
+                let rest = &toks[kw + 2..];
+                if let Some(arrow) = rest.iter().position(|t| *t == "->") {
+                    hop.from = rest.get(..arrow).and_then(|s| parse_paren_xy(&s.concat()));
+                    hop.to = rest.get(arrow + 1).and_then(|s| parse_paren_xy(s));
+                }
+            }
+        }
+    }
+    if let Some(r) = cur.take() {
+        if !r.hops.is_empty() {
+            finish(r, &mut out);
+        }
+    }
+    out
+}
+
+// =============================================================================================
+// HDL port extraction
+// =============================================================================================
+
+#[derive(Clone, Debug, PartialEq)]
+enum Tok {
+    Id(String),
+    Num(String),
+    P(char),
+}
+
+impl Tok {
+    fn is_id(&self, s: &str) -> bool {
+        matches!(self, Tok::Id(x) if x == s)
+    }
+    fn is_p(&self, c: char) -> bool {
+        matches!(self, Tok::P(x) if *x == c)
+    }
+}
+
+const SKIP_DIRECTIVES: &[&str] = &[
+    "define", "undef", "include", "timescale", "ifdef", "ifndef", "elsif", "else", "endif",
+    "default_nettype", "resetall", "celldefine", "endcelldefine", "line", "pragma", "unconnected_drive",
+    "nounconnected_drive", "begin_keywords", "end_keywords",
+];
+
+/// Tokenize Verilog/SystemVerilog (comments, attributes and strings removed). Returns tokens and
+/// `` `define `` values.
+fn vlog_tokens(src: &str) -> (Vec<Tok>, HashMap<String, String>) {
+    let b: Vec<char> = src.chars().collect();
+    let n = b.len();
+    let mut i = 0;
+    let mut out = Vec::new();
+    let mut defines = HashMap::new();
+    let ident = |i: &mut usize| -> String {
+        let s = *i;
+        while *i < n && (b[*i].is_ascii_alphanumeric() || b[*i] == '_' || b[*i] == '$') {
+            *i += 1;
+        }
+        b[s..*i].iter().collect()
+    };
+    while i < n {
+        let c = b[i];
+        if c.is_whitespace() {
+            i += 1;
+        } else if c == '/' && i + 1 < n && b[i + 1] == '/' {
+            while i < n && b[i] != '\n' {
+                i += 1;
+            }
+        } else if c == '/' && i + 1 < n && b[i + 1] == '*' {
+            i += 2;
+            while i + 1 < n && !(b[i] == '*' && b[i + 1] == '/') {
+                i += 1;
+            }
+            i += 2;
+        } else if c == '(' && i + 2 < n && b[i + 1] == '*' && b[i + 2] != ')' {
+            i += 2;
+            while i + 1 < n && !(b[i] == '*' && b[i + 1] == ')') {
+                i += 1;
+            }
+            i += 2;
+        } else if c == '"' {
+            i += 1;
+            while i < n && b[i] != '"' {
+                if b[i] == '\\' {
+                    i += 1;
+                }
+                i += 1;
+            }
+            i += 1;
+            out.push(Tok::Num("0".into()));
+        } else if c == '`' {
+            i += 1;
+            let name = ident(&mut i);
+            if SKIP_DIRECTIVES.contains(&name.as_str()) {
+                let s = i;
+                while i < n && b[i] != '\n' {
+                    i += 1;
+                }
+                if name == "define" {
+                    let rest: String = b[s..i].iter().collect();
+                    let rest = rest.trim();
+                    let mut parts = rest.splitn(2, char::is_whitespace);
+                    if let Some(k) = parts.next() {
+                        defines.insert(k.to_string(), parts.next().unwrap_or("").trim().to_string());
+                    }
+                }
+            } else {
+                out.push(Tok::Id(format!("`{name}")));
+            }
+        } else if c.is_ascii_alphabetic() || c == '_' || c == '$' {
+            out.push(Tok::Id(ident(&mut i)));
+        } else if c == '\\' {
+            let s = i + 1;
+            i += 1;
+            while i < n && !b[i].is_whitespace() {
+                i += 1;
+            }
+            out.push(Tok::Id(b[s..i].iter().collect()));
+        } else if c.is_ascii_digit() || (c == '\'' && i + 1 < n && "sSdDhHbBoO".contains(b[i + 1])) {
+            let s = i;
+            while i < n && (b[i].is_ascii_digit() || b[i] == '_') {
+                i += 1;
+            }
+            if i < n && b[i] == '\'' {
+                i += 1;
+                if i < n && (b[i] == 's' || b[i] == 'S') {
+                    i += 1;
+                }
+                if i < n {
+                    i += 1; // base character
+                }
+                while i < n && (b[i].is_ascii_hexdigit() || "xXzZ_?".contains(b[i])) {
+                    i += 1;
+                }
+            }
+            out.push(Tok::Num(b[s..i].iter().collect()));
+        } else {
+            out.push(Tok::P(c));
+            i += 1;
+        }
+    }
+    (out, defines)
+}
+
+fn parse_vnum(s: &str) -> Option<i64> {
+    let s: String = s.chars().filter(|c| *c != '_').collect();
+    if let Some((_, rest)) = s.split_once('\'') {
+        let rest = rest.trim_start_matches(['s', 'S']);
+        let mut ch = rest.chars();
+        let radix = match ch.next()?.to_ascii_lowercase() {
+            'd' => 10,
+            'h' => 16,
+            'b' => 2,
+            'o' => 8,
+            _ => return None,
+        };
+        i64::from_str_radix(ch.as_str(), radix).ok()
+    } else {
+        s.parse().ok()
+    }
+}
+
+struct Eval<'a> {
+    t: &'a [Tok],
+    pos: usize,
+    params: &'a HashMap<String, i64>,
+    defines: &'a HashMap<String, String>,
+    depth: u8,
+}
+
+impl Eval<'_> {
+    fn peek(&self) -> Option<&Tok> {
+        self.t.get(self.pos)
+    }
+    fn peek2(&self) -> Option<&Tok> {
+        self.t.get(self.pos + 1)
+    }
+    fn expr(&mut self) -> Option<i64> {
+        let c = self.shift()?;
+        if self.peek().is_some_and(|t| t.is_p('?')) {
+            self.pos += 1;
+            let a = self.expr()?;
+            if !self.peek().is_some_and(|t| t.is_p(':')) {
+                return None;
+            }
+            self.pos += 1;
+            let b = self.expr()?;
+            return Some(if c != 0 { a } else { b });
+        }
+        Some(c)
+    }
+    fn shift(&mut self) -> Option<i64> {
+        let mut v = self.add()?;
+        loop {
+            match (self.peek(), self.peek2()) {
+                (Some(Tok::P('<')), Some(Tok::P('<'))) => {
+                    self.pos += 2;
+                    v = v.checked_shl(self.add()? as u32)?;
+                }
+                (Some(Tok::P('>')), Some(Tok::P('>'))) => {
+                    self.pos += 2;
+                    v = v.checked_shr(self.add()? as u32)?;
+                }
+                _ => return Some(v),
+            }
+        }
+    }
+    fn add(&mut self) -> Option<i64> {
+        let mut v = self.mul()?;
+        loop {
+            match self.peek() {
+                Some(Tok::P('+')) => {
+                    self.pos += 1;
+                    v = v.checked_add(self.mul()?)?;
+                }
+                Some(Tok::P('-')) => {
+                    self.pos += 1;
+                    v = v.checked_sub(self.mul()?)?;
+                }
+                _ => return Some(v),
+            }
+        }
+    }
+    fn mul(&mut self) -> Option<i64> {
+        let mut v = self.unary()?;
+        loop {
+            match (self.peek(), self.peek2()) {
+                (Some(Tok::P('*')), Some(Tok::P('*'))) => {
+                    self.pos += 2;
+                    v = v.checked_pow(self.unary()?.try_into().ok()?)?;
+                }
+                (Some(Tok::P('*')), _) => {
+                    self.pos += 1;
+                    v = v.checked_mul(self.unary()?)?;
+                }
+                (Some(Tok::P('/')), _) => {
+                    self.pos += 1;
+                    v = v.checked_div(self.unary()?)?;
+                }
+                (Some(Tok::P('%')), _) => {
+                    self.pos += 1;
+                    v = v.checked_rem(self.unary()?)?;
+                }
+                _ => return Some(v),
+            }
+        }
+    }
+    fn unary(&mut self) -> Option<i64> {
+        match self.peek()? {
+            Tok::P('-') => {
+                self.pos += 1;
+                Some(-self.unary()?)
+            }
+            Tok::P('+') => {
+                self.pos += 1;
+                self.unary()
+            }
+            _ => self.primary(),
+        }
+    }
+    fn primary(&mut self) -> Option<i64> {
+        let t = self.peek()?.clone();
+        self.pos += 1;
+        match t {
+            Tok::Num(s) => parse_vnum(&s),
+            Tok::P('(') => {
+                let v = self.expr()?;
+                if self.peek().is_some_and(|t| t.is_p(')')) {
+                    self.pos += 1;
+                }
+                Some(v)
+            }
+            Tok::Id(name) if name == "$clog2" => {
+                if !self.peek().is_some_and(|t| t.is_p('(')) {
+                    return None;
+                }
+                self.pos += 1;
+                let v = self.expr()?;
+                self.pos += 1;
+                let mut r = 0i64;
+                while (1i64 << r) < v {
+                    r += 1;
+                }
+                Some(r)
+            }
+            Tok::Id(name) => {
+                if let Some(m) = name.strip_prefix('`') {
+                    if self.depth > 8 {
+                        return None;
+                    }
+                    let (toks, _) = vlog_tokens(self.defines.get(m)?);
+                    let mut e = Eval { t: &toks, pos: 0, params: self.params, defines: self.defines, depth: self.depth + 1 };
+                    e.expr()
+                } else {
+                    self.params.get(&name).copied().or_else(|| self.params.get(&name.to_lowercase()).copied())
+                }
+            }
+            _ => None,
+        }
+    }
+}
+
+fn eval_tokens(t: &[Tok], params: &HashMap<String, i64>, defines: &HashMap<String, String>) -> Option<i64> {
+    if t.is_empty() {
+        return None;
+    }
+    let mut e = Eval { t, pos: 0, params, defines, depth: 0 };
+    let v = e.expr()?;
+    (e.pos == t.len()).then_some(v)
+}
+
+/// Split at `sep` outside (), [] and {}.
+fn split_top(t: &[Tok], sep: char) -> Vec<&[Tok]> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0;
+    for (i, tok) in t.iter().enumerate() {
+        match tok {
+            Tok::P('(') | Tok::P('[') | Tok::P('{') => depth += 1,
+            Tok::P(')') | Tok::P(']') | Tok::P('}') => depth -= 1,
+            Tok::P(c) if *c == sep && depth == 0 => {
+                out.push(&t[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&t[start..]);
+    out.retain(|s| !s.is_empty());
+    out
+}
+
+/// Index of the token closing the bracket opened at `open`.
+fn matching(t: &[Tok], open: usize) -> Option<usize> {
+    let (o, c) = match t.get(open)? {
+        Tok::P('(') => ('(', ')'),
+        Tok::P('[') => ('[', ']'),
+        Tok::P('{') => ('{', '}'),
+        _ => return None,
+    };
+    let mut depth = 0;
+    for (i, tok) in t.iter().enumerate().skip(open) {
+        if tok.is_p(o) {
+            depth += 1;
+        } else if tok.is_p(c) {
+            depth -= 1;
+            if depth == 0 {
+                return Some(i);
+            }
+        }
+    }
+    None
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum PortDir {
+    #[default]
+    In,
+    Out,
+    InOut,
+}
+
+impl PortDir {
+    pub fn label(self) -> &'static str {
+        match self {
+            PortDir::In => "IN",
+            PortDir::Out => "OUT",
+            PortDir::InOut => "INOUT",
+        }
+    }
+    fn from_kw(s: &str) -> Option<Self> {
+        match s.to_ascii_lowercase().as_str() {
+            "input" | "in" => Some(PortDir::In),
+            "output" | "out" | "buffer" => Some(PortDir::Out),
+            "inout" => Some(PortDir::InOut),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct HdlPort {
+    pub name: String,
+    pub dir: PortDir,
+    /// `Some((msb, lsb))` for vectors.
+    pub range: Option<(i64, i64)>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct HdlModule {
+    pub name: String,
+    pub ports: Vec<HdlPort>,
+    /// Names of modules/entities instantiated inside this one.
+    pub instances: Vec<String>,
+}
+
+type RangeToks = (Vec<Tok>, Vec<Tok>);
+
+const VLOG_TYPES: &[&str] = &[
+    "wire", "reg", "logic", "signed", "unsigned", "var", "tri", "wand", "wor", "bit", "byte", "int",
+    "integer", "shortint", "longint", "supply0", "supply1", "uwire", "tri0", "tri1", "const",
+];
+
+const VLOG_KEYWORDS: &[&str] = &[
+    "always", "always_ff", "always_comb", "always_latch", "assign", "initial", "begin", "end", "if", "else",
+    "case", "casez", "casex", "endcase", "for", "while", "generate", "endgenerate", "genvar", "function",
+    "endfunction", "task", "endtask", "wire", "reg", "logic", "integer", "parameter", "localparam", "input",
+    "output", "inout", "assert", "property", "typedef", "struct", "enum", "default", "return", "posedge",
+    "negedge", "or", "and", "not", "buf", "defparam", "specify", "endspecify", "import", "export", "module",
+    "endmodule", "interface", "package", "bit", "int", "var", "automatic", "static", "unique", "priority",
+];
+
+/// Direction, packed range and name of one declaration item (`input wire [7:0] din = 0`).
+fn parse_decl_item(item: &[Tok]) -> (Option<PortDir>, Option<RangeToks>, Option<String>) {
+    let mut dir = None;
+    let mut range = None;
+    let mut name: Option<String> = None;
+    let mut j = 0;
+    while j < item.len() {
+        match &item[j] {
+            Tok::Id(s) if PortDir::from_kw(s).is_some() && name.is_none() && dir.is_none() => {
+                dir = PortDir::from_kw(s);
+            }
+            Tok::Id(s) if VLOG_TYPES.contains(&s.as_str()) => {}
+            Tok::P('[') => {
+                let Some(close) = matching(item, j) else { break };
+                if name.is_some() {
+                    break; // unpacked dimension
+                }
+                let inner = &item[j + 1..close];
+                let parts = split_top(inner, ':');
+                if parts.len() == 2 && range.is_none() {
+                    range = Some((parts[0].to_vec(), parts[1].to_vec()));
+                }
+                j = close;
+            }
+            Tok::P('=') => break,
+            Tok::P('.') => return (dir, range, None),
+            Tok::P('#') | Tok::P('(') => break,
+            Tok::Id(s) => name = Some(s.clone()),
+            _ => {}
+        }
+        j += 1;
+    }
+    (dir, range, name)
+}
+
+fn parse_param_assigns(t: &[Tok], params: &mut HashMap<String, i64>, defines: &HashMap<String, String>) {
+    for item in split_top(t, ',') {
+        if let Some(eq) = item.iter().position(|x| x.is_p('=')) {
+            if let Some(Tok::Id(name)) = item[..eq].iter().rev().find(|x| matches!(x, Tok::Id(_))) {
+                if let Some(v) = eval_tokens(&item[eq + 1..], params, defines) {
+                    params.insert(name.clone(), v);
+                }
+            }
+        }
+    }
+}
+
+/// Parse every module header and its port/parameter declarations in a Verilog/SV source.
+pub fn parse_verilog_modules(src: &str) -> Vec<HdlModule> {
+    let (t, defines) = vlog_tokens(src);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        if !(t[i].is_id("module") || t[i].is_id("macromodule")) {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let Some(Tok::Id(name)) = t.get(i).cloned() else { continue };
+        i += 1;
+        let mut params: HashMap<String, i64> = HashMap::new();
+        // SV package imports in the header
+        while t.get(i).is_some_and(|x| x.is_id("import")) {
+            while i < t.len() && !t[i].is_p(';') {
+                i += 1;
+            }
+            i += 1;
+        }
+        if t.get(i).is_some_and(|x| x.is_p('#')) && t.get(i + 1).is_some_and(|x| x.is_p('(')) {
+            if let Some(close) = matching(&t, i + 1) {
+                let inner: Vec<Tok> = t[i + 2..close]
+                    .iter()
+                    .filter(|x| !x.is_id("parameter") && !x.is_id("localparam"))
+                    .cloned()
+                    .collect();
+                parse_param_assigns(&inner, &mut params, &defines);
+                i = close + 1;
+            }
+        }
+        let mut header: &[Tok] = &[];
+        if t.get(i).is_some_and(|x| x.is_p('(')) {
+            if let Some(close) = matching(&t, i) {
+                header = &t[i + 1..close];
+                i = close + 1;
+            }
+        }
+        let body_start = i;
+        let mut body_end = body_start;
+        while body_end < t.len() && !t[body_end].is_id("endmodule") {
+            body_end += 1;
+        }
+        // Drop function and task bodies (their `input` declarations are not ports).
+        let mut body: Vec<Tok> = Vec::new();
+        let mut skip_until: Option<&str> = None;
+        for tok in &t[body_start..body_end] {
+            if let Some(end) = skip_until {
+                if tok.is_id(end) {
+                    skip_until = None;
+                    body.push(Tok::P(';'));
+                }
+                continue;
+            }
+            if tok.is_id("function") {
+                skip_until = Some("endfunction");
+                continue;
+            }
+            if tok.is_id("task") {
+                skip_until = Some("endtask");
+                continue;
+            }
+            body.push(tok.clone());
+        }
+        i = body_end + 1;
+
+        // Header ports
+        let mut raw: Vec<(String, PortDir, Option<RangeToks>)> = Vec::new();
+        let mut order: Vec<String> = Vec::new();
+        let mut ansi = false;
+        let mut cur_dir = PortDir::In;
+        let mut cur_range: Option<RangeToks> = None;
+        for item in split_top(header, ',') {
+            let (dir, range, pname) = parse_decl_item(item);
+            if let Some(d) = dir {
+                ansi = true;
+                cur_dir = d;
+                cur_range = range;
+            } else if ansi && range.is_some() {
+                cur_range = range;
+            }
+            let Some(pname) = pname else { continue };
+            if ansi {
+                raw.push((pname, cur_dir, cur_range.clone()));
+            } else {
+                order.push(pname);
+            }
+        }
+
+        // Body: parameters, port declarations, instances
+        let mut decls: HashMap<String, (PortDir, Option<RangeToks>)> = HashMap::new();
+        let mut instances = Vec::new();
+        for stmt in split_top(&body, ';') {
+            let Some(first) = stmt.first() else { continue };
+            if first.is_id("parameter") || first.is_id("localparam") {
+                parse_param_assigns(&stmt[1..], &mut params, &defines);
+                continue;
+            }
+            if let Tok::Id(kw) = first {
+                if PortDir::from_kw(kw).is_some() && kw != "in" && kw != "out" && kw != "buffer" {
+                    let items = split_top(stmt, ',');
+                    let (dir, range, _) = parse_decl_item(items[0]);
+                    let dir = dir.unwrap_or_default();
+                    for item in items {
+                        if let (_, _, Some(n)) = parse_decl_item(item) {
+                            decls.insert(n, (dir, range.clone()));
+                        }
+                    }
+                    continue;
+                }
+            }
+            for k in 0..stmt.len() {
+                let Tok::Id(m) = &stmt[k] else { continue };
+                if VLOG_KEYWORDS.contains(&m.as_str()) || m.starts_with('$') || m.starts_with('`') {
+                    continue;
+                }
+                let lead_ok = k == 0
+                    || stmt[k - 1].is_id("begin")
+                    || stmt[k - 1].is_id("else")
+                    || stmt[k - 1].is_id("generate")
+                    || stmt[k - 1].is_id("end")
+                    || stmt[k - 1].is_p(')')
+                    || (k >= 2 && stmt[k - 2].is_p(':'));
+                if !lead_ok {
+                    continue;
+                }
+                let mut j = k + 1;
+                if stmt.get(j).is_some_and(|x| x.is_p('#')) {
+                    match matching(stmt, j + 1) {
+                        Some(c) => j = c + 1,
+                        None => continue,
+                    }
+                }
+                if matches!(stmt.get(j), Some(Tok::Id(_))) && stmt.get(j + 1).is_some_and(|x| x.is_p('(') || x.is_p('[')) {
+                    if !instances.contains(m) {
+                        instances.push(m.clone());
+                    }
+                    break;
+                }
+            }
+        }
+        if !ansi {
+            for n in order {
+                if let Some((d, r)) = decls.get(&n) {
+                    raw.push((n, *d, r.clone()));
+                }
+            }
+        }
+        let ports = raw
+            .into_iter()
+            .map(|(n, dir, r)| HdlPort {
+                name: n,
+                dir,
+                range: r.and_then(|(a, b)| Some((eval_tokens(&a, &params, &defines)?, eval_tokens(&b, &params, &defines)?))),
+            })
+            .collect();
+        out.push(HdlModule { name, ports, instances });
+    }
+    out
+}
+
+/// Parse VHDL entities (ports and generics) and the entities/components instantiated in the file.
+pub fn parse_vhdl_entities(src: &str) -> Vec<HdlModule> {
+    let clean: String = src
+        .lines()
+        .map(|l| match l.find("--") {
+            Some(i) => &l[..i],
+            None => l,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        .to_lowercase();
+    let (t, defines) = vlog_tokens(&clean);
+    let mut ents: Vec<HdlModule> = Vec::new();
+    let mut instances: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < t.len() {
+        // label : entity work.name | label : name port/generic map | label : component name
+        if t[i].is_p(':') && i > 0 {
+            match (t.get(i + 1), t.get(i + 2), t.get(i + 3), t.get(i + 4)) {
+                (Some(e), Some(Tok::Id(_)), Some(dot), Some(Tok::Id(n))) if e.is_id("entity") && dot.is_p('.') => {
+                    instances.push(n.clone());
+                }
+                (Some(c), Some(Tok::Id(n)), _, _) if c.is_id("component") => instances.push(n.clone()),
+                (Some(Tok::Id(n)), Some(m), Some(map), _)
+                    if (m.is_id("port") || m.is_id("generic")) && map.is_id("map") =>
+                {
+                    instances.push(n.clone())
+                }
+                _ => {}
+            }
+        }
+        if !(t[i].is_id("entity") && t.get(i + 2).is_some_and(|x| x.is_id("is"))) {
+            i += 1;
+            continue;
+        }
+        let Some(Tok::Id(name)) = t.get(i + 1).cloned() else {
+            i += 1;
+            continue;
+        };
+        i += 3;
+        let mut params: HashMap<String, i64> = HashMap::new();
+        let mut ports = Vec::new();
+        while i < t.len() && !t[i].is_id("end") {
+            let is_generic = t[i].is_id("generic");
+            let is_port = t[i].is_id("port");
+            if (is_generic || is_port) && t.get(i + 1).is_some_and(|x| x.is_p('(')) {
+                let Some(close) = matching(&t, i + 1) else { break };
+                for item in split_top(&t[i + 2..close], ';') {
+                    let Some(colon) = item.iter().position(|x| x.is_p(':')) else { continue };
+                    let names: Vec<String> = item[..colon]
+                        .iter()
+                        .filter_map(|x| if let Tok::Id(s) = x { Some(s.clone()) } else { None })
+                        .collect();
+                    let rhs = &item[colon + 1..];
+                    if is_generic {
+                        if let Some(eq) = rhs.windows(2).position(|w| w[0].is_p(':') && w[1].is_p('=')) {
+                            if let Some(v) = eval_tokens(&rhs[eq + 2..], &params, &defines) {
+                                for n in &names {
+                                    params.insert(n.clone(), v);
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    let Some(Tok::Id(d)) = rhs.first() else { continue };
+                    let Some(dir) = PortDir::from_kw(d) else { continue };
+                    let mut range = None;
+                    if let Some(lp) = rhs.iter().position(|x| x.is_p('(')) {
+                        if let Some(rp) = matching(rhs, lp) {
+                            let inner = &rhs[lp + 1..rp];
+                            if let Some(k) = inner.iter().position(|x| x.is_id("downto") || x.is_id("to")) {
+                                if let (Some(a), Some(b)) = (
+                                    eval_tokens(&inner[..k], &params, &defines),
+                                    eval_tokens(&inner[k + 1..], &params, &defines),
+                                ) {
+                                    range = Some((a, b));
+                                }
+                            }
+                        }
+                    }
+                    for n in names {
+                        ports.push(HdlPort { name: n, dir, range });
+                    }
+                }
+                i = close + 1;
+                continue;
+            }
+            i += 1;
+        }
+        ents.push(HdlModule { name, ports, instances: Vec::new() });
+    }
+    // VHDL files usually hold one entity plus its architecture(s).
+    if let Some(first) = ents.first_mut() {
+        first.instances = instances;
+    }
+    ents
+}
+
+fn is_testbench_name(name: &str) -> bool {
+    let l = name.to_lowercase();
+    let stem = l.rsplit(['/', '\\']).next().unwrap_or(&l);
+    stem.starts_with("tb_") || stem.starts_with("tb.") || stem.contains("_tb.") || stem.contains("testbench") || stem.starts_with("test_")
+}
+
+fn is_verilog_name(name: &str) -> bool {
+    let l = name.to_lowercase();
+    l.ends_with(".v") || l.ends_with(".sv")
+}
+
+fn is_vhdl_name(name: &str) -> bool {
+    let l = name.to_lowercase();
+    l.ends_with(".vhd") || l.ends_with(".vhdl")
+}
+
+/// The top-level design module among `files` (name, content): a module with ports that no
+/// other module instantiates. `preferred` (e.g. `TOP=` from design.cfg) wins when present.
+pub fn find_top_module(files: &[(&str, &str)], preferred: Option<&str>) -> Option<HdlModule> {
+    let mut mods: Vec<HdlModule> = Vec::new();
+    for (name, content) in files {
+        if is_testbench_name(name) {
+            continue;
+        }
+        if is_verilog_name(name) {
+            mods.extend(parse_verilog_modules(content));
+        } else if is_vhdl_name(name) {
+            mods.extend(parse_vhdl_entities(content));
+        }
+    }
+    if let Some(p) = preferred.filter(|p| !p.is_empty()) {
+        if let Some(m) = mods.iter().find(|m| m.name.eq_ignore_ascii_case(p)) {
+            return Some(m.clone());
+        }
+    }
+    let used: HashSet<String> = mods.iter().flat_map(|m| m.instances.iter().map(|s| s.to_lowercase())).collect();
+    let mut best: Option<&HdlModule> = None;
+    for m in &mods {
+        let ln = m.name.to_lowercase();
+        if m.ports.is_empty() || used.contains(&ln) || ln.starts_with("tb_") || ln.ends_with("_tb") {
+            continue;
+        }
+        let score = |x: &HdlModule| (!x.instances.is_empty(), x.ports.len());
+        if best.map(|b| score(m) > score(b)).unwrap_or(true) {
+            best = Some(m);
+        }
+    }
+    best.cloned()
+}
+
+/// Expand vector ports into individual bits (`din[0]`, `din[1]`, ...), as pins are assigned per bit.
+pub fn expand_ports(m: &HdlModule) -> Vec<(String, PortDir)> {
+    let mut out = Vec::new();
+    for p in &m.ports {
+        match p.range {
+            Some((a, b)) if a != b || a != 0 => {
+                let (lo, hi) = (a.min(b), a.max(b));
+                if hi - lo > 1023 {
+                    out.push((p.name.clone(), p.dir));
+                    continue;
+                }
+                for bit in lo..=hi {
+                    out.push((format!("{}[{}]", p.name, bit), p.dir));
+                }
+            }
+            Some(_) => out.push((format!("{}[0]", p.name), p.dir)),
+            None => out.push((p.name.clone(), p.dir)),
+        }
+    }
+    out
+}
+
+// =============================================================================================
+// Constraint files: read and merge pin assignments
+// =============================================================================================
+
+fn constraint_fmt_for(name: &str) -> Option<&'static str> {
+    let l = name.to_lowercase();
+    if l.ends_with(".pcf") {
+        Some("pcf")
+    } else if l.ends_with(".lpf") {
+        Some("lpf")
+    } else if l.ends_with(".cst") {
+        Some("cst")
+    } else if l.ends_with(".xdc") {
+        Some("xdc")
+    } else if l.ends_with(".pdc") {
+        Some("pdc")
+    } else {
+        None
+    }
+}
+
+/// Split a line into its code and trailing comment.
+fn split_comment<'a>(line: &'a str, fmt: &str) -> (&'a str, &'a str) {
+    let pos = if matches!(fmt,"lpf" | "cst") {
+        line.find('#').into_iter().chain(line.find("//")).min()
+    } else {
+        line.find('#')
+    };
+    match pos {
+        Some(i) => (&line[..i], &line[i..]),
+        None => (line, ""),
+    }
+}
+
+/// `set_io` statement: (tokens, port index, pin index).
+fn pcf_set_io(code: &str) -> Option<(Vec<String>, usize, usize)> {
+    let toks: Vec<String> = code.split_whitespace().map(String::from).collect();
+    if toks.first().map(|t| t == "set_io" || t == "set_io_ff").unwrap_or(false) {
+        let mut pos = Vec::new();
+        let mut k = 1;
+        while k < toks.len() {
+            if toks[k].starts_with('-') {
+                if matches!(toks[k].as_str(), "-pullup" | "-pullup_resistor") {
+                    k += 1;
+                }
+            } else {
+                pos.push(k);
+            }
+            k += 1;
+        }
+        if pos.len() >= 2 {
+            return Some((toks, pos[0], pos[1]));
+        }
+    }
+    None
+}
+
+fn quoted(s: &str) -> Vec<String> {
+    s.split('"').skip(1).step_by(2).map(String::from).collect()
+}
+
+fn braced_after(line: &str, key: &str) -> Option<String> {
+    let rest = &line[line.find(key)? + key.len()..];
+    let rest = rest.trim_start();
+    if let Some(r) = rest.strip_prefix('{') {
+        Some(r[..r.find('}')?].trim().to_string())
+    } else {
+        rest.split_whitespace().next().map(|s| s.trim_end_matches(']').to_string())
+    }
+}
+
+fn pdc_port(line: &str) -> Option<String> {
+    let rest = &line[line.find("get_ports")? + "get_ports".len()..];
+    let end = rest.rfind(']').unwrap_or(rest.len());
+    let p = rest[..end].trim().trim_start_matches('{').trim_end_matches('}').trim();
+    (!p.is_empty()).then(|| p.to_string())
+}
+
+fn io_type_of(s: &str) -> Option<String> {
+    let up = s.to_uppercase();
+    let i = up.find("IO_TYPE")?;
+    let rest = s[i + 7..].trim_start().strip_prefix('=')?.trim_start();
+    let v: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    (!v.is_empty()).then_some(v)
+}
+
+/// Pin locations (and I/O standards) per port in a constraints file.
+pub fn parse_pin_constraints(fmt: &str, text: &str) -> BTreeMap<String, (String, Option<String>)> {
+    let mut out: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+    if matches!(fmt,"xdc" | "cst") {
+        let c = crate::engine::parse_constraints_text(fmt,text);
+        for (port, pin) in c.pins {
+            out.entry(port).or_default().0 = pin;
+        }
+        for (port, io) in c.io_types {
+            out.entry(port).or_default().1 = Some(io);
+        }
+        return out;
+    }
+    for raw in text.lines() {
+        let (code, _) = split_comment(raw, fmt);
+        let code = code.trim();
+        if code.is_empty() {
+            continue;
+        }
+        match fmt {
+            "pcf" => {
+                if let Some((t, pi, si)) = pcf_set_io(code) {
+                    out.entry(t[pi].clone()).or_insert((String::new(), None)).0 = t[si].clone();
+                }
+            }
+            "lpf" => {
+                let up = code.to_uppercase();
+                let q = quoted(code);
+                if up.starts_with("LOCATE") && up.contains("COMP") && q.len() >= 2 {
+                    out.entry(q[0].clone()).or_insert((String::new(), None)).0 = q[1].clone();
+                } else if up.starts_with("IOBUF") && !q.is_empty() {
+                    if let Some(io) = io_type_of(code) {
+                        out.entry(q[0].clone()).or_insert((String::new(), None)).1 = Some(io);
+                    }
+                }
+            }
+            _ => {
+                if code.starts_with("ldc_set_location") {
+                    if let (Some(site), Some(port)) = (braced_after(code, "-site"), pdc_port(code)) {
+                        out.entry(port).or_insert((String::new(), None)).0 = site;
+                    }
+                } else if code.starts_with("ldc_set_port") {
+                    if let (Some(io), Some(port)) = (io_type_of(code), pdc_port(code)) {
+                        out.entry(port).or_insert((String::new(), None)).1 = Some(io);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Merge the planner's assignments into an existing constraints file. Lines for other ports,
+/// clocks, comments and options are kept; pin lines are updated in place; ports whose pin was
+/// cleared lose their location line; new assignments are appended.
+pub fn merge_constraints(fmt: &str, existing: &str, rows: &[PinAssignment]) -> String {
+    let want: HashMap<&str, (&str, &str)> = rows
+        .iter()
+        .filter(|r| !r.site.trim().is_empty())
+        .map(|r| (r.port.as_str(), (r.site.trim(), r.iostd.as_str())))
+        .collect();
+    let cleared: HashSet<&str> = rows.iter().filter(|r| r.site.trim().is_empty()).map(|r| r.port.as_str()).collect();
+    let nl = if existing.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut located: HashSet<String> = HashSet::new();
+    let mut iobuf: HashSet<String> = HashSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for raw in existing.lines() {
+        let (code, comment) = split_comment(raw, fmt);
+        let trimmed = code.trim();
+        let indent = &code[..code.len() - code.trim_start().len()];
+        let with_comment = |s: String| {
+            if comment.is_empty() {
+                format!("{indent}{s}")
+            } else {
+                format!("{indent}{s} {comment}")
+            }
+        };
+        match fmt {
+            "cst" => {
+                let parsed = crate::engine::gowin::parse(trimmed);
+                if parsed.notes.is_empty() && (!parsed.pins.is_empty() || !parsed.io_types.is_empty()) {
+                    // Keep other assignments on the same line, even if only one
+                    // of its ports is being edited in the planner.
+                    let mut keep = parsed;
+                    let edited = |k: &str| want.contains_key(k) || cleared.contains(k);
+                    keep.pins.retain(|k,_|!edited(k));
+                    keep.io_types.retain(|k,_|!edited(k));
+                    for line in crate::engine::gowin::write(&keep).lines() {
+                        out.push(format!("{indent}{line}"));
+                    }
+                    if !comment.is_empty(){out.push(format!("{indent}{comment}"));}
+                    continue;
+                }
+            }
+            "xdc" if trimmed.starts_with("set_property ") => {
+                let c = crate::engine::artix7::parse(trimmed);
+                // Keep unrecognized properties verbatim so that the build diagnoses them.
+                if c.notes.is_empty() {
+                    if let Some(port) = c.pins.keys().chain(c.io_types.keys()).next() {
+                        // Split electrical options out of a mixed -dict before
+                        // replacing or clearing its pin assignment. Standalone
+                        // options are left verbatim on subsequent edits.
+                        if want.contains_key(port.as_str()) || cleared.contains(port.as_str()) {
+                            if let Some(props) = c.xdc_io.get(port) {
+                                for (key, value) in props {
+                                    out.push(format!("{indent}set_property {key} {value} [get_ports {{{port}}}]"));
+                                }
+                            }
+                        }
+                        if let Some((site, io)) = want.get(port.as_str()) {
+                            if located.insert(port.clone()) {
+                                out.push(with_comment(format!("set_property -dict {{PACKAGE_PIN {site} IOSTANDARD {io}}} [get_ports {{{port}}}]")));
+                            } else if !comment.is_empty() {
+                                out.push(format!("{indent}{comment}"));
+                            }
+                            continue;
+                        }
+                        if cleared.contains(port.as_str()) {
+                            if !comment.is_empty() {
+                                out.push(format!("{indent}{comment}"));
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
+            "xdc" => {}
+            "pcf" => {
+                if let Some((mut t, pi, si)) = pcf_set_io(trimmed) {
+                    let port = t[pi].clone();
+                    if let Some((site, _)) = want.get(port.as_str()) {
+                        if located.insert(port.clone()) {
+                            t[si] = site.to_string();
+                            out.push(with_comment(t.join(" ")));
+                        }
+                        continue;
+                    }
+                    if cleared.contains(port.as_str()) {
+                        continue;
+                    }
+                }
+            }
+            "lpf" => {
+                let up = trimmed.to_uppercase();
+                let q = quoted(trimmed);
+                if up.starts_with("LOCATE") && up.contains("COMP") && !q.is_empty() {
+                    if let Some((site, _)) = want.get(q[0].as_str()) {
+                        if located.insert(q[0].clone()) {
+                            out.push(with_comment(format!("LOCATE COMP \"{}\" SITE \"{}\";", q[0], site)));
+                        }
+                        continue;
+                    }
+                    if cleared.contains(q[0].as_str()) {
+                        continue;
+                    }
+                } else if up.starts_with("IOBUF") && !q.is_empty() {
+                    if let Some((_, io)) = want.get(q[0].as_str()) {
+                        iobuf.insert(q[0].clone());
+                        let line = match up.find("IO_TYPE") {
+                            Some(pos) => {
+                                let after = &trimmed[pos..];
+                                let end = after
+                                    .find(|c: char| c.is_whitespace() || c == ';')
+                                    .unwrap_or(after.len());
+                                format!("{}IO_TYPE={}{}", &trimmed[..pos], io, &after[end..])
+                            }
+                            None => format!("{} IO_TYPE={};", trimmed.trim_end_matches(';').trim_end(), io),
+                        };
+                        out.push(with_comment(line));
+                        continue;
+                    }
+                }
+            }
+            _ => {
+                if trimmed.starts_with("ldc_set_location") {
+                    if let Some(port) = pdc_port(trimmed) {
+                        if let Some((site, _)) = want.get(port.as_str()) {
+                            if located.insert(port.clone()) {
+                                out.push(with_comment(format!("ldc_set_location -site {{{site}}} [get_ports {{{port}}}]")));
+                            }
+                            continue;
+                        }
+                        if cleared.contains(port.as_str()) {
+                            continue;
+                        }
+                    }
+                } else if trimmed.starts_with("ldc_set_port") {
+                    if let Some(port) = pdc_port(trimmed) {
+                        if let Some((_, io)) = want.get(port.as_str()) {
+                            iobuf.insert(port.clone());
+                            let line = match (trimmed.find("IO_TYPE="), io_type_of(trimmed)) {
+                                (Some(pos), Some(old)) => format!(
+                                    "{}IO_TYPE={}{}",
+                                    &trimmed[..pos],
+                                    io,
+                                    &trimmed[pos + 8 + old.len()..]
+                                ),
+                                _ => trimmed.to_string(),
+                            };
+                            out.push(with_comment(line));
+                            continue;
+                        }
+                    }
+                }
+            }
+        }
+        out.push(raw.to_string());
+    }
+    while out.last().is_some_and(|l| l.trim().is_empty()) {
+        out.pop();
+    }
+    for r in rows {
+        let Some((site, io)) = want.get(r.port.as_str()) else { continue };
+        let port = r.port.as_str();
+        match fmt {
+            "cst" => {
+                out.push(format!("IO_LOC \"{port}\" {site};"));
+                out.push(format!("IO_PORT \"{port}\" IO_TYPE={io};"));
+            }
+            "xdc" => {
+                if !located.contains(port) {
+                    out.push(format!("set_property -dict {{PACKAGE_PIN {site} IOSTANDARD {io}}} [get_ports {{{port}}}]"));
+                }
+            }
+            "pcf" => {
+                if !located.contains(port) {
+                    out.push(format!("set_io {port} {site}"));
+                }
+            }
+            "lpf" => {
+                if !located.contains(port) {
+                    out.push(format!("LOCATE COMP \"{port}\" SITE \"{site}\";"));
+                }
+                if !iobuf.contains(port) {
+                    out.push(format!("IOBUF PORT \"{port}\" IO_TYPE={io};"));
+                }
+            }
+            _ => {
+                if !located.contains(port) {
+                    out.push(format!("ldc_set_location -site {{{site}}} [get_ports {{{port}}}]"));
+                }
+                if !iobuf.contains(port) {
+                    out.push(format!("ldc_set_port -iobuf {{IO_TYPE={io}}} [get_ports {{{port}}}]"));
+                }
+            }
+        }
+    }
+    let mut s = out.join(nl);
+    s.push_str(nl);
+    s
+}
+
+// =============================================================================================
+// Chip planner
+// =============================================================================================
+
+#[derive(Clone, Debug)]
+pub struct PlacedCell {
+    pub name: String,
+    pub cell_type: String,
+    pub bel: String,
+    pub x: u32,
+    pub y: u32,
+    pub kind: CellKind,
+    /// Package pin of an I/O cell (from the LOC attribute or the package database).
+    pub loc_pin: String,
+    pub nets: Vec<String>,
+    /// First HDL source location (`file`, 1-based line) from the `src` attribute.
+    pub src: Option<(String, usize)>,
+    search_key: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct RoutedNet {
+    pub name: String,
+    pub driver: (u32, u32),
+    pub sinks: Vec<(u32, u32)>,
+    /// Tiles the routed wires pass through (from the ROUTING attribute).
+    pub route_pts: Vec<(u32, u32)>,
+    /// Global (clock / set-reset / very high fanout) net; drawn only when selected.
+    pub is_clock: bool,
+    pub is_critical: bool,
+    pub src: Option<(String, usize)>,
+    name_lc: String,
+    bbox: (u32, u32, u32, u32),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum ChipViewMode {
+    #[default]
+    Resources,
+    Heatmap,
+}
+
+#[derive(Clone, PartialEq, Default)]
+struct BuildStamp {
+    dir: PathBuf,
+    device: String,
+    package: String,
+    json: Option<(SystemTime, u64)>,
+    log: Option<(SystemTime, u64)>,
+}
+
+fn file_stamp(p: &Path) -> Option<(SystemTime, u64)> {
+    let m = fs::metadata(p).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+fn build_log_path(dir: &Path) -> Option<PathBuf> {
+    ["best.log", "pnr.log", "nextpnr.log"]
+        .iter()
+        .map(|n| dir.join(n))
+        .find(|p| p.is_file())
+}
+
+#[derive(Default)]
+struct SearchCache {
+    query: String,
+    tiles: HashSet<(u32, u32)>,
+    // Preserve placement order for keyboard navigation, including multiple
+    // matching cells on the same tile. Net names come before connected cells.
+    nets: Vec<usize>,
+    cells: Vec<usize>,
+    cursor: Option<usize>,
+}
+
+impl SearchCache {
+    fn len(&self) -> usize {
+        self.nets.len() + self.cells.len()
+    }
+
+    fn active_cell(&self) -> Option<usize> {
+        self.cells.get(self.cursor?.checked_sub(self.nets.len())?).copied()
+    }
+}
+
+#[derive(Default)]
+pub struct ChipPlanner {
+    pub loaded_dir: Option<String>,
+    pub device_label: String,
+    pub package: String,
+    pub grid_w: u32,
+    pub grid_h: u32,
+    /// True when `grid_w`/`grid_h` come from the device database; false means the grid is the
+    /// bounding box of the placed cells.
+    pub grid_is_device: bool,
+    pub y_up: bool,
+    pub tile_kinds: HashMap<(u32, u32), TileKind>,
+    pub cells: Vec<PlacedCell>,
+    pub tiles: HashMap<(u32, u32), Vec<usize>>,
+    pub nets: Vec<RoutedNet>,
+    /// Critical path reports from the place-and-route log.
+    pub reports: Vec<CritReport>,
+    /// Report shown on the die (index into `reports`).
+    pub report_idx: usize,
+    pub crit_coords: Vec<(u32, u32)>,
+    pub max_tile_density: usize,
+    pub kind_counts: [usize; 7],
+    /// Why no placement could be shown, in plain words.
+    pub load_error: Option<String>,
+
+    // View state
+    pub zoom: f32,
+    pub pan: Vec2,
+    pub mode: ChipViewMode,
+    pub show_routing: bool,
+    pub show_critical: bool,
+    pub show_coords: bool,
+    pub search: String,
+    pub selected_tile: Option<(u32, u32)>,
+    pub selected_net: Option<String>,
+
+    stamp: Option<BuildStamp>,
+    last_check: f64,
+    net_index: HashMap<String, usize>,
+    cell_index: HashMap<String, usize>,
+    draw_order: Vec<usize>,
+    io_cells: Vec<usize>,
+    search_cache: SearchCache,
+    reveal_tile: Option<(u32, u32)>,
+    focus_search: bool,
+    drawn_last: (usize, usize),
+}
+
+/// Screen mapping of the die.
+#[derive(Clone, Copy)]
+struct DieView {
+    origin: Pos2,
+    ts: f32,
+    gw: u32,
+    gh: u32,
+    y_up: bool,
+}
+
+impl DieView {
+    fn row(&self, y: u32) -> f32 {
+        if self.y_up {
+            (self.gh.saturating_sub(1).saturating_sub(y)) as f32
+        } else {
+            y as f32
+        }
+    }
+    fn tile_rect(&self, x: u32, y: u32) -> Rect {
+        Rect::from_min_size(
+            Pos2::new(self.origin.x + x as f32 * self.ts, self.origin.y + self.row(y) * self.ts),
+            Vec2::splat(self.ts),
+        )
+    }
+    fn center(&self, xy: (u32, u32)) -> Pos2 {
+        self.tile_rect(xy.0, xy.1).center()
+    }
+    fn tile_at(&self, p: Pos2) -> Option<(u32, u32)> {
+        let tx = ((p.x - self.origin.x) / self.ts).floor();
+        let tr = ((p.y - self.origin.y) / self.ts).floor();
+        if tx < 0.0 || tr < 0.0 || tx >= self.gw as f32 || tr >= self.gh as f32 {
+            return None;
+        }
+        let row = tr as u32;
+        let y = if self.y_up { self.gh - 1 - row } else { row };
+        Some((tx as u32, y))
+    }
+}
+
+fn parse_src_attr(s: &str) -> Option<(String, usize)> {
+    let first = s.split('|').next()?.trim();
+    let (file, pos) = first.rsplit_once(':')?;
+    let line: usize = pos.split('.').next()?.parse().ok()?;
+    (!file.is_empty() && line > 0).then(|| (file.to_string(), line))
+}
+
+fn parse_bel_xy(bel: &str) -> Option<(u32, u32)> {
+    if let Some((x, y)) = bel.split('/').next()?.strip_prefix('X').and_then(|s| s.split_once('Y')) {
+        return Some((x.parse().ok()?, y.parse().ok()?));
+    }
+    // X12/Y7/lc3, X35/Y23/SLICEB.K0, X0/Y15/PIOA, X13/Y8/DCC0
+    let mut x = None;
+    let mut y = None;
+    for part in bel.split('/') {
+        if let Some(rest) = part.strip_prefix('X') {
+            if let Ok(v) = rest.parse::<u32>() {
+                x = Some(v);
+            }
+        } else if let Some(rest) = part.strip_prefix('Y') {
+            if let Ok(v) = rest.parse::<u32>() {
+                y = Some(v);
+            }
+        }
+    }
+    Some((x?, y?))
+}
+
+/// Pad index within an I/O tile: `io1` -> "1" (iCE40), `PIOB` -> "B" (ECP5 / MachXO).
+fn io_site_of_bel(bel: &str) -> Option<String> {
+    let last = bel.rsplit('/').next()?;
+    if let Some(z) = last.strip_prefix("io") {
+        return z.parse::<u32>().ok().map(|z| z.to_string());
+    }
+    last.strip_prefix("PIO").filter(|s| s.len() == 1).map(String::from)
+}
+
+/// Unique tiles touched by a ROUTING attribute (`wire;pip;strength;...`).
+fn parse_routing_tiles(r: &str) -> Vec<(u32, u32)> {
+    let mut seen = HashSet::new();
+    let mut pts = Vec::new();
+    for seg in r.split(';') {
+        if let Some(xy) = parse_bel_xy(seg.trim()) {
+            if seen.insert(xy) {
+                pts.push(xy);
+            }
+        }
+    }
+    pts
+}
+
+fn is_top_attr(v: &Value) -> bool {
+    match v {
+        Value::String(s) => s.trim_start_matches('0') == "1",
+        Value::Number(n) => n.as_i64() == Some(1),
+        Value::Bool(b) => *b,
+        _ => false,
+    }
+}
+
+/// Module with the yosys `top` attribute, else the one with the most cells.
+fn pick_top_module(modules: &serde_json::Map<String, Value>) -> Option<&Value> {
+    modules
+        .values()
+        .find(|m| m.get("attributes").and_then(|a| a.get("top")).map(is_top_attr).unwrap_or(false))
+        .or_else(|| {
+            modules
+                .values()
+                .max_by_key(|m| m.get("cells").and_then(|c| c.as_object()).map(|c| c.len()).unwrap_or(0))
+        })
+}
+
+/// Rank alias names for a net bit: user-visible names (no `$`, not hidden) first, then shorter.
+fn net_name_rank(name: &str, hidden: bool) -> (bool, usize, String) {
+    (hidden || name.starts_with('$'), name.len(), name.to_string())
+}
+
+impl ChipPlanner {
+    pub fn new() -> Self {
+        Self {
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            mode: ChipViewMode::Resources,
+            show_routing: true,
+            show_critical: true,
+            show_coords: false,
+            ..Default::default()
+        }
+    }
+
+    /// Load placement from a build directory (reads `post_pnr.json` and the place-and-route log).
+    /// Reloads automatically when those files change, even if `out_dir` is the same.
+    pub fn load_from_build(&mut self, out_dir: &Path, device_label: &str) {
+        let pkg = self.package.clone();
+        self.load_build(out_dir, device_label, &pkg);
+    }
+
+    /// Like [`load_from_build`](Self::load_from_build), also naming the package so I/O cells can
+    /// be labelled with their package pins.
+    pub fn load_build(&mut self, out_dir: &Path, device: &str, package: &str) {
+        let stamp = BuildStamp {
+            dir: out_dir.to_path_buf(),
+            device: device.to_string(),
+            package: package.to_string(),
+            json: file_stamp(&out_dir.join("post_pnr.json")),
+            log: build_log_path(out_dir).and_then(|p| file_stamp(&p)),
+        };
+        if self.stamp.as_ref() == Some(&stamp) {
+            return;
+        }
+        let same_dir = self.stamp.as_ref().map(|s| s.dir == stamp.dir).unwrap_or(false);
+        self.stamp = Some(stamp);
+        self.parse_build(out_dir, device, package);
+        if !same_dir {
+            self.zoom = 1.0;
+            self.pan = Vec2::ZERO;
+            self.selected_tile = None;
+            self.selected_net = None;
+        } else {
+            if self.selected_net.as_ref().is_some_and(|n| !self.net_index.contains_key(n)) {
+                self.selected_net = None;
+            }
+        }
+    }
+
+    /// First visit or a cross-probe. The regular UI already polls file changes.
+    pub fn ensure_loaded(&mut self, dir: &Path, device: &str, package: &str) {
+        if self.stamp.as_ref().is_none_or(|s| s.dir != dir || s.device != device || s.package != package) {
+            self.load_build(dir, device, package);
+        }
+    }
+
+    /// Re-read the loaded build when its files changed on disk. Returns true when reloaded.
+    pub fn reload_if_changed(&mut self) -> bool {
+        let Some(s) = self.stamp.clone() else { return false };
+        let json = file_stamp(&s.dir.join("post_pnr.json"));
+        let log = build_log_path(&s.dir).and_then(|p| file_stamp(&p));
+        if json == s.json && log == s.log {
+            return false;
+        }
+        self.load_build(&s.dir, &s.device, &s.package);
+        true
+    }
+
+    fn parse_build(&mut self, out_dir: &Path, device: &str, package: &str) {
+        self.loaded_dir = Some(out_dir.display().to_string());
+        self.device_label = device.to_string();
+        self.package = package.to_string();
+        self.cells.clear();
+        self.tiles.clear();
+        self.nets.clear();
+        self.net_index.clear();
+        self.cell_index.clear();
+        self.draw_order.clear();
+        self.io_cells.clear();
+        self.reveal_tile = None;
+        self.crit_coords.clear();
+        self.reports.clear();
+        self.report_idx = 0;
+        self.kind_counts = [0; 7];
+        self.max_tile_density = 1;
+        self.search_cache = SearchCache::default();
+        self.load_error = None;
+        self.tile_kinds.clear();
+
+        let artix = artix_grid(device, package);
+        let dev = if artix.is_none() { load_device_info(device) } else { None };
+        let pkg = if artix.is_some() || package.is_empty() { None } else { load_package(device, package).ok() };
+        let pin_by_site: HashMap<(u32, u32, String), String> = pkg
+            .iter()
+            .flat_map(|p| p.pins.iter())
+            .filter_map(|p| Some(((p.tile?.0, p.tile?.1, p.site.clone()?), p.name.clone())))
+            .collect();
+
+        let post_json = out_dir.join("post_pnr.json");
+        let txt = match fs::read_to_string(&post_json) {
+            Ok(t) => t,
+            Err(_) => {
+                self.load_error = Some("This build has no placement data yet. Run place and route to see the floorplan.".into());
+                return;
+            }
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&txt) else {
+            self.load_error = Some("The placement file could not be read. Rebuild the design to refresh it.".into());
+            return;
+        };
+        let Some(top) = v.get("modules").and_then(|m| m.as_object()).and_then(pick_top_module) else {
+            self.load_error = Some("The placement file contains no design.".into());
+            return;
+        };
+
+        // Net bit -> preferred net name, plus per-net routing tiles and source location.
+        let mut bit_to_net: HashMap<i64, (String, bool)> = HashMap::new();
+        let mut net_route: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
+        let mut net_src: HashMap<String, (String, usize)> = HashMap::new();
+        if let Some(netnames) = top.get("netnames").and_then(|n| n.as_object()) {
+            for (nname, nobj) in netnames {
+                let hidden = nobj.get("hide_name").and_then(|h| h.as_i64()).unwrap_or(0) == 1;
+                if let Some(bits) = nobj.get("bits").and_then(|b| b.as_array()) {
+                    for id in bits.iter().filter_map(|b| b.as_i64()) {
+                        match bit_to_net.get(&id) {
+                            Some((cur, ch)) if net_name_rank(cur, *ch) <= net_name_rank(nname, hidden) => {}
+                            _ => {
+                                bit_to_net.insert(id, (nname.clone(), hidden));
+                            }
+                        }
+                    }
+                }
+                let attrs = nobj.get("attributes");
+                if let Some(r) = attrs.and_then(|a| a.get("ROUTING")).and_then(|r| r.as_str()) {
+                    let pts = parse_routing_tiles(r);
+                    if !pts.is_empty() {
+                        net_route.insert(nname.clone(), pts);
+                    }
+                }
+                if let Some(s) = attrs.and_then(|a| a.get("src")).and_then(|s| s.as_str()).and_then(parse_src_attr) {
+                    net_src.insert(nname.clone(), s);
+                }
+            }
+        }
+
+        let mut net_driver: HashMap<String, (u32, u32)> = HashMap::new();
+        let mut net_sinks: HashMap<String, Vec<(u32, u32)>> = HashMap::new();
+        let (mut max_x, mut max_y) = (0u32, 0u32);
+        if let Some(cells) = top.get("cells").and_then(|c| c.as_object()) {
+            for (cname, cobj) in cells {
+                let ctype = cobj.get("type").and_then(|t| t.as_str()).unwrap_or("");
+                let attrs = cobj.get("attributes").and_then(|a| a.as_object());
+                let bel = attrs.and_then(|a| a.get("NEXTPNR_BEL")).and_then(|b| b.as_str()).unwrap_or("");
+                let site = bel.split('/').next().unwrap_or("");
+                let pos = artix.as_ref().and_then(|grid| grid.sites.get(site).copied());
+                let Some((x, y)) = pos.or_else(|| parse_bel_xy(bel)) else { continue };
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+                let kind = CellKind::classify(ctype, cobj.get("parameters").and_then(|p| p.as_object()));
+                self.kind_counts[kind.index()] += 1;
+                let mut loc_pin = attrs
+                    .and_then(|a| a.get("LOC"))
+                    .and_then(|b| b.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if let Some(pin) = artix.as_ref().and_then(|grid| grid.pins.get(site)) {
+                    loc_pin = pin.clone();
+                }
+                if loc_pin.is_empty() && kind == CellKind::Io {
+                    if let Some(site) = io_site_of_bel(bel) {
+                        if let Some(pin) = pin_by_site.get(&(x, y, site)) {
+                            loc_pin = pin.clone();
+                        }
+                    }
+                }
+                let src = attrs.and_then(|a| a.get("src")).and_then(|s| s.as_str()).and_then(parse_src_attr);
+
+                let mut c_nets: Vec<String> = Vec::new();
+                let dirs = cobj.get("port_directions").and_then(|d| d.as_object());
+                if let Some(conns) = cobj.get("connections").and_then(|c| c.as_object()) {
+                    for (pname, bits) in conns {
+                        let is_out = dirs
+                            .and_then(|d| d.get(pname))
+                            .and_then(|s| s.as_str())
+                            .map(|s| s == "output")
+                            .unwrap_or(false);
+                        for id in bits.as_array().into_iter().flatten().filter_map(|b| b.as_i64()) {
+                            let Some((nn, _)) = bit_to_net.get(&id) else { continue };
+                            if !c_nets.contains(nn) {
+                                c_nets.push(nn.clone());
+                            }
+                            if is_out {
+                                net_driver.entry(nn.clone()).or_insert((x, y));
+                            } else {
+                                let sk = net_sinks.entry(nn.clone()).or_default();
+                                if !sk.contains(&(x, y)) {
+                                    sk.push((x, y));
+                                }
+                            }
+                        }
+                    }
+                }
+                let mut key = format!("{}\n{}\n{}\n{}", cname, ctype, loc_pin, bel).to_lowercase();
+                for n in &c_nets {
+                    key.push('\n');
+                    key.push_str(&n.to_lowercase());
+                }
+                let idx = self.cells.len();
+                self.cell_index.insert(cname.clone(), idx);
+                self.cells.push(PlacedCell {
+                    name: cname.clone(),
+                    cell_type: ctype.to_string(),
+                    bel: bel.to_string(),
+                    x,
+                    y,
+                    kind,
+                    loc_pin,
+                    nets: c_nets,
+                    src,
+                    search_key: key,
+                });
+                self.tiles.entry((x, y)).or_default().push(idx);
+                if kind == CellKind::Io {
+                    self.io_cells.push(idx);
+                }
+            }
+        }
+        if self.cells.is_empty() {
+            self.load_error = Some("The placement file has no placed cells.".into());
+        }
+
+        match artix.map(|grid| grid.info).or(dev) {
+            Some(d) if d.width > max_x && d.height > max_y => {
+                self.grid_w = d.width;
+                self.grid_h = d.height;
+                self.y_up = d.y_up;
+                self.tile_kinds = d.tiles;
+                self.grid_is_device = true;
+            }
+            _ => {
+                self.grid_w = max_x + 1;
+                self.grid_h = max_y + 1;
+                self.y_up = ice40_die(device).is_some();
+                self.grid_is_device = false;
+            }
+        }
+        self.max_tile_density = self.tiles.values().map(|v| v.len()).max().unwrap_or(1).max(1);
+
+        for (nname, drv) in net_driver {
+            let sinks = net_sinks.remove(&nname).unwrap_or_default();
+            if sinks.is_empty() {
+                continue;
+            }
+            let route_pts = net_route.remove(&nname).unwrap_or_default();
+            let low = nname.to_lowercase();
+            let is_clock = low.contains("$glb_") || low.contains("clk") || sinks.len() > 64;
+            let mut bb = (drv.0, drv.1, drv.0, drv.1);
+            for &(x, y) in &sinks {
+                bb = (bb.0.min(x), bb.1.min(y), bb.2.max(x), bb.3.max(y));
+            }
+            self.nets.push(RoutedNet {
+                src: net_src.remove(&nname),
+                name: nname,
+                driver: drv,
+                sinks,
+                route_pts,
+                is_clock,
+                is_critical: false,
+                name_lc: low,
+                bbox: bb,
+            });
+        }
+        self.nets.sort_by(|a, b| a.name.cmp(&b.name));
+        self.net_index = self.nets.iter().enumerate().map(|(i, n)| (n.name.clone(), i)).collect();
+        let mut order: Vec<usize> = (0..self.nets.len()).filter(|&i| !self.nets[i].is_clock).collect();
+        order.sort_by_key(|&i| self.nets[i].sinks.len());
+        self.draw_order = order;
+
+        if let Some(lp) = build_log_path(out_dir) {
+            if let Ok(log) = fs::read_to_string(lp) {
+                self.reports = parse_critical_paths(&log);
+            }
+        }
+        self.report_idx = self.reports.iter().position(|r| r.clock_to_clock).unwrap_or(0);
+        self.apply_report();
+    }
+
+    /// Recompute critical-path tiles and net flags for the selected report.
+    fn apply_report(&mut self) {
+        for n in &mut self.nets {
+            n.is_critical = false;
+        }
+        self.crit_coords.clear();
+        let Some(rep) = self.reports.get(self.report_idx) else { return };
+        let mut coords: Vec<(u32, u32)> = Vec::new();
+        let push = |xy: (u32, u32), v: &mut Vec<(u32, u32)>| {
+            if v.last() != Some(&xy) {
+                v.push(xy);
+            }
+        };
+        for hop in &rep.hops {
+            if let Some(net) = &hop.net {
+                if let Some(&i) = self.net_index.get(net) {
+                    self.nets[i].is_critical = true;
+                }
+            }
+            match (hop.from, hop.to) {
+                (Some(f), Some(t)) => {
+                    push(f, &mut coords);
+                    push(t, &mut coords);
+                }
+                _ => {
+                    for cell in [&hop.source, &hop.sink].into_iter().flatten() {
+                        let base = cell.rsplit_once('.').map(|(c, _)| c).unwrap_or(cell);
+                        if let Some(&ci) = self.cell_index.get(base) {
+                            push((self.cells[ci].x, self.cells[ci].y), &mut coords);
+                        }
+                    }
+                }
+            }
+        }
+        self.crit_coords = coords;
+    }
+
+    pub fn request_search(&mut self) {
+        self.focus_search = true;
+    }
+
+    pub fn focus_net_or_cell(&mut self, query: &str) {
+        let q = query.trim();
+        if q.is_empty() {
+            return;
+        }
+        self.search = q.to_string();
+        self.refresh_search();
+        self.search_cache.cursor = None;
+        self.selected_net = None;
+        self.selected_tile = None;
+        self.reveal_tile = None;
+        self.step_match(false);
+        if self.selected_net.is_some() {
+            self.show_routing = true;
+        } else if let Some(i) = self.search_cache.active_cell() {
+            self.selected_net = self.cells[i].nets.first().cloned();
+        }
+    }
+
+    pub fn focus_pin(&mut self, port: &str, site: &str) {
+        self.search_cache.cursor = None;
+        let pl = port.trim().to_lowercase();
+        let site = site.trim();
+        let prefix = format!("{pl}$");
+        let ios = || self.io_cells.iter().map(|&i| &self.cells[i]);
+        let found = ios()
+            .find(|c| !site.is_empty() && c.loc_pin.eq_ignore_ascii_case(site))
+            .or_else(|| {
+                ios().find(|c| {
+                    let n = c.name.to_lowercase();
+                    !pl.is_empty() && (n == pl || n.starts_with(&prefix))
+                })
+            });
+        if let Some(c) = found {
+            self.selected_tile = Some((c.x, c.y));
+            self.selected_net = c.nets.first().cloned();
+            self.reveal_tile = self.selected_tile;
+            self.search = if site.is_empty() { port.to_string() } else { site.to_string() };
+        } else {
+            self.search = port.to_string();
+            self.selected_tile = None;
+            self.selected_net = None;
+            self.reveal_tile = None;
+        }
+    }
+
+    fn refresh_search(&mut self) {
+        let raw = self.search.trim();
+        if raw == self.search_cache.query {
+            return;
+        }
+        let q = raw.to_lowercase();
+        let mut tiles = HashSet::new();
+        let mut cells = Vec::new();
+        let mut nets = Vec::new();
+        if !q.is_empty() {
+            for (i, c) in self.cells.iter().enumerate() {
+                if c.search_key.contains(&q) {
+                    cells.push(i);
+                    tiles.insert((c.x, c.y));
+                }
+            }
+            for (i, n) in self.nets.iter().enumerate() {
+                if n.name_lc.contains(&q) {
+                    nets.push(i);
+                }
+            }
+        }
+        // Keep exact cross-probes ahead of substring matches, including
+        // distinct case-sensitive HDL names which fold to the same text.
+        let exact = self.net_index.get(raw).and_then(|i| nets.iter().position(|n| n == i))
+            .or_else(|| nets.iter().position(|&i| self.nets[i].name_lc == q));
+        if let Some(pos) = exact {
+            nets[..=pos].rotate_right(1);
+        }
+        self.search_cache = SearchCache { query: raw.to_owned(), tiles, nets, cells, cursor: None };
+    }
+
+    fn step_match(&mut self, backwards: bool) {
+        let hits = &mut self.search_cache;
+        let count = hits.len();
+        if count == 0 {
+            return;
+        }
+        let next = match (hits.cursor, backwards) {
+            (Some(0) | None, true) => count - 1,
+            (Some(i), true) => i - 1,
+            (None, false) => 0,
+            (Some(i), false) => (i + 1) % count,
+        };
+        hits.cursor = Some(next);
+        if let Some(&ni) = hits.nets.get(next) {
+            let net = &self.nets[ni];
+            self.selected_net = Some(net.name.clone());
+            self.selected_tile = Some(net.driver);
+        } else if let Some(ci) = hits.active_cell() {
+            let cell = &self.cells[ci];
+            self.selected_net = None;
+            self.selected_tile = Some((cell.x, cell.y));
+        }
+        self.reveal_tile = self.selected_tile;
+    }
+
+    fn search_controls(&mut self, ui: &mut egui::Ui) {
+        let width = (ui.available_width() - 48.0).max(80.0);
+        let response = theme::search_field(ui, &mut self.search, "Find cell or net", width);
+        if std::mem::take(&mut self.focus_search) {
+            response.request_focus();
+        }
+        let enter = response.lost_focus() && ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::Enter));
+        let escape = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
+        if escape {
+            self.search.clear();
+        }
+        if response.changed() || escape {
+            self.selected_net = None;
+            self.selected_tile = None;
+            self.reveal_tile = None;
+        }
+        self.refresh_search();
+        response.clone().on_hover_text("Find a cell or net (Ctrl+F). Enter goes forward, Shift+Enter goes back.");
+        if enter {
+            self.step_match(ui.input(|i| i.modifiers.shift));
+            response.request_focus();
+        }
+        if self.search_cache.query.is_empty() {
+            return;
+        }
+        let count = self.search_cache.len();
+        if count == 0 {
+            ui.label(theme::muted("No matching cells or nets"));
+            return;
+        }
+        ui.horizontal(|ui| {
+            let label = match self.search_cache.cursor {
+                Some(i) => format!("{} of {} · {}", i + 1, count, if i < self.search_cache.nets.len() { "Net" } else { "Cell" }),
+                None => {
+                    let nets = self.search_cache.nets.len();
+                    let cells = self.search_cache.cells.len();
+                    format!("{nets} net{} · {cells} cell{}", if nets == 1 { "" } else { "s" }, if cells == 1 { "" } else { "s" })
+                }
+            };
+            ui.allocate_ui(Vec2::new((ui.available_width() - 84.0).max(60.0), 28.0), |ui| {
+                ui.add(egui::Label::new(theme::small(&label)).truncate()).on_hover_text(&label);
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let next = theme::icon_button(ui, icon::CARET_DOWN, "Next match (Enter)").clicked();
+                let prev = theme::icon_button(ui, icon::CARET_UP, "Previous match (Shift+Enter)").clicked();
+                if next || prev {
+                    self.step_match(prev);
+                    response.request_focus();
+                }
+            });
+        });
+    }
+
+    fn fit_tile(&self, rect: Rect) -> f32 {
+        let pad = 24.0;
+        ((rect.width() - pad * 2.0) / self.grid_w.max(1) as f32)
+            .min((rect.height() - pad * 2.0) / self.grid_h.max(1) as f32)
+            .max(0.5)
+    }
+
+    fn die_view(&self, rect: Rect) -> DieView {
+        let ts = self.fit_tile(rect) * self.zoom;
+        let die = Vec2::new(self.grid_w as f32 * ts, self.grid_h as f32 * ts);
+        DieView {
+            origin: rect.center() - die * 0.5 + self.pan,
+            ts,
+            gw: self.grid_w.max(1),
+            gh: self.grid_h.max(1),
+            y_up: self.y_up,
+        }
+    }
+
+    fn zoom_at(&mut self, rect: Rect, anchor: Pos2, factor: f32) {
+        let old = self.die_view(rect);
+        let new_zoom = (self.zoom * factor).clamp(0.5, 80.0);
+        let new_ts = self.fit_tile(rect) * new_zoom;
+        let u = (anchor - old.origin) / old.ts;
+        let new_origin = anchor - u * new_ts;
+        let die = Vec2::new(self.grid_w as f32 * new_ts, self.grid_h as f32 * new_ts);
+        self.pan = new_origin - (rect.center() - die * 0.5);
+        self.zoom = new_zoom;
+    }
+
+    fn fit(&mut self) {
+        self.zoom = 1.0;
+        self.pan = Vec2::ZERO;
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, trigger_build: &mut bool) -> Option<CrossProbeAction> {
+        let now = ui.input(|i| i.time);
+        if now - self.last_check > 1.0 {
+            self.last_check = now;
+            self.reload_if_changed();
+        }
+        if self.cells.is_empty() {
+            let body = self
+                .load_error
+                .as_deref()
+                .filter(|_| self.stamp.is_some())
+                .unwrap_or("Build the design to see where its logic, registers and I/O are placed on the device.");
+            if theme::empty_state(ui, icon::CPU, "No placement to show", body, Some((icon::HAMMER, "Build design"))) {
+                *trigger_build = true;
+            }
+            return None;
+        }
+        let mut action = None;
+        let p = pal();
+
+        egui::TopBottomPanel::top("chip_toolbar")
+            .frame(bar_frame())
+            .show_inside(ui, |ui| self.toolbar(ui));
+        egui::TopBottomPanel::bottom("chip_status")
+            .frame(bar_frame())
+            .show_inside(ui, |ui| self.status_bar(ui));
+        let inspector = egui::SidePanel::right("chip_inspector")
+            .resizable(true)
+            .default_width(300.0)
+            .width_range(240.0..=520.0)
+            .frame(egui::Frame::none().fill(p.inspector).stroke(theme::stroke(1.0, p.divider)).inner_margin(Margin::same(12.0)))
+            .show_inside(ui, |ui| {
+                self.search_controls(ui);
+                ui.add_space(4.0);
+                theme::hline(ui);
+                ui.add_space(4.0);
+                let mut scroll = egui::ScrollArea::vertical()
+                    .id_salt("chip_inspector_scroll")
+                    .auto_shrink([false, false]);
+                if self.reveal_tile.is_some() {
+                    scroll = scroll.vertical_scroll_offset(0.0);
+                }
+                scroll.show(ui, |ui| action = self.inspector(ui));
+            });
+        theme::resize_grip(&inspector.response, egui::panel::Side::Right, "chip_inspector");
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(p.bg))
+            .show_inside(ui, |ui| self.canvas(ui));
+        action
+    }
+
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            theme::segmented(
+                ui,
+                &mut self.mode,
+                &[(ChipViewMode::Resources, "Resources"), (ChipViewMode::Heatmap, "Density")],
+            );
+            ui.add_space(8.0);
+            let wide = ui.available_width() >= 725.0;
+            theme::toggle_button(ui, &mut self.show_routing, icon::FLOW_ARROW, if wide { "Nets" } else { "" }, "Show connections");
+            theme::toggle_button(ui, &mut self.show_critical, icon::LIGHTNING, if wide { "Critical path" } else { "" }, "Highlight the critical path");
+            theme::toggle_button(ui, &mut self.show_coords, icon::HASH, if wide { "Coordinates" } else { "" }, "Show tile coordinates when zoomed in");
+            ui.add_space(8.0);
+            if theme::icon_button(ui, icon::MAGNIFYING_GLASS_MINUS, "Zoom out").clicked() {
+                self.zoom = (self.zoom / 1.25).max(0.5);
+            }
+            if theme::icon_button(ui, icon::MAGNIFYING_GLASS_PLUS, "Zoom in").clicked() {
+                self.zoom = (self.zoom * 1.25).min(80.0);
+            }
+            if theme::icon_button(ui, icon::CORNERS_OUT, "Fit device (F)").clicked() {
+                self.fit();
+            }
+            if self.reports.len() > 1 {
+                ui.add_space(8.0);
+                let before = self.report_idx;
+                let label = |r: &CritReport| {
+                    if r.clock_to_clock {
+                        format!("Clock {} · {:.2} ns", r.short_label(), r.total_ns())
+                    } else {
+                        format!("{} · {:.2} ns", r.short_label(), r.total_ns())
+                    }
+                };
+                let cur = self.reports.get(self.report_idx).map(label).unwrap_or_default();
+                egui::ComboBox::from_id_salt("chip_crit_report")
+                    .selected_text(cur)
+                    .width(ui.available_width().clamp(90.0, 220.0))
+                    .truncate()
+                    .show_ui(ui, |ui| {
+                        for (i, r) in self.reports.iter().enumerate() {
+                            ui.selectable_value(&mut self.report_idx, i, label(r));
+                        }
+                    })
+                    .response
+                    .on_hover_text("Critical path shown on the device");
+                if before != self.report_idx {
+                    self.apply_report();
+                }
+            }
+            if ui.available_width() >= 88.0 {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(theme::small(format!("{:.0}%", self.zoom * 100.0)))
+                        .on_hover_text("Scroll to zoom, drag to pan, double-click to fit");
+                });
+            }
+        });
+    }
+
+    fn status_bar(&self, ui: &mut egui::Ui) {
+        let p = pal();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let dev = if self.device_label.is_empty() { "Device" } else { self.device_label.as_str() };
+            let grid = if self.grid_is_device {
+                format!("{dev} · {} × {} tiles", self.grid_w, self.grid_h)
+            } else {
+                format!("{dev} · placed region {} × {} tiles", self.grid_w, self.grid_h)
+            };
+            ui.label(theme::small(grid));
+            ui.label(theme::faint("·"));
+            ui.label(theme::small(format!("{} cells · {} nets", self.cells.len(), self.nets.len())));
+            if self.show_routing && self.drawn_last.1 > self.drawn_last.0 {
+                ui.label(theme::faint("·"));
+                let label = format!("{} of {} nets drawn", self.drawn_last.0, self.drawn_last.1);
+                ui.add(egui::Label::new(theme::small(label)).truncate())
+                    .on_hover_text("Zoom or search to inspect individual connections.");
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for k in CellKind::ALL.iter().rev() {
+                    let n = self.kind_counts[k.index()];
+                    if n == 0 {
+                        continue;
+                    }
+                    if ui.available_width() < 114.0 {
+                        break; // The inspector still has the complete resource list.
+                    }
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("{} {}", k.label(), n)).size(11.5).color(p.text_muted));
+                    let (r, _) = ui.allocate_exact_size(Vec2::splat(9.0), Sense::hover());
+                    ui.painter().rect_filled(r, 2.0, k.color());
+                }
+            });
+        });
+    }
+
+    fn inspector(&mut self, ui: &mut egui::Ui) -> Option<CrossProbeAction> {
+        let p = pal();
+        let mut action = None;
+
+        if let Some(net_name) = self.selected_net.clone() {
+            if let Some(&ni) = self.net_index.get(&net_name) {
+                let net = &self.nets[ni];
+                ui.horizontal(|ui| {
+                    theme::section_label(ui, "Net");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::X, "Clear net selection").clicked() {
+                            self.search_cache.cursor = None;
+                            self.selected_net = None;
+                        }
+                    });
+                });
+                ui.add(egui::Label::new(theme::mono(&net.name)).wrap());
+                ui.add_space(4.0);
+                egui::Grid::new("chip_net_kv").num_columns(2).spacing([12.0, 4.0]).show(ui, |ui| {
+                    theme::kv_row(ui, "Fanout", theme::mono(format!("{}", net.sinks.len())));
+                    theme::kv_row(ui, "Driver", theme::mono(format!("X{} · Y{}", net.driver.0, net.driver.1)));
+                    if !net.route_pts.is_empty() {
+                        theme::kv_row(ui, "Routed tiles", theme::mono(format!("{}", net.route_pts.len())));
+                    }
+                });
+                if net.is_critical || net.is_clock {
+                    ui.horizontal(|ui| {
+                        if net.is_critical {
+                            theme::status_chip(ui, Status::Info, "On critical path")
+                                .on_hover_text("This net is on the selected path. See Timing for the pass or fail result.");
+                        }
+                        if net.is_clock {
+                            theme::status_chip(ui, Status::Info, "Global net");
+                        }
+                    });
+                }
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if theme::button(ui, icon::CODE, "Show in code").on_hover_text("Find this net in the HDL source").clicked() {
+                        action = Some(match &net.src {
+                            Some((f, l)) => CrossProbeAction::JumpToSource { file: f.clone(), line: *l },
+                            None => CrossProbeAction::JumpToCodeSymbol(base_signal_name(&net.name)),
+                        });
+                    }
+                    if theme::ghost_button(ui, icon::CROSSHAIR, "Driver").on_hover_text("Select the driving tile").clicked() {
+                        self.selected_tile = Some(net.driver);
+                        self.reveal_tile = self.selected_tile;
+                    }
+                });
+                ui.add_space(10.0);
+                theme::hline(ui);
+                ui.add_space(8.0);
+            } else {
+                self.selected_net = None;
+            }
+        }
+
+        if let Some(st) = self.selected_tile {
+            ui.horizontal(|ui| {
+                theme::section_label(ui, "Tile");
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::icon_button(ui, icon::X, "Clear tile selection").clicked() {
+                        self.search_cache.cursor = None;
+                        self.selected_tile = None;
+                    }
+                });
+            });
+            let kind = match self.tile_kinds.get(&st) {
+                Some(TileKind::Io) => " · I/O tile",
+                Some(TileKind::Ram) => " · RAM tile",
+                Some(TileKind::Logic) => " · logic tile",
+                None => "",
+            };
+            ui.label(theme::title(format!("X{} · Y{}", st.0, st.1)));
+            let idxs = self.tiles.get(&st).map(Vec::as_slice).unwrap_or_default();
+            ui.label(theme::small(format!("{} placed cell{}{}", idxs.len(), if idxs.len() == 1 { "" } else { "s" }, kind)));
+            ui.add_space(6.0);
+            // A single tile may contain several matching cells. Put the
+            // active match first without copying every cell and its nets.
+            let active = self.search_cache.active_cell().filter(|i| idxs.contains(i));
+            for ci in active.into_iter().chain(idxs.iter().copied().filter(|&i| Some(i) != active)) {
+                let c = &self.cells[ci];
+                theme::inset().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        theme::tag(ui, c.kind.label(), c.kind.color());
+                        ui.label(theme::mono(&c.cell_type).size(11.5));
+                        if !c.loc_pin.is_empty() {
+                            ui.label(theme::small(format!("pin {}", c.loc_pin)));
+                        }
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::icon_button(ui, icon::CODE, "Show in code").clicked() {
+                                action = Some(match &c.src {
+                                    Some((f, l)) => CrossProbeAction::JumpToSource { file: f.clone(), line: *l },
+                                    None => CrossProbeAction::JumpToCodeSymbol(
+                                        c.nets.first().map(|n| base_signal_name(n)).unwrap_or_else(|| c.name.clone()),
+                                    ),
+                                });
+                            }
+                        });
+                    });
+                    ui.add(egui::Label::new(RichText::new(&c.name).monospace().size(11.0).color(p.text_muted)).truncate())
+                        .on_hover_text(format!("{}\n{}", c.name, c.bel));
+                    if !c.nets.is_empty() {
+                        ui.add_space(2.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                            for nn in c.nets.iter().take(8) {
+                                let sel = self.selected_net.as_deref() == Some(nn.as_str());
+                                let txt = RichText::new(nn).monospace().size(10.5).color(if sel { p.accent } else { p.text_muted });
+                                if ui.selectable_label(sel, txt).on_hover_text("Show this net").clicked() {
+                                    self.selected_net = if sel { None } else { Some(nn.clone()) };
+                                }
+                            }
+                            if c.nets.len() > 8 {
+                                ui.label(theme::faint(format!("+{} more", c.nets.len() - 8)));
+                            }
+                        });
+                    }
+                });
+                ui.add_space(4.0);
+            }
+            return action;
+        }
+
+        // Nothing selected: summary
+        theme::section_label(ui, "Resources");
+        ui.add_space(2.0);
+        let total: usize = self.kind_counts.iter().sum::<usize>().max(1);
+        let bar_w = (ui.available_width() - 150.0).max(40.0);
+        egui::Grid::new("chip_res_grid").num_columns(3).spacing([10.0, 6.0]).show(ui, |ui| {
+            for k in CellKind::ALL {
+                let n = self.kind_counts[k.index()];
+                if n == 0 {
+                    continue;
+                }
+                ui.horizontal(|ui| {
+                    theme::dot(ui, k.color(), 4.0);
+                    ui.label(k.label());
+                });
+                ui.label(theme::mono(format!("{n}")));
+                theme::bar(ui, n as f32 / total as f32, k.color(), bar_w, 6.0);
+                ui.end_row();
+            }
+        });
+
+        if let Some(rep) = self.reports.get(self.report_idx) {
+            ui.add_space(14.0);
+            ui.horizontal(|ui| {
+                theme::section_label(ui, "Critical path");
+                if self.show_critical && !self.crit_coords.is_empty() {
+                    let (rect, response) = ui.allocate_exact_size(Vec2::new(46.0, 16.0), Sense::hover());
+                    let a = rect.left_center() + Vec2::new(7.0, 0.0);
+                    let b = rect.right_center() - Vec2::new(7.0, 0.0);
+                    draw_timing_path(ui.painter(), &[a, b], 4.0, |pt| pt);
+                    response.on_hover_text("The ring marks the start and the solid dot marks the end.");
+                }
+            });
+            ui.add_space(2.0);
+            ui.label(theme::strong(if rep.clock_to_clock {
+                format!("Clock {}", rep.short_label())
+            } else {
+                rep.short_label()
+            }));
+            ui.label(theme::small(format!(
+                "{:.2} ns total · {:.2} ns logic · {:.2} ns routing",
+                rep.total_ns(),
+                rep.logic_ns,
+                rep.routing_ns
+            )));
+            ui.add_space(4.0);
+            for hop in &rep.hops {
+                let label = hop
+                    .net
+                    .as_deref()
+                    .or(hop.source.as_deref())
+                    .unwrap_or("");
+                let net = hop.net.as_ref().filter(|n| self.net_index.contains_key(*n));
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("{:>5.2}", hop.total_ns)).monospace().size(11.0).color(p.text_faint));
+                    ui.label(RichText::new(if hop.kind.is_empty() { "step" } else { hop.kind.as_str() }).size(11.0).color(p.text_muted));
+                    let resp = ui.add(
+                        egui::Label::new(RichText::new(label).monospace().size(11.0).color(if net.is_some() { p.accent } else { p.text_muted }))
+                            .truncate()
+                            .sense(if net.is_some() { Sense::click() } else { Sense::hover() }),
+                    );
+                    if let Some(net) = net {
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_ui_at_pointer(|ui| { ui.label("Inspect net"); ui.monospace(label); }).clicked() {
+                            self.selected_net = Some(net.clone());
+                            self.show_routing = true;
+                            self.selected_tile = hop.from;
+                            self.reveal_tile = hop.from.or_else(|| self.net_index.get(net).map(|&i| self.nets[i].driver));
+                            self.search_cache.cursor = None;
+                        }
+                    } else {
+                        resp.on_hover_text(label);
+                    }
+                });
+            }
+        }
+
+        if !self.io_cells.is_empty() {
+            ui.add_space(14.0);
+            theme::section_label(ui, &format!("Placed I/O ({})", self.io_cells.len()));
+            ui.add_space(2.0);
+            self.placed_io(ui);
+        }
+        if self.selected_tile.is_none() && self.selected_net.is_none() {
+            ui.add_space(14.0);
+            ui.label(theme::faint("Click a tile to inspect it. Scroll to zoom, drag to pan, double-click to fit."));
+        }
+        action
+    }
+
+    // Use the inspector's existing scroll area, including for devices with
+    // hundreds of pins. Only visible rows need text layout or a response.
+    fn placed_io(&mut self, ui: &mut egui::Ui) {
+        let height = ui.spacing().interact_size.y.max(24.0);
+        let stride = height + ui.spacing().item_spacing.y;
+        let count = self.io_cells.len();
+        let top = ui.cursor().top();
+        let clip = ui.clip_rect();
+        let first = (((clip.top() - top) / stride).floor() as usize).min(count);
+        let end = (((clip.bottom() - top) / stride).ceil() as usize).clamp(first, count);
+        ui.add_space(first as f32 * stride);
+        ui.skip_ahead_auto_ids(first);
+        for &i in &self.io_cells[first..end] {
+            let c = &self.cells[i];
+            let name = c.name.split('$').next().unwrap_or(&c.name);
+            let text = if c.loc_pin.is_empty() {
+                format!("{name}  X{}·Y{}", c.x, c.y)
+            } else {
+                format!("{:<5} {name}", c.loc_pin)
+            };
+            let row = egui::Button::new(RichText::new(text).monospace().size(11.5))
+                .frame(false).truncate().min_size(Vec2::new(ui.available_width(), height));
+            let r = ui.add(row).on_hover_text(&c.name);
+            if r.clicked() {
+                self.selected_tile = Some((c.x, c.y));
+                self.reveal_tile = self.selected_tile;
+                self.search_cache.cursor = None;
+            }
+        }
+        ui.add_space((count - end) as f32 * stride);
+        ui.skip_ahead_auto_ids(count - end);
+    }
+
+    fn canvas(&mut self, ui: &mut egui::Ui) {
+        let p = pal();
+        let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        if rect.width() < 10.0 || rect.height() < 10.0 {
+            return;
+        }
+        if resp.dragged() {
+            self.pan += resp.drag_delta();
+        }
+        if resp.double_clicked() {
+            self.fit();
+        }
+        if resp.hovered() {
+            let (scroll, zd) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+            let factor = if (zd - 1.0).abs() > 1e-3 {
+                zd
+            } else if scroll.abs() > 0.1 {
+                (scroll * 0.003).exp()
+            } else {
+                1.0
+            };
+            if factor != 1.0 {
+                let anchor = resp.hover_pos().unwrap_or(rect.center());
+                self.zoom_at(rect, anchor, factor);
+            }
+            let (f, plus, minus) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::F),
+                    i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals),
+                    i.key_pressed(egui::Key::Minus),
+                )
+            });
+            if f && !ui.ctx().wants_keyboard_input() {
+                self.fit();
+            }
+            if plus && !ui.ctx().wants_keyboard_input() {
+                self.zoom_at(rect, rect.center(), 1.25);
+            }
+            if minus && !ui.ctx().wants_keyboard_input() {
+                self.zoom_at(rect, rect.center(), 0.8);
+            }
+        }
+
+        if let Some(xy) = self.reveal_tile.take() {
+            let pt = self.die_view(rect).center(xy);
+            if !rect.shrink(12.0).contains(pt) {
+                self.pan += rect.center() - pt;
+            }
+        }
+        let painter = ui.painter_at(rect);
+        let v = self.die_view(rect);
+        let ts = v.ts;
+        let die_rect = Rect::from_min_size(v.origin, Vec2::new(v.gw as f32 * ts, v.gh as f32 * ts));
+        painter.rect_filled(die_rect.expand(6.0), 6.0, p.surface);
+        painter.rect_stroke(die_rect.expand(6.0), 6.0, theme::stroke(1.0, p.border_strong));
+
+        let hovered = resp.hover_pos().and_then(|hp| v.tile_at(hp));
+        if resp.clicked() {
+            self.search_cache.cursor = None;
+            self.selected_tile = hovered;
+            self.reveal_tile = hovered;
+        }
+        let gap = (ts * 0.08).clamp(0.0, 2.0);
+        let rounding = Rounding::same((ts * 0.12).clamp(0.0, 2.0));
+
+        // Limit both placement and coordinate work to the viewport when zoomed.
+        let x0 = ((rect.left() - v.origin.x) / ts).floor() as u32;
+        let x1 = (((rect.right() - v.origin.x) / ts).ceil() as u32).min(v.gw);
+        let r0 = ((rect.top() - v.origin.y) / ts).floor() as u32;
+        let r1 = (((rect.bottom() - v.origin.y) / ts).ceil() as u32).min(v.gh);
+        let tile_y = |row| if v.y_up { v.gh - 1 - row } else { row };
+        let coords = self.show_coords && ts >= 30.0;
+        if ts >= 3.0 {
+            for row in r0..r1 {
+                let y = tile_y(row);
+                for x in x0..x1 {
+                    let tr = v.tile_rect(x, y).shrink(gap);
+                    let kind = self.tile_kinds.get(&(x, y));
+                    if !self.tile_kinds.is_empty() && kind.is_none() {
+                        continue; // corner / unused position
+                    }
+                    painter.rect_filled(tr, rounding, p.surface_alt);
+                    match kind {
+                        Some(TileKind::Io) => {
+                            painter.rect_filled(tr, rounding, p.cat_io.gamma_multiply(0.12));
+                        }
+                        Some(TileKind::Ram) => {
+                            painter.rect_filled(tr, rounding, p.cat_bram.gamma_multiply(0.14));
+                        }
+                        _ => {}
+                    }
+                    if coords && kind.is_some() && !self.tiles.contains_key(&(x, y)) {
+                        painter.text(tr.center(), Align2::CENTER_CENTER, format!("{x},{y}"), FontId::monospace(9.0), p.text_faint);
+                    }
+                }
+            }
+        } else {
+            painter.rect_filled(die_rect, 2.0, p.surface_alt);
+        }
+
+        // Occupied tiles
+        let q_active = !self.search_cache.query.is_empty();
+        let tile_fill = |x, y, idxs: &[usize]| {
+            let tr = v.tile_rect(x, y).shrink(gap);
+            if !rect.intersects(tr) {
+                return None;
+            }
+            let density = idxs.len() as f32 / self.max_tile_density as f32;
+            let fill = match self.mode {
+                ChipViewMode::Resources => {
+                    let best = idxs
+                        .iter()
+                        .map(|&i| self.cells[i].kind)
+                        .max_by_key(|k| k.priority())
+                        .unwrap_or(CellKind::Logic);
+                    best.color().gamma_multiply(0.55 + 0.45 * density)
+                }
+                ChipViewMode::Heatmap => heat_color(density),
+            };
+            Some((tr, fill))
+        };
+        let occupied = |x, y, idxs: &[usize]| {
+            let Some((tr, fill)) = tile_fill(x, y, idxs) else { return };
+            let matched = q_active && self.search_cache.tiles.contains(&(x, y));
+            let dim = q_active && !matched;
+            let fill = if dim {
+                fill.gamma_multiply(0.35)
+            } else {
+                fill
+            };
+            painter.rect_filled(tr, rounding, fill);
+            if ts >= 28.0 && idxs.len() > 1 && self.mode == ChipViewMode::Resources {
+                let cols = (idxs.len() as f32).sqrt().ceil() as usize;
+                let sub = (tr.width() - 4.0) / cols.max(1) as f32;
+                for (k, &ci) in idxs.iter().enumerate() {
+                    let sr = Rect::from_min_size(
+                        Pos2::new(tr.min.x + 2.0 + (k % cols) as f32 * sub, tr.min.y + 2.0 + (k / cols) as f32 * sub),
+                        Vec2::splat((sub - 1.5).max(1.5)),
+                    );
+                    let color = self.cells[ci].kind.color();
+                    painter.rect_filled(sr, 1.0, if dim { color.gamma_multiply(0.16) } else { color });
+                }
+            }
+            if matched {
+                painter.rect_stroke(tr, rounding, theme::stroke(3.5, p.code_bg));
+                painter.rect_stroke(tr.expand(1.0), rounding, theme::stroke(2.0, p.warning));
+            }
+            if coords {
+                let label = painter.layout_no_wrap(format!("{x},{y}"), FontId::monospace(9.0), p.text);
+                let bounds = Rect::from_center_size(tr.center(), label.size());
+                if bounds.width() + 3.0 <= tr.width() {
+                    painter.rect_filled(bounds.expand(1.5), 2.0, p.code_bg);
+                    painter.galley(bounds.min, label, p.text);
+                }
+            }
+        };
+        // For sparse or fully visible designs, scanning occupied tiles is
+        // cheaper than hashing every on-screen grid position.
+        let visible = x1.saturating_sub(x0).saturating_mul(r1.saturating_sub(r0));
+        if (visible as usize) < self.tiles.len() / 4 {
+            for row in r0..r1 {
+                let y = tile_y(row);
+                for x in x0..x1 {
+                    if let Some(idxs) = self.tiles.get(&(x, y)) {
+                        occupied(x, y, idxs);
+                    }
+                }
+            }
+        } else if ts < 28.0 && !q_active {
+            // Overview tiles need one rectangle each. Append them under a
+            // single paint-list lock, preserving draw order and opacity.
+            painter.extend(self.tiles.iter().filter_map(|(&(x, y), idxs)| {
+                let (tr, fill) = tile_fill(x, y, idxs)?;
+                Some(egui::Shape::rect_filled(tr, rounding, fill))
+            }));
+        } else {
+            for (&(x, y), idxs) in &self.tiles {
+                occupied(x, y, idxs);
+            }
+        }
+
+        // Connections (flylines from driver to sinks)
+        let sel_idx = self.selected_net.as_ref().and_then(|n| self.net_index.get(n).copied());
+        if self.show_routing {
+            let budget = 30_000usize;
+            let mut segs = 0usize;
+            let mut drawn = 0usize;
+            let mut total = 0usize;
+            let stroke = theme::stroke(0.8, p.accent.gamma_multiply(if q_active { 0.09 } else { 0.28 }));
+            for &ni in &self.draw_order {
+                let n = &self.nets[ni];
+                if n.is_critical && self.show_critical {
+                    continue;
+                }
+                total += 1;
+                let bb = v.tile_rect(n.bbox.0, n.bbox.1).union(v.tile_rect(n.bbox.2, n.bbox.3));
+                if !rect.intersects(bb) {
+                    continue;
+                }
+                if segs + n.sinks.len() > budget {
+                    continue;
+                }
+                let p0 = v.center(n.driver);
+                for &s in &n.sinks {
+                    painter.line_segment([p0, v.center(s)], stroke);
+                }
+                segs += n.sinks.len();
+                drawn += 1;
+            }
+            self.drawn_last = (drawn, total);
+            // Search matches, critical nets and the selection are always drawn, on top.
+            let hl = theme::stroke(1.4, p.warning);
+            for &ni in &self.search_cache.nets {
+                let n = &self.nets[ni];
+                if n.sinks.len() > 2000 {
+                    continue;
+                }
+                let p0 = v.center(n.driver);
+                for &s in &n.sinks {
+                    painter.line_segment([p0, v.center(s)], hl);
+                }
+            }
+            if self.show_critical {
+                let cs = theme::stroke(1.4, p.critical_path.gamma_multiply(0.7));
+                for n in self.nets.iter().filter(|n| n.is_critical) {
+                    let p0 = v.center(n.driver);
+                    for &s in &n.sinks {
+                        painter.line_segment([p0, v.center(s)], cs);
+                    }
+                }
+            }
+        } else {
+            self.drawn_last = (0, 0);
+        }
+        if let Some(ni) = sel_idx {
+            let n = &self.nets[ni];
+            for &t in &n.route_pts {
+                painter.rect_filled(v.tile_rect(t.0, t.1).shrink(gap), rounding, p.accent_soft);
+            }
+            let st = theme::stroke(2.0, p.accent);
+            let p0 = v.center(n.driver);
+            for &s in &n.sinks {
+                painter.line_segment([p0, v.center(s)], st);
+                painter.circle_filled(v.center(s), (ts * 0.12).clamp(1.5, 4.0), p.accent);
+            }
+            painter.circle_filled(p0, (ts * 0.2).clamp(2.5, 6.0), p.accent);
+        }
+
+        // Critical path chain
+        if self.show_critical {
+            draw_timing_path(&painter, &self.crit_coords, (ts * 0.2).clamp(2.5, 6.0), |c| v.center(c));
+        }
+
+        // Selection and hover outlines
+        if let Some(st) = self.selected_tile {
+            painter.rect_stroke(v.tile_rect(st.0, st.1).expand(1.0), rounding, theme::stroke(2.0, p.text));
+        }
+        if let Some(ht) = hovered {
+            if Some(ht) != self.selected_tile {
+                painter.rect_stroke(v.tile_rect(ht.0, ht.1), rounding, theme::stroke(1.0, p.text_muted));
+            }
+        }
+
+        // Tooltip
+        if let Some(ht) = hovered.filter(|_| !resp.dragged()) {
+            if let Some(idxs) = self.tiles.get(&ht) {
+                egui::show_tooltip_at_pointer(ui.ctx(), ui.layer_id(), egui::Id::new("chip_tile_tip"), |ui| {
+                    ui.label(theme::strong(format!("X{} · Y{}", ht.0, ht.1)));
+                    ui.label(theme::small(format!("{} cell{}", idxs.len(), if idxs.len() == 1 { "" } else { "s" })));
+                    for &ci in idxs.iter().take(6) {
+                        let c = &self.cells[ci];
+                        ui.horizontal(|ui| {
+                            theme::dot(ui, c.kind.color(), 3.5);
+                            ui.label(RichText::new(&c.cell_type).monospace().size(11.0));
+                            if !c.loc_pin.is_empty() {
+                                ui.label(theme::small(format!("pin {}", c.loc_pin)));
+                            }
+                        });
+                    }
+                    if idxs.len() > 6 {
+                        ui.label(theme::faint(format!("+{} more", idxs.len() - 6)));
+                    }
+                });
+            }
+        }
+
+        // Orientation hint
+        let hint = if self.y_up { "Y grows upwards" } else { "Row 0 at the top" };
+        painter.text(
+            rect.left_bottom() + Vec2::new(10.0, -8.0),
+            Align2::LEFT_BOTTOM,
+            hint,
+            FontId::proportional(11.0),
+            p.text_faint,
+        );
+    }
+}
+
+/// Use the same ring-to-dot key in the inspector and on the die. The outline
+/// keeps the path legible over both saturated resources and empty tiles.
+fn draw_timing_path<T: Copy>(painter: &egui::Painter, path: &[T], radius: f32, center: impl Fn(T) -> Pos2) {
+    let (Some(&start), Some(&end)) = (path.first(), path.last()) else { return };
+    let p = pal();
+    let ink = p.critical_path;
+    let outline = p.code_bg;
+    for stroke in [theme::stroke(5.5, outline), theme::stroke(2.5, ink)] {
+        for pair in path.windows(2) {
+            painter.line_segment([center(pair[0]), center(pair[1])], stroke);
+        }
+    }
+    let edge = theme::stroke(1.5, outline);
+    for &point in path.iter().skip(1).take(path.len().saturating_sub(2)) {
+        painter.circle(center(point), radius * 0.7, ink, edge);
+    }
+    let (a, b) = (center(start), center(end));
+    let ring = radius + 1.5;
+    painter.circle(a, ring + 1.0, outline, edge);
+    painter.circle_stroke(a, ring, theme::stroke(2.0, ink));
+    // A path can begin and end on the same tile. Keep the ring visible there.
+    let tip = if a == b { radius * 0.55 } else { radius + 1.0 };
+    painter.circle(b, tip, ink, edge);
+}
+
+/// `crc[1][15]` -> `crc`, `din[7]$SB_IO_IN` -> `din`.
+fn base_signal_name(n: &str) -> String {
+    let head = n.split('$').next().unwrap_or(n);
+    let head = head.split('[').next().unwrap_or(head);
+    if head.is_empty() {
+        n.to_string()
+    } else {
+        head.to_string()
+    }
+}
+
+fn heat_color(t: f32) -> Color32 {
+    let p = pal();
+    let t = t.clamp(0.0, 1.0);
+    if t < 0.5 {
+        p.success.lerp_to_gamma(p.warning, t * 2.0)
+    } else {
+        p.warning.lerp_to_gamma(p.danger, (t - 0.5) * 2.0)
+    }
+}
+
+fn bar_frame() -> egui::Frame {
+    let p = pal();
+    egui::Frame::none().fill(if p.dark { p.chrome } else { p.panel }).inner_margin(Margin::symmetric(10.0, 5.0))
+}
+
+// =============================================================================================
+// Pin planner
+// =============================================================================================
+
+#[derive(Clone, Debug)]
+pub struct PinAssignment {
+    pub port: String,
+    /// `IN`, `OUT`, `INOUT`, or empty when the port is only known from the constraints file.
+    pub dir: String,
+    pub site: String,
+    pub iostd: String,
+}
+
+#[derive(Default)]
+pub struct PinPlanner {
+    pub rows: Vec<PinAssignment>,
+    pub selected_row: Option<usize>,
+    reveal_port: bool,
+    // Moving an occupied pin would also change the other port's constraints.
+    move_request: Option<String>,
+    pub filter: String,
+    pub status_msg: String,
+    pub last_sync_key: String,
+    /// Top-level module the ports were taken from.
+    pub top_module: String,
+    status_error: bool,
+    /// Ports edited in the table that are not yet written to the constraints file.
+    pending: HashSet<String>,
+    row_keys: Vec<String>,
+    package_cache: Option<(String, String, Result<PackageInfo, String>)>,
+}
+
+fn is_clock_name(port: &str) -> bool {
+    let l = port.to_lowercase();
+    l.contains("clk") || l.contains("clock")
+}
+
+fn dir_color(port: &str, dir: &str) -> Color32 {
+    let p = pal();
+    if is_clock_name(port) {
+        return p.cat_clock;
+    }
+    match dir {
+        "IN" => p.cat_logic,
+        "OUT" => p.cat_io,
+        "INOUT" => p.cat_bram,
+        _ => p.text_muted,
+    }
+}
+
+fn iostd_options(flow: &str) -> &'static [&'static str] {
+    match flow {
+        "ecp5" => &["LVCMOS33", "LVCMOS25", "LVCMOS18", "LVCMOS15", "LVCMOS12", "LVDS", "SSTL15_I", "HSUL12"],
+        "nexus" => &["LVCMOS33", "LVCMOS25", "LVCMOS18", "LVCMOS15", "LVCMOS12", "LVDS"],
+        _ => &["LVCMOS33", "LVCMOS25", "LVCMOS18", "LVCMOS15", "LVCMOS12", "LVDS25"],
+    }
+}
+
+fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
+    let parse = |txt: &str| {
+        txt.lines()
+            .find_map(|l| l.trim().strip_prefix("TOP="))
+            .map(|v| v.trim().trim_matches('"').to_string())
+            .filter(|v| !v.is_empty())
+    };
+    for t in &editor.tabs {
+        if t.name.eq_ignore_ascii_case("design.cfg") {
+            if let Some(v) = parse(&t.content) {
+                return Some(v);
+            }
+        }
+    }
+    for t in &editor.tabs {
+        if !(is_verilog_name(&t.name) || is_vhdl_name(&t.name)) {
+            continue;
+        }
+        let Some(path) = &t.path else { continue };
+        for dir in path.ancestors().skip(1).take(2) {
+            if let Ok(txt) = fs::read_to_string(dir.join("design.cfg")) {
+                if let Some(v) = parse(&txt) {
+                    return Some(v);
+                }
+            }
+        }
+    }
+    None
+}
+
+impl PinPlanner {
+    /// Rebuild the port table from the open HDL and constraint tabs. Cheap when nothing changed:
+    /// the sync key hashes the device, package and the content of every HDL/constraints tab.
+    /// Edits made in the table and not yet applied are kept across rescans.
+    pub fn sync_from_editor(&mut self, editor: &CodeEditor, device: &str, package: &str, force: bool) {
+        let mut h = DefaultHasher::new();
+        device.hash(&mut h);
+        package.hash(&mut h);
+        for t in &editor.tabs {
+            if is_verilog_name(&t.name) || is_vhdl_name(&t.name) || constraint_fmt_for(&t.name).is_some() {
+                t.name.hash(&mut h);
+                t.content.hash(&mut h);
+            }
+        }
+        let key = format!("{:016x}", h.finish());
+        if !force && key == self.last_sync_key {
+            return;
+        }
+        self.last_sync_key = key;
+        self.move_request = None;
+
+        let mut site_map: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+        for tab in &editor.tabs {
+            if let Some(fmt) = constraint_fmt_for(&tab.name) {
+                for (port, (site, io)) in parse_pin_constraints(fmt, &tab.content) {
+                    let e = site_map.entry(port).or_insert((String::new(), None));
+                    if !site.is_empty() {
+                        e.0 = site;
+                    }
+                    if io.is_some() {
+                        e.1 = io;
+                    }
+                }
+            }
+        }
+
+        let files: Vec<(&str, &str)> = editor
+            .tabs
+            .iter()
+            .filter(|t| is_verilog_name(&t.name) || is_vhdl_name(&t.name))
+            .map(|t| (t.name.as_str(), t.content.as_str()))
+            .collect();
+        let preferred = design_cfg_top(editor);
+        let top = find_top_module(&files, preferred.as_deref());
+        let ports = top.as_ref().map(expand_ports).unwrap_or_default();
+        self.top_module = top.as_ref().map(|m| m.name.clone()).unwrap_or_default();
+
+        let sel_port = self.selected_row.and_then(|i| self.rows.get(i)).map(|r| r.port.clone());
+        let old: HashMap<String, (String, String)> = self
+            .rows
+            .drain(..)
+            .map(|r| (r.port, (r.site, r.iostd)))
+            .collect();
+        let mut rows: Vec<PinAssignment> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mk = |port: String, dir: String, old: &HashMap<String, (String, String)>, pending: &HashSet<String>| {
+            let from_cs = site_map.get(&port).cloned();
+            let (site, iostd) = if pending.contains(&port) {
+                old.get(&port).cloned().unwrap_or_default()
+            } else {
+                match from_cs {
+                    Some((s, io)) => (s, io.unwrap_or_default()),
+                    None => (String::new(), String::new()),
+                }
+            };
+            PinAssignment {
+                port,
+                dir,
+                site,
+                iostd: if iostd.is_empty() { "LVCMOS33".into() } else { iostd },
+            }
+        };
+        for (port, dir) in ports {
+            if seen.insert(port.clone()) {
+                rows.push(mk(port, dir.label().to_string(), &old, &self.pending));
+            }
+        }
+        for port in site_map.keys() {
+            if !seen.contains(port) && !site_map[port].0.is_empty() {
+                seen.insert(port.clone());
+                rows.push(mk(port.clone(), String::new(), &old, &self.pending));
+            }
+        }
+        self.pending.retain(|p| seen.contains(p));
+        self.rows = rows;
+        self.row_keys = self.rows.iter().map(|r| r.port.to_lowercase()).collect();
+        self.selected_row = sel_port.and_then(|sp| self.rows.iter().position(|r| r.port == sp));
+        self.status_error = false;
+        self.status_msg = if self.top_module.is_empty() {
+            if files.is_empty() {
+                "Open the design's HDL files to list its ports.".into()
+            } else {
+                "No top-level module with ports was found in the open HDL files.".into()
+            }
+        } else {
+            format!("Top module {}", self.top_module)
+        };
+    }
+
+    fn ensure_package(&mut self, device: &str, package: &str) {
+        let stale = match &self.package_cache {
+            Some((d, p, _)) => d != device || p != package,
+            None => true,
+        };
+        if stale {
+            self.package_cache = Some((device.to_string(), package.to_string(), load_package(device, package)));
+        }
+    }
+
+    fn set_status(&mut self, msg: impl Into<String>, error: bool) {
+        self.status_msg = msg.into();
+        self.status_error = error;
+    }
+
+    fn auto_assign(&mut self) {
+        let Some((_, _, Ok(info))) = &self.package_cache else { return };
+        let used: HashSet<String> = self
+            .rows
+            .iter()
+            .filter(|r| !r.site.trim().is_empty())
+            .map(|r| r.site.trim().to_uppercase())
+            .collect();
+        let free: Vec<String> = info
+            .pins
+            .iter()
+            .map(|p| p.name.clone())
+            .filter(|n| !used.contains(&n.to_uppercase()))
+            .collect();
+        let mut pool = free.into_iter();
+        let mut n = 0;
+        // Clocks first so they get the lowest-numbered free pins, then everything else in order.
+        let mut order: Vec<usize> = (0..self.rows.len()).collect();
+        order.sort_by_key(|&i| !is_clock_name(&self.rows[i].port));
+        for i in order {
+            if !self.rows[i].site.trim().is_empty() {
+                continue;
+            }
+            let Some(pin) = pool.next() else { break };
+            self.rows[i].site = pin;
+            self.pending.insert(self.rows[i].port.clone());
+            n += 1;
+        }
+        let left = self.rows.iter().filter(|r| r.site.trim().is_empty()).count();
+        if n == 0 && left > 0 {
+            self.set_status("No free user I/O pins are left on this package.", true);
+        } else if left > 0 {
+            self.set_status(format!("Assigned {n} pins; {left} ports still need a pin (package is full)."), true);
+        } else {
+            self.set_status(format!("Assigned {n} pins. Apply them to write the constraints file."), false);
+        }
+    }
+
+    fn apply(&mut self, editor: &mut CodeEditor, flow: &str) {
+        let (ext, fmt, lang) = match flow {
+            "ice40" => ("pcf", "pcf", Lang::Pcf),
+            "gowin" => ("cst", "cst", Lang::Cst),
+            "artix7" | "spartan7" | "kintex7" | "zynq7" => ("xdc", "xdc", Lang::Xdc),
+            "nexus" => ("pdc", "pdc", Lang::Pdc),
+            _ => ("lpf", "lpf", Lang::Lpf),
+        };
+        let suffix = format!(".{ext}");
+        let assigned = self.rows.iter().filter(|r| !r.site.trim().is_empty()).count();
+        let active_match = editor
+            .tabs
+            .get(editor.active)
+            .is_some_and(|t| t.name.to_lowercase().ends_with(&suffix));
+        let idx = if active_match {
+            Some(editor.active)
+        } else {
+            editor.tabs.iter().position(|t| t.name.to_lowercase().ends_with(&suffix))
+        };
+        match idx {
+            Some(i) if editor.tabs[i].read_only => {
+                let name = editor.tabs[i].name.clone();
+                self.set_status(format!("{name} is read-only, so the pins were not written."), true);
+                return;
+            }
+            Some(i) => {
+                let merged = merge_constraints(fmt, &editor.tabs[i].content, &self.rows);
+                let name = editor.tabs[i].name.clone();
+                if merged != editor.tabs[i].content {
+                    editor.tabs[i].content = merged;
+                    editor.tabs[i].dirty = true;
+                    self.set_status(format!("Updated {name} with {assigned} pins. Save the file to keep the changes."), false);
+                } else {
+                    self.set_status(format!("{name} is already up to date."), false);
+                }
+            }
+            None => {
+                let fname = format!("pins.{ext}");
+                let text = merge_constraints(fmt, "", &self.rows);
+                editor.new_tab(&fname, &text, lang);
+                self.set_status(format!("Created {fname} with {assigned} pins. Save it into the project folder."), false);
+            }
+        }
+        self.pending.clear();
+    }
+
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        editor: &mut CodeEditor,
+        flow: &str,
+        device: &str,
+        package: &str,
+    ) -> Option<CrossProbeAction> {
+        self.sync_from_editor(editor, device, package, false);
+        self.ensure_package(device, package);
+        let p = pal();
+        let mut action = None;
+        let pkg_err: Option<String> = match &self.package_cache {
+            Some((_, _, Err(e))) => Some(e.clone()),
+            _ => None,
+        };
+
+        egui::TopBottomPanel::top("pin_toolbar").frame(bar_frame()).show_inside(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if theme::icon_button(ui, icon::ARROWS_CLOCKWISE, "Rescan HDL and constraints").clicked() {
+                    self.sync_from_editor(editor, device, package, true);
+                }
+                let r = ui
+                    .add_enabled_ui(pkg_err.is_none() && !self.rows.is_empty(), |ui| theme::button(ui, icon::MAGIC_WAND, "Auto-assign"))
+                    .inner;
+                let r = match &pkg_err {
+                    Some(e) => r.on_disabled_hover_text(format!("Auto-assign needs the package pin list. {e}")),
+                    None => r.on_hover_text("Give every unassigned port a free user I/O pin"),
+                };
+                if r.clicked() {
+                    self.auto_assign();
+                }
+                let apply = ui
+                    .add_enabled_ui(!self.rows.is_empty(), |ui| theme::primary_button(ui, icon::FLOPPY_DISK, "Apply to constraints"))
+                    .inner
+                    .on_hover_text("Merge these pins into the constraints file (other lines are kept)");
+                if apply.clicked() {
+                    self.apply(editor, flow);
+                }
+                ui.add_space(8.0);
+                // The package is also named on the diagram. Keep the search
+                // field usable when zooming leaves room for only one of them.
+                if !device.is_empty() && ui.available_width() >= 380.0 {
+                    ui.label(theme::muted(format!("{} · {}", device, package.to_uppercase())));
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    theme::search_field(ui, &mut self.filter, "Find port or pin", 150.0);
+                });
+            });
+        });
+
+        let assigned = self.rows.iter().filter(|r| !r.site.trim().is_empty()).count();
+        let mut site_count: HashMap<String, usize> = HashMap::new();
+        for r in &self.rows {
+            if !r.site.trim().is_empty() {
+                *site_count.entry(r.site.trim().to_uppercase()).or_default() += 1;
+            }
+        }
+        let conflicts = site_count.values().filter(|&&c| c > 1).count();
+        egui::TopBottomPanel::bottom("pin_status").frame(bar_frame()).show_inside(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(theme::small(format!("{assigned} of {} ports assigned", self.rows.len())));
+                if conflicts > 0 {
+                    theme::status_chip(ui, Status::Warn, &format!("{conflicts} pin conflict{}", if conflicts == 1 { "" } else { "s" }));
+                }
+                if !self.pending.is_empty() {
+                    theme::status_chip(ui, Status::Info, &format!("{} unapplied change{}", self.pending.len(), if self.pending.len() == 1 { "" } else { "s" }));
+                }
+                if !self.status_msg.is_empty() {
+                    ui.label(theme::faint("·"));
+                    let col = if self.status_error { p.danger } else { p.text_muted };
+                    ui.label(RichText::new(&self.status_msg).size(11.5).color(col));
+                }
+            });
+        });
+
+        let avail_w = ui.available_width();
+        // A saved split from a larger window must leave room for package labels.
+        let package_width = (avail_w * 0.43).clamp(260.0, 460.0);
+        let max_table = (avail_w - package_width).max(320.0);
+        let pins = egui::SidePanel::left("pin_table")
+            .resizable(true)
+            .default_width((avail_w * 0.5).clamp(320.0, max_table))
+            .width_range(320.0..=max_table)
+            .frame(egui::Frame::none().fill(p.panel).stroke(theme::stroke(1.0, p.divider)).inner_margin(Margin::same(10.0)))
+            .show_inside(ui, |ui| {
+                if let Some(a) = self.table(ui, flow, &site_count) {
+                    action = Some(a);
+                }
+            });
+        theme::resize_grip(&pins.response, egui::panel::Side::Left, "pin_table");
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(p.bg).inner_margin(Margin::same(12.0)))
+            .show_inside(ui, |ui| {
+                let cache = self.package_cache.take();
+                match &cache {
+                    Some((_, _, Ok(info))) => {
+                        egui::ScrollArea::vertical().id_salt("package_view").auto_shrink([false, false]).show(ui, |ui| {
+                            self.package_view(ui, info, device);
+                        });
+                    }
+                    Some((_, _, Err(e))) => {
+                        theme::empty_state(ui, icon::CPU, "Package pins unavailable", e, None);
+                    }
+                    None => {}
+                }
+                self.package_cache = cache;
+            });
+        self.confirm_move(ui.ctx());
+        action
+    }
+
+    fn table(&mut self, ui: &mut egui::Ui, flow: &str, site_count: &HashMap<String, usize>) -> Option<CrossProbeAction> {
+        let p = pal();
+        let mut action = None;
+        if self.rows.is_empty() {
+            theme::empty_state(
+                ui,
+                icon::PLUGS,
+                "No ports found",
+                "Open the design's top-level HDL file to list its ports here.",
+                None,
+            );
+            return None;
+        }
+        let vis = self.visible_ports();
+        let show_iostd = flow != "ice40";
+        let pkg = match &self.package_cache {
+            Some((_, _, Ok(info))) => Some(info),
+            _ => None,
+        };
+        let row_h = 28.0;
+        let dir_w = 48.0;
+        let pin_w = 72.0;
+        let io_w = if show_iostd { 116.0 } else { 0.0 };
+        let btn_w = 28.0;
+        let sp = 8.0;
+        let port_w = (ui.available_width() - dir_w - pin_w - io_w - btn_w - sp * 4.0).clamp(80.0, 320.0);
+
+        // Header
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = sp;
+            let hdr = |ui: &mut egui::Ui, w: f32, t: &str| {
+                ui.add_sized([w, 18.0], egui::Label::new(RichText::new(t).size(11.5).color(p.text_faint)));
+            };
+            let (r, _) = ui.allocate_exact_size(Vec2::new(port_w, 18.0), Sense::hover());
+            ui.painter().text(r.left_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, "Port", FontId::proportional(11.5), p.text_faint);
+            hdr(ui, dir_w, "Dir");
+            hdr(ui, pin_w, "Pin");
+            if show_iostd {
+                hdr(ui, io_w, "I/O standard");
+            }
+        });
+        theme::hline(ui);
+
+        if vis.is_empty() {
+            ui.add_space(12.0);
+            ui.label(theme::muted("No ports match the filter."));
+            return None;
+        }
+        let opts = iostd_options(flow);
+        let mut scroll = egui::ScrollArea::vertical().id_salt("pin_table_rows").auto_shrink([false, false]);
+        if std::mem::take(&mut self.reveal_port) {
+            if let Some(pos) = vis.iter().position(|&i| self.selected_row == Some(i)) {
+                let y = pos as f32 * (row_h + ui.spacing().item_spacing.y);
+                scroll = scroll.vertical_scroll_offset((y - (ui.available_height() - row_h) / 2.0).max(0.0));
+            }
+        }
+        scroll
+            .show_rows(ui, row_h, vis.len(), |ui, range| {
+                for &i in &vis[range] {
+                    ui.horizontal(|ui| {
+                        ui.set_height(row_h);
+                        ui.spacing_mut().item_spacing.x = sp;
+                        let sel = self.selected_row == Some(i);
+                        let row = &mut self.rows[i];
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(port_w, row_h - 4.0), Sense::click());
+                        let bg = if sel {
+                            p.selected
+                        } else if resp.hovered() {
+                            p.surface_alt
+                        } else {
+                            Color32::TRANSPARENT
+                        };
+                        ui.painter().rect_filled(rect, 5.0, bg);
+                        if sel {
+                            ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(3.0, rect.height())), 1.5, p.accent);
+                        }
+                        theme::interaction_outline(ui, &resp);
+                        ui.painter().with_clip_rect(rect.shrink(2.0)).text(
+                            rect.left_center() + Vec2::new(6.0, 0.0),
+                            Align2::LEFT_CENTER,
+                            &row.port,
+                            FontId::monospace(12.0),
+                            if sel { p.text } else { p.text_muted },
+                        );
+                        if resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(format!("{}\nSelect this port, then click a pin in the package view.", row.port)).clicked() {
+                            self.selected_row = if sel { None } else { Some(i) };
+                        }
+                        let dir_txt = if row.dir.is_empty() { "—" } else { row.dir.as_str() };
+                        ui.add_sized(
+                            [dir_w, row_h - 4.0],
+                            egui::Label::new(RichText::new(dir_txt).font(theme::semibold(12.0)).color(dir_color(&row.port, &row.dir))),
+                        );
+                        let site_up = row.site.trim().to_uppercase();
+                        let dup = !site_up.is_empty() && site_count.get(&site_up).copied().unwrap_or(0) > 1;
+                        let invalid = !site_up.is_empty() && pkg.is_some_and(|pk| !pk.has_pin(&site_up));
+                        let mut te = egui::TextEdit::singleline(&mut row.site)
+                            .desired_width(pin_w)
+                            .font(FontId::monospace(12.0))
+                            .hint_text("—");
+                        if invalid {
+                            te = te.text_color(p.danger);
+                        } else if dup {
+                            te = te.text_color(p.warning);
+                        }
+                        let mut r = ui.add(te);
+                        if invalid {
+                            r = r.on_hover_text("Not a user I/O pin on this package");
+                        } else if dup {
+                            r = r.on_hover_text("This pin is assigned to more than one port");
+                        }
+                        if r.changed() {
+                            self.pending.insert(row.port.clone());
+                        }
+                        if show_iostd {
+                            let before = row.iostd.clone();
+                            egui::ComboBox::from_id_salt(("pin_iostd", i))
+                                .width(io_w - 8.0)
+                                .selected_text(RichText::new(&row.iostd).size(12.0))
+                                .show_ui(ui, |ui| {
+                                    for s in opts {
+                                        ui.selectable_value(&mut row.iostd, s.to_string(), *s);
+                                    }
+                                });
+                            if row.iostd != before {
+                                self.pending.insert(row.port.clone());
+                            }
+                        }
+                        if theme::icon_button(ui, icon::CROSSHAIR, "Show on the chip planner").clicked() {
+                            action = Some(CrossProbeAction::HighlightChipPin {
+                                port: row.port.clone(),
+                                site: row.site.trim().to_string(),
+                            });
+                        }
+                    });
+                }
+            });
+        action
+    }
+
+    fn matches_filter(&self, i: usize, query: &str) -> bool {
+        query.is_empty()
+            || self.row_keys.get(i).is_some_and(|k| k.contains(query))
+            || self.rows[i].site.to_lowercase().contains(query)
+    }
+
+    fn visible_ports(&mut self) -> Vec<usize> {
+        let query = self.filter.trim().to_lowercase();
+        let visible: Vec<_> = (0..self.rows.len()).filter(|&i| self.matches_filter(i, &query)).collect();
+        // Package clicks must never alter a selection hidden by the filter.
+        if self.selected_row.is_some_and(|i| !visible.contains(&i)) {
+            self.selected_row = None;
+            self.move_request = None;
+        }
+        visible
+    }
+
+    fn click_pin(&mut self, pin: &str) {
+        let owner = self.rows.iter().position(|r| r.site.trim().eq_ignore_ascii_case(pin));
+        match (self.selected_row, owner) {
+            (None, Some(i)) => {
+                if !self.matches_filter(i, &self.filter.trim().to_lowercase()) {
+                    self.filter.clear();
+                }
+                self.selected_row = Some(i);
+                self.reveal_port = true;
+            }
+            (Some(i), Some(j)) if i == j => self.reveal_port = true,
+            (Some(_), Some(_)) => self.move_request = Some(pin.to_owned()),
+            (_, None) => self.assign_pin(pin),
+        }
+    }
+
+    fn confirm_move(&mut self, ctx: &egui::Context) {
+        let Some(pin) = self.move_request.take() else { return };
+        let Some(row) = self.selected_row.and_then(|i| self.rows.get(i)) else { return };
+        let owners = self.rows.iter()
+            .filter(|r| r.site.trim().eq_ignore_ascii_case(&pin))
+            .map(|r| r.port.as_str()).collect::<Vec<_>>().join(", ");
+        if owners.is_empty() { return; }
+        let mut open = true;
+        let mut confirm = false;
+        let mut cancel = false;
+        theme::modal(ctx, "pin_move", "Move assigned pin?", 400.0, &mut open, |ui| {
+            ui.label(format!("Assign pin {pin} to {}? This will remove it from {owners}.", row.port));
+            if !row.site.trim().is_empty() {
+                ui.label(theme::muted(format!("{} currently uses pin {}.", row.port, row.site)));
+            }
+            theme::dialog_footer(ui, |ui| {
+                confirm = theme::primary_button(ui, icon::ARROWS_LEFT_RIGHT, "Move pin").clicked();
+                cancel = theme::button(ui, "", "Cancel").clicked();
+            });
+        });
+        if confirm {
+            self.assign_pin(&pin);
+        } else if open && !cancel {
+            self.move_request = Some(pin);
+        }
+    }
+
+    fn assign_pin(&mut self, pin: &str) {
+        let Some(sel) = self.selected_row else {
+            self.set_status("Select a port in the table first, then click a pin.", false);
+            return;
+        };
+        let up = pin.to_uppercase();
+        for (i, r) in self.rows.iter_mut().enumerate() {
+            if i != sel && r.site.trim().eq_ignore_ascii_case(&up) {
+                r.site.clear();
+                self.pending.insert(r.port.clone());
+            }
+        }
+        let Some(row) = self.rows.get_mut(sel) else { return };
+        row.site = pin.to_string();
+        self.pending.insert(row.port.clone());
+        let port = row.port.clone();
+        self.set_status(format!("{port} → pin {pin}"), false);
+        let n = self.rows.len();
+        let query = self.filter.trim().to_lowercase();
+        self.selected_row = (1..n)
+            .map(|k| (sel + k) % n)
+            .find(|&k| self.rows[k].site.trim().is_empty() && self.matches_filter(k, &query))
+            .or_else(|| self.matches_filter(sel, &query).then_some(sel));
+        self.reveal_port = self.selected_row.is_some();
+    }
+
+    fn package_view(&mut self, ui: &mut egui::Ui, info: &PackageInfo, device: &str) {
+        let p = pal();
+        // The shape also identifies reserved pins when the colours are hard to tell apart.
+        let items = [
+            (p.cat_logic, "Input", false),
+            (p.cat_io, "Output", false),
+            (p.cat_bram, "Bidirectional", false),
+            (p.cat_clock, "Clock", false),
+            (p.border_strong, "Free I/O", false),
+            (p.divider, "Power / config", true),
+        ];
+        egui::Grid::new("pkg_legend").num_columns(3).spacing(Vec2::new(14.0, 4.0)).show(ui, |ui| {
+            for (k, (c, t, hollow)) in items.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    if *hollow {
+                        let (r, _) = ui.allocate_exact_size(Vec2::splat(11.0), Sense::hover());
+                        ui.painter().circle_stroke(r.center(), 4.0, theme::stroke(1.2, *c));
+                    } else {
+                        theme::dot(ui, *c, 4.5);
+                    }
+                    ui.label(theme::small(*t));
+                });
+                if k % 3 == 2 {
+                    ui.end_row();
+                }
+            }
+        });
+        if let Some(row) = self.selected_row.and_then(|i| self.rows.get(i)) {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(theme::strong(&row.port));
+                ui.label(theme::small("Choose a pin on the package"));
+                if theme::ghost_button(ui, icon::X, "Deselect").clicked() {
+                    self.selected_row = None;
+                }
+            });
+        } else {
+            ui.label(theme::small(format!("{} user I/O pins · Click an assigned pin to find its port.", info.pins.len())));
+        }
+        ui.add_space(6.0);
+
+        let assigned: HashMap<String, (String, String)> = self
+            .rows
+            .iter()
+            .filter(|r| !r.site.trim().is_empty())
+            .map(|r| (r.site.trim().to_uppercase(), (r.port.clone(), r.dir.clone())))
+            .collect();
+        let sel_site = self
+            .selected_row
+            .and_then(|i| self.rows.get(i))
+            .map(|r| r.site.trim().to_uppercase())
+            .filter(|s| !s.is_empty());
+        let sel_port = self.selected_row.and_then(|i| self.rows.get(i)).map(|r| r.port.clone());
+
+        // Keep the pin labels inside the drawing, including when the console
+        // is open. The containing scroll area exposes the rest of the drawing.
+        let width = ui.available_width();
+        let size = Vec2::new(width, ui.available_height().max(width.min(280.0)));
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        if rect.width() < 60.0 || !ui.is_rect_visible(rect) {
+            return;
+        }
+        let painter = ui.painter_at(rect);
+        let hover = resp.hover_pos();
+        let mut hovered: Option<String> = None;
+
+        let pin_fill = |name: &str| -> (Color32, bool) {
+            let up = name.to_uppercase();
+            if let Some((port, dir)) = assigned.get(&up) {
+                (dir_color(port, dir), true)
+            } else if info.has_pin(name) {
+                (p.border_strong, true)
+            } else {
+                (p.divider, false)
+            }
+        };
+
+        match &info.layout {
+            PackageLayout::Perimeter { total } => {
+                let total = *total;
+                let per_side = (total / 4).max(1);
+                let margin = 46.0;
+                let side = (rect.width().min(rect.height()) - margin * 2.0).max(1.0);
+                let body = Rect::from_center_size(rect.center(), Vec2::splat(side));
+                painter.rect_filled(body, 8.0, p.surface);
+                painter.rect_stroke(body, 8.0, theme::stroke(1.0, p.border_strong));
+                painter.circle_filled(body.left_top() + Vec2::splat(14.0), 4.0, p.text_faint);
+                let label = format!("{}\n{}", device, info.package.to_uppercase());
+                let font = theme::medium(if side < 160.0 { 12.0 } else { 14.0 });
+                let galley = painter.layout(label, font, p.text_muted, (side - 12.0).max(1.0));
+                if galley.size().y + 36.0 <= side {
+                    painter.galley(body.center() - galley.size() * 0.5, galley, p.text_muted);
+                }
+                let step = side / (per_side as f32 + 1.0);
+                let plen = 16.0f32;
+                let pw = (step * 0.6).clamp(1.5, 9.0);
+                let label_every = if step >= 16.0 { 1 } else if step >= 7.0 { 5 } else { 10 };
+                for num in 1..=total {
+                    let side_idx = (num - 1) / per_side;
+                    let k = ((num - 1) % per_side) as f32 + 1.0;
+                    let (pr, lpos, align) = match side_idx {
+                        0 => (
+                            Rect::from_min_size(Pos2::new(body.left() - plen, body.top() + k * step - pw * 0.5), Vec2::new(plen, pw)),
+                            Pos2::new(body.left() - plen - 4.0, body.top() + k * step),
+                            Align2::RIGHT_CENTER,
+                        ),
+                        1 => (
+                            Rect::from_min_size(Pos2::new(body.left() + k * step - pw * 0.5, body.bottom()), Vec2::new(pw, plen)),
+                            Pos2::new(body.left() + k * step, body.bottom() + plen + 3.0),
+                            Align2::CENTER_TOP,
+                        ),
+                        2 => (
+                            Rect::from_min_size(Pos2::new(body.right(), body.bottom() - k * step - pw * 0.5), Vec2::new(plen, pw)),
+                            Pos2::new(body.right() + plen + 4.0, body.bottom() - k * step),
+                            Align2::LEFT_CENTER,
+                        ),
+                        _ => (
+                            Rect::from_min_size(Pos2::new(body.right() - k * step - pw * 0.5, body.top() - plen), Vec2::new(pw, plen)),
+                            Pos2::new(body.right() - k * step, body.top() - plen - 3.0),
+                            Align2::CENTER_BOTTOM,
+                        ),
+                    };
+                    let name = num.to_string();
+                    let (col, io) = pin_fill(&name);
+                    if io {
+                        painter.rect_filled(pr, 1.5, col);
+                    } else {
+                        painter.rect_stroke(pr, 1.5, theme::stroke(1.0, col));
+                    }
+                    if sel_site.as_deref() == Some(name.as_str()) {
+                        painter.rect_stroke(pr.expand(1.5), 2.0, theme::stroke(1.5, p.text));
+                    }
+                    if num == 1 || num % label_every == 0 {
+                        painter.text(lpos, align, &name, FontId::monospace(9.0), p.text_faint);
+                    }
+                    // Do not let one pin's hit target overlap the next pin.
+                    let slop = ((step - pw) * 0.5).clamp(0.0, 2.0);
+                    if hover.is_some_and(|h| pr.expand(slop).contains(h)) {
+                        hovered = Some(if io { name } else { format!("~{name}") });
+                    }
+                }
+            }
+            PackageLayout::Grid { rows, cols } => {
+                let nr = rows.len().max(1) as f32;
+                let nc = *cols as f32;
+                let step = ((rect.width() - 40.0) / nc).min((rect.height() - 40.0) / nr).clamp(4.0, 40.0);
+                let size = Vec2::new(nc * step, nr * step);
+                let origin = rect.center() - size * 0.5 + Vec2::new(10.0, 10.0);
+                let body = Rect::from_min_size(origin, size).expand(step * 0.4);
+                painter.rect_filled(body, 8.0, p.surface);
+                painter.rect_stroke(body, 8.0, theme::stroke(1.0, p.border_strong));
+                let rad = (step * 0.34).clamp(1.5, 12.0);
+                let label_every: u32 = if step >= 14.0 { 1 } else if step >= 8.0 { 2 } else { 5 };
+                for c in 0..*cols {
+                    if (c + 1) % label_every == 0 || c == 0 {
+                        painter.text(
+                            Pos2::new(origin.x + (c as f32 + 0.5) * step, body.top() - 4.0),
+                            Align2::CENTER_BOTTOM,
+                            format!("{}", c + 1),
+                            FontId::monospace(9.0),
+                            p.text_faint,
+                        );
+                    }
+                }
+                for (ri, rname) in rows.iter().enumerate() {
+                    let cy = origin.y + (ri as f32 + 0.5) * step;
+                    if (ri as u32).is_multiple_of(label_every) || step >= 8.0 {
+                        painter.text(Pos2::new(body.left() - 6.0, cy), Align2::RIGHT_CENTER, rname, FontId::monospace(9.0), p.text_faint);
+                    }
+                    for c in 0..*cols {
+                        let name = format!("{}{}", rname, c + 1);
+                        let center = Pos2::new(origin.x + (c as f32 + 0.5) * step, cy);
+                        let (col, io) = pin_fill(&name);
+                        let r = if io { rad } else { (rad * 0.68).max(1.25) };
+                        if io {
+                            painter.circle_filled(center, r, col);
+                        } else {
+                            painter.circle_stroke(center, r, theme::stroke(1.0, col));
+                        }
+                        if sel_site.as_deref() == Some(name.as_str()) {
+                            painter.circle_stroke(center, rad + 2.0, theme::stroke(1.5, p.text));
+                        }
+                        if hover.is_some_and(|h| h.distance(center) <= (rad + 1.5).min(step * 0.5)) {
+                            hovered = Some(if io { name } else { format!("~{name}") });
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(h) = hovered {
+            let non_io = h.starts_with('~');
+            let name = h.trim_start_matches('~').to_string();
+            if !non_io {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            egui::show_tooltip_at_pointer(ui.ctx(), ui.layer_id(), egui::Id::new("pin_tip"), |ui| {
+                ui.label(theme::strong(format!("Pin {name}")));
+                if non_io {
+                    ui.label(theme::small("Power, configuration or not connected"));
+                    return;
+                }
+                if let Some(pp) = info.pin(&name) {
+                    let mut meta = Vec::new();
+                    if let Some(b) = pp.bank {
+                        meta.push(format!("Bank {b}"));
+                    }
+                    if !pp.function.is_empty() {
+                        meta.push(pp.function.clone());
+                    }
+                    if !meta.is_empty() {
+                        ui.label(theme::small(meta.join(" · ")));
+                    }
+                }
+                match assigned.get(&name.to_uppercase()) {
+                    Some((port, dir)) => {
+                        ui.label(RichText::new(format!("{port}  {dir}")).monospace().color(dir_color(port, dir)));
+                        if let Some(target) = sel_port.as_ref().filter(|t| *t != port) {
+                            ui.label(theme::small(format!("Click to review moving this pin to {target}")));
+                        } else {
+                            ui.label(theme::small("Click to show this port in the table"));
+                        }
+                    }
+                    None => match &sel_port {
+                        Some(sp) => {
+                            ui.label(theme::small(format!("Click to assign {sp}")));
+                        }
+                        None => {
+                            ui.label(theme::small("Free. Select a port to assign it here."));
+                        }
+                    },
+                }
+            });
+            if resp.clicked() && !non_io {
+                self.click_pin(&name);
+                ui.ctx().request_repaint();
+            }
+        }
+    }
+}
+
+// =============================================================================================
+// Tests
+// =============================================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn share() -> Option<PathBuf> {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("toolchain").join("share");
+        p.is_dir().then_some(p)
+    }
+
+    fn testdata(name: &str) -> String {
+        fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata").join(name)).unwrap()
+    }
+
+    fn pin(i: u32) -> PlacedCell {
+        PlacedCell {
+            name: format!("port_{i}"),
+            kind: CellKind::Io,
+            x: i, y: 1,
+            loc_pin: format!("P{i}"),
+            search_key: format!("port_{i}\nio\np{i}"),
+            bel: String::new(), cell_type: "IO".into(), src: None, nets: vec![],
+        }
+    }
+
+    #[test]
+    fn chip_search_keyboard_visits_each_match_and_clears_stale_selection() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut cp = ChipPlanner::new();
+        cp.cells = vec![pin(0), pin(1)];
+        cp.nets.push(RoutedNet {
+            name: "Port_bus".into(), name_lc: "port_bus".into(), driver: (3, 1),
+            sinks: vec![(0, 1)], is_clock: false, is_critical: false, src: None,
+            route_pts: vec![], bbox: (0, 1, 3, 1),
+        });
+        let draw = |cp: &mut ChipPlanner, events, modifiers| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(220.0, 180.0))),
+                events, modifiers, ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| cp.search_controls(ui));
+            })
+        };
+        let none = egui::Modifiers::NONE;
+        draw(&mut cp, vec![], none);
+        cp.request_search();
+        draw(&mut cp, vec![], none);
+        draw(&mut cp, vec![egui::Event::Text("Port".into())], none);
+        let frame = draw(&mut cp, vec![], none);
+        assert_eq!(cp.search_cache.len(), 3);
+        assert_eq!(frame.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == icon::X)).count(), 1);
+        let press = |cp: &mut ChipPlanner, key, modifiers| {
+            let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+            draw(cp, vec![event(true), event(false)], modifiers);
+        };
+        press(&mut cp, egui::Key::Enter, none);
+        assert_eq!(cp.selected_net.as_deref(), Some("Port_bus"));
+        press(&mut cp, egui::Key::Enter, none);
+        assert_eq!(cp.selected_tile, Some((0, 1)));
+        assert!(cp.selected_net.is_none());
+        press(&mut cp, egui::Key::Enter, egui::Modifiers::SHIFT);
+        assert_eq!(cp.selected_net.as_deref(), Some("Port_bus"));
+        press(&mut cp, egui::Key::Enter, egui::Modifiers::SHIFT);
+        assert_eq!(cp.selected_tile, Some((1, 1)));
+        draw(&mut cp, vec![egui::Event::Text("missing".into())], none);
+        assert_eq!(cp.search_cache.len(), 0);
+        assert!(cp.selected_tile.is_none() && cp.reveal_tile.is_none());
+        press(&mut cp, egui::Key::Escape, none);
+        assert!(cp.search.is_empty());
+    }
+
+    #[test]
+    fn zoomed_placement_reveals_offscreen_matches_in_both_device_orientations() {
+        let ctx = egui::Context::default();
+        let mut cp = ChipPlanner::new();
+        cp.grid_w = 100;
+        cp.grid_h = 100;
+        cp.zoom = 40.0;
+        cp.show_coords = true;
+        cp.max_tile_density = 1;
+        for x in 0..100 {
+            for y in 0..100 {
+                cp.tile_kinds.insert((x, y), TileKind::Logic);
+                let i = cp.cells.len();
+                cp.cells.push(PlacedCell { y, ..pin(x) });
+                cp.tiles.insert((x, y), vec![i]);
+            }
+        }
+        let draw = |cp: &mut ChipPlanner| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(520.0, 420.0))),
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| cp.canvas(ui));
+            })
+        };
+        for y_up in [true, false] {
+            cp.y_up = y_up;
+            cp.pan = Vec2::ZERO;
+            cp.reveal_tile = Some((99, 0));
+            let frame = draw(&mut cp);
+            assert!(cp.reveal_tile.is_none());
+            assert!(frame.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Text(t) if t.galley.text() == "99,0" && t.visual_bounding_rect().contains(Pos2::new(260.0, 210.0))
+            )));
+            cp.pan = Vec2::splat(-1e5);
+            let frame = draw(&mut cp);
+            assert!(!frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains(','))));
+        }
+    }
+
+    #[test]
+    fn placed_io_scroll_reaches_the_last_pin_without_laying_out_hidden_rows() {
+        let ctx = egui::Context::default();
+        let mut cp = ChipPlanner::new();
+        cp.cells = (0..400).map(pin).collect();
+        cp.io_cells = (0..cp.cells.len()).collect();
+        let draw = |cp: &mut ChipPlanner, offset| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(250.0, 240.0))),
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let mut scroll = egui::ScrollArea::vertical();
+                    if let Some(y) = offset {
+                        scroll = scroll.vertical_scroll_offset(y);
+                    }
+                    scroll.show(ui, |ui| cp.placed_io(ui));
+                });
+            })
+        };
+        for (offset, pin) in [(0.0, "port_0"), (1e5, "port_399")] {
+            draw(&mut cp, Some(offset));
+            let frame = draw(&mut cp, None);
+            let rows: Vec<_> = frame.shapes.iter().filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().contains("port_") => Some(t.galley.text()),
+                _ => None,
+            }).collect();
+            assert!(rows.len() < 16 && rows.iter().any(|row| row.ends_with(pin)), "{pin} in {rows:?}");
+        }
+    }
+
+    #[test]
+    fn path_markers_distinguish_start_and_end_even_on_the_same_tile() {
+        let ctx = egui::Context::default();
+        let start = Pos2::new(30.0, 40.0);
+        let end = Pos2::new(80.0, 60.0);
+        for path in [vec![start], vec![start, end], vec![start, end, start]] {
+            let output = ctx.run(egui::RawInput::default(), |ctx| {
+                draw_timing_path(&ctx.debug_painter(), &path, 4.0, |pos| pos);
+            });
+            let circles: Vec<_> = output.shapes.iter().filter_map(|s| match &s.shape {
+                egui::Shape::Circle(c) => Some(c),
+                _ => None,
+            }).collect();
+            let ring = circles.iter().find(|c| c.center == start && c.stroke.color == pal().critical_path)
+                .expect("path starts with a ring");
+            let tip = circles.iter().find(|c| c.center == *path.last().unwrap() && c.fill == pal().critical_path)
+                .expect("path ends with a solid marker");
+            assert!(tip.center != start || tip.radius < ring.radius - ring.stroke.width / 2.0);
+        }
+    }
+
+    #[test]
+    fn critical_paths_split_per_report() {
+        let reps = parse_critical_paths(&testdata("ice40_hx1k_best.log"));
+        assert_eq!(reps.len(), 3, "clock report + two cross-domain reports");
+        let clk = &reps[0];
+        assert!(clk.clock_to_clock);
+        assert_eq!(clk.short_label(), "clk");
+        assert_eq!(clk.hops.len(), 7);
+        assert_eq!(clk.hops[0].kind, "clk-to-q");
+        assert_eq!(clk.hops[0].source.as_deref(), Some("crc[1]_SB_DFFSS_Q_14_D_SB_LUT4_O_LC.O"));
+        assert_eq!(clk.hops[1].net.as_deref(), Some("crc[1][15]"));
+        assert_eq!(clk.hops[1].from, Some((2, 4)));
+        assert_eq!(clk.hops[1].to, Some((7, 4)));
+        assert!(clk.hops[1].sink.as_deref().unwrap().ends_with("_LC.I1"));
+        assert_eq!(clk.hops[6].kind, "setup");
+        assert!((clk.logic_ns - 1.65).abs() < 1e-9);
+        assert!((clk.routing_ns - 3.08).abs() < 1e-9);
+        assert!((clk.total_ns() - 4.73).abs() < 1e-6);
+        assert!(!reps[1].clock_to_clock);
+        assert_eq!(reps[1].short_label(), "<async> → clk");
+        assert_eq!(reps[2].hops.len(), 2);
+        assert_eq!(clk.nets().count(), 3);
+    }
+
+    #[test]
+    fn critical_paths_timing_fail_log() {
+        let reps = parse_critical_paths(&testdata("ice40_hx1k_timing_fail.log"));
+        assert_eq!(reps.len(), 3);
+        assert!(reps[0].clock_to_clock);
+        assert!((reps[0].logic_ns - 1.57).abs() < 1e-9);
+        assert!((reps[0].routing_ns - 3.67).abs() < 1e-9);
+    }
+
+    #[test]
+    fn critical_paths_old_format_and_garbage() {
+        let log = "Info: Critical path report for clock 'clk' (posedge -> posedge):\n\
+                   Info: curr total\n\
+                   Info:  0.5  0.5  Source a_DFFLC.O\n\
+                   Info:  1.2  1.7    Net n1 budget 0.0 ns (1,2) -> (3,4)\n\
+                   Info:                Sink b_LC.I0\n\
+                   Info: 0.50 ns logic, 1.20 ns routing\n";
+        let r = parse_critical_paths(log);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].hops.len(), 2);
+        assert_eq!(r[0].hops[1].net.as_deref(), Some("n1"));
+        assert!(parse_critical_paths("Info: Net\nSource\n(1,\n ns logic,").is_empty());
+    }
+
+    #[test]
+    fn device_grid_from_databases() {
+        let Some(s) = share() else { return };
+        let d = load_device_info_in(&s, "iCE40HX1K").expect("hx1k");
+        assert_eq!((d.width, d.height, d.y_up), (14, 18, true));
+        assert_eq!(d.tiles.get(&(0, 1)), Some(&TileKind::Io));
+        assert_eq!(d.tiles.get(&(3, 1)), Some(&TileKind::Ram));
+        let d = load_device_info_in(&s, "hx8k").expect("hx8k");
+        assert_eq!((d.width, d.height), (34, 34));
+        let d = load_device_info_in(&s, "iCE40UP5K").expect("up5k");
+        assert_eq!((d.width, d.height), (26, 32));
+        let d = load_device_info_in(&s, "LFE5U-25F").expect("ecp5");
+        assert_eq!((d.width, d.height, d.y_up), (73, 51, false));
+        let d = load_device_info_in(&s, "LCMXO3LF-6900").expect("machxo3");
+        assert_eq!(d.name, "LCMXO3-6900");
+        assert!(load_device_info_in(&s, "nonsense").is_none());
+    }
+
+    #[test]
+    fn ice40_hx1k_tq144_pins() {
+        let Some(s) = share() else { return };
+        let pk = load_package_in(&s, "iCE40HX1K", "tq144").expect("tq144");
+        assert_eq!(pk.pins.len(), 96);
+        assert_eq!(pk.layout, PackageLayout::Perimeter { total: 144 });
+        let p1 = pk.pin("1").unwrap();
+        assert_eq!(p1.tile, Some((0, 14)));
+        assert_eq!(p1.site.as_deref(), Some("1"));
+        assert!(!pk.has_pin("5"), "power pins are not user I/O");
+        assert_eq!(pk.pins[0].name, "1");
+        assert!(load_package_in(&s, "iCE40HX1K", "zz99").is_err());
+        let ct = load_package_in(&s, "iCE40HX8K", "ct256").expect("ct256");
+        assert!(matches!(ct.layout, PackageLayout::Grid { cols: 16, .. }));
+    }
+
+    #[test]
+    fn ecp5_cabga381_pins() {
+        let Some(s) = share() else { return };
+        let pk = load_package_in(&s, "LFE5U-25F", "CABGA381").expect("cabga381");
+        assert_eq!(pk.pins.len(), 197);
+        assert!(pk.has_pin("a2") && pk.has_pin("B1"));
+        let b1 = pk.pin("B1").unwrap();
+        assert_eq!(b1.tile, Some((0, 14)));
+        assert_eq!(b1.bank, Some(7));
+        match &pk.layout {
+            PackageLayout::Grid { rows, cols } => {
+                assert_eq!(rows.first().map(String::as_str), Some("A"));
+                assert!(!rows.iter().any(|r| r == "I" || r == "O"));
+                assert!(*cols >= 18);
+            }
+            other => panic!("expected grid, got {other:?}"),
+        }
+        let tq = load_package_in(&s, "LFE5U-25F", "TQFP144").expect("tqfp144");
+        assert_eq!(tq.pins.len(), 98);
+        assert_eq!(tq.layout, PackageLayout::Perimeter { total: 144 });
+    }
+
+    #[test]
+    fn nexus_qfn72_pins() {
+        let Some(s) = share() else { return };
+        let pk = load_package_in(&s, "LIFCL-40", "QFN72").expect("qfn72");
+        assert_eq!(pk.pins.len(), 50);
+    }
+
+    #[test]
+    fn verilog_one_line_ansi_header() {
+        let src = "// header\nmodule crc8 (input clk, input rst, input [7:0] din, input [2:0] sel, output reg [7:0] dout, output reg [7:0] par);\n\
+                   function [31:0] crc_step(input [31:0] c, input [7:0] d);\n integer i;\n begin crc_step = c; end\nendfunction\nendmodule\n";
+        let m = &parse_verilog_modules(src)[0];
+        assert_eq!(m.name, "crc8");
+        let names: Vec<&str> = m.ports.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["clk", "rst", "din", "sel", "dout", "par"]);
+        assert_eq!(m.ports[2].range, Some((7, 0)));
+        assert_eq!(m.ports[4].dir, PortDir::Out);
+        let bits = expand_ports(m);
+        assert_eq!(bits.len(), 29);
+        assert_eq!(bits[2].0, "din[0]");
+        if let Some(s) = share() {
+            // the same design really has 29 I/O cells; the hx1k package has room for them
+            assert!(load_package_in(&s, "iCE40HX1K", "tq144").unwrap().pins.len() >= bits.len());
+        }
+    }
+
+    #[test]
+    fn verilog_non_ansi_params_and_lists() {
+        let src = "`define W 4\nmodule top #(parameter WIDTH = 8, parameter DEPTH = WIDTH*2) (a, b, c, d, q);\n\
+                   input a, b;\n input [WIDTH-1:0] c;\n input [`W-1:0] d;\n output [$clog2(DEPTH)-1:0] q;\n\
+                   sub #(.N(2)) u_sub (.x(a), .y(q));\n always @(*) begin end\nendmodule\n\
+                   module sub #(parameter N = 1)(input x, output [N:0] y); endmodule\n";
+        let mods = parse_verilog_modules(src);
+        assert_eq!(mods.len(), 2);
+        let t = &mods[0];
+        assert_eq!(t.ports.len(), 5);
+        assert_eq!(t.ports[1].name, "b");
+        assert_eq!(t.ports[1].dir, PortDir::In);
+        assert_eq!(t.ports[2].range, Some((7, 0)));
+        assert_eq!(t.ports[3].range, Some((3, 0)));
+        assert_eq!(t.ports[4].range, Some((3, 0)), "$clog2(16) - 1");
+        assert_eq!(t.instances, ["sub"]);
+        let top = find_top_module(&[("rtl.v", src)], None).unwrap();
+        assert_eq!(top.name, "top");
+        assert_eq!(expand_ports(&top).len(), 2 + 8 + 4 + 4);
+        let pref = find_top_module(&[("rtl.v", src)], Some("sub")).unwrap();
+        assert_eq!(pref.name, "sub");
+    }
+
+    #[test]
+    fn verilog_ansi_inherits_direction() {
+        let src = "module m (input wire [3:0] a, b, output logic y, z = 1'b0, inout [1:0] io);\nendmodule";
+        let m = &parse_verilog_modules(src)[0];
+        assert_eq!(m.ports.len(), 5);
+        assert_eq!(m.ports[1].range, Some((3, 0)));
+        assert_eq!(m.ports[1].dir, PortDir::In);
+        assert_eq!(m.ports[3].name, "z");
+        assert_eq!(m.ports[3].dir, PortDir::Out);
+        assert_eq!(m.ports[4].dir, PortDir::InOut);
+        let tb = "module tb_m; m dut(.a(1)); endmodule";
+        let top = find_top_module(&[("tb_m.v", tb), ("m.v", src)], None).unwrap();
+        assert_eq!(top.name, "m");
+    }
+
+    #[test]
+    fn vhdl_entity_ports() {
+        let src = "library ieee;\nentity blinky is\n generic ( WIDTH : integer := 8 );\n port (\n  clk, rst : in std_logic; -- clocks\n  \
+                   leds : out std_logic_vector(WIDTH-1 downto 0);\n  bus_io : inout std_logic_vector(0 to 3)\n );\nend entity;\n\
+                   architecture rtl of blinky is begin\n u0: entity work.counter port map (clk => clk);\nend architecture;";
+        let e = &parse_vhdl_entities(src)[0];
+        assert_eq!(e.name, "blinky");
+        assert_eq!(e.ports.len(), 4);
+        assert_eq!(e.ports[2].range, Some((7, 0)));
+        assert_eq!(e.ports[3].dir, PortDir::InOut);
+        assert_eq!(e.instances, ["counter"]);
+        assert_eq!(expand_ports(e).len(), 2 + 8 + 4);
+        // malformed input never panics
+        let _ = parse_vhdl_entities("entity x is port ( a : in std_logic_vector(7 downto ; ) end");
+        let _ = parse_verilog_modules("module ( input [7: ] a, ; endmodule module");
+    }
+
+    fn row(port: &str, site: &str, io: &str) -> PinAssignment {
+        PinAssignment { port: port.into(), dir: "IN".into(), site: site.into(), iostd: io.into() }
+    }
+
+    #[test]
+    fn occupied_pin_click_locates_its_owner_and_requires_an_explicit_move() {
+        let mut p = PinPlanner {
+            rows: vec![row("red", "A1", ""), row("blue", "B2", "")],
+            row_keys: vec!["red".into(), "blue".into()],
+            filter: "blue".into(),
+            ..Default::default()
+        };
+        p.click_pin("a1");
+        assert_eq!(p.selected_row, Some(0));
+        assert!(p.filter.is_empty() && p.reveal_port);
+        p.click_pin("A1");
+        assert!(p.pending.is_empty() && p.move_request.is_none());
+        p.click_pin("B2");
+        assert_eq!(p.move_request.as_deref(), Some("B2"));
+        assert_eq!(p.rows[0].site, "A1");
+        assert_eq!(p.rows[1].site, "B2");
+        assert!(p.pending.is_empty());
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let draw = |planner: &mut PinPlanner, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 620.0))),
+                events, ..Default::default()
+            };
+            ctx.run(input, |ctx| planner.confirm_move(ctx))
+        };
+        for label in ["Cancel", "Move pin"] {
+            p.click_pin("B2");
+            for _ in 0..3 { draw(&mut p, vec![]); }
+            let frame = draw(&mut p, vec![]);
+            let pos = frame.shapes.into_iter().find_map(|s| match s.shape {
+                egui::Shape::Text(t) if t.galley.text().ends_with(label) => Some(t.visual_bounding_rect().center()),
+                _ => None,
+            }).unwrap();
+            let click = |pressed| egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+            };
+            draw(&mut p, vec![egui::Event::PointerMoved(pos), click(true)]);
+            draw(&mut p, vec![click(false)]);
+            assert!(p.move_request.is_none());
+            if label == "Cancel" {
+                assert!(p.pending.is_empty());
+                assert_eq!(p.rows[0].site, "A1");
+                assert_eq!(p.rows[1].site, "B2");
+            }
+        }
+        assert_eq!(p.rows[0].site, "B2");
+        assert_eq!(p.rows[1].site, "");
+        assert_eq!(p.pending.len(), 2);
+    }
+
+    #[test]
+    fn filtering_ports_cannot_assign_or_advance_to_a_hidden_row() {
+        let mut p = PinPlanner {
+            rows: vec![row("red", "A1", ""), row("clock", "", ""), row("green", "", "")],
+            row_keys: vec!["red".into(), "clock".into(), "green".into()],
+            filter: "CloCK".into(), selected_row: Some(0),
+            ..Default::default()
+        };
+        assert_eq!(p.visible_ports(), vec![1]);
+        assert_eq!(p.selected_row, None);
+        p.click_pin("B2");
+        assert_eq!(p.rows[0].site, "A1");
+        p.selected_row = Some(1);
+        p.click_pin("B2");
+        assert_eq!(p.rows[1].site, "B2");
+        assert_eq!(p.selected_row, Some(1));
+        p.filter = "a1".into();
+        assert_eq!(p.visible_ports(), vec![0]);
+        assert_eq!(p.selected_row, None);
+    }
+
+    #[test]
+    fn merge_pcf_keeps_other_lines() {
+        let existing = "# board pins\r\nset_io clk 21\r\nset_io -pullup yes btn 10 # button\r\nset_io led 99\r\nset_frequency clk 12\r\n";
+        let rows = vec![row("clk", "35", ""), row("btn", "11", ""), row("led", "", ""), row("new", "40", "")];
+        let out = merge_constraints("pcf", existing, &rows);
+        assert_eq!(
+            out,
+            "# board pins\r\nset_io clk 35\r\nset_io -pullup yes btn 11 # button\r\nset_frequency clk 12\r\nset_io new 40\r\n"
+        );
+        let parsed = parse_pin_constraints("pcf", &out);
+        assert_eq!(parsed["btn"].0, "11");
+        assert_eq!(parsed["new"].0, "40");
+    }
+
+    #[test]
+    fn gowin_planner_keeps_other_ports_comments_and_pin_functions() {
+        let input = "IO_LOC \"led[0]\" 3; IO_LOC \"rst\" 7; // reset\nIO_PORT \"led[0]\" IO_TYPE=LVCMOS18;\n";
+        let rows = [row("led[0]", "15", "LVCMOS33")];
+        let merged = merge_constraints("cst", input, &rows);
+        let pins = parse_pin_constraints("cst", &merged);
+        assert_eq!(pins["led[0]"], ("15".into(), Some("LVCMOS33".into())));
+        assert_eq!(pins["rst"].0,"7");
+        assert!(merged.contains("// reset"));
+        assert_eq!(merged,merge_constraints("cst",&merged,&rows));
+        assert!(load_package("GW1NR-9C","QFN88P").is_ok());
+    }
+
+    #[test]
+    fn xdc_planner_keeps_drive_slew_and_pull_options() {
+        let input = "set_property -dict {PACKAGE_PIN A1 IOSTANDARD LVCMOS33 DRIVE 8 SLEW FAST} [get_ports {led[0]}] # LED\n\
+                     set_property -dict {PACKAGE_PIN A2 IOSTANDARD LVCMOS33 PULLUP true} [get_ports rst]\n";
+        let rows = [row("led[0]", "U16", "LVCMOS33"), row("rst", "", "LVCMOS33")];
+        let merged = merge_constraints("xdc", input, &rows);
+        assert_eq!(merged, merge_constraints("xdc", &merged, &rows));
+        let c = crate::engine::artix7::parse(&merged);
+        assert!(c.notes.is_empty());
+        assert_eq!(c.xdc_io, crate::engine::artix7::parse(input).xdc_io);
+        assert_eq!(c.pins["led[0]"], "U16");
+        assert!(!c.pins.contains_key("rst"));
+        assert!(merged.contains("# LED"));
+    }
+
+    #[test]
+    fn merge_artix7_xdc() {
+        let input = "set_property PACKAGE_PIN A1 [get_ports clk] # master\nset_property IOSTANDARD LVCMOS18 [get_ports clk]\ncreate_clock -period 10 [get_ports clk]\nset_property PACKAGE_PIN A2 [get_ports rst]\n";
+        let rows = [row("clk", "W5", "LVCMOS33"), row("led[0]", "U16", "LVCMOS33"), row("rst", "", "LVCMOS33")];
+        let merged = merge_constraints("xdc", input, &rows);
+        assert_eq!(merged, merge_constraints("xdc", &merged, &rows));
+        assert!(merged.contains("# master") && merged.contains("create_clock -period 10"));
+        let pins = parse_pin_constraints("xdc", &merged);
+        assert_eq!(pins["clk"], ("W5".into(), Some("LVCMOS33".into())));
+        assert_eq!(pins["led[0]"].0, "U16");
+        assert!(!pins.contains_key("rst"));
+    }
+
+    #[test]
+    fn merge_lpf_and_pdc() {
+        let lpf = "FREQUENCY PORT \"clk\" 25 MHZ;\nLOCATE COMP \"clk\" SITE \"G2\";\nIOBUF PORT \"clk\" PULLMODE=NONE IO_TYPE=LVCMOS25;\n";
+        let out = merge_constraints("lpf", lpf, &[row("clk", "P3", "LVCMOS33"), row("led[0]", "B2", "LVCMOS33")]);
+        assert!(out.contains("FREQUENCY PORT \"clk\" 25 MHZ;"));
+        assert!(out.contains("LOCATE COMP \"clk\" SITE \"P3\";"));
+        assert!(out.contains("IOBUF PORT \"clk\" PULLMODE=NONE IO_TYPE=LVCMOS33;"));
+        assert!(out.contains("LOCATE COMP \"led[0]\" SITE \"B2\";"));
+        assert_eq!(parse_pin_constraints("lpf", &out)["clk"], ("P3".into(), Some("LVCMOS33".into())));
+
+        let pdc = "create_clock -name {clk} -period 10 [get_ports {clk}]\nldc_set_location -site {A1} [get_ports {clk}]\n";
+        let out = merge_constraints("pdc", pdc, &[row("clk", "B4", "LVCMOS18")]);
+        assert!(out.starts_with("create_clock"));
+        assert!(out.contains("ldc_set_location -site {B4} [get_ports {clk}]"));
+        assert!(out.contains("ldc_set_port -iobuf {IO_TYPE=LVCMOS18} [get_ports {clk}]"));
+        assert_eq!(parse_pin_constraints("pdc", &out)["clk"], ("B4".into(), Some("LVCMOS18".into())));
+    }
+
+    #[test]
+    fn helpers_are_robust() {
+        assert_eq!(parse_bel_xy("X7/Y4/lc3"), Some((7, 4)));
+        assert_eq!(parse_bel_xy("garbage"), None);
+        assert_eq!(io_site_of_bel("X0/Y12/io1").as_deref(), Some("1"));
+        assert_eq!(io_site_of_bel("X0/Y14/PIOB").as_deref(), Some("B"));
+        assert_eq!(parse_src_attr("D:/My Designs/x/crc8.v:2.48-2.51"), Some(("D:/My Designs/x/crc8.v".into(), 2)));
+        assert_eq!(parse_src_attr("nonsense"), None);
+        assert!(net_name_rank("crc[1]", false) < net_name_rank("$abc$123", false));
+        assert!(net_name_rank("a_long_name", false) < net_name_rank("b", true));
+        assert_eq!(base_signal_name("din[7]$SB_IO_IN"), "din");
+        assert_eq!(parse_routing_tiles("X4/Y4/a;X4/Y4/0.1.b;1;X5/Y4/c;X5/Y4/d;1").len(), 2);
+        assert_eq!(parse_routing_tiles("SITEWIRE/SLICE_X0Y15/Q;X10Y140/SLICE_X0Y0.D5LUT_O5;1"), [(10, 140)]);
+        assert_eq!(ice40_die("iCE5LP4K"), Some(("u4k", false)));
+        assert_eq!(ice40_die("iCE40HX4K"), Some(("8k", true)));
+        assert_eq!(ice40_die("LFE5U-25F"), None);
+        assert!(is_top_attr(&Value::String("00000000000000000000000000000001".into())));
+        assert!(!is_top_attr(&Value::String("00000000000000000000000000000000".into())));
+        let _ = parse_pin_constraints("lpf", "LOCATE COMP \"x\nIOBUF PORT IO_TYPE=\n");
+        let _ = parse_pin_constraints("pdc", "ldc_set_location -site [get_ports\nldc_set_port -iobuf {IO_TYPE=");
+    }
+
+    #[test]
+    fn grid_layout_follows_jedec_rows() {
+        let pins: Vec<PackagePin> = ["A1", "C3", "AA2"].iter().map(|n| PackagePin { name: n.to_string(), ..Default::default() }).collect();
+        match package_layout("caBGA", &pins) {
+            PackageLayout::Grid { rows, cols } => {
+                assert_eq!(cols, 3);
+                assert_eq!(rows.first().unwrap(), "A");
+                assert_eq!(rows.last().unwrap(), "AA");
+                assert!(rows.contains(&"B".to_string()));
+            }
+            _ => panic!(),
+        }
+    }
+    #[test]
+    fn load_build_uses_top_module_device_grid_and_reloads() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_chip_test_{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let json = r#"{"modules":{
+          "helper":{"attributes":{},"cells":{},"netnames":{}},
+          "top":{"attributes":{"top":"00000000000000000000000000000001"},
+            "cells":{
+              "a_LC":{"type":"ICESTORM_LC","attributes":{"NEXTPNR_BEL":"X2/Y4/lc0","src":"rtl/top.v:7.3-7.9"},
+                      "port_directions":{"O":"output"},"connections":{"O":[5]}},
+              "b_LC":{"type":"ICESTORM_LC","attributes":{"NEXTPNR_BEL":"X7/Y4/lc1"},
+                      "port_directions":{"I0":"input"},"connections":{"I0":[5]}}},
+            "netnames":{
+              "$abc$42":{"hide_name":1,"bits":[5],"attributes":{}},
+              "crc[1][15]":{"hide_name":0,"bits":[5],"attributes":{"ROUTING":"X2/Y4/w;X3/Y4/p;1;X7/Y4/w;X7/Y4/p;1"}}}}}}"#;
+        fs::write(dir.join("post_pnr.json"), json).unwrap();
+        fs::write(dir.join("best.log"), testdata("ice40_hx1k_best.log")).unwrap();
+        let mut cp = ChipPlanner::new();
+        cp.load_build(&dir, "iCE40HX1K", "");
+        assert_eq!(cp.cells.len(), 2);
+        assert_eq!(cp.nets.len(), 1);
+        assert_eq!(cp.nets[0].name, "crc[1][15]", "user-visible alias preferred over $-names");
+        assert_eq!(cp.nets[0].route_pts.len(), 3);
+        assert!(cp.nets[0].is_critical, "net from the clock critical path report");
+        assert_eq!(cp.reports.len(), 3);
+        assert!(cp.reports[cp.report_idx].clock_to_clock);
+        assert_eq!(cp.cells.iter().find(|c| c.name == "a_LC").unwrap().src, Some(("rtl/top.v".into(), 7)));
+        if share().is_some() {
+            assert!(cp.grid_is_device);
+            assert_eq!((cp.grid_w, cp.grid_h), (14, 18));
+        }
+        assert!(!cp.reload_if_changed());
+        // Rebuild into the same directory: new content must be picked up.
+        let json2 = json.replace("\"b_LC\"", "\"c_LC\"").replace("X7/Y4/lc1", "X9/Y9/lc1");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        fs::write(dir.join("post_pnr.json"), json2).unwrap();
+        assert!(cp.reload_if_changed());
+        assert!(cp.cells.iter().any(|c| c.name == "c_LC" && (c.x, c.y) == (9, 9)));
+        cp.focus_net_or_cell("crc[1][15]");
+        assert_eq!(cp.selected_net.as_deref(), Some("crc[1][15]"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

@@ -1,0 +1,4 @@
+set_io clk 35
+set_io din[0] 37
+set_io dout[0] 42
+set_io resetn 44

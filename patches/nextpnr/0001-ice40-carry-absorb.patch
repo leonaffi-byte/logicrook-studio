@@ -1,0 +1,91 @@
+diff --git a/ice40/chains.cc b/ice40/chains.cc
+index 6bbe0192..acf88b3b 100644
+--- a/ice40/chains.cc
++++ b/ice40/chains.cc
+@@ -189,8 +189,42 @@ class ChainConstrainer
+         return ctx->cells[name].get();
+     }
+ 
++    // A COUT that drives one LUT input other than I3 of a logic cell without carry logic: swap that input with I3
++    // (permuting LUT_INIT), so the cell becomes the top of the chain and takes the carry directly, instead of a
++    // pass-out cell (O = I3) and a second LUT level.
++    void carry_onto_i3(NetInfo *cout)
++    {
++        if (cout->users.entries() != 1)
++            return;
++        PortRef usr = *cout->users.begin();
++        CellInfo *ci = usr.cell;
++        if (!is_lc(ctx, ci) || bool_or_default(ci->params, id_CARRY_ENABLE) || ci->getPort(id_COUT))
++            return;
++        int a = usr.port == id_I0 ? 0 : usr.port == id_I1 ? 1 : usr.port == id_I2 ? 2 : -1;
++        if (a < 0)
++            return;
++        static const IdString in[4] = {id_I0, id_I1, id_I2, id_I3};
++        NetInfo *other = ci->getPort(id_I3);
++        int init = int_or_default(ci->params, id_LUT_INIT, 0), perm = 0;
++        for (int idx = 0; idx < 16; idx++) {
++            int ba = (idx >> a) & 1, b3 = (idx >> 3) & 1;
++            int j = (idx & ~((1 << a) | 8)) | (b3 << a) | (ba << 3);
++            if ((init >> idx) & 1)
++                perm |= 1 << j;
++        }
++        ci->disconnectPort(in[a]);
++        if (other)
++            ci->disconnectPort(id_I3);
++        ci->connectPort(id_I3, cout);
++        if (other)
++            ci->connectPort(in[a], other);
++        ci->params[id_LUT_INIT] = Property(perm, 16);
++        ++absorbed;
++    }
++
+     void process_carries()
+     {
++        absorb_carry_user = !bool_or_default(ctx->settings, ctx->id("no_carry_absorb"));
+         // Find carry roots
+         std::vector<CellChain> carry_chains;
+         pool<IdString> processed;
+@@ -222,6 +256,8 @@ class ChainConstrainer
+                     // look for I3 connectivity - only to a top cell with no further chaining
+                     if (cursor)
+                         continue;
++                    if (absorb_carry_user)
++                        carry_onto_i3(cout);
+                     for (auto &usr : cout->users) {
+                         if (is_lc(ctx, usr.cell) && usr.port == id_I3 && !processed.count(usr.cell->name) &&
+                             !usr.cell->getPort(id_COUT)) {
+@@ -275,8 +311,13 @@ class ChainConstrainer
+             }
+         }
+         log_info("    %4d LCs used to legalise carry chains.\n", feedio_lcs);
++        if (absorb_carry_user)
++            log_info("    %4d carry outputs moved onto I3 of their user.\n", absorbed);
+     }
+ 
++    bool absorb_carry_user = false;
++    int absorbed = 0;
++
+   public:
+     ChainConstrainer(Context *ctx) : ctx(ctx) {};
+     void constrain_chains() { process_carries(); }
+diff --git a/ice40/main.cc b/ice40/main.cc
+index fb512d0c..546dd1ef 100644
+--- a/ice40/main.cc
++++ b/ice40/main.cc
+@@ -85,6 +85,7 @@ po::options_description Ice40CommandHandler::getArchOptions()
+     specific.add_options()("opt-timing", "run post-placement timing optimisation pass (experimental)");
+     specific.add_options()("pack-tiles", "pack logic cells into tile-sized clusters before placement (for designs near "
+                                          "full utilisation)");
++    specific.add_options()("no-carry-absorb", "don't move a carry output that feeds one LUT onto that LUT's I3 input");
+     specific.add_options()("pcf-allow-unconstrained", "don't require PCF to constrain all IO");
+ 
+     return specific;
+@@ -281,6 +282,8 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         ctx->settings[id_opt_timing] = Property::State::S1;
+     if (vm.count("pack-tiles"))
+         ctx->settings[id_pack_tiles] = Property::State::S1;
++    if (vm.count("no-carry-absorb"))
++        ctx->settings[ctx->id("no_carry_absorb")] = Property::State::S1;
+     if (vm.count("pcf-allow-unconstrained"))
+         ctx->settings[id_pcf_allow_unconstrained] = Property::State::S1;
+     return ctx;

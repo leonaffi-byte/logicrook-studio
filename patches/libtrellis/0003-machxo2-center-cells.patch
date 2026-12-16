@@ -1,0 +1,45 @@
+--- a/libtrellis/src/Bels.cpp
++++ b/libtrellis/src/Bels.cpp
+@@ -2,6 +2,7 @@
+ #include "Util.hpp"
+ #include "Database.hpp"
+ #include "BitDatabase.hpp"
++#include "Tile.hpp"
+ namespace Trellis {
+ namespace CommonBels {
+ 
+@@ -934,10 +935,12 @@
+         bel.loc.y = y;
+         bel.z = z;
+ 
+-        graph.add_bel_input(bel, graph.ident("CLK0"), x, y, graph.ident(fmt("G_CLK0_" << n << "_DCM")));
+-        graph.add_bel_input(bel, graph.ident("CLK1"), x, y, graph.ident(fmt("G_CLK1_" << n << "_DCM")));
+-        graph.add_bel_input(bel, graph.ident("SEL"), x, y, graph.ident(fmt("G_JSEL" << n << "_DCM")));
+-        graph.add_bel_output(bel, graph.ident("DCMOUT"), x, y, graph.ident(fmt("G_DCMOUT" << n << "_DCM")));
++        // the DCM's wires are globals: the routing graph has them at the die's nominal center, which is not this tile on the 7000 / 6900
++        pair<int, int> c = center_map[make_pair(graph.max_row, graph.max_col)];
++        graph.add_bel_input(bel, graph.ident("CLK0"), c.second, c.first, graph.ident(fmt("G_CLK0_" << n << "_DCM")));
++        graph.add_bel_input(bel, graph.ident("CLK1"), c.second, c.first, graph.ident(fmt("G_CLK1_" << n << "_DCM")));
++        graph.add_bel_input(bel, graph.ident("SEL"), c.second, c.first, graph.ident(fmt("G_JSEL" << n << "_DCM")));
++        graph.add_bel_output(bel, graph.ident("DCMOUT"), c.second, c.first, graph.ident(fmt("G_DCMOUT" << n << "_DCM")));
+ 
+         graph.add_bel(bel);
+     }
+@@ -1284,11 +1287,12 @@
+             postfix = std::to_string(i) + "_ECLKBRIDGECS";
+             bel.name = graph.ident("ECLKBRIDGECS" + std::to_string(i));
+             bel.z = 10 + i;
+-            // wires as the database names them (global, in the center tile): G_CLK0_<i>_ECLKBRIDGECS, G_JSEL<i>_..., G_JECSOUT<i>_...
+-            graph.add_bel_input(bel, graph.ident("CLK0"), x, y, graph.ident(fmt("G_CLK0_" << i << "_ECLKBRIDGECS")));
+-            graph.add_bel_input(bel, graph.ident("CLK1"), x, y, graph.ident(fmt("G_CLK1_" << i << "_ECLKBRIDGECS")));
+-            graph.add_bel_input(bel, graph.ident("SEL"), x, y, graph.ident(fmt("G_JSEL" << i << "_ECLKBRIDGECS")));
+-            graph.add_bel_output(bel, graph.ident("ECSOUT"), x, y, graph.ident(fmt("G_JECSOUT" << i << "_ECLKBRIDGECS")));
++            // wires as the database names them (globals, at the die's nominal center like the DCM's): G_CLK0_<i>_ECLKBRIDGECS, G_JSEL<i>_...
++            pair<int, int> c = center_map[make_pair(graph.max_row, graph.max_col)];
++            graph.add_bel_input(bel, graph.ident("CLK0"), c.second, c.first, graph.ident(fmt("G_CLK0_" << i << "_ECLKBRIDGECS")));
++            graph.add_bel_input(bel, graph.ident("CLK1"), c.second, c.first, graph.ident(fmt("G_CLK1_" << i << "_ECLKBRIDGECS")));
++            graph.add_bel_input(bel, graph.ident("SEL"), c.second, c.first, graph.ident(fmt("G_JSEL" << i << "_ECLKBRIDGECS")));
++            graph.add_bel_output(bel, graph.ident("ECSOUT"), c.second, c.first, graph.ident(fmt("G_JECSOUT" << i << "_ECLKBRIDGECS")));
+         } else if (name == "DLLDELC") {
+             postfix = std::to_string(i) + "_DLLDEL";
+             bel.name = graph.ident(side + "DLLDEL" + std::to_string(i));

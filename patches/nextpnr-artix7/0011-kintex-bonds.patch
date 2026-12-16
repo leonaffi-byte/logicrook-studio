@@ -1,0 +1,20 @@
+Resolve K325T packages with common package-to-IOB bond maps
+
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -183,6 +183,14 @@
+     chipdb_die = die;
+     arch->load_chipdb(stringf("xilinx/chipdb-%s.bin", die.c_str()));
+     std::string package = match[2].str();
++    // Only substitute the package lookup, preserving the original speed,
++    // order code and ID. See scripts/series7_catalog.py for the bond audit.
++    if (die == "xc7k325t") {
++        if (package == "fbg676" || package == "fbv676" || package == "ffv676")
++            package = "ffg676";
++        if (package == "fbg900" || package == "fbv900" || package == "ffv900")
++            package = "ffg900";
++    }
+     // A bare die name carries no package, and set_package("") is not the
+     // same as not setting one; a design that needs PACKAGE_PIN constraints
+     // has to pass a part-form name.

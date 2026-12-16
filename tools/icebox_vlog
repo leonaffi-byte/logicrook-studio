@@ -1,0 +1,3 @@
+#!/bin/sh
+# icebox_vlog of the ice40ul series (UL1K) plus SB_MAC16 decompilation (ice40opt); icebox from the series install
+PYTHONPATH="${ICEBOX_PY:-/opt/ice40ul/bin}" exec python3 "$(dirname "$0")/icebox_vlog.py" "$@"

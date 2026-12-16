@@ -1,0 +1,225 @@
+name: Release
+
+# A tag vX.Y.Z (or vX.Y.Z-pre) builds, tests and prepares a draft release. A manual run builds and tests
+# with the version given, and publishes nothing.
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version label for a test build (X.Y.Z or X.Y.Z-pre); nothing is published'
+        required: true
+        default: '1.0.0-beta.1'
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: v
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = push ]; then VER="${REF_NAME#v}"; else VER="$INPUT_VERSION"; fi
+          if ! [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::version '$VER' is not X.Y.Z or X.Y.Z-pre"
+            exit 1
+          fi
+          EXPECTED=$(python3 -c 'import tomllib; print(tomllib.load(open("gui/Cargo.toml","rb"))["package"]["version"])')
+          if [ "$VER" != "$EXPECTED" ]; then
+            echo "::error::Use $EXPECTED from gui/Cargo.toml so the app and its database packs match."
+            exit 1
+          fi
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+  test:
+    uses: ./.github/workflows/source.yml
+
+  build-linux:
+    name: Linux x86_64
+    needs: [version, test]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build git pkg-config python3 python3-dev \
+            libboost-filesystem-dev libboost-thread-dev libboost-program-options-dev \
+            libboost-iostreams-dev libboost-system-dev libboost-python-dev libeigen3-dev libreadline-dev \
+            tcl-dev libffi-dev zlib1g-dev bison flex iverilog ghdl-mcode \
+            libgtk-3-dev libxkbcommon-dev libgl-dev libx11-dev libwayland-dev
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Build and verify the Linux x64 bundle and the chip database packs
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          # where the app downloads chip database packs from: this release
+          FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
+        run: |
+          bash ./scripts/build_linux_backend.sh --package
+          python3 -B scripts/archive_upstreams.py --src "$HOME/fpgaflow-src" --output "$RUNNER_TEMP/fpgaflow-core-upstreams-$VERSION.tar.gz"
+          cp "$RUNNER_TEMP/fpgaflow-core-upstreams-$VERSION.tar.gz" dist/releases/
+          ./dist/linux-x86_64/fpgaflow build designs/crc8_hx1k --seeds 2 --freq 50
+      - name: Verify the app-only bundle with a chip database pack installed from its file
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          FPGAFLOW_DB_DIR: ${{ runner.temp }}/fpgaflow-db
+        run: |
+          set -euo pipefail
+          T="$RUNNER_TEMP/app-only"; rm -rf "$T" && mkdir -p "$T"
+          tar -C "$T" -xzf "dist/releases/fpgaflow-studio-$VERSION-linux-x86_64.tar.gz"
+          F="$T/fpgaflow-studio-$VERSION-linux-x86_64/fpgaflow"
+          if "$F" build designs/crc8_hx1k --seeds 1 --no-check; then echo "::error::built without a chip database"; exit 1; fi
+          "$F" db install --file "dist/releases/fpgaflow-db-ice40-$VERSION.tar.gz"
+          "$F" db
+          "$F" build designs/crc8_hx1k --seeds 2 --freq 50
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-linux-x86_64
+          path: |
+            dist/releases/fpgaflow-studio-*.tar.gz
+            dist/releases/fpgaflow-db-*.tar.gz
+            dist/releases/fpgaflow-db.json
+            dist/releases/fpgaflow-core-upstreams-*.tar.gz
+          if-no-files-found: error
+
+  build-macos:
+    name: macOS (${{ matrix.arch }})
+    needs: [version, test]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+      - name: Build and verify the macOS bundle (.app, app-only and full .dmg)
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
+        run: |
+          bash ./scripts/build_macos_backend.sh --package
+          "./dist/macos-$ARCH/fpgaflow" build designs/crc8_hx1k --seeds 2 --freq 50
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          path: |
+            dist/releases/fpgaflow-studio-*.tar.gz
+            dist/releases/fpgaflow-studio-*.dmg
+          if-no-files-found: error
+
+  build-windows:
+    name: Windows x64
+    needs: [version, test]
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          # GNU host: cargo links with MSYS2's MinGW gcc, like the rest of the backend
+          toolchain: stable-x86_64-pc-windows-gnu
+          targets: x86_64-pc-windows-gnu
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
+        with:
+          msystem: MINGW64
+          update: true
+          # inherit the Windows PATH, so that cargo (installed above, ~/.cargo/bin) is found in the MSYS2 shell
+          path-type: inherit
+          install: >-
+            git
+            mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-boost mingw-w64-x86_64-eigen3 mingw-w64-x86_64-python
+            mingw-w64-x86_64-readline mingw-w64-x86_64-tcl mingw-w64-x86_64-libffi
+            mingw-w64-x86_64-zlib mingw-w64-x86_64-bison mingw-w64-x86_64-flex
+            mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-iverilog mingw-w64-x86_64-ghdl-mcode zip make
+      - name: Build and verify the Windows x64 bundle
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          command -v cargo || { echo "cargo is not on PATH in the MSYS2 shell"; exit 1; }
+          bash ./scripts/build_win64_backend.sh
+          cargo build --locked --release --manifest-path gui/Cargo.toml --bins --target x86_64-pc-windows-gnu
+          STAGE="$PWD/dist/windows-x64"
+          rm -rf "$STAGE" && mkdir -p "$STAGE/lib"
+          cp -r toolchain "$STAGE/toolchain"
+          cp -f gui/target/x86_64-pc-windows-gnu/release/fpgaflow-studio.exe "$STAGE/"
+          cp -f gui/target/x86_64-pc-windows-gnu/release/fpgaflow.exe "$STAGE/"
+          cp -f gui/target/x86_64-pc-windows-gnu/release/fpgaflow.exe "$STAGE/toolchain/bin/"
+          cp -f lib/devices.tsv "$STAGE/lib/"
+          cp -f LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
+          "$STAGE/fpgaflow.exe" doctor
+          "$STAGE/fpgaflow.exe" build designs/crc8_hx1k --seeds 2 --freq 50
+          # Exercise the staged synthesis tool and all four routing writers.
+          FPGAFLOW_TOOLCHAIN="$(cygpath -w "$STAGE/toolchain")" python3 -B scripts/benchmark_native.py \
+            "$STAGE/fpgaflow.exe" acc8_hx1k acc8_ecp5 acc8_xo2 acc8_lifcl \
+            --require-compact-json --same-output --repeats 1
+          python3 -B scripts/release_files.py --stage "$STAGE" --src "$HOME/fpgaflow-src" --target x86_64-pc-windows-gnu
+          bash ./scripts/package_release.sh --platform windows-x64 --stage "$STAGE"
+          python3 -B scripts/windows_sources.py "dist/releases/fpgaflow-windows-sources-$VERSION.zip"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-windows-x64
+          path: |
+            dist/releases/fpgaflow-studio-*.zip
+            dist/releases/fpgaflow-windows-sources-*.zip
+          if-no-files-found: error
+
+  publish:
+    name: Prepare draft GitHub Release
+    needs: [version, test, build-linux, build-macos, build-windows]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          sha256sum fpgaflow-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          draft: true
+          generate_release_notes: true
+          prerelease: ${{ contains(needs.version.outputs.version, '-') }}
+          files: release-assets/*

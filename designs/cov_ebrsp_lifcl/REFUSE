@@ -1,0 +1,1 @@
+SP16K: port B's WEBMUX INV is PDP16K's mode bit, so DP16K and PDP16K both fit the bits; the mode cannot be told

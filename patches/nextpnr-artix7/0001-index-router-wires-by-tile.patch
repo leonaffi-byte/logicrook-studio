@@ -1,0 +1,319 @@
+Index routing wires by tile and defer search costs until after legality
+
+Only for the standalone Himbaechel Xilinx build at 7077312a.
+Use the root wires' tile-local indices in place of a full-chip hash
+table. Publish pages atomically for parallel searches. Insert bound
+wires in the original root enumeration order and keep queue priorities,
+random draws and cost equations unchanged. Test thread ownership before
+reading mutable visit costs. Full-chip heatmaps still visit every wire.
+
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+index e2e132d..f5cf1b4 100644
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -29,6 +29,8 @@
+ #include "router2.h"
+ 
+ #include <algorithm>
++#include <atomic>
++#include <memory>
+ #include <boost/container/flat_map.hpp>
+ #include <chrono>
+ #include <deque>
+@@ -216,45 +218,114 @@ struct Router2
+         }
+     }
+ 
+-    dict<WireId, int> wire_to_idx;
+-    std::vector<PerWireData> flat_wires;
++    // Himbaechel WireIds have a stable tile and a tile-local index. Give each
++    // tile a range of whole pages, and only materialise pages the search visits.
++    // The numeric order remains getWires() order, even for very sparse routes.
++    struct WirePages
++    {
++        static constexpr int page_size = 64;
++        struct Page
++        {
++            PerWireData wires[page_size];
++        };
++        Context *ctx = nullptr;
++        struct Range
++        {
++            int start, size;
++        };
++        std::vector<Range> ranges;
++        std::unique_ptr<std::atomic<Page *>[]> pages;
++        int count = 0;
++
++        void init(Context *context)
++        {
++            ctx = context;
++            auto chip = ctx->chip_info;
++            size_t n = 0;
++            for (int tile = 0; tile < chip->tile_insts.ssize(); ++tile) {
++                size_t wires = chip_tile_info(chip, tile).wires.size();
++                ranges.push_back({int(n), int(wires)});
++                n += ((wires + page_size - 1) / page_size) * page_size;
++                if (n > size_t(std::numeric_limits<int>::max()))
++                    log_error("Routing wire index overflow.\n");
++            }
++            pages.reset(new std::atomic<Page *>[n / page_size]);
++            count = int(n / page_size);
++            for (int i = 0; i < count; ++i)
++                pages[i].store(nullptr, std::memory_order_relaxed);
++        }
++
++        ~WirePages()
++        {
++            for (int i = 0; i < count; ++i)
++                delete pages[i].load(std::memory_order_relaxed);
++        }
++
++        void populate(int tile, int page)
++        {
++            // Publish fully initialised pages. Neighbouring searches can
++            // touch the same page before either tests its thread boundary.
++            auto data = std::make_unique<Page>();
++            auto chip = ctx->chip_info;
++            int start = page * page_size - ranges[tile].start;
++            int end = std::min(start + page_size, ranges[tile].size);
++            for (int i = start; i < end; ++i) {
++                if (!is_root_wire(chip, tile, i))
++                    continue;
++                auto &wd = data->wires[i - start];
++                wd.w = WireId(tile, i);
++                BoundingBox box = ctx->getRouteBoundingBox(wd.w, wd.w);
++                wd.x = (box.x0 + box.x1) / 2;
++                wd.y = (box.y0 + box.y1) / 2;
++            }
++            Page *expected = nullptr;
++            if (pages[page].compare_exchange_strong(expected, data.get(), std::memory_order_acq_rel))
++                data.release();
++        }
++
++        int at(WireId wire)
++        {
++            const auto &range = ranges.at(wire.tile);
++            if (wire.index < 0 || wire.index >= range.size)
++                log_error("Invalid wire index in Router2.\n");
++            int index = range.start + wire.index;
++            if (pages[index / page_size].load(std::memory_order_acquire) == nullptr)
++                populate(wire.tile, index / page_size);
++            return index;
++        }
++
++        PerWireData &at(int index)
++        {
++            return pages[index / page_size].load(std::memory_order_acquire)->wires[index % page_size];
++        }
++        PerWireData &operator[](int index) { return at(index); }
++    } flat_wires;
++    WirePages &wire_to_idx = flat_wires;
+ 
+     PerWireData &wire_data(WireId w) { return flat_wires[wire_to_idx.at(w)]; }
+ 
+     void setup_wires()
+     {
+-        // Set up per-wire structures, so that MT parts don't have to do any memory allocation
+-        // This is possibly quite wasteful and not cache-optimal; further consideration necessary
+-        for (auto wire : ctx->getWires()) {
+-            PerWireData pwd;
+-            pwd.w = wire;
+-            NetInfo *bound = ctx->getBoundWireNet(wire);
+-            if (bound != nullptr) {
+-                auto iter = bound->wires.find(wire);
+-                if (iter != bound->wires.end()) {
+-                    auto &nd = nets.at(bound->udata);
+-                    nd.wires[wire] = std::make_pair(bound->wires.at(wire).pip, 0);
+-                    pwd.curr_cong = 1;
+-                    const bool wire_is_reserved_for_this_net = bound->wires.at(wire).strength >= STRENGTH_PLACER;
+-                    if (wire_is_reserved_for_this_net) {
+-                        // Reserved for its net: no other net may enter, and the
+-                        // net itself may only use it through its bound pip
+-                        // (checked on expansion), but the net's remaining sinks
+-                        // can branch off it -- a locked tree (a pre-routed net,
+-                        // a routed clock) would otherwise be a dead end for a
+-                        // sink added since, whose only way out of the source is
+-                        // through a locked wire.
+-                        pwd.reserved_net = bound->udata;
+-                    }
+-                }
++        flat_wires.init(ctx);
++        // Seed the architecture's existing bindings before the first search.
++        // Insertion order affects the tie breaks when a partial tree is reused.
++        std::vector<WireId> bound;
++        for (auto &pair : ctx->nets) {
++            NetInfo *net = pair.second.get();
++            auto &nd = nets.at(net->udata);
++            bound.clear();
++            for (auto &entry : net->wires)
++                if (ctx->getBoundWireNet(entry.first) == net)
++                    bound.push_back(entry.first);
++            std::sort(bound.begin(), bound.end());
++            for (auto wire : bound) {
++                const auto &entry = net->wires.at(wire);
++                auto &wd = wire_data(wire);
++                nd.wires[wire] = std::make_pair(entry.pip, 0);
++                wd.curr_cong = 1;
++                if (entry.strength >= STRENGTH_PLACER)
++                    wd.reserved_net = net->udata;
+             }
+-
+-            BoundingBox wire_loc = ctx->getRouteBoundingBox(wire, wire);
+-            pwd.x = (wire_loc.x0 + wire_loc.x1) / 2;
+-            pwd.y = (wire_loc.y0 + wire_loc.y1) / 2;
+-
+-            wire_to_idx[wire] = int(flat_wires.size());
+-            flat_wires.push_back(pwd);
+         }
+ 
+         for (auto &net_pair : ctx->nets) {
+@@ -477,21 +548,20 @@ struct Router2
+         ad.pre_routed = false;
+     }
+ 
+-    float score_wire_for_arc(NetInfo *net, store_index<PortRef> user, size_t phys_pin, WireId wire, PipId pip,
+-                             float crit_weight)
++    float score_wire_for_arc(NetInfo *net, const PerWireData &wd, PipId pip, float crit_weight, float base_cost)
+     {
+-        auto &wd = wire_data(wire);
+         auto &nd = nets.at(net->udata);
+-        float base_cost = cfg.get_base_cost(ctx, wire, pip, crit_weight);
++        WireId wire = wd.w;
+         int overuse = wd.curr_cong;
+         float hist_cost = 1.0f + crit_weight * (wd.hist_cong_cost - 1.0f);
+         float bias_cost = 0;
+         float resource_hist_cost = 0.0f;
+         float resource_present_cost = 0.0f;
+         int source_uses = 0;
+-        if (nd.wires.count(wire)) {
++        auto prior = nd.wires.find(wire);
++        if (prior != nd.wires.end()) {
+             overuse -= 1;
+-            source_uses = nd.wires.at(wire).second;
++            source_uses = prior->second.second;
+         }
+         float present_cost = 1.0f + overuse * curr_cong_weight * crit_weight;
+         if (pip != PipId()) {
+@@ -533,10 +603,8 @@ struct Router2
+     {
+         auto &nd = nets.at(net->udata);
+         auto &wd = flat_wires[wire];
+-        int source_uses = 0;
+-        if (nd.wires.count(wd.w)) {
+-            source_uses = nd.wires.at(wd.w).second;
+-        }
++        auto prior = nd.wires.find(wd.w);
++        int source_uses = prior != nd.wires.end() ? prior->second.second : 0;
+         // FIXME: timing/wirelength balance?
+         delay_t est_delay = ctx->estimateDelay(bwd ? src_sink : wd.w, bwd ? wd.w : src_sink);
+         return (ctx->getDelayNS(est_delay) / (1 + source_uses * crit_weight)) + cfg.ipin_cost_adder;
+@@ -1012,16 +1080,9 @@ struct Router2
+                             continue;
+                         WireId next = ctx->getPipDstWire(dh);
+                         int next_idx = wire_to_idx.at(next);
+-                        WireScore next_score;
+-                        next_score.delay = curr.score.delay + cfg.get_base_cost(ctx, next, dh, crit_weight);
+-                        next_score.cost = curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, dh, crit_weight);
+-                        next_score.togo_cost =
+-                                cfg.estimate_weight * get_togo_cost(net, i, next_idx, dst_wire, false, crit_weight);
+-                        if (was_visited_fwd(next_idx, next_score.delay)) {
+-                            // Don't expand the same node twice.
+-                            continue;
+-                        }
+                         auto &nwd = flat_wires.at(next_idx);
++                        if (!thread_test_wire(t, nwd))
++                            continue;
+                         if (nwd.reserved_net == PerWireData::RESERVED_UNAVAILABLE)
+                             continue;
+                         // Reserved for another net
+@@ -1039,8 +1100,14 @@ struct Router2
+                                 fnd_resource->second.value != ctx->getResourceValueForPip(dh))
+                                 continue;
+                         }
+-                        if (!thread_test_wire(t, nwd))
+-                            continue; // thread safety issue
++                        float base = cfg.get_base_cost(ctx, next, dh, crit_weight);
++                        WireScore next_score;
++                        next_score.delay = curr.score.delay + base;
++                        if (was_visited_fwd(next_idx, next_score.delay))
++                            continue;
++                        next_score.cost = curr.score.cost + score_wire_for_arc(net, nwd, dh, crit_weight, base);
++                        next_score.togo_cost =
++                                cfg.estimate_weight * get_togo_cost(net, i, next_idx, dst_wire, false, crit_weight);
+                         set_visited_fwd(t, next_idx, dh, next_score.delay);
+                         t.fwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                     }
+@@ -1087,18 +1154,9 @@ struct Router2
+                             continue;
+                         WireId next = ctx->getPipSrcWire(uh);
+                         int next_idx = wire_to_idx.at(next);
+-                        WireScore next_score;
+-                        next_score.delay = curr.score.delay + cfg.get_base_cost(ctx, next, uh, crit_weight);
+-                        next_score.cost = curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, uh, crit_weight);
+-                        next_score.togo_cost = const_mode
+-                                                       ? 0
+-                                                       : cfg.estimate_weight * get_togo_cost(net, i, next_idx, src_wire,
+-                                                                                             true, crit_weight);
+-                        if (was_visited_bwd(next_idx, next_score.delay)) {
+-                            // Don't expand the same node twice.
+-                            continue;
+-                        }
+                         auto &nwd = flat_wires.at(next_idx);
++                        if (!thread_test_wire(t, nwd))
++                            continue;
+                         if (nwd.reserved_net == PerWireData::RESERVED_UNAVAILABLE)
+                             continue;
+                         // Reserved for another net
+@@ -1112,8 +1170,16 @@ struct Router2
+                                 fnd_resource->second.value != ctx->getResourceValueForPip(uh))
+                                 continue;
+                         }
+-                        if (!thread_test_wire(t, nwd))
+-                            continue; // thread safety issue
++                        float base = cfg.get_base_cost(ctx, next, uh, crit_weight);
++                        WireScore next_score;
++                        next_score.delay = curr.score.delay + base;
++                        if (was_visited_bwd(next_idx, next_score.delay))
++                            continue;
++                        next_score.cost = curr.score.cost + score_wire_for_arc(net, nwd, uh, crit_weight, base);
++                        next_score.togo_cost = const_mode
++                                                       ? 0
++                                                       : cfg.estimate_weight * get_togo_cost(net, i, next_idx, src_wire,
++                                                                                             true, crit_weight);
+                         set_visited_bwd(t, next_idx, uh, next_score.delay);
+                         t.bwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                     }
+@@ -1589,7 +1655,8 @@ struct Router2
+         dict<IdString, std::vector<int>> cong_by_type;
+         size_t max_cong = 0;
+         // Build histogram
+-        for (auto &wd : flat_wires) {
++        for (WireId wire : ctx->getWires()) {
++            auto &wd = wire_data(wire);
+             size_t val = wd.curr_cong;
+             IdString type = ctx->getWireType(wd.w);
+             max_cong = std::max(max_cong, val);
+@@ -1613,7 +1680,8 @@ struct Router2
+     void write_utilisation_by_wiretype_heatmap(std::ostream &out)
+     {
+         dict<IdString, int> util_by_type;
+-        for (auto &wd : flat_wires) {
++        for (WireId wire : ctx->getWires()) {
++            auto &wd = wire_data(wire);
+             IdString type = ctx->getWireType(wd.w);
+             if (wd.curr_cong > 0)
+                 util_by_type[type] += wd.curr_cong;
+@@ -1627,9 +1695,11 @@ struct Router2
+     {
+         auto util_by_coord =
+                 std::vector<std::vector<int>>(ctx->getGridDimX() + 1, std::vector<int>(ctx->getGridDimY() + 1, 0));
+-        for (auto &wd : flat_wires)
++        for (WireId wire : ctx->getWires()) {
++            auto &wd = wire_data(wire);
+             if (wd.curr_cong > 1)
+                 util_by_coord[wd.x][wd.y] += wd.curr_cong;
++        }
+         // Write csv
+         for (auto &x : util_by_coord) {
+             for (auto y : x)

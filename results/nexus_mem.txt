@@ -1,0 +1,8 @@
+cov_ebrdprst_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=428.45 median=427.36 worst=417.54 | CHECK PASS (20001 cycles, 18339 output changes, 100.0 % of output bits known in RTL)
+cov_ebrsp_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=271.52 median=271.23 worst=266.88 | CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrspamb_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=271.52 median=271.52 worst=270.64 | CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_lram2_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=96.31 median=96.21 worst=95.05 | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=100.43 median=97.56 worst=97.13 | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lramdef_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=97.55 median=97.20 worst=97.09 | CHECK FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=97.56 median=97.34 worst=97.11 | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=97.13 median=96.67 worst=95.05 | CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)

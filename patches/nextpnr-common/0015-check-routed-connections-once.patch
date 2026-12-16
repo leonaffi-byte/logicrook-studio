@@ -1,0 +1,111 @@
+Avoid rebuilding sets for every Router1 consistency check
+
+Applies after 0014 at nextpnr 9691ce8c. The forward map contains
+every enumerated arc at the end of the check. Count its distinct keys
+and the forward links validated against the reverse map. When the link
+counts differ, check reverse membership individually as before.
+
+Use one reusable mark per physical wire on backends with dense indices.
+Verify every net's coverage before clearing its marks. Keep the original
+check frequency, including the checks during critical rerouting.
+
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -714,14 +714,21 @@
+         return false;
+     }
+ 
++#ifdef ROUTER1_FLAT_TABLES
++    std::vector<uint8_t> checked_wires;
++#endif
++
+     void check()
+     {
+-        pool<arc_key> valid_arcs;
+-
++        size_t arcs = 0, links = 0;
++#ifdef ROUTER1_FLAT_TABLES
++        checked_wires.resize(wire_indexer.num_wires);
++#endif
+         for (auto &net_it : ctx->nets) {
+             NetInfo *net_info = net_it.second.get();
++#ifndef ROUTER1_FLAT_TABLES
+             pool<WireId> valid_wires_for_net;
+-
++#endif
+             if (skip_net(net_info))
+                 continue;
+ 
+@@ -742,7 +749,7 @@
+                     arc.net_info = net_info;
+                     arc.user_idx = user.index;
+                     arc.phys_idx = phys_idx++;
+-                    valid_arcs.insert(arc);
++                    ++arcs;
+ #if 0
+                     if (ctx->debug)
+                     log("[check]   arc: %s %s\n", ctx->nameOfWire(src_wire), ctx->nameOfWire(dst_wire));
+@@ -753,26 +760,49 @@
+                         if (ctx->debug)
+                         log("[check]     wire: %s\n", ctx->nameOfWire(wire));
+ #endif
++                        ++links;
++                        log_assert(wire_to_arcs[wire].count(arc));
++#ifdef ROUTER1_FLAT_TABLES
++                        // Every wire marked here belongs to this net. Several
++                        // sinks may share a wire, so check ownership once.
++                        auto &mark = checked_wires.at(wire_indexer.idx(wire));
++                        if (!mark) {
++                            log_assert(net_info->wires.count(wire));
++                            mark = 1;
++                        }
++#else
+                         valid_wires_for_net.insert(wire);
+-                        log_assert(wire_to_arcs[wire].count(arc));
+                         log_assert(net_info->wires.count(wire));
++#endif
+                     }
+                 }
+             }
+ 
+             for (auto &it : net_info->wires) {
+-                WireId w = it.first;
+-                log_assert(valid_wires_for_net.count(w));
+-            }
+-        }
+-
+-        for (auto &it : wire_to_arcs) {
+-            for (auto &arc : it.second)
+-                log_assert(valid_arcs.count(arc));
+-        }
+-
+-        for (auto &it : arc_to_wires) {
+-            log_assert(valid_arcs.count(it.first));
++#ifdef ROUTER1_FLAT_TABLES
++                // All marks belong to this net, so visiting all its wires
++                // both validates coverage and clears the marks for reuse.
++                auto &mark = checked_wires.at(wire_indexer.idx(it.first));
++                log_assert(mark);
++                mark = 0;
++#else
++                log_assert(valid_wires_for_net.count(it.first));
++#endif
++            }
++        }
++
++        // Each (net, user, physical pin) is unique. The lookup above
++        // materialized all valid arcs, including those awaiting routing.
++        log_assert(arc_to_wires.size() == arcs);
++        // Each forward link was found in the reverse map. Equal totals
++        // therefore prove that every reverse entry is accounted for.
++        size_t reverse_links = 0;
++        for (const auto &it : wire_to_arcs)
++            reverse_links += it.second.size();
++        if (reverse_links != links) {
++            for (const auto &it : wire_to_arcs)
++                for (const auto &arc : it.second)
++                    log_assert(arc_to_wires.count(arc));
+         }
+     }
+ 

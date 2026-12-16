@@ -1,0 +1,1 @@
+cov_lram_lifcl base | EQUIV FAIL: STATIC FAIL 1 differences, first: m.0.0: ASYNC_RESET_RELEASE: netlist ASYNC, bitstream SYNC

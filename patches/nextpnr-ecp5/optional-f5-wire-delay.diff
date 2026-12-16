@@ -1,0 +1,21 @@
+diff --git a/ecp5/trellis_import.py b/ecp5/trellis_import.py
+index 11b6e94..d1a9948 100755
+--- a/ecp5/trellis_import.py
++++ b/ecp5/trellis_import.py
+@@ -19,6 +19,7 @@ args = parser.parse_args()
+ 
+ sys.path += args.libdir
+ import pytrellis
++import re
+ import database
+ import pip_classes
+ import timing_dbs
+@@ -438,7 +439,7 @@ def get_pip_class(wire_from, wire_to):
+ 
+     if "FCO" in wire_from or "FCI" in wire_to:
+         return pip_class_to_idx["zero"]
+-    if "F5" in wire_from or "FX" in wire_from or "FXA" in wire_to or "FXB" in wire_to:
++    if re.search(r"F5[A-D]_SLICE", wire_from) or "FX" in wire_from or "FXA" in wire_to or "FXB" in wire_to:
+         return pip_class_to_idx["zero"]
+ 
+     class_name = pip_classes.get_pip_class(wire_from, wire_to)

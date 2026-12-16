@@ -1,0 +1,16 @@
+set_io rx[1] 12
+set_io rx[2] 14
+set_io mode[0] 16
+set_io rx[3] 19
+set_io rx[0] 20
+set_io mode[1] 25
+set_io tx[0] 26
+set_io tx[1] 28
+set_io tx[2] 32
+set_io tx[3] 34
+set_io led[0] 35
+set_io led[3] 36
+set_io rst 37
+set_io led[2] 38
+set_io led[1] 42
+set_io clk 44

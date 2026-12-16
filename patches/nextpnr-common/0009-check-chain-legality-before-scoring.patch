@@ -1,0 +1,26 @@
+Check all cells of a chain move before scoring its timing and wirelength
+
+Applies after 0008 at nextpnr 9691ce8c. Keep tile sharing updates,
+placement checks, region tests and rollback in their original order.
+Only collect cost changes if every cell passed. Traverse the same cells
+in the same order for successful proposals.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -752,12 +752,14 @@
+ 
+         for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
+             CellInfo *cell = it->first;
+-            add_move_cell(moveChange, cell, it->second);
+             if (cfg.netShareWeight > 0)
+                 update_nets_by_tile(cell, ctx->getBelLocation(it->second), ctx->getBelLocation(cell->bel));
+             if (!ctx->isBelLocationValid(cell->bel) || !cell->testRegion(cell->bel))
+                 goto swap_fail;
+         }
++        // Score only complete, legal moves in the original order.
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it)
++            add_move_cell(moveChange, it->first, it->second);
+ #if CHAIN_DEBUG
+         log_info("legal chain swap %s\n", cell->name.c_str(ctx));
+ #endif

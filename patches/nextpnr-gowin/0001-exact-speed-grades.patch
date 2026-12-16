@@ -1,0 +1,38 @@
+Select the exact Gowin grade or reject the part if timing data is absent.
+
+--- a/himbaechel/uarch/gowin/gowin.cc
++++ b/himbaechel/uarch/gowin/gowin.cc
+@@ -203,23 +203,17 @@
+     const ArchArgs &args = ctx->args;
+ 
+     // package and speed class
+-    std::regex speedre = std::regex("(.*)(C[0-9]/I[0-9])$");
++    const std::regex speedre("(.*)(C[0-9]/I[0-9]|A[0-9]|ES)$");
+     std::smatch match;
+-
+-    IdString spd;
+-    IdString package_idx;
+-    std::string pn = args.device;
+-    if (std::regex_match(pn, match, speedre)) {
+-        package_idx = ctx->id(match[1]);
+-        spd = ctx->id(match[2]);
+-        ctx->set_speed_grade(match[2]);
+-    } else {
+-        if (pn.length() > 2 && pn.compare(pn.length() - 3, 2, "ES")) {
+-            package_idx = ctx->id(pn.substr(0, pn.length() - 2));
+-            spd = ctx->id("ES");
+-            ctx->set_speed_grade("ES");
+-        }
+-    }
++    const std::string &pn = args.device;
++    if (!std::regex_match(pn, match, speedre))
++        log_error("Missing or unsupported speed grade in %s\n", pn.c_str());
++
++    IdString package_idx = ctx->id(match[1]);
++    const std::string speed = match[2];
++    ctx->set_speed_grade(speed);
++    ctx->settings[ctx->id("packer.speed")] = speed;
++    log_info("Selected Gowin speed grade %s\n", speed.c_str());
+ 
+     // log_info("search for %s, packages:%ld\n", package_idx.c_str(ctx), ctx->chip_info->packages.ssize());
+     for (int i = 0; i < ctx->chip_info->packages.ssize(); ++i) {

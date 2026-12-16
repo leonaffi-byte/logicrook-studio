@@ -1,0 +1,228 @@
+Time registered DSP48E1 products and two-slice cascades
+
+Use the open Yosys xc7 cell timing estimates and retain the dedicated
+route in the analyzed path. See yosys-dsp-COPYING.txt for the notice.
+
+diff --git a/himbaechel/uarch/xilinx/xilinx.h b/himbaechel/uarch/xilinx/xilinx.h
+--- a/himbaechel/uarch/xilinx/xilinx.h
++++ b/himbaechel/uarch/xilinx/xilinx.h
+@@ -146,6 +146,13 @@
+     // still carries the clock inversion as a parameter (the bitstream writer
+     // already programs that bit). Report the falling edge for that clock port
+     // so a path between opposite edges gets half a period.
++    TimingPortClass getPortTimingClass(const CellInfo *cell, IdString port, int &count) const override;
++    struct ProductTiming
++    {
++        bool areg, breg, creg, cascade, comb, output;
++    };
++    dict<IdString, ProductTiming> product_timing;
++    void index_product_timing();
+     TimingClockingInfo getPortClockingInfo(const CellInfo *cell, IdString port, int index) const override;
+     bool clock_on_falling_edge(const CellInfo *cell, IdString clock_port) const;
+     bool bram_clock_on_falling_edge(const CellInfo *cell, IdString clock_port) const;
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -1692,8 +1692,161 @@
+                  entry.second.c_str(ctx));
+ }
+ 
++// Registered DSP48E1 multiply paths absent from the default timing graph.
++// Maximum delays in ps from Yosys techlibs/xilinx/cells_sim.v (ISC).
++// No hold or minimum-delay characterization is provided by that model.
++static int dsp_bus_bit(const std::string &name, const std::string &prefix)
++{
++    if (!boost::starts_with(name, prefix) || name.size() <= prefix.size())
++        return -1;
++    int value = 0;
++    for (size_t i = prefix.size(); i < name.size(); ++i) {
++        if (name[i] < '0' || name[i] > '9')
++            return -1;
++        value = 10 * value + (name[i] - '0');
++        if (value >= 48)
++            return -1;
++    }
++    return value;
++}
++
++void XilinxImpl::index_product_timing()
++{
++    const bool report = product_timing.empty();
++    product_timing.clear();
++    std::vector<CellInfo *> second;
++    for (auto &item : ctx->cells) {
++        auto *cell = item.second.get();
++        if (cell->type != id_DSP48E1_DSP48E1 || !cell->getPort(id_CLK))
++            continue;
++        auto param = [&](const char *n) { return int_or_default(cell->params, ctx->id(n), -1); };
++        if (param("OPMODEREG") != 0 ||
++            param("INMODEREG") != 0 || param("ALUMODEREG") != 0 || cell_param_is_one(cell, "IS_CLK_INVERTED") ||
++            str_or_default(cell->params, ctx->id("USE_MULT"), "") != "MULTIPLY" ||
++            str_or_default(cell->params, ctx->id("USE_DPORT"), "") != "FALSE" ||
++            str_or_default(cell->params, ctx->id("USE_SIMD"), "") != "ONE48")
++            continue;
++        int opmode = 0;
++        const auto vcc = str_or_default(cell->attrs, ctx->id("DSP_VCC_PINS"), "");
++        const auto gnd = str_or_default(cell->attrs, ctx->id("DSP_GND_PINS"), "");
++        for (int i = 0; i < 7; ++i) {
++            auto pin = "OPMODE" + std::to_string(i);
++            auto net = cell->getPort(ctx->id(pin));
++            bool high = net ? net->name == ctx->id("$PACKER_VCC_NET") : vcc.find(" " + pin) != std::string::npos;
++            bool low = net ? net->name == ctx->id("$PACKER_GND_NET") : gnd.find(" " + pin) != std::string::npos;
++            if (!high && !low) {
++                opmode = -1;
++                break;
++            }
++            if (high != cell_param_is_one(cell, ("IS_OPMODE[" + std::to_string(i) + "]_INVERTED").c_str()))
++                opmode |= 1 << i;
++        }
++        if (param("MREG") == 0 && param("PREG") == 0 && param("CREG") == 0 && param("AREG") == 0 &&
++            param("BREG") == 0 && (opmode == 0x35 || opmode == 0x05) && cell->getPort(ctx->id("PCOUT0"))) {
++            product_timing[cell->name] = {false, false, opmode == 0x35, false, true, false};
++        } else if (param("MREG") == 0 && param("PREG") == 1 && opmode == 0x15) {
++            second.push_back(cell);
++        } else if (param("MREG") != 1 || param("PREG") != 0) {
++            continue;
++        } else if (opmode == 0x15) {
++            second.push_back(cell);
++        } else if (opmode == 0x05 || (opmode == 0x35 && param("CREG") == 1)) {
++            product_timing[cell->name] = {param("AREG") > 0, param("BREG") > 0, opmode == 0x35, false, false, false};
++        }
++    }
++    for (auto *cell : second) {
++        // Only use a single full-width dedicated connection on the same
++        // clock. Its PCOUT launch plus PCIN-to-P delay dominates the local
++        // MREG launch. Keep the actual routed connection in the path.
++        CellInfo *source = nullptr;
++        bool valid = true;
++        for (int i = 0; i < 48; ++i) {
++            auto *net = cell->getPort(ctx->idf("PCIN%d", i));
++            if (!net || !net->driver.cell || !product_timing.count(net->driver.cell->name) ||
++                product_timing.at(net->driver.cell->name).cascade || net->driver.port != ctx->idf("PCOUT%d", i) ||
++                (source && net->driver.cell != source) || net->driver.cell->getPort(id_CLK) != cell->getPort(id_CLK)) {
++                valid = false;
++                break;
++            }
++            source = net->driver.cell;
++        }
++        const bool output = int_or_default(cell->params, ctx->id("PREG"), -1) == 1;
++        if (valid && product_timing.at(source->name).comb == output)
++            product_timing[cell->name] = {int_or_default(cell->params, ctx->id("AREG"), 0) > 0,
++                                    int_or_default(cell->params, ctx->id("BREG"), 0) > 0, false, !output, false, output};
++    }
++    if (report && !product_timing.empty()) {
++        int pairs = 0;
++        for (const auto &entry : product_timing)
++            pairs += entry.second.output || entry.second.cascade;
++        log_info("DSP48E1 timing: %d slices, %d cascades (Yosys xc7 setup and max delays)\n",
++                 int(product_timing.size()), pairs);
++    }
++}
++
++TimingPortClass XilinxImpl::getPortTimingClass(const CellInfo *cell, IdString port, int &count) const
++{
++    if (cell->type == id_DSP48E1_DSP48E1 && product_timing.count(cell->name)) {
++        auto &t = product_timing.at(cell->name);
++        const auto &n = port.str(ctx);
++        count = 0;
++        if (port == id_CLK)
++            return TMG_CLOCK_INPUT;
++        if (t.comb) {
++            if (dsp_bus_bit(n, "A") >= 0 || dsp_bus_bit(n, "B") >= 0 || (t.creg && dsp_bus_bit(n, "C") >= 0))
++                return TMG_COMB_INPUT;
++            if (dsp_bus_bit(n, "PCOUT") >= 0 || dsp_bus_bit(n, "P") >= 0)
++                return TMG_COMB_OUTPUT;
++            return TMG_IGNORE;
++        }
++        if (t.output && dsp_bus_bit(n, "PCIN") >= 0) {
++            count = 1;
++            return TMG_REGISTER_INPUT;
++        }
++        if (dsp_bus_bit(n, "A") >= 0 || dsp_bus_bit(n, "B") >= 0 || (t.creg && dsp_bus_bit(n, "C") >= 0)) {
++            count = 1;
++            return TMG_REGISTER_INPUT;
++        }
++        if (t.cascade && dsp_bus_bit(n, "PCIN") >= 0)
++            return TMG_COMB_INPUT;
++        if (dsp_bus_bit(n, "P") >= 0 || dsp_bus_bit(n, "PCOUT") >= 0) {
++            if (t.cascade)
++                return TMG_COMB_OUTPUT;
++            count = 1;
++            return TMG_REGISTER_OUTPUT;
++        }
++    }
++    return ctx->get_port_timing_class_default(cell, port, count);
++}
++
+ bool XilinxImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const
+ {
++    if (cell->type == id_DSP48E1_DSP48E1 && product_timing.count(cell->name) && product_timing.at(cell->name).comb) {
++        const auto &f = fromPort.str(ctx), &t = toPort.str(ctx);
++        const bool pc = dsp_bus_bit(t, "PCOUT") >= 0;
++        const int out = dsp_bus_bit(t, pc ? "PCOUT" : "P");
++        // High input bits cannot change lower bits of a multiply or sum.
++        if (out < 0 || dsp_bus_bit(f, "A") > out || dsp_bus_bit(f, "B") > out || dsp_bus_bit(f, "C") > out)
++            return false;
++        if (dsp_bus_bit(f, "A") >= 0)
++            delay = DelayQuad(0, pc ? 2970 : 2823);
++        else if (dsp_bus_bit(f, "B") >= 0)
++            delay = DelayQuad(0, pc ? 2838 : 2690);
++        else if (dsp_bus_bit(f, "C") >= 0 && product_timing.at(cell->name).creg)
++            delay = DelayQuad(0, pc ? 1474 : 1325);
++        else
++            return false;
++        return true;
++    }
++    if (cell->type == id_DSP48E1_DSP48E1 && product_timing.count(cell->name) && product_timing.at(cell->name).cascade) {
++        int from = dsp_bus_bit(fromPort.str(ctx), "PCIN");
++        int out = dsp_bus_bit(toPort.str(ctx), "P");
++        int cascade = dsp_bus_bit(toPort.str(ctx), "PCOUT");
++        if (from >= 0 && (out >= from || cascade >= from)) {
++            delay = DelayQuad(0, out >= 0 ? 1107 : 1255);
++            return true;
++        }
++    }
+     // A 5LUT and a 6LUT in one position share pins A1-A5, and fixup_routing connects both cells to every net on them, so a
+     // cell can carry nets its function does not read (even its own output, through its partner). The packer names the
+     // inputs a LUT does read X_ORIG_PORT_<pin>; when a LUT has them, a pin without one has no arc to the output.
+@@ -1939,6 +2092,32 @@
+ 
+ TimingClockingInfo XilinxImpl::getPortClockingInfo(const CellInfo *cell, IdString port, int index) const
+ {
++    if (cell->type == id_DSP48E1_DSP48E1 && product_timing.count(cell->name)) {
++        auto &t = product_timing.at(cell->name);
++        const auto &n = port.str(ctx);
++        TimingClockingInfo result;
++        result.clock_port = id_CLK;
++        result.edge = RISING_EDGE;
++        if (t.output && dsp_bus_bit(n, "PCIN") >= 0)
++            result.setup = DelayPair(0, 1025);
++        else if (t.output && dsp_bus_bit(n, "P") >= 0)
++            result.clockToQ = DelayQuad(0, 329);
++        else if (t.output && dsp_bus_bit(n, "PCOUT") >= 0)
++            result.clockToQ = DelayQuad(0, 435);
++        else if (dsp_bus_bit(n, "A") >= 0)
++            result.setup = DelayPair(0, t.areg ? 254 : (t.output ? 2739 : 1416));
++        else if (dsp_bus_bit(n, "B") >= 0)
++            result.setup = DelayPair(0, t.breg ? 324 : (t.output ? 2608 : 1285));
++        else if (dsp_bus_bit(n, "C") >= 0)
++            result.setup = DelayPair(0, 168);
++        else if (dsp_bus_bit(n, "PCOUT") >= 0)
++            result.clockToQ = DelayQuad(0, t.creg ? 1835 : 1819);
++        else if (dsp_bus_bit(n, "P") >= 0)
++            result.clockToQ = DelayQuad(0, t.creg ? 1687 : 1671);
++        else
++            return ctx->get_port_clocking_info_default(cell, port, index);
++        return result;
++    }
+     TimingClockingInfo info = ctx->get_port_clocking_info_default(cell, port, index);
+     const bool falling = clock_on_falling_edge(cell, info.clock_port);
+     if (falling) {
+@@ -1953,6 +2132,7 @@
+ 
+ void XilinxImpl::assign_cell_tags()
+ {
++    index_product_timing();
+     cell_tags.resize(ctx->cells.size());
+     for (auto &cell : ctx->cells) {
+         CellInfo *ci = cell.second.get();

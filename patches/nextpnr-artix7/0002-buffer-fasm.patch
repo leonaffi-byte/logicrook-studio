@@ -1,0 +1,99 @@
+Buffer FASM lines until the checked write of the temporary file
+
+Use the stream's buffer instead of flushing on every newline. Preserve
+the final flush and atomic rename, and check for errors on close too.
+
+diff --git a/himbaechel/uarch/xilinx/fasm.cc b/himbaechel/uarch/xilinx/fasm.cc
+index 7aef5ae..6764d98 100644
+--- a/himbaechel/uarch/xilinx/fasm.cc
++++ b/himbaechel/uarch/xilinx/fasm.cc
+@@ -317,7 +317,7 @@ struct FasmBackend
+     void blank()
+     {
+         if (!last_was_blank)
+-            out << std::endl;
++            out << '\n';
+         last_was_blank = true;
+     }
+ 
+@@ -332,7 +332,7 @@ struct FasmBackend
+     {
+         if (value) {
+             write_prefix();
+-            out << name << std::endl;
++            out << name << '\n';
+         }
+     }
+ 
+@@ -342,7 +342,7 @@ struct FasmBackend
+         out << name << " = " << int(value.size()) << "'b";
+         for (auto bit : boost::adaptors::reverse(value))
+             out << ((bit ^ invert) ? '1' : '0');
+-        out << std::endl;
++        out << '\n';
+     }
+ 
+     void write_int_vector(const std::string &name, uint64_t value, int width, bool invert = false)
+@@ -406,7 +406,7 @@ struct FasmBackend
+                         boost::replace_all(site_y, "Y0", "Y1");
+                     const bool site_has_t1_tied_low = ologic_t1_low.count(tile_name + "/" + site_y) != 0;
+                     if (!site_has_t1_tied_low)
+-                        out << loc << "." << "ZINV_T1" << std::endl;
++                        out << loc << "." << "ZINV_T1" << '\n';
+                 }
+             }
+             return;
+@@ -493,7 +493,7 @@ struct FasmBackend
+                     if (slot_has_no_bound_bufgctrl)
+                         continue;
+                 }
+-                out << tile_name << "." << c << std::endl;
++                out << tile_name << "." << c << '\n';
+             }
+             if (!pp.empty())
+                 last_was_blank = false;
+@@ -557,7 +557,7 @@ struct FasmBackend
+ 
+             out << tile_name << ".";
+             out << dst_name << ".";
+-            out << src_name << std::endl;
++            out << src_name << '\n';
+ 
+             if (boost::contains(tile_name, "IOI") && boost::starts_with(dst_name, "IOI_OCLK_")) {
+                 dst_name.insert(dst_name.find("OCLK") + 4, 1, 'M');
+@@ -569,7 +569,7 @@ struct FasmBackend
+                 if (ctx->getBoundWireNet(w) == nullptr) {
+                     out << tile_name << ".";
+                     out << dst_name << ".";
+-                    out << src_name << std::endl;
++                    out << src_name << '\n';
+                 }
+             }
+ 
+@@ -760,7 +760,7 @@ struct FasmBackend
+                 out << belname;
+                 if (!skip_pinname)
+                     out << "." << pinname;
+-                out << std::endl;
++                out << '\n';
+             }
+         }
+     }
+@@ -1116,7 +1116,7 @@ struct FasmBackend
+         get_pseudo_pip_data();
+         for (auto &net : ctx->nets) {
+             NetInfo *ni = net.second.get();
+-            out << stringf("# routing for net %s", ni->name.c_str(ctx)) << std::endl;
++            out << stringf("# routing for net %s", ni->name.c_str(ctx)) << '\n';
+             for (auto &w : ni->wires) {
+                 if (w.second.pip != PipId())
+                     write_pip(w.second.pip, ni);
+@@ -5640,6 +5640,8 @@ void XilinxImpl::write_fasm(const std::string &filename)
+         if (write_failed)
+             log_error("Failed to write FASM file '%s'.\n", tmp.c_str());
+         out.close();
++        if (out.fail())
++            log_error("Failed to close FASM file '%s'.\n", tmp.c_str());
+     }
+ 
+     std::error_code rename_ec;

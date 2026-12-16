@@ -1,0 +1,11 @@
+cov_mul9_lifcl base | EQUIV PASS (165 proven; 76 flip-flops, 0 EBR, 4 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 176 named nets)
+cov_mul9_lifcl dsp_in.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p1_MULT9X9_Z: REGA: netlist BYPASS, bitstream REGISTER
+cov_mul9_lifcl dsp_m18on.0 CAUGHT | EQUIV FAIL: DSP R20C2: MULT9_H2 is not in mode MULT9_CORE: ['NONE', 'NONE']
+cov_mul9_lifcl dsp_reset.0 ESCAPED | EQUIV PASS (165 proven; 76 flip-flops, 0 EBR, 4 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 176 named nets); R19C7_MULT9_L2.MULT9_L2.RESET.SYNC;R19C7_MULT9_L2.MULT9_L2.RESET.ASYNC;
+cov_mul9_lifcl dsp_reset.2 ESCAPED | EQUIV PASS (165 proven; 76 flip-flops, 0 EBR, 4 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 176 named nets); R19C5_REG18_L1_0.REG18_L1_0.RESET.SYNC;R19C5_REG18_L1_0.REG18_L1_0.RESET.ASYNC;
+cov_mul9reg_lifcl base | EQUIV PASS (66 proven; 28 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 75 named nets)
+cov_mul9reg_lifcl dsp_cemux.0 CAUGHT | EQUIV FAIL: Found 66 $equiv cells in equiv:   Of those cells 65 are proven and 1 are unproven.  (28 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 75 named nets)
+cov_mul9reg_lifcl dsp_m18on.0 CAUGHT | EQUIV FAIL: DSP R20C2: MULT9_H3 is not in mode MULT9_CORE: ['NONE', 'NONE']
+cov_mul9reg_lifcl dsp_out.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: REGO0: netlist REGISTER, bitstream BYPASS
+cov_mul9reg_lifcl dsp_reset.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: RESETB: netlist SYNC, bitstream ASYNC
+cov_mul9reg_lifcl dsp_reset.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: RESETA: netlist SYNC, bitstream ASYNC

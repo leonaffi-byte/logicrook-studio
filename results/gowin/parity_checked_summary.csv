@@ -1,0 +1,4 @@
+family,part,top,baseline_s,candidate_s,speedup,baseline_mhz,candidate_mhz,baseline_lut4,candidate_lut4,dff
+gw1n,GW1N-LV9LQ144C6/I5,crc8,2.623837,2.568956,1.02136,112.486,133.636,669,656,400
+gw2a,GW2A-LV18PG256C8/I7,crc8,2.647528,2.652507,0.99812,241.313,264.831,669,656,400
+gw5a,GW5A-EV25PG256CC2/I1,crc8,2.644979,2.713757,0.97466,289.771,336.134,684,656,400

@@ -1,0 +1,265 @@
+Reuse iCE40 placement timing until a move changes it
+
+Applies after the iCE40 series at nextpnr 9691ce8c. Preserve the 30
+rounds, criticality threshold and random draws. Shuffle all nets from
+the original sorted order even when no move changed the analysis.
+Reuse the best predecessor of each queued location instead of pushing
+a duplicate whenever the cost improves. A move still has to pass both
+placement legality and delay checks.
+
+Handle a missing setup slack before converting the float timing API's
+sentinel to integral picoseconds. Keep the present delay budget for
+untimed connections. Reject moves without same-clock slack when the
+connection has a timed domain.
+
+diff --git a/common/place/timing_opt.cc b/common/place/timing_opt.cc
+--- a/common/place/timing_opt.cc
++++ b/common/place/timing_opt.cc
+@@ -30,6 +30,7 @@
+ 
+ #include "timing_opt.h"
+ #include <boost/range/adaptor/reversed.hpp>
++#include <cstdint>
+ #include <queue>
+ #include "nextpnr.h"
+ #include "timing.h"
+@@ -48,13 +49,24 @@
+         if (ctx->verbose)
+             timing_analysis(ctx, false, true, false, false);
+         tmg.setup();
++        for (const auto &net : ctx->nets)
++            candidates.emplace_back(net.second.get(), store_index<PortRef>{});
++        std::sort(candidates.begin(), candidates.end(),
++                  [](const auto &a, const auto &b) { return a.first->name < b.first->name; });
++        bool refresh = true;
+         for (int i = 0; i < 30; i++) {
+             log_info("   Iteration %d...\n", i);
+-            tmg.run();
+-            setup_delay_limits();
+-            auto crit_paths = find_crit_paths(0.98, 50000);
++            // All speculative swaps are reversed before the next round.
++            // A committed move invalidates both timing and delay bounds.
++            if (refresh) {
++                tmg.run();
++                setup_delay_limits();
++                update_critical_sinks(0.98f);
++                refresh = false;
++            }
++            auto crit_paths = find_crit_paths(50000);
+             for (auto &path : crit_paths)
+-                optimise_path(path);
++                optimise_path(path, refresh);
+             if (ctx->verbose)
+                 timing_analysis(ctx, false, true, false, false);
+         }
+@@ -65,21 +77,27 @@
+   private:
+     void setup_delay_limits()
+     {
+-        max_net_delay.clear();
+-        for (auto &net : ctx->nets) {
++        for (const auto &net : ctx->nets) {
+             NetInfo *ni = net.second.get();
+             if (ni->driver.cell == nullptr)
+                 continue;
+-            for (auto usr : ni->users) {
+-                max_net_delay[std::make_pair(usr.cell->name, usr.port)] = std::numeric_limits<delay_t>::max();
+-            }
+-            for (auto usr : ni->users) {
+-                delay_t net_delay = ctx->getNetinfoRouteDelay(ni, usr);
+-                delay_t slack = tmg.get_setup_slack(CellPortKey(usr));
+-                delay_t domain_slack = tmg.get_domain_setup_slack(CellPortKey(usr));
+-                if (slack == std::numeric_limits<delay_t>::max())
+-                    continue;
+-                max_net_delay[std::make_pair(usr.cell->name, usr.port)] = net_delay + ((slack - domain_slack) / 10);
++            for (const auto &usr : ni->users) {
++                const CellPortKey key(usr);
++                const auto slack = tmg.get_setup_slack(key);
++                const auto domain = tmg.get_domain_setup_slack(key);
++                const auto missing = float(std::numeric_limits<delay_t>::max());
++                // Missing slack rounds to 2^31 in the float API on iCE40.
++                // Check for it before converting to signed picoseconds. If
++                // there is no timing domain, keep the existing delay budget.
++                // A domain without a same-clock slack cannot justify a move.
++                std::int64_t limit = ctx->getNetinfoRouteDelay(ni, usr);
++                if (domain < missing) {
++                    if (slack < missing)
++                        limit += (std::int64_t(slack) - std::int64_t(domain)) / 10;
++                    else
++                        limit = -1;
++                }
++                max_net_delay[std::make_pair(usr.cell->name, usr.port)] = 1.1 * limit;
+             }
+         }
+     }
+@@ -96,22 +114,19 @@
+             if (port.second.type == PORT_IN) {
+                 if (net->driver.cell == nullptr || net->driver.cell->bel == BelId())
+                     continue;
+-                for (auto user : net->users) {
+-                    if (user.cell == cell && user.port == port.first) {
+-                        if (ctx->predictArcDelay(net, user) >
+-                            1.1 * max_net_delay.at(std::make_pair(cell->name, port.first)))
+-                            return false;
+-                    }
+-                }
+-
++                // An input has exactly one reference into its net's users.
++                const auto &user = net->users.at(port.second.user_idx);
++                if (ctx->predictArcDelay(net, user) >
++                    max_net_delay.at(std::make_pair(cell->name, port.first)))
++                    return false;
+             } else if (port.second.type == PORT_OUT) {
+-                for (auto user : net->users) {
++                for (const auto &user : net->users) {
+                     // This could get expensive for high-fanout nets??
+                     BelId dstBel = user.cell->bel;
+                     if (dstBel == BelId())
+                         continue;
+                     if (ctx->predictArcDelay(net, user) >
+-                        1.1 * max_net_delay.at(std::make_pair(user.cell->name, user.port))) {
++                        max_net_delay.at(std::make_pair(user.cell->name, user.port))) {
+ 
+                         return false;
+                     }
+@@ -165,14 +180,15 @@
+         Loc curr_loc = ctx->getBelLocation(curr);
+         int found_count = 0;
+         cell_neighbour_bels[cell->name] = pool<BelId>{};
++        std::vector<BelId> free_bels_at_loc, bound_bels_at_loc;
+         for (int dy = -d; dy <= d; dy++) {
+             for (int dx = -d; dx <= d; dx++) {
+                 // Go through all the Bels at this location
+                 // First, find all bels of the correct type that are either unbound or bound normally
+                 // Strongly bound bels are ignored
+                 // FIXME: This means that we cannot touch carry chains or similar relatively constrained macros
+-                std::vector<BelId> free_bels_at_loc;
+-                std::vector<BelId> bound_bels_at_loc;
++                free_bels_at_loc.clear();
++                bound_bels_at_loc.clear();
+                 for (auto bel : ctx->getBelsByTile(curr_loc.x + dx, curr_loc.y + dy)) {
+                     if (!ctx->isValidBelForCellType(cell->type, bel))
+                         continue;
+@@ -230,20 +246,16 @@
+         return found_count;
+     }
+ 
+-    std::vector<std::vector<PortRef *>> find_crit_paths(float crit_thresh, size_t max_count)
+-    {
+-        std::vector<std::vector<PortRef *>> crit_paths;
+-        std::vector<std::pair<NetInfo *, store_index<PortRef>>> crit_nets;
+-        std::vector<IdString> netnames;
+-        std::transform(ctx->nets.begin(), ctx->nets.end(), std::back_inserter(netnames),
+-                       [](const std::pair<IdString, std::unique_ptr<NetInfo>> &kv) { return kv.first; });
+-        ctx->sorted_shuffle(netnames);
+-        for (auto net : netnames) {
+-            if (crit_nets.size() >= max_count)
+-                break;
++    // The topology is fixed during placement. Keep one entry per net,
++    // including nets with no critical sink, to preserve the seeded shuffle.
++    std::vector<std::pair<NetInfo *, store_index<PortRef>>> candidates;
++
++    void update_critical_sinks(float crit_thresh)
++    {
++        for (auto &candidate : candidates) {
+             float highest_crit = 0;
+             store_index<PortRef> crit_user_idx{};
+-            NetInfo *ni = ctx->nets.at(net).get();
++            NetInfo *ni = candidate.first;
+             for (auto usr : ni->users.enumerate()) {
+                 float crit = tmg.get_criticality(CellPortKey(usr.value));
+                 if (crit > highest_crit) {
+@@ -251,13 +263,23 @@
+                     crit_user_idx = usr.index;
+                 }
+             }
+-            if (highest_crit > crit_thresh)
+-                crit_nets.emplace_back(ni, crit_user_idx);
+-        }
+-
++            candidate.second = highest_crit > crit_thresh ? crit_user_idx : store_index<PortRef>{};
++        }
++    }
++
++    std::vector<std::vector<PortRef *>> find_crit_paths(size_t max_count)
++    {
++        std::vector<std::vector<PortRef *>> crit_paths;
++        auto crit_nets = candidates;
++        ctx->shuffle(crit_nets);
+         pool<PortRef *, hash_ptr_ops> used_ports;
+ 
++        size_t count = 0;
+         for (auto crit_net : crit_nets) {
++            if (!crit_net.second)
++                continue;
++            if (count++ >= max_count)
++                break;
+ 
+             if (used_ports.count(&(crit_net.first->users.at(crit_net.second))))
+                 continue;
+@@ -343,15 +365,13 @@
+                 }
+             }
+ 
+-            std::vector<PortRef *> crit_path_vec;
+-            std::copy(crit_path.begin(), crit_path.end(), std::back_inserter(crit_path_vec));
+-            crit_paths.push_back(crit_path_vec);
++            crit_paths.emplace_back(crit_path.begin(), crit_path.end());
+         }
+ 
+         return crit_paths;
+     }
+ 
+-    void optimise_path(std::vector<PortRef *> &path)
++    void optimise_path(std::vector<PortRef *> &path, bool &refresh)
+     {
+         path_cells.clear();
+         cell_neighbour_bels.clear();
+@@ -425,7 +445,6 @@
+         dict<IdString, dict<BelId, delay_t>> cumul_costs;
+         dict<std::pair<IdString, BelId>, std::pair<IdString, BelId>> backtrace;
+         std::queue<std::pair<int, BelId>> visit;
+-        pool<std::pair<int, BelId>> to_visit;
+ 
+         for (auto startbel : cell_neighbour_bels[path_cells.front()]) {
+             // Swap for legality check
+@@ -488,14 +507,17 @@
+ 
+                 // First, check if the move is actually worthwhile from a delay point of view before the expensive
+                 // legality check
+-                if (!cumul_costs.count(ncname) || !cumul_costs.at(ncname).count(neighbour) ||
+-                    cumul_costs.at(ncname).at(neighbour) > total_delay) {
++                const bool reached = cumul_costs.count(ncname) && cumul_costs.at(ncname).count(neighbour);
++                if (!reached || cumul_costs.at(ncname).at(neighbour) > total_delay) {
+                     // Now check that the swaps we have made to get here are legal and meet max delay requirements
+                     if (acceptable_move(move)) {
+                         cumul_costs[ncname][neighbour] = total_delay;
+                         backtrace[std::make_pair(ncname, neighbour)] = std::make_pair(cellname, entry.second);
+-                        if (!to_visit.count(std::make_pair(entry.first + 1, neighbour)))
+-                            visit.push(std::make_pair(entry.first + 1, neighbour));
++                        // Each edge advances exactly one path cell. The FIFO
++                        // processes every predecessor before this node, so
++                        // later improvements only need to change its backtrace.
++                        if (!reached)
++                            visit.emplace(entry.first + 1, neighbour);
+                     }
+                 }
+                 // Revert the experimental swap
+@@ -532,6 +554,8 @@
+                          ctx->getDelayNS(lowest->second), ctx->getDelayNS(original_delay));
+             for (auto rt_entry : boost::adaptors::reverse(route_to_solution)) {
+                 CellInfo *cell = ctx->cells.at(rt_entry.first).get();
++                if (cell->bel != rt_entry.second)
++                    refresh = true;
+                 cell_swap_bel(cell, rt_entry.second);
+                 if (ctx->debug)
+                     log_info("    %s at %s\n", rt_entry.first.c_str(ctx), ctx->nameOfBel(rt_entry.second));
+@@ -550,7 +574,7 @@
+     dict<IdString, pool<BelId>> cell_neighbour_bels;
+     dict<BelId, pool<IdString>> bel_candidate_cells;
+     // Map cell ports to net delay limit
+-    dict<std::pair<IdString, IdString>, delay_t> max_net_delay;
++    dict<std::pair<IdString, IdString>, double> max_net_delay;
+     Context *ctx;
+     TimingOptCfg cfg;
+     TimingAnalyser tmg;

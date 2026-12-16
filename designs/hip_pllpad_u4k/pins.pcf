@@ -1,0 +1,4 @@
+set_io rst 28
+set_io clk 35
+set_io q 37
+set_io sin 42

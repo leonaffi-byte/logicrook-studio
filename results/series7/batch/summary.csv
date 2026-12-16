@@ -1,0 +1,8 @@
+case,family,seeds,repetitions,extras,previous_s,updated_s,speedup,time_saved_pct
+sha512,spartan7,1,2,2,140.95817,116.21126,1.2129,17.56
+crc8,artix7,2,4,2,7.12283,6.11031,1.1657,14.22
+crc8-high,artix7,8,1,2,13.80207,13.32988,1.0354,3.42
+crc8-kintex7,kintex7,2,1,2,7.18376,6.10697,1.1763,14.99
+crc8-zynq7,zynq7,2,1,2,7.05919,5.97562,1.1813,15.35
+counter,artix7,1,4,0,1.2148,1.20653,1.0069,0.68
+acc8,artix7,1,2,1,5.93702,5.86605,1.0121,1.2

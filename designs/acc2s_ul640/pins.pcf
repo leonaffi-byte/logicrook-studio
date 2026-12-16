@@ -1,0 +1,7 @@
+set_io sdo[0] A3
+set_io sdo[3] A4
+set_io rst B6
+set_io sdo[2] C2
+set_io sdo[1] C6
+set_io clk F2
+set_io sdi F5

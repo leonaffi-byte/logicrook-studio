@@ -1,0 +1,7 @@
+set_io rgb2 A1
+set_io rgb0 A2
+set_io q A4
+set_io rgb1 B1
+set_io rst B6
+set_io sin C2
+set_io clk F2

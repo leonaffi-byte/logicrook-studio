@@ -1,0 +1,46 @@
+--- a/libtrellis/src/Bitstream.cpp
++++ b/libtrellis/src/Bitstream.cpp
+@@ -25,6 +25,29 @@
+      {"38.8", 0x38},
+      {"62.0", 0x3b}};
+ 
++// MachXO2/3/3D MCCLK_FREQ: the low byte of control register 0 (the vendor flow's builds of every value)
++static const vector<pair<std::string, uint8_t>> machxo_frequencies =
++    {{"2.08", 0x00},
++     {"2.46", 0x0a},
++     {"3.17", 0x16},
++     {"4.29", 0x03},
++     {"5.54", 0x11},
++     {"7.00", 0x1b},
++     {"8.31", 0x20},
++     {"9.17", 0x23},
++     {"10.23", 0x26},
++     {"13.30", 0x2c},
++     {"14.78", 0x2e},
++     {"20.46", 0x33},
++     {"26.60", 0x36},
++     {"33.25", 0x38},
++     {"38.00", 0x39},
++     {"44.33", 0x3a},
++     {"53.20", 0x3b},
++     {"66.50", 0x3c},
++     {"88.67", 0x3d},
++     {"133.00", 0x3e}};
++
+ static const vector<pair<std::string, uint8_t>> spi_modes =
+     {{"fast-read", 0x49},
+      {"dual-spi", 0x51},
+@@ -886,10 +909,11 @@
+     wr.insert_zeros(3);
+     uint32_t ctrl0  = chip.ctrl0;
+     if (options.count("freq")) {
+-        auto freq = find_if(frequencies.begin(), frequencies.end(), [&](const pair<string, uint8_t> &fp){
++        const auto &ftab = chip.info.family.rfind("MachXO", 0) == 0 ? machxo_frequencies : frequencies;
++        auto freq = find_if(ftab.begin(), ftab.end(), [&](const pair<string, uint8_t> &fp){
+             return fp.first == options.at("freq");
+         });
+-        if (freq == frequencies.end())
++        if (freq == ftab.end())
+             throw runtime_error("bad frequency option " + options.at("freq"));
+         ctrl0 |= freq->second;
+     }

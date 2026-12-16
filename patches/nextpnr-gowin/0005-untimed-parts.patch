@@ -1,0 +1,45 @@
+Allow explicitly untimed routing for nine parts with known packages.
+
+diff --git a/himbaechel/uarch/gowin/gowin.cc b/himbaechel/uarch/gowin/gowin.cc
+--- a/himbaechel/uarch/gowin/gowin.cc
++++ b/himbaechel/uarch/gowin/gowin.cc
+@@ -139,4 +139,5 @@
+     po::options_description specific("Gowin specific options");
+     specific.add_options()("family", po::value<std::string>(), "GOWIN chip family");
++    specific.add_options()("untimed", "allow parts without a characterized speed grade");
+     specific.add_options()("cst", po::value<std::string>(), "name of constraints file");
+     specific.add_options()("ireg_in_iob", "place input registers in IOB");
+@@ -204,7 +205,16 @@
+ 
+     // package and speed class
+-    const std::regex speedre("(.*)(C[0-9]/I[0-9]|A[0-9]|ES)$");
++    // The package and routing graph are known for these parts, but no
++    // characterized speed grade is available. Never substitute another grade.
++    const bool untimed = args.options.count("untimed");
++    const std::string &pn = args.device;
++    const bool missing_grade =
++            (chip == ctx->id("GW1NZ-1") && std::regex_match(pn, std::regex("GW1NZ-ZV1(CS16|FN32F?|QN48)I[23]"))) ||
++            (chip == ctx->id("GW2A-18") && pn == "GW2A-LV18PG256EES");
++    if (untimed != missing_grade)
++        log_error("Part %s %s --vopt untimed\n", pn.c_str(), missing_grade ? "requires" : "does not support");
++
++    const std::regex speedre(untimed ? "(.*)(I[23]|ES)$" : "(.*)(C[0-9]/I[0-9]|A[0-9]|ES)$");
+     std::smatch match;
+-    const std::string &pn = args.device;
+     if (!std::regex_match(pn, match, speedre))
+         log_error("Missing or unsupported speed grade in %s\n", pn.c_str());
+@@ -212,7 +222,12 @@
+     IdString package_idx = ctx->id(match[1]);
+     const std::string speed = match[2];
+-    ctx->set_speed_grade(speed);
+     ctx->settings[ctx->id("packer.speed")] = speed;
+-    log_info("Selected Gowin speed grade %s\n", speed.c_str());
++    if (untimed) {
++        ctx->settings[ctx->id("packer.untimed")] = Property(1);
++        log_warning("No timing data for %s. Building without timing analysis.\n", pn.c_str());
++    } else {
++        ctx->set_speed_grade(speed);
++        log_info("Selected Gowin speed grade %s\n", speed.c_str());
++    }
+ 
+     // log_info("search for %s, packages:%ld\n", package_idx.c_str(ctx), ctx->chip_info->packages.ssize());

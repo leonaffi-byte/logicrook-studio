@@ -1,0 +1,253 @@
+diff --git a/common/kernel/command.cc b/common/kernel/command.cc
+index 44b6fd4..fe2f003 100644
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -396,6 +396,12 @@ po::options_description CommandHandler::getGeneralOptions()
+                           "start temperature of the simulated annealing refinement after the analytical placer "
+                           "(float, default: 1e-7)");
+     general.add_options()("tmg-ripup", "enable experimental timing-driven ripup in router");
++    general.add_options()("router1-crit-rounds", po::value<int>(),
++                          "router1: rounds of re-routing the critical arcs after routing, the best kept (default: 0)");
++    general.add_options()("router1-crit-thresh", po::value<float>(),
++                          "router1: criticality from which an arc is re-routed in those rounds (default: 0.98)");
++    general.add_options()("router1-crit-decay", po::value<float>(),
++                          "router1: how much of an arc's earlier criticality it keeps per round (default: 1)");
+     general.add_options()("router2-tmg-ripup",
+                           "enable experimental timing-driven ripup in router (deprecated; use --tmg-ripup instead)");
+ 
+@@ -530,6 +536,12 @@ void CommandHandler::setupContext(Context *ctx)
+         ctx->settings[ctx->id("router2/heatmap")] = vm["router2-heatmap"].as<std::string>();
+     if (vm.count("placer-refine-temp"))
+         ctx->settings[ctx->id("placer1/refineTemp")] = std::to_string(vm["placer-refine-temp"].as<float>());
++    if (vm.count("router1-crit-rounds"))
++        ctx->settings[ctx->id("router1/critRounds")] = vm["router1-crit-rounds"].as<int>();
++    if (vm.count("router1-crit-thresh"))
++        ctx->settings[ctx->id("router1/critThresh")] = std::to_string(vm["router1-crit-thresh"].as<float>());
++    if (vm.count("router1-crit-decay"))
++        ctx->settings[ctx->id("router1/critDecay")] = std::to_string(vm["router1-crit-decay"].as<float>());
+     if (vm.count("tmg-ripup") || vm.count("router2-tmg-ripup"))
+         ctx->settings[ctx->id("router/tmg_ripup")] = true;
+ 
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+index 27f9497..0dfd2c6 100644
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -120,6 +120,8 @@ struct Router1
+     TimingAnalyser tmg;
+ 
+     bool timing_driven = true;
++    // Queue by criticality alone (most critical first), not criticality times distance
++    bool pri_crit = false;
+ 
+     Router1(Context *ctx, const Router1Cfg &cfg) : ctx(ctx), cfg(cfg), tmg(ctx)
+     {
+@@ -135,9 +137,10 @@ struct Router1
+         if (queued_arcs.count(arc))
+             return;
+ 
++        float arc_crit = tmg.get_criticality(CellPortKey(arc.net_info->users.at(arc.user_idx)));
+         delay_t pri = (arc.net_info->constant_value == IdString())
+-                              ? (ctx->estimateDelay(src_wire, dst_wire) *
+-                                 (100 * tmg.get_criticality(CellPortKey(arc.net_info->users.at(arc.user_idx)))))
++                              ? (pri_crit ? delay_t(1000000 * std::max(arc_crit, arc_crit_hist[arc]))
++                                          : (ctx->estimateDelay(src_wire, dst_wire) * (100 * arc_crit)))
+                               : 0;
+ 
+         arc_entry entry;
+@@ -170,6 +173,132 @@ struct Router1
+         arc_queue_insert(arc, src_wire, dst_wire);
+     }
+ 
++    // Criticality of an arc, with memory of the rounds before: an arc that was critical keeps its place in the queue
++    dict<arc_key, float> arc_crit_hist;
++
++    void unbind_arc(const arc_key &arc)
++    {
++        pool<WireId> old_arc_wires;
++        old_arc_wires.swap(arc_to_wires[arc]);
++        for (WireId wire : old_arc_wires) {
++            auto &arc_wires = wire_to_arcs.at(wire);
++            arc_wires.erase(arc);
++            if (arc_wires.empty())
++                ctx->unbindWire(wire);
++        }
++    }
++
++    // Free every input arc of the cells that critical arcs end on, and queue them. They are routed most critical first,
++    // so the most critical arc of a LUT takes its fastest input (ECP5: from 100 ps on D to 500 ps on A or B).
++    // Returns the number of arcs queued.
++    int requeue_critical(float thresh, float decay)
++    {
++        pool<CellInfo *, hash_ptr_ops> cells;
++        for (auto &net : ctx->nets) {
++            NetInfo *ni = net.second.get();
++            if (skip_net(ni) || ni->constant_value != IdString())
++                continue;
++            for (auto usr : ni->users.enumerate()) {
++                float crit = tmg.get_criticality(CellPortKey(usr.value));
++                unsigned phys_idx = 0;
++                for (auto dst_wire : ctx->getNetinfoSinkWires(ni, usr.value)) {
++                    (void)dst_wire;
++                    arc_key arc;
++                    arc.net_info = ni;
++                    arc.user_idx = usr.index;
++                    arc.phys_idx = phys_idx++;
++                    float &h = arc_crit_hist[arc];
++                    h = std::max(crit, h * decay);
++                }
++                if (crit >= thresh)
++                    cells.insert(usr.value.cell);
++            }
++        }
++        std::vector<arc_key> arcs;
++        for (auto cell : cells) {
++            for (auto &port : cell->ports) {
++                NetInfo *ni = port.second.net;
++                if (port.second.type != PORT_IN || ni == nullptr || skip_net(ni) || ni->constant_value != IdString())
++                    continue;
++                bool is_locked = false;
++                for (auto &wire : ni->wires)
++                    if (wire.second.strength > STRENGTH_STRONG)
++                        is_locked = true;
++                if (is_locked)
++                    continue;
++                auto &usr = ni->users.at(port.second.user_idx);
++                unsigned phys_idx = 0;
++                for (auto dst_wire : ctx->getNetinfoSinkWires(ni, usr)) {
++                    (void)dst_wire;
++                    arc_key arc;
++                    arc.net_info = ni;
++                    arc.user_idx = port.second.user_idx;
++                    arc.phys_idx = phys_idx++;
++                    arcs.push_back(arc);
++                }
++            }
++        }
++        std::sort(arcs.begin(), arcs.end());
++        for (auto &arc : arcs)
++            unbind_arc(arc);
++        for (auto &arc : arcs)
++            arc_queue_insert(arc);
++        return int(arcs.size());
++    }
++
++    // The routing of every net, to restore the best round at the end
++    struct SavedWire
++    {
++        WireId wire;
++        PipId pip;
++        PlaceStrength strength;
++    };
++    dict<IdString, std::vector<SavedWire>> saved_routing;
++
++    void save_routing()
++    {
++        saved_routing.clear();
++        for (auto &net : ctx->nets) {
++            NetInfo *ni = net.second.get();
++            if (skip_net(ni))
++                continue;
++            bool is_locked = false;
++            for (auto &wire : ni->wires)
++                if (wire.second.strength > STRENGTH_STRONG)
++                    is_locked = true;
++            if (is_locked)
++                continue;
++            auto &sv = saved_routing[net.first];
++            for (auto &w : ni->wires)
++                sv.push_back(SavedWire{w.first, w.second.pip, w.second.strength});
++        }
++    }
++
++    void restore_routing()
++    {
++        for (auto &entry : saved_routing)
++            ctx->ripupNet(entry.first);
++        for (auto &entry : saved_routing) {
++            NetInfo *ni = ctx->nets.at(entry.first).get();
++            for (auto &w : entry.second) {
++                if (w.pip == PipId())
++                    ctx->bindWire(w.wire, ni, w.strength);
++                else
++                    ctx->bindPip(w.pip, ni, w.strength);
++            }
++        }
++    }
++
++    // Worst achieved clock period (ps) of the current routing
++    delay_t worst_period()
++    {
++        tmg.run(true, false, false, true);
++        delay_t period = 0;
++        for (auto &c : tmg.get_timing_result().clock_fmax)
++            period = std::max(period, ctx->getDelayFromNS(1000.0 / c.second.achieved));
++        return period;
++    }
++
+     arc_key arc_queue_pop()
+     {
+         arc_entry entry = arc_queue.top();
+@@ -1182,6 +1311,13 @@ bool router1(Context *ctx, const Router1Cfg &cfg)
+         int timing_fail_count = 0;
+         bool timing_ripup = ctx->setting<bool>("router/tmg_ripup", false);
+         delay_t ripup_slack = 0;
++        // Rounds of re-routing the critical arcs, most critical first, after everything is routed: the first routing
++        // works from estimates, and a critical arc can now take a LUT input another arc holds. The best round is kept.
++        int crit_rounds = ctx->setting<int>("router1/critRounds", 0);
++        float crit_thresh = ctx->setting<float>("router1/critThresh", 0.98);
++        float crit_decay = ctx->setting<float>("router1/critDecay", 1.0);
++        int crit_round = 0, best_round = 0;
++        delay_t best_period = std::numeric_limits<delay_t>::max();
+ 
+         log_info("           |   (re-)routed arcs  |   delta    | remaining|       time spent     |\n");
+         log_info("   IterCnt |  w/ripup   wo/ripup |  w/r  wo/r |      arcs| batch(sec) total(sec)|\n");
+@@ -1229,6 +1365,27 @@ bool router1(Context *ctx, const Router1Cfg &cfg)
+                     return false;
+                 }
+             }
++            if (crit_rounds > 0 && router.arc_queue.empty() && crit_round <= crit_rounds) {
++                delay_t period = router.worst_period();
++                if (period < best_period) {
++                    best_period = period;
++                    best_round = crit_round;
++                    router.save_routing();
++                }
++                if (crit_round < crit_rounds) {
++                    router.pri_crit = true;
++                    int n = router.requeue_critical(crit_thresh, crit_decay);
++                    if (ctx->verbose)
++                        log_info("    critical arc round %d: %.2f ns, %d arcs queued\n", crit_round,
++                                 ctx->getDelayNS(period), n);
++                    router.wireScores.clear();
++                    router.netScores.clear();
++                    iter_cnt = 0;
++                }
++                crit_round++;
++                if (router.arc_queue.empty() && crit_round <= crit_rounds)
++                    crit_round = crit_rounds + 1;
++            }
+             // Timing driven ripup
+             if (timing_ripup && router.arc_queue.empty() && timing_fail_count < 50) {
+                 ++timing_fail_count;
+@@ -1271,6 +1428,11 @@ bool router1(Context *ctx, const Router1Cfg &cfg)
+                 router.netScores.clear();
+             }
+         }
++        if (crit_rounds > 0) {
++            log_info("    critical arc rounds: best %.2f ns in round %d of %d\n", ctx->getDelayNS(best_period), best_round,
++                     crit_round - 1);
++            router.restore_routing();
++        }
+         auto rend = std::chrono::high_resolution_clock::now();
+         log_info("%10d | %8d %10d | %4d %5d | %9d| %10.02f %10.02f|\n", iter_cnt, router.arcs_with_ripup,
+                  router.arcs_without_ripup, router.arcs_with_ripup - last_arcs_with_ripup,
+@@ -1282,7 +1444,8 @@ bool router1(Context *ctx, const Router1Cfg &cfg)
+         log_info("Router1 time %.02fs\n", std::chrono::duration<float>(rend - rstart).count());
+ 
+ #ifndef NDEBUG
+-        router.check();
++        if (crit_rounds == 0) // a restored round is not in the router's arc tables
++            router.check();
+         ctx->check();
+         log_assert(ctx->checkRoutedDesign());
+ #endif

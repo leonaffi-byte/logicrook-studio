@@ -1,0 +1,1 @@
+VoxLink (https://github.com/MichalVarsanyi/VoxLink, MIT, see LICENSE), Firmware/Lattice sources at commit c040553bcb4fe17fd0adfd7a26cb610a5bc533eb

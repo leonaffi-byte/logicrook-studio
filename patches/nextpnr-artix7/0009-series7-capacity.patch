@@ -1,0 +1,16 @@
+Cap shared Spartan-7 and Kintex-7 dies at the requested model's limits
+
+Use the S15 and K480T physical routing graphs for S6 and K420T.
+Preserve the order code and let the shared-die post-pack checks enforce
+the smaller part's LUT, register, block RAM and DSP limits.
+
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -161,4 +161,6 @@
+             {"xc7z035", "xc7z045", {171900, 343800, 500, 900}},
+             {"xc7s75", "xc7s100", {48000, 96000, 90, 140}},
++            {"xc7s6", "xc7s15", {3750, 7500, 5, 10}},
++            {"xc7k420t", "xc7k480t", {260600, 521200, 835, 1680}},
+     };
+     for (const auto &shared : shared_dies) {

@@ -1,0 +1,24 @@
+path,revision,upstream_notices,local_copy
+yosys,28ba3cb926fe376fa05ebfc1b921747d011d4557,yosys/COPYING,notices/yosys.txt
+yosys/abc,6c5104934c90eb3cdef9ea063318f7588908a185,yosys/abc/copyright.txt,notices/yosys-abc.txt
+yosys/frontends/slang/lib,9dcee13ea3862347e1715dc51f63e9f845cdd222,yosys/frontends/slang/lib/LICENSE,
+yosys/frontends/slang/lib/third_party/fmt,1be298e1bd68957e4cd352e1f676f00e07dcfb57,yosys/frontends/slang/lib/third_party/fmt/LICENSE,
+yosys/frontends/slang/lib/third_party/slang,545f88b2ed3a2d20325fbd17413af177a6bca72f,yosys/frontends/slang/lib/third_party/slang/LICENSE,
+yosys/libs/boost_regex,2b3ac0834f31086c6e3c0e0ceb8516e427d5c39d,see source headers,
+yosys/libs/cxxopts,4bf61f08697b110d9e3991864650a405b3dd515d,yosys/libs/cxxopts/LICENSE,
+yosys/libs/fmt,a00f82c6b66dcae15503ba19c1598b2733057dea,yosys/libs/fmt/LICENSE,
+yosys/libs/slang,545f88b2ed3a2d20325fbd17413af177a6bca72f,yosys/libs/slang/LICENSE,
+yosys/libs/symfpu,5d5e50867437fe5cabd6ab5aad3b3808ec86701f,yosys/libs/symfpu/LICENSE yosys/libs/symfpu/LICENSE-BSD yosys/libs/symfpu/LICENSE-GPL3,
+yosys/libs/tomlplusplus,a43ad3787293f4a46b1d70c0924b5a25d10e79fc,yosys/libs/tomlplusplus/LICENSE,
+icestorm,ee340bb2cec60e0d01948076537a9bb3d08aea26,icestorm/COPYING,notices/icestorm.txt
+prjtrellis,a31ff7042e712c0e2ad217054116ce2c4995f5c7,prjtrellis/COPYING,notices/prjtrellis.txt
+prjtrellis/database,9754ff473bfaa1e6edfaf57ce13bd447c76a88f6,prjtrellis/database/COPYING,notices/prjtrellis-database.txt
+prjoxide,ea3fe12094dec200afcecdf9ed3306f82e6e3eb2,prjoxide/COPYING,notices/prjoxide.txt
+prjoxide/3rdparty/fpga-interchange-schema,78abf3f30770ccc6d0e1f5dbfeaef2666f55acf6,prjoxide/3rdparty/fpga-interchange-schema/LICENSE,
+prjoxide/database,8d8174509356fa5bde12db614c230f7c425f9d2b,prjoxide/database/COPYING,notices/prjoxide-database.txt
+nextpnr,9691ce8c43fa49cfa38c68778fdeb14bf7e4ca82,nextpnr/COPYING,notices/nextpnr.txt
+nextpnr/3rdparty/corrosion,b1fab721655c5c4b1b08a083d3cd29f163af75d0,nextpnr/3rdparty/corrosion/LICENSE,
+nextpnr/3rdparty/googletest,52eb8108c5bdec04579160ae17225d66034bd723,nextpnr/3rdparty/googletest/LICENSE,
+nextpnr/himbaechel/uarch/xilinx/meta,491aefcc15be159efc8ad8bff2a1a4b93fe487fe,nextpnr/himbaechel/uarch/xilinx/meta/COPYING,
+nextpnr/tests,ce154121819a04ec921a4a6f6850c28f33c81b6c,nextpnr/tests/COPYING,
+mimalloc,02a2f5df9d7d46d30263b83832eebeeab62dc5fe,LICENSE,notices/mimalloc.txt

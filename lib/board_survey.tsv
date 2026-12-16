@@ -1,0 +1,123 @@
+board	name	repositories	observed_utc	query
+basys3	Digilent Basys 3	3114	2026-12-15T19:56:51Z	"Basys 3" OR basys3 in:name,description,topics fork:false
+de1soc	Terasic DE1-SoC	1595	2026-12-15T19:56:56Z	"DE1-SoC" OR DE1SoC in:name,description,topics fork:false
+pynqz2	TUL PYNQ-Z2	1233	2026-12-15T19:56:57Z	"Pynq-Z2" OR pynqz2 in:name,description,topics fork:false
+zedboard	Avnet ZedBoard	1151	2026-12-15T19:57:03Z	zedboard in:name,description,topics fork:false
+nexysa7	Digilent Nexys A7	926	2026-12-15T19:57:05Z	"Nexys A7" OR nexysa7 in:name,description,topics fork:false
+de10lite	Terasic DE10-Lite	924	2026-12-15T19:56:53Z	"DE10-Lite" OR DE10Lite in:name,description,topics fork:false
+nexys4	Digilent Nexys 4	751	2026-12-15T19:57:53Z	"Nexys 4" OR nexys4 in:name,description,topics fork:false
+zyboz7	Digilent Zybo Z7	636	2026-12-15T19:57:02Z	"Zybo Z7" OR zyboz7 in:name,description,topics fork:false
+de2115	Terasic DE2-115	622	2026-12-15T19:58:05Z	"DE2-115" OR DE2115 in:name,description,topics fork:false
+kria	AMD Kria KV260	617	2026-12-15T20:02:13Z	kv260 in:name,description,topics fork:false
+tang9	Sipeed Tang Nano 9K	597	2026-12-15T19:57:57Z	"Tang Nano 9K" OR TangNano9K OR "TangNano-9K" in:name,description,topics fork:false
+tang20	Sipeed Tang Nano 20K	407	2026-12-15T19:57:59Z	"Tang Nano 20K" OR TangNano20K OR "TangNano-20K" in:name,description,topics fork:false
+artya7	Digilent Arty A7	374	2026-12-15T19:57:54Z	"arty a7" OR artya7 in:name,description,topics fork:false
+de10nano	Terasic DE10-Nano	318	2026-12-15T19:56:54Z	"DE10-Nano" OR DE10Nano in:name,description,topics fork:false
+ultra96	Avnet Ultra96	310	2026-12-15T20:02:12Z	ultra96 OR "ultra-96" in:name,description,topics fork:false
+de0nano	Terasic DE0-Nano	275	2026-12-15T20:09:28Z	"DE0-Nano" NOT SoC in:name,description,topics fork:false
+zcu104	AMD ZCU104	241	2026-12-15T20:03:03Z	zcu104 in:name,description,topics fork:false
+de10standard	Terasic DE10-Standard	240	2026-12-15T19:59:05Z	"DE10-Standard" OR DE10Standard in:name,description,topics fork:false
+zcu102	AMD ZCU102	238	2026-12-15T20:03:05Z	zcu102 in:name,description,topics fork:false
+de2	Terasic DE2	233	2026-12-15T20:06:22Z	"de2" fpga NOT "de2-115" NOT "de2-70" in:name,description,topics fork:false
+pynqz1	Digilent PYNQ-Z1	225	2026-12-15T19:56:58Z	"Pynq-Z1" OR pynqz1 in:name,description,topics fork:false
+artyz7	Digilent Arty Z7	218	2026-12-15T19:59:08Z	"arty z7" OR artyz7 in:name,description,topics fork:false
+ulx3s	Radiona ULX3S	205	2026-12-15T19:58:00Z	ulx3s in:name,description,topics fork:false
+ebaz	EBAZ4205	198	2026-12-15T20:07:22Z	ebaz4205 in:name,description,topics fork:false
+pocket	Analogue Pocket	196	2026-12-15T20:05:18Z	openfpga "analogue pocket" in:name,description,topics fork:false
+kriaKR	AMD Kria KR260	195	2026-12-15T20:02:15Z	kr260 in:name,description,topics fork:false
+zybo	Digilent Zybo	182	2026-12-15T20:09:22Z	"Zybo" fpga NOT "Zybo Z7" NOT zyboz7 in:name,description,topics fork:false
+nexys3	Digilent Nexys 3	172	2026-12-15T19:59:02Z	"Nexys 3" OR nexys3 in:name,description,topics fork:false
+icestick	Lattice iCEstick	165	2026-12-15T19:58:02Z	icestick in:name,description,topics fork:false
+cmoda7	Digilent Cmod A7	154	2026-12-15T19:57:56Z	"cmod a7" OR cmoda7 in:name,description,topics fork:false
+basys2	Digilent Basys 2	152	2026-12-15T19:59:01Z	"Basys 2" OR basys2 in:name,description,topics fork:false
+tangnano	Sipeed Tang Nano (original)	150	2026-12-15T20:09:27Z	"tang nano" NOT 9k NOT 20k NOT 4k NOT 1k NOT tangnano9k in:name,description,topics fork:false
+artys7	Digilent Arty S7	143	2026-12-15T19:59:57Z	"arty s7" OR artys7 in:name,description,topics fork:false
+mojo	Embedded Micro Mojo	133	2026-12-15T20:00:05Z	mojo fpga in:name,description,topics fork:false
+cora	Digilent Cora Z7	119	2026-12-15T20:07:24Z	"Cora Z7" OR coraz7 in:name,description,topics fork:false
+microzed	Avnet MicroZed	118	2026-12-15T20:02:08Z	microzed in:name,description,topics fork:false
+de0cv	Terasic DE0-CV	113	2026-12-15T19:58:55Z	"DE0-CV" OR DE0CV in:name,description,topics fork:false
+nexysvideo	Digilent Nexys Video	110	2026-12-15T19:59:59Z	"Nexys Video" OR nexysvideo in:name,description,topics fork:false
+nexys2	Digilent Nexys 2	104	2026-12-15T19:59:04Z	"Nexys 2" OR nexys2 in:name,description,topics fork:false
+tangprimer20	Sipeed Tang Primer 20K	101	2026-12-15T20:01:13Z	"Tang Primer 20K" OR TangPrimer20K OR "TangPrimer-20K" in:name,description,topics fork:false
+de1	Terasic DE1	98	2026-12-15T20:09:23Z	"DE1" fpga NOT "de10" NOT "DE1-soc" NOT de1soc in:name,description,topics fork:false
+de0	Terasic DE0	94	2026-12-15T20:09:25Z	"de0" fpga NOT "nano" NOT "de0-cv" NOT "de0cv" in:name,description,topics fork:false
+icebreaker	1BitSquared iCEBreaker	88	2026-12-15T20:10:22Z	"icebreaker" fpga in:name,description,topics fork:false
+de0nanosoc	Terasic DE0-Nano-SoC	87	2026-12-15T20:04:18Z	"DE0-Nano-SoC" OR DE0NanoSoC in:name,description,topics fork:false
+redpitaya	Red Pitaya STEMlab 125-14	83	2026-12-15T20:04:07Z	"red pitaya" fpga in:name,description,topics fork:false
+avnetZ7	Avnet ZUBoard 1CG	81	2026-12-15T20:08:16Z	zuboard in:name,description,topics fork:false
+tang4	Sipeed Tang Nano 4K	80	2026-12-15T20:02:03Z	"Tang Nano 4K" OR TangNano4K OR "TangNano-4K" in:name,description,topics fork:false
+zc706	AMD ZC706	80	2026-12-15T20:03:08Z	zc706 in:name,description,topics fork:false
+upduino	tinyVision.ai UPduino	79	2026-12-15T20:00:08Z	upduino in:name,description,topics fork:false
+kc705	AMD KC705	72	2026-12-15T20:03:09Z	kc705 in:name,description,topics fork:false
+zc702	AMD ZC702	72	2026-12-15T20:03:06Z	zc702 in:name,description,topics fork:false
+tangprimer25	Sipeed Tang Primer 25K	65	2026-12-15T20:01:14Z	"Tang Primer 25K" OR TangPrimer25K OR "TangPrimer-25K" in:name,description,topics fork:false
+icesugar	Muse Lab iCESugar	61	2026-12-15T20:07:16Z	icesugar NOT "icesugar pro" NOT "icesugar nano" in:name,description,topics fork:false
+tangmega	Sipeed Tang Mega 138K	61	2026-12-15T20:02:01Z	"Tang Mega 138K" OR TangMega138K OR "TangMega-138K" in:name,description,topics fork:false
+tinybx	TinyFPGA BX	61	2026-12-15T20:00:00Z	"TinyFPGA BX" OR TinyFPGABX in:name,description,topics fork:false
+alchitryau	Alchitry Au	53	2026-12-15T20:10:20Z	"Alchitry Au" OR alchitryau OR alchitry-au in:name,description,topics fork:false
+nandland	Nandland Go Board	46	2026-12-15T20:07:21Z	"nandland go" OR "nandland-go-board" in:name,description,topics fork:false
+mimas	Numato Mimas V2	43	2026-12-15T20:03:16Z	"mimas v2" OR mimasv2 in:name,description,topics fork:false
+cmods7	Digilent Cmod S7	42	2026-12-15T20:03:14Z	"cmod s7" OR cmods7 in:name,description,topics fork:false
+de270	Terasic DE2-70	41	2026-12-15T20:04:16Z	"DE2-70" OR DE270 in:name,description,topics fork:false
+icezum	FPGAwars IceZUM Alhambra	41	2026-12-15T20:05:10Z	icezum in:name,description,topics fork:false
+kcu105	AMD KCU105	41	2026-12-15T20:08:15Z	kcu105 in:name,description,topics fork:false
+papiliopro	Gadget Factory Papilio Pro	40	2026-12-15T20:00:07Z	"Papilio Pro" OR papiliopro in:name,description,topics fork:false
+sipeed	Sipeed Tang Primer (original)	39	2026-12-15T20:10:17Z	"Tang Primer" NOT 20K NOT 25K NOT TangPrimer20K in:name,description,topics fork:false
+alchitrycu	Alchitry Cu	37	2026-12-15T20:00:04Z	"Alchitry Cu" OR alchitrycu in:name,description,topics fork:false
+ax7020	ALINX AX7020	35	2026-12-15T20:05:17Z	AX7020 in:name,description,topics fork:false
+orangecrab	OrangeCrab	34	2026-12-15T20:00:10Z	orangecrab in:name,description,topics fork:false
+colorlight5a	Colorlight 5A-75B	33	2026-12-15T20:01:06Z	"5a-75b" OR 5a75b in:name,description,topics fork:false
+spartan3e	Xilinx Spartan-3E Starter Kit	33	2026-12-15T20:05:20Z	"Spartan-3E starter" OR "Spartan 3E starter" in:name,description,topics fork:false
+eclypse	Digilent Eclypse Z7	32	2026-12-15T20:08:13Z	"eclypse z7" OR eclypsez7 in:name,description,topics fork:false
+elbert	Numato Elbert V2	32	2026-12-15T20:03:17Z	"elbert v2" OR elbertv2 in:name,description,topics fork:false
+minized	Avnet MiniZed	31	2026-12-15T20:10:19Z	"minized" fpga in:name,description,topics fork:false
+tang1	Sipeed Tang Nano 1K	31	2026-12-15T20:02:04Z	"Tang Nano 1K" OR TangNano1K OR "TangNano-1K" in:name,description,topics fork:false
+papilioone	Gadget Factory Papilio One	29	2026-12-15T20:08:19Z	"Papilio One" OR PapilioOne in:name,description,topics fork:false
+socKit	Terasic SoCKit	28	2026-12-15T19:59:07Z	sockit fpga in:name,description,topics fork:false
+de25	Terasic DE25-Nano	25	2026-12-15T20:04:19Z	"DE25-Nano" OR DE25Nano in:name,description,topics fork:false
+deca	Arrow DECA	25	2026-12-15T20:06:12Z	deca fpga in:name,description,topics fork:false
+alhambra	Alhambra II	24	2026-12-15T20:05:12Z	"Alhambra II" OR AlhambraII in:name,description,topics fork:false
+tangconsole	Sipeed Tang Console	24	2026-12-15T20:02:07Z	"Tang Console" OR TangConsole in:name,description,topics fork:false
+icepi	Muse Lab IcePi Zero	22	2026-12-15T20:07:25Z	"icepi zero" OR icepizero in:name,description,topics fork:false
+icesugarnano	Muse Lab iCESugar Nano	22	2026-12-15T20:06:14Z	"icesugar nano" OR icesugarnano in:name,description,topics fork:false
+colorlighti5	Colorlight i5	21	2026-12-15T20:01:09Z	"Colorlight i5" OR colorlighti5 in:name,description,topics fork:false
+neptuno	MiSTer-compatible SiDi	21	2026-12-15T20:06:11Z	SiDi FPGA in:name,description,topics fork:false
+mimas-a7	Numato Mimas A7	20	2026-12-15T20:04:06Z	"mimas a7" OR mimasa7 in:name,description,topics fork:false
+ax7010	ALINX AX7010	19	2026-12-15T20:05:15Z	AX7010 in:name,description,topics fork:false
+opalkelly	Opal Kelly XEM7310	19	2026-12-15T20:09:17Z	xem7310 in:name,description,topics fork:false
+colorlighti9	Colorlight i9	18	2026-12-15T20:01:11Z	"Colorlight i9" OR colorlighti9 in:name,description,topics fork:false
+atlys	Digilent Atlys	17	2026-12-15T20:10:34Z	"Digilent Atlys" in:name,description,topics fork:false
+icesugarpro	Muse Lab iCESugar-Pro	17	2026-12-15T20:01:00Z	"icesugar pro" OR icesugarpro in:name,description,topics fork:false
+xup	Digilent XUPV5	17	2026-12-15T20:11:19Z	"xupv5" in:name,description,topics fork:false
+blackice	myStorm BlackIce	15	2026-12-15T20:01:03Z	blackice fpga in:name,description,topics fork:false
+genesys2	Digilent Genesys 2	15	2026-12-15T20:03:11Z	"genesys 2" fpga in:name,description,topics fork:false
+genesyszu	Digilent Genesys ZU	15	2026-12-15T20:03:12Z	"genesys zu" OR genesyszu in:name,description,topics fork:false
+mystorm	myStorm BlackIce II	13	2026-12-15T20:08:24Z	"BlackIce II" OR "BlackIce-II" in:name,description,topics fork:false
+tangmega60	Sipeed Tang Mega 60K	13	2026-12-15T20:08:21Z	"Tang Mega 60K" OR TangMega60K in:name,description,topics fork:false
+fomu	Kosagi Fomu	12	2026-12-15T20:01:04Z	fomu fpga in:name,description,topics fork:false
+butterstick	Good Stuff ButterStick	11	2026-12-15T20:04:10Z	butterstick fpga in:name,description,topics fork:false
+colorlight5ae	Colorlight 5A-75E	10	2026-12-15T20:01:08Z	"5a-75e" OR 5a75e in:name,description,topics fork:false
+cyclone2	Cyclone II EP2C5T144 Mini	10	2026-12-15T20:05:07Z	ep2c5t144 in:name,description,topics fork:false
+dsp	Digilent Spartan-3 Starter	10	2026-12-15T20:09:15Z	"Spartan 3 starter" in:name,description,topics fork:false
+ice40hx8k	Lattice iCE40HX8K Breakout	9	2026-12-15T20:01:01Z	"ice40hx8k breakout" OR "hx8k breakout" OR "ice40-hx8k-b-evn" in:name,description,topics fork:false
+olimex	Olimex iCE40HX1K-EVB	9	2026-12-15T20:04:15Z	"ice40hx1k-evb" OR "olimex hx1k" in:name,description,topics fork:false
+ecpix	LambdaConcept ECPIX-5	8	2026-12-15T20:04:08Z	ecpix5 OR "ecpix-5" in:name,description,topics fork:false
+up5k-breakout	Lattice iCE40 UltraPlus Breakout	7	2026-12-15T20:05:09Z	"ice40up5k-b-evn" OR "ultraplus breakout" in:name,description,topics fork:false
+icezero	Trenz iCEZero	6	2026-12-15T20:11:22Z	"icezero" fpga in:name,description,topics fork:false
+versa	Lattice ECP5 Versa	6	2026-12-15T20:04:12Z	"ECP5 versa" OR "versa ecp5" OR "LFE5UM5G-45F-VERSA" in:name,description,topics fork:false
+sp605	Xilinx SP605	5	2026-12-15T20:05:22Z	sp605 fpga in:name,description,topics fork:false
+bitsy	1BitSquared iCEBreaker Bitsy	3	2026-12-15T20:11:06Z	"icebreaker bitsy" OR "icebreaker-bitsy" in:name,description,topics fork:false
+fpgafun	FPGA4Fun Saxo	3	2026-12-15T20:08:25Z	saxo fpga in:name,description,topics fork:false
+tinyb2	TinyFPGA B2	3	2026-12-15T20:06:15Z	"TinyFPGA B2" OR TinyFPGAB2 in:name,description,topics fork:false
+ecp5evn	Lattice ECP5-5G Evaluation	2	2026-12-15T20:11:09Z	"lfe5um5g-85f-evn" OR "ECP5-5G evn" in:name,description,topics fork:false
+gatemate	Cologne Chip GateMate EVB	2	2026-12-15T20:04:13Z	"GateMate EVB" OR "GateMate EVK" in:name,description,topics fork:false
+mister	MiSTer multisystem	2	2026-12-15T20:08:26Z	"MiSTer multisystem" in:name,description,topics fork:false
+blinkevn	Lattice iCE40HX1K Blink	1	2026-12-15T20:11:08Z	"ice40hx1k-blink-evn" OR "hx1k blink evn" in:name,description,topics fork:false
+genesyszu2	Digilent Genesys ZU-5EV	1	2026-12-15T20:09:19Z	"Genesys ZU-5EV" in:name,description,topics fork:false
+kvasir	Numato Skoll	1	2026-12-15T20:11:23Z	"Numato Skoll" in:name,description,topics fork:false
+nexys1	Digilent Nexys 1	1	2026-12-15T20:09:18Z	"Nexys 1" fpga in:name,description,topics fork:false
+sipeedgowin	Sipeed Tang Nano 25K	1	2026-12-15T20:08:22Z	"Tang Nano 25K" OR TangNano25K in:name,description,topics fork:false
+iceminer	Lattice MachXO3L Starter	0	2026-12-15T20:06:16Z	"MachXO3L Starter" OR "LCMXO3L-6900C-S-EVN" in:name,description,topics fork:false
+lifcl	Lattice CrossLink-NX Evaluation	0	2026-12-15T20:06:17Z	"CrossLink-NX Evaluation" OR "LIFCL-40-EVN" in:name,description,topics fork:false
+mercury	MicroNova Mercury	0	2026-12-15T20:08:18Z	mercury fpga spartan in:name,description,topics fork:false
+picorv	Gowin LittleBee Runber	0	2026-12-15T20:11:25Z	"gowin" runber in:name,description,topics fork:false

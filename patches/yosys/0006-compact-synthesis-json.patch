@@ -1,0 +1,368 @@
+Reduce formatting overhead in the Yosys 0.70 JSON backend
+
+Based on 28ba3cb926fe376fa05ebfc1b921747d011d4557. Keep the usual
+indented output unless FPGAFLOW_COMPACT_JSON is exactly 1. Emit fixed
+tokens directly, reuse bit identifiers and keep parameter strings and
+their whitespace intact. AIG models retain the annotated layout.
+
+Test with tests/yosys/compare_json.py using both release binaries.
+
+diff --git a/backends/json/json.cc b/backends/json/json.cc
+--- a/backends/json/json.cc
++++ b/backends/json/json.cc
+@@ -23,7 +23,9 @@
+ #include "kernel/celltypes.h"
+ #include "kernel/cellaigs.h"
+ #include "kernel/log.h"
++#include <cstdlib>
+ #include <string>
++#include <string_view>
+ 
+ USING_YOSYS_NAMESPACE
+ PRIVATE_NAMESPACE_BEGIN
+@@ -35,6 +37,7 @@
+ 	bool aig_mode;
+ 	bool compat_int_mode;
+ 	bool scopeinfo_mode;
++	bool compact;
+ 
+ 	Design *design;
+ 	Module *module;
+@@ -46,11 +49,47 @@
+ 
+ 	JsonWriter(std::ostream &f, bool use_selection, bool aig_mode, bool compat_int_mode, bool scopeinfo_mode) :
+ 			f(f), use_selection(use_selection), aig_mode(aig_mode),
+-			compat_int_mode(compat_int_mode), scopeinfo_mode(scopeinfo_mode) { }
+-
+-	string get_string(string str)
++			compat_int_mode(compat_int_mode), scopeinfo_mode(scopeinfo_mode)
++	{
++		// AIG output contains annotated model lists. Keep their layout intact.
++		const char *mode = std::getenv("FPGAFLOW_COMPACT_JSON");
++		compact = !aig_mode && mode && mode[0] == '1' && mode[1] == '\0';
++	}
++
++	// Keep whitespace separate from escaped values, including Yosys' trailing
++	// space used to distinguish string parameters from bit vectors.
++	void newline(unsigned depth)
++	{
++		if (!compact)
++			f << std::string_view("\n            ").substr(0, 1 + depth);
++	}
++
++	std::ostream &field(unsigned depth, const char *name, bool first = false)
++	{
++		if (!first)
++			f.put(',');
++		newline(depth);
++		return f << '"' << name << (compact ? "\":" : "\": ");
++	}
++
++	std::ostream &field(unsigned depth, IdString name, bool first)
++	{
++		if (!first)
++			f.put(',');
++		newline(depth);
++		return f << get_name(name) << (compact ? ":" : ": ");
++	}
++
++	void close_object(unsigned depth)
++	{
++		newline(depth);
++		f.put('}');
++	}
++
++	string get_string(const string &str)
+ 	{
+ 		string newstr = "\"";
++		newstr.reserve(str.size() + 2);
+ 		for (char c : str) {
+ 			if (c == '\\')
+ 				newstr += "\\\\";
+@@ -71,7 +110,8 @@
+ 			else
+ 				newstr += c;
+ 		}
+-		return newstr + "\"";
++		newstr += '"';
++		return newstr;
+ 	}
+ 
+ 	string get_name(IdString name)
+@@ -84,21 +124,25 @@
+ 		bool first = true;
+ 		string str = "[";
+ 		for (auto bit : sigmap(sig)) {
+-			str += first ? " " : ", ";
++			if (!first)
++				str += ',';
++			if (!compact)
++				str += ' ';
+ 			first = false;
+-			if (sigids.count(bit) == 0) {
+-				string &s = sigids[bit];
++			string &s = sigids[bit];
++			if (s.empty()) {
+ 				if (bit.wire == nullptr) {
+ 					if (bit == State::S0) s = "\"0\"";
+ 					else if (bit == State::S1) s = "\"1\"";
+ 					else if (bit == State::Sz) s = "\"z\"";
+ 					else s = "\"x\"";
+ 				} else
+-					s = stringf("%d", sigidcounter++);
+-			}
+-			str += sigids[bit];
+-		}
+-		return str + " ]";
++					s = std::to_string(sigidcounter++);
++			}
++			str += s;
++		}
++		str += compact ? "]" : " ]";
++		return str;
+ 	}
+ 
+ 	void write_parameter_value(const Const &value)
+@@ -134,8 +178,7 @@
+ 	{
+ 		bool first = true;
+ 		for (auto &param : parameters) {
+-			f << stringf("%s\n", first ? "" : ",");
+-			f << stringf("        %s%s: ", for_module ? "" : "    ", get_name(param.first));
++			field(for_module ? 8 : 12, param.first, first);
+ 			write_parameter_value(param.second);
+ 			first = false;
+ 		}
+@@ -155,134 +198,127 @@
+ 			log_error("Module %s contains processes, which are not supported by JSON backend (run `proc` first).\n", module);
+ 		}
+ 
+-		f << stringf("    %s: {\n", get_name(module->name));
+-
+-		f << stringf("      \"attributes\": {");
++		f << get_name(module->name) << (compact ? ":{" : ": {");
++
++		field(6, "attributes", true) << '{';
+ 		write_parameters(module->attributes, /*for_module=*/true);
+-		f << stringf("\n      },\n");
++		close_object(6);
+ 
+ 		if (module->parameter_default_values.size()) {
+-			f << stringf("      \"parameter_default_values\": {");
++			field(6, "parameter_default_values") << '{';
+ 			write_parameters(module->parameter_default_values, /*for_module=*/true);
+-			f << stringf("\n      },\n");
+-		}
+-
+-		f << stringf("      \"ports\": {");
++			close_object(6);
++		}
++
++		field(6, "ports") << '{';
+ 		bool first = true;
+ 		for (auto n : module->ports) {
+ 			Wire *w = module->wire(n);
+ 			if (use_selection && !module->selected(w))
+ 				continue;
+-			f << stringf("%s\n", first ? "" : ",");
+-			f << stringf("        %s: {\n", get_name(n));
+-			f << stringf("          \"direction\": \"%s\",\n", w->port_input ? w->port_output ? "inout" : "input" : "output");
++			field(8, n, first) << '{';
++			field(10, "direction", true) << (w->port_input ? w->port_output ? "\"inout\"" : "\"input\"" : "\"output\"");
+ 			if (w->start_offset)
+-				f << stringf("          \"offset\": %d,\n", w->start_offset);
++				field(10, "offset") << std::to_string(w->start_offset);
+ 			if (w->upto)
+-				f << stringf("          \"upto\": 1,\n");
++				field(10, "upto") << '1';
+ 			if (w->is_signed)
+-				f << stringf("          \"signed\": %d,\n", w->is_signed);
+-			f << stringf("          \"bits\": %s\n", get_bits(w));
+-			f << stringf("        }");
++				field(10, "signed") << '1';
++			field(10, "bits") << get_bits(w);
++			close_object(8);
+ 			first = false;
+ 		}
+-		f << stringf("\n      },\n");
+-
+-		f << stringf("      \"cells\": {");
++		close_object(6);
++
++		field(6, "cells") << '{';
+ 		first = true;
+ 		for (auto c : module->cells()) {
+ 			if (use_selection && !module->selected(c))
+ 				continue;
+ 			if (!scopeinfo_mode && c->type == ID($scopeinfo))
+ 				continue;
+-			f << stringf("%s\n", first ? "" : ",");
+-			f << stringf("        %s: {\n", get_name(c->name));
+-			f << stringf("          \"hide_name\": %s,\n", c->name[0] == '$' ? "1" : "0");
+-			f << stringf("          \"type\": %s,\n", get_name(c->type));
++			field(8, c->name, first) << '{';
++			field(10, "hide_name", true) << (c->name[0] == '$' ? '1' : '0');
++			field(10, "type") << get_name(c->type);
+ 			if (aig_mode) {
+ 				Aig aig(c);
+ 				if (!aig.name.empty()) {
+-					f << stringf("          \"model\": \"%s\",\n", aig.name);
++					field(10, "model") << '"' << aig.name << '"';
+ 					aig_models.insert(aig);
+ 				}
+ 			}
+-			f << stringf("          \"parameters\": {");
++			field(10, "parameters") << '{';
+ 			write_parameters(c->parameters);
+-			f << stringf("\n          },\n");
+-			f << stringf("          \"attributes\": {");
++			close_object(10);
++			field(10, "attributes") << '{';
+ 			write_parameters(c->attributes);
+-			f << stringf("\n          },\n");
++			close_object(10);
+ 			if (c->known()) {
+-				f << stringf("          \"port_directions\": {");
++				field(10, "port_directions") << '{';
+ 				bool first2 = true;
+ 				for (auto &conn : c->connections()) {
+-					string direction = "output";
++					const char *direction = "output";
+ 					if (c->input(conn.first))
+ 						direction = c->output(conn.first) ? "inout" : "input";
+-					f << stringf("%s\n", first2 ? "" : ",");
+-					f << stringf("            %s: \"%s\"", get_name(conn.first), direction);
++					field(12, conn.first, first2) << '"' << direction << '"';
+ 					first2 = false;
+ 				}
+-				f << stringf("\n          },\n");
+-			}
+-			f << stringf("          \"connections\": {");
++				close_object(10);
++			}
++			field(10, "connections") << '{';
+ 			bool first2 = true;
+ 			for (auto &conn : c->connections()) {
+-				f << stringf("%s\n", first2 ? "" : ",");
+-				f << stringf("            %s: %s", get_name(conn.first), get_bits(conn.second));
++				field(12, conn.first, first2) << get_bits(conn.second);
+ 				first2 = false;
+ 			}
+-			f << stringf("\n          }\n");
+-			f << stringf("        }");
++			close_object(10);
++			close_object(8);
+ 			first = false;
+ 		}
+-		f << stringf("\n      },\n");
++		close_object(6);
+ 
+ 		if (!module->memories.empty()) {
+-			f << stringf("      \"memories\": {");
++			field(6, "memories") << '{';
+ 			first = true;
+ 			for (auto &it : module->memories) {
+ 				if (use_selection && !module->selected(it.second))
+ 					continue;
+-				f << stringf("%s\n", first ? "" : ",");
+-				f << stringf("        %s: {\n", get_name(it.second->name));
+-				f << stringf("          \"hide_name\": %s,\n", it.second->name[0] == '$' ? "1" : "0");
+-				f << stringf("          \"attributes\": {");
++				field(8, it.second->name, first) << '{';
++				field(10, "hide_name", true) << (it.second->name[0] == '$' ? '1' : '0');
++				field(10, "attributes") << '{';
+ 				write_parameters(it.second->attributes);
+-				f << stringf("\n          },\n");
+-				f << stringf("          \"width\": %d,\n", it.second->width);
+-				f << stringf("          \"start_offset\": %d,\n", it.second->start_offset);
+-				f << stringf("          \"size\": %d\n", it.second->size);
+-				f << stringf("        }");
++				close_object(10);
++				field(10, "width") << std::to_string(it.second->width);
++				field(10, "start_offset") << std::to_string(it.second->start_offset);
++				field(10, "size") << std::to_string(it.second->size);
++				close_object(8);
+ 				first = false;
+ 			}
+-			f << stringf("\n      },\n");
+-		}
+-
+-		f << stringf("      \"netnames\": {");
++			close_object(6);
++		}
++
++		field(6, "netnames") << '{';
+ 		first = true;
+ 		for (auto w : module->wires()) {
+ 			if (use_selection && !module->selected(w))
+ 				continue;
+-			f << stringf("%s\n", first ? "" : ",");
+-			f << stringf("        %s: {\n", get_name(w->name));
+-			f << stringf("          \"hide_name\": %s,\n", w->name[0] == '$' ? "1" : "0");
+-			f << stringf("          \"bits\": %s,\n", get_bits(w));
++			field(8, w->name, first) << '{';
++			field(10, "hide_name", true) << (w->name[0] == '$' ? '1' : '0');
++			field(10, "bits") << get_bits(w);
+ 			if (w->start_offset)
+-				f << stringf("          \"offset\": %d,\n", w->start_offset);
++				field(10, "offset") << std::to_string(w->start_offset);
+ 			if (w->upto)
+-				f << stringf("          \"upto\": 1,\n");
++				field(10, "upto") << '1';
+ 			if (w->is_signed)
+-				f << stringf("          \"signed\": %d,\n", w->is_signed);
+-			f << stringf("          \"attributes\": {");
++				field(10, "signed") << '1';
++			field(10, "attributes") << '{';
+ 			write_parameters(w->attributes);
+-			f << stringf("\n          }\n");
+-			f << stringf("        }");
++			close_object(10);
++			close_object(8);
+ 			first = false;
+ 		}
+-		f << stringf("\n      }\n");
+-
+-		f << stringf("    }");
++		close_object(6);
++		close_object(4);
+ 	}
+ 
+ 	void write_design(Design *design_)
+@@ -290,18 +326,21 @@
+ 		design = design_;
+ 		design->sort();
+ 
+-		f << stringf("{\n");
+-		f << stringf("  \"creator\": %s,\n", get_string(yosys_maybe_version()));
+-		f << stringf("  \"modules\": {\n");
++		f.put('{');
++		field(2, "creator", true) << get_string(yosys_maybe_version());
++		field(2, "modules") << '{';
+ 		vector<Module*> modules = use_selection ? design->selected_modules() : design->modules();
+ 		bool first_module = true;
+ 		for (auto mod : modules) {
+ 			if (!first_module)
+-				f << stringf(",\n");
++				f.put(',');
++			newline(4);
+ 			write_module(mod);
+ 			first_module = false;
+ 		}
+-		f << stringf("\n  }");
++		if (first_module)
++			newline(0);
++		close_object(2);
+ 		if (!aig_models.empty()) {
+ 			f << stringf(",\n  \"models\": {\n");
+ 			bool first_model = true;
+@@ -331,7 +370,8 @@
+ 			}
+ 			f << stringf("\n  }");
+ 		}
+-		f << stringf("\n}\n");
++		close_object(0);
++		f.put('\n');
+ 	}
+ };
+ 

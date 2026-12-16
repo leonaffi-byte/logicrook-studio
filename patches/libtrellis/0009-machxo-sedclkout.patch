@@ -1,0 +1,10 @@
+--- a/libtrellis/src/Bels.cpp
++++ b/libtrellis/src/Bels.cpp
+@@ -1233,6 +1233,7 @@
+             add_output("SEDDONE");
+             add_output("SEDINPROG");
+             add_output("AUTODONE");
++            add_output("SEDCLKOUT"); // the vendor flow's JF5 beside SEDDONE/SEDERR (CFG3: S1W2_JF5)
+         } else if (name == "START") {
+             postfix = "START";
+             bel.z = 6;

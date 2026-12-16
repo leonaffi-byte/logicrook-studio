@@ -1,0 +1,87 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -479,7 +479,9 @@
+             log_error("IO '%s' (EFB %s): IO type %s on a pad the EFB drives: not measured, LVCMOS33 or LVCMOS25 only\n",
+                       ci->name.c_str(ctx), pin.c_str(), iotype.c_str());
+         add_pad_threshold(tile, pio[3]);
+-        cc.tiles[tile].add_enum(pio + ".CLAMP", (xo2 && type == "PIC_B0") ? "PCI" : "ON");
++        // LCMXO2-256/640 bottom (the 1200's bottom data: CLAMP OFF|PCI is its PCI clamp): the clamp on writes no bit there
++        if (type != "PIC_B0_256" && type != "PIC_BS0_256")
++            cc.tiles[tile].add_enum(pio + ".CLAMP", (xo2 && type == "PIC_B0") ? "PCI" : "ON");
+         if (xo3d)
+             cc.tiles[tile].add_enum(pio + ".SLEWRATE", "FAST");
+         return true;
+@@ -543,7 +545,13 @@
+                 // clamp on; none on differential and referenced (SSTL, HSTL) inputs. MachXO2's bottom tile names it PCI (CLAMP OFF|PCI); every other pad
+                 // tile, MachXO3/3D's bottom tile included, has CLAMP OFF|ON.
+                 bool xo2 = std::string(ctx->chip_info->device_name.get()).rfind("LCMXO2", 0) == 0;
+-                bool bottom = pic_tile.substr(pic_tile.find(':') + 1) == "PIC_B0";
++                std::string pt = pic_tile.substr(pic_tile.find(':') + 1);
++                bool bottom = pt == "PIC_B0";
++                // LCMXO2-256/640 bottom (the 1200's bottom data, CLAMP OFF|PCI the 1200's PCI clamp): the clamp on writes no bit there
++                // (the vendor flow's bottom inputs there: "CLAMP:ON" in its pad report, F4B40 clear)
++                if (pt == "PIC_B0_256" || pt == "PIC_BS0_256")
++                    ;
++                else
+                 cc.tiles[pic_tile].add_enum(pio + ".CLAMP", (xo2 && bottom) ? "PCI" : "ON");
+             }
+             if (ci->attrs.count(id_PULLMODE) || dir == "INPUT")
+@@ -669,8 +677,46 @@
+                   "pad the vendor flow takes there (%s)\n", bank, tried.c_str());
+     }
+ 
++    // IOs the design left without an IO_TYPE (IO_TYPE_UNSET, from the packer) take LVCMOS at their bank's VCCIO, as set by the typed IOs
++    void default_io_types()
++    {
++        dict<int, IOVoltage> bv;
++        std::vector<std::pair<CellInfo *, int>> unset;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->bel == BelId() || ci->type != id_TRELLIS_IO)
++                continue;
++            int bank = get_pio_bank(ci->bel);
++            if (bank < 0)
++                continue;
++            if (ci->attrs.count(ctx->id("IO_TYPE_UNSET"))) {
++                unset.emplace_back(ci, bank);
++                continue;
++            }
++            std::string dir = str_or_default(ci->params, id_DIR, "INPUT");
++            std::string iotype = str_or_default(ci->attrs, id_IO_TYPE, "LVCMOS33");
++            IOType type = ioType_from_str(iotype);
++            std::string sfx = iotype.size() > 4 ? iotype.substr(iotype.size() - 3) : "";
++            bool ratioed = sfx == "R33" || sfx == "R25";
++            if (dir != "INPUT" || is_referenced(type) || ratioed || (type != IOType::TYPE_UNKNOWN && !is_differential(type)))
++                if (!bv.count(bank))
++                    bv[bank] = !ratioed ? get_vccio(type) : sfx == "R33" ? IOVoltage::VCC_3V3 : IOVoltage::VCC_2V5;
++        }
++        for (auto &u : unset) {
++            if (!bv.count(u.second))
++                continue;
++            static const dict<int, std::string> lvcmos = {{int(IOVoltage::VCC_3V3), "LVCMOS33"}, {int(IOVoltage::VCC_2V5), "LVCMOS25"},
++                                                          {int(IOVoltage::VCC_1V8), "LVCMOS18"}, {int(IOVoltage::VCC_1V5), "LVCMOS15"},
++                                                          {int(IOVoltage::VCC_1V2), "LVCMOS12"}};
++            u.first->attrs[id_IO_TYPE] = lvcmos.at(int(bv.at(u.second)));
++            log_info("IO '%s': no IO_TYPE, %s as its bank %d\n", u.first->name.c_str(ctx),
++                     u.first->attrs[id_IO_TYPE].as_string().c_str(), u.second);
++        }
++    }
++
+     void write_banks()
+     {
++        default_io_types();
+         dict<int, IOVoltage> vcc;
+         pool<int> diff, vref, lvdso, driven;
+         std::set<int> vref1_pad;
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -546,6 +546,9 @@
+                     ci->disconnectPort(port.first);
+                 packed_cells.insert(ci->name);
+                 if (trio != nullptr) {
++                    // a top-level port without an IO_TYPE: the bitstream writer gives it its bank's (default_io_types)
++                    if (!ci->attrs.count(id_IO_TYPE) && trio->name == ctx->id(ci->name.str(ctx) + "$tr_io"))
++                        trio->attrs[ctx->id("IO_TYPE_UNSET")] = std::string("1");
+                     for (const auto &attr : ci->attrs)
+                         trio->attrs[attr.first] = attr.second;
+ 

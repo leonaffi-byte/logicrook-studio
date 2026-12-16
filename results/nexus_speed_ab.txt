@@ -1,0 +1,49 @@
+acc8_lifcl base: best 296.65 (seed 2) median 289.30 n=4 ratio 1.000
+acc8_lifcl fb1.2: best 296.65 (seed 2) median 289.30 n=4 ratio 1.000
+acc8_lifcl ripup: best 296.65 (seed 2) median 289.30 n=4 ratio 1.000
+acc8_lifcl router1: best 298.86 (seed 3) median 297.36 n=4 ratio 1.007
+acc8_lifcl router1crit: best 308.17 (seed 2) median 297.44 n=4 ratio 1.039
+acc8_lifcl refine: best 297.09 (seed 2) median 294.69 n=4 ratio 1.001
+acc8_lifcl tw: best 299.85 (seed 1) median 293.51 n=4 ratio 1.011
+acc8_lifcl critexp: best 296.65 (seed 2) median 289.30 n=4 ratio 1.000
+crc8_lifcl base: best 423.91 (seed 4) median 395.48 n=4 ratio 1.000
+crc8_lifcl fb1.2: best 423.91 (seed 4) median 395.48 n=4 ratio 1.000
+crc8_lifcl ripup: best 423.91 (seed 4) median 395.48 n=4 ratio 1.000
+crc8_lifcl router1: best 448.83 (seed 2) median 440.41 n=4 ratio 1.059
+crc8_lifcl router1crit: best 454.55 (seed 1) median 449.09 n=4 ratio 1.072
+crc8_lifcl refine: best 433.46 (seed 2) median 419.06 n=4 ratio 1.023
+crc8_lifcl tw: best 434.22 (seed 2) median 404.69 n=4 ratio 1.024
+crc8_lifcl critexp: best 423.91 (seed 4) median 395.48 n=4 ratio 1.000
+uart_lifcl base: best 272.03 (seed 4) median 268.38 n=4 ratio 1.000
+uart_lifcl fb1.2: best 272.03 (seed 4) median 268.38 n=4 ratio 1.000
+uart_lifcl ripup: best 272.03 (seed 4) median 268.38 n=4 ratio 1.000
+uart_lifcl router1: best 290.11 (seed 2) median 275.12 n=4 ratio 1.066
+uart_lifcl router1crit: best 290.11 (seed 2) median 275.12 n=4 ratio 1.066
+uart_lifcl refine: best 276.70 (seed 2) median 270.98 n=4 ratio 1.017
+uart_lifcl tw: best 273.75 (seed 1) median 262.76 n=4 ratio 1.006
+uart_lifcl critexp: best 272.03 (seed 4) median 268.38 n=4 ratio 1.000
+fir_lifcl base: best 193.31 (seed 4) median 174.19 n=4 ratio 1.000
+fir_lifcl fb1.2: best 193.31 (seed 4) median 174.19 n=4 ratio 1.000
+fir_lifcl ripup: best 193.31 (seed 4) median 174.19 n=4 ratio 1.000
+fir_lifcl router1: best 200.24 (seed 4) median 181.20 n=4 ratio 1.036
+fir_lifcl router1crit: best 204.46 (seed 4) median 183.17 n=4 ratio 1.058
+fir_lifcl refine: best 216.78 (seed 2) median 206.94 n=4 ratio 1.121
+fir_lifcl tw: best 196.04 (seed 4) median 181.36 n=4 ratio 1.014
+fir_lifcl critexp: best 193.31 (seed 4) median 174.19 n=4 ratio 1.000
+rv32i_lifcl base: best 179.05 (seed 4) median 174.60 n=4 ratio 1.000
+rv32i_lifcl fb1.2: best 179.05 (seed 4) median 174.60 n=4 ratio 1.000
+rv32i_lifcl ripup: best 179.05 (seed 4) median 174.60 n=4 ratio 1.000
+rv32i_lifcl router1: best 194.51 (seed 2) median 192.27 n=4 ratio 1.086
+rv32i_lifcl router1crit: best 196.23 (seed 2) median 192.88 n=4 ratio 1.096
+rv32i_lifcl refine: best 199.12 (seed 2) median 195.28 n=4 ratio 1.112
+rv32i_lifcl tw: best 186.53 (seed 3) median 178.84 n=4 ratio 1.042
+rv32i_lifcl critexp: best 179.05 (seed 4) median 174.60 n=4 ratio 1.000
+
+geomean base: 1.000 min 1.000 max 1.000 over 5
+geomean fb1.2: 1.000 min 1.000 max 1.000 over 5
+geomean ripup: 1.000 min 1.000 max 1.000 over 5
+geomean router1: 1.051 min 1.007 max 1.086 over 5
+geomean router1crit: 1.066 min 1.039 max 1.096 over 5
+geomean refine: 1.054 min 1.001 max 1.121 over 5
+geomean tw: 1.019 min 1.006 max 1.042 over 5
+geomean critexp: 1.000 min 1.000 max 1.000 over 5

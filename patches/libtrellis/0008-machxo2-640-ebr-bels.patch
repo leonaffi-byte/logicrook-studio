@@ -1,0 +1,12 @@
+--- a/libtrellis/src/Chip.cpp
++++ b/libtrellis/src/Chip.cpp
+@@ -458,6 +458,9 @@
+         if (tile->info.type == "EBR0" || tile->info.type == "EBR0_END" ||
+             tile->info.type == "EBR0_10K" || tile->info.type == "EBR0_END_10K")
+             MachXO2Bels::add_bram(*rg, x, y);
++        // LCMXO2-640: its block RAM: the settings tiles in the top row, the block's CIB (its wiring) one row down
++        if (tile->info.type == "EBR0_640")
++            MachXO2Bels::add_bram(*rg, x, y + 1);
+ 
+         // PLL Bels
+         if (tile->info.type == "GPLL_L0") {

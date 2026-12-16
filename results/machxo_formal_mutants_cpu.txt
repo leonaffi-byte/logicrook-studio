@@ -1,0 +1,5 @@
+# design kind place outcome ...   caught 4, same 0, refused 0, n/a 0, pack fail 0, not planted 0
+rv32i_xo2 lsr 0 CAUGHT EQUIV FAIL: Found 2069 $equiv cells in equiv:   Of those cells 2066 are proven and 3 are unproven.  (gate nets 9352, named 2069, ambiguous 0; 453 flip-flops, 128 RAM bits, 4 EBR, 0 other hard cells, 0
+rv32i_xo2 lsr 1 CAUGHT EQUIV FAIL: Found 2069 $equiv cells in equiv:   Of those cells 2064 are proven and 5 are unproven.  (gate nets 9352, named 2069, ambiguous 0; 453 flip-flops, 128 RAM bits, 4 EBR, 0 other hard cells, 0
+rv32i_xo2 lsr 2 CAUGHT EQUIV FAIL: Found 2069 $equiv cells in equiv:   Of those cells 2064 are proven and 5 are unproven.  (gate nets 9352, named 2069, ambiguous 0; 453 flip-flops, 128 RAM bits, 4 EBR, 0 other hard cells, 0
+rv32i_xo2 dpram 0 CAUGHT EQUIV FAIL: Found 2073 $equiv cells in equiv:   Of those cells 184 are proven and 1889 are unproven.  (gate nets 9352, named 2069, ambiguous 0; 453 flip-flops, 128 RAM bits, 4 EBR, 0 other hard cells,

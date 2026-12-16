@@ -1,0 +1,30 @@
+diff --git a/ice40/pack.cc b/ice40/pack.cc
+index 006c065d..600900e8 100644
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -1748,9 +1749,10 @@ void pack_plls(Context *ctx)
+     }
+ }
+ 
+-// UL1K: SB_IO_OD (the open-drain IO of the LED pads) has the same IO cell
+-// configuration as SB_IO, so it becomes an SB_IO marked OPEN_DRAIN; the
+-// placer keeps OPEN_DRAIN IOs on the LED pads and other IOs off them.
++// SB_IO_OD (the open-drain IO of the LED pads) has the same IO cell configuration
++// as SB_IO in iCEcube2's builds, so it becomes an SB_IO marked OPEN_DRAIN. UL1K: the
++// placer keeps OPEN_DRAIN IOs on the LED pads and other IOs off them. iCE40 Ultra
++// and UltraPlus (LED pads RGB0-2): the pad is the constraint's business.
+ static void convert_sb_io_od(Context *ctx)
+ {
+     static const std::vector<std::pair<IdString, IdString>> port_map = {
+@@ -1763,8 +1765,9 @@ static void convert_sb_io_od(Context *ctx)
+         CellInfo *ci = cell.second.get();
+         if (ci->type != id_SB_IO_OD)
+             continue;
+-        if (ctx->args.type != ArchArgs::UL1K)
+-            log_error("SB_IO_OD '%s' is only supported on the UL1K\n", ctx->nameOf(ci));
++        if (ctx->args.type != ArchArgs::UL1K && ctx->args.type != ArchArgs::UP5K && ctx->args.type != ArchArgs::UP3K && ctx->args.type != ArchArgs::U1K &&
++            ctx->args.type != ArchArgs::U2K && ctx->args.type != ArchArgs::U4K)
++            log_error("SB_IO_OD '%s' is only supported on the iCE40 UltraLite, Ultra and UltraPlus\n", ctx->nameOf(ci));
+         for (auto &pm : port_map)
+             if (ci->ports.count(pm.first))
+                 ci->renamePort(pm.first, pm.second);

@@ -1,0 +1,11 @@
+case,objective,family,native,previous_s,updated_s,speedup,saved_pct,mhz
+sha512,fast-build,spartan7,True,46.865866,41.284821,1.13518,11.91,55.76
+artix-filter,performance,artix7,True,3.678171,3.041098,1.20949,17.32,143.08
+spartan-filter,minimum-area,spartan7,True,5.230496,4.100993,1.27542,21.59,158.6
+kintex-math,performance,kintex7,True,3.169725,2.461685,1.28762,22.34,342.94
+zynq-math,minimum-area,zynq7,True,5.951926,5.174513,1.15024,13.06,324.78
+gw1n-filter,minimum-area,gw1n,True,3.237779,2.774071,1.16716,14.32,85.41
+gw2a-math,performance,gw2a,True,4.466538,4.065022,1.09877,8.99,179.89
+gw5a-filter,minimum-area,gw5a,True,3.675234,3.114601,1.18,15.25,168.38
+gw5a-crc,performance,gw5a,True,4.688655,3.949073,1.18728,15.77,240.56
+small,performance,artix7,False,0.958435,0.933709,1.02648,2.58,395.1

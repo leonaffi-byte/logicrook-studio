@@ -1,0 +1,64 @@
+nexus: PLL dynamic-control and internal feedback ports map to their bel pins, and a PLL default that reads as a number no longer ends in an assertion failure; DELAYA's DIRECTION maps to DIR; SP16K packs as port A of DP16K. A build proves the bits exist, not the behaviour.
+
+--- a/nexus/pack.cc
++++ b/nexus/pack.cc
+@@ -1165,6 +1176,24 @@
+         bram_rules[id_PDPSC16K_MODE].set_params.emplace_back(id_WEAMUX, std::string("1"));
+         bram_rules[id_PDPSC16K_MODE].port_multixform[id_CLK] = {id_CLKA, id_CLKB};
+ 
++        // Single port: port A of a true dual port block (the database gives SP16K_MODE the same MODE bit as DP16K_MODE)
++        bram_rules[id_SP16K_MODE].new_type = id_OXIDE_EBR;
++        bram_rules[id_SP16K_MODE].set_params.emplace_back(id_MODE, std::string("DP16K"));
++        bram_rules[id_SP16K_MODE].param_xform[ctx->id("CSDECODE")] = id_CSDECODE_A;
++        bram_rules[id_SP16K_MODE].param_xform[ctx->id("ASYNC_RST_RELEASE")] = ctx->id("ASYNC_RST_RELEASE_A");
++        bram_rules[id_SP16K_MODE].param_xform[ctx->id("DATA_WIDTH")] = ctx->id("DATA_WIDTH_A");
++        bram_rules[id_SP16K_MODE].param_xform[ctx->id("OUTREG")] = ctx->id("OUTREG_A");
++        bram_rules[id_SP16K_MODE].param_xform[ctx->id("RESETMODE")] = ctx->id("RESETMODE_A");
++        bram_rules[id_SP16K_MODE].parse_params.emplace_back(id_CSDECODE_A, id_CSDECODE_A, 3, 7);
++        bram_rules[id_SP16K_MODE].port_xform[ctx->id("CLK")] = id_CLKA;
++        bram_rules[id_SP16K_MODE].port_xform[ctx->id("CE")] = id_CEA;
++        bram_rules[id_SP16K_MODE].port_xform[ctx->id("WE")] = id_WEA;
++        bram_rules[id_SP16K_MODE].port_xform[id_RST] = id_RSTA;
++        add_bus_xform(bram_rules[id_SP16K_MODE], "AD", "ADA", 14);
++        add_bus_xform(bram_rules[id_SP16K_MODE], "CS", "CSA", 3);
++        add_bus_xform(bram_rules[id_SP16K_MODE], "DI", "DIA", 18);
++        add_bus_xform(bram_rules[id_SP16K_MODE], "DO", "DOA", 18);
++
+         log_info("Packing BRAM...\n");
+         generic_xform(bram_rules, true);
+ 
+@@ -1253,6 +1282,7 @@
+         base_iodelay_rules[id_DELAYA].param_xform[id_EDGE_MONITOR] = ctx->id("DELAY.EDGE_MONITOR");
+         base_iodelay_rules[id_DELAYA].param_xform[id_WAIT_FOR_EDGE] = ctx->id("DELAY.WAIT_FOR_EDGE");
+ 
++        base_iodelay_rules[id_DELAYA].port_xform[ctx->id("DIRECTION")] = ctx->id("DIR");
+         base_iodelay_rules[id_DELAYA].port_xform[id_COARSE0] = id_CIBCRS0;
+         base_iodelay_rules[id_DELAYA].port_xform[id_COARSE1] = id_CIBCRS1;
+         base_iodelay_rules[id_DELAYA].port_xform[id_CFLAG] = id_COUT;
+@@ -2387,6 +2417,14 @@
+                 ci->renamePort(id_PLLPOWERDOWN_N, id_PLLPDN);
+                 ci->renamePort(id_LMMIWRRD_N, id_LMMIWRRDN);
+                 ci->renamePort(id_LMMIRESET_N, id_LMMIRESETN);
++                ci->renamePort(ctx->id("DIR"), ctx->id("CIBDIR"));
++                ci->renamePort(ctx->id("LOADREG"), ctx->id("CIBLDREG"));
++                ci->renamePort(ctx->id("DYNROTATE"), ctx->id("CIBROT"));
++                for (int i = 0; i < 3; i++)
++                    ci->renamePort(ctx->idf("DIRSEL%d", i), ctx->idf("CIBDSEL%d", i));
++                for (int i = 0; i < 6; i++)
++                    ci->renamePort(ctx->id(std::string("INTFBK") + (i == 0 ? "OP" : (i == 1 ? "OS" : "OS" + std::to_string(i)))),
++                                   ctx->idf("INTFBK%d", i));
+                 for (auto &defparam : pll_defaults)
+                     if (!ci->params.count(defparam.first))
+                         ci->params[defparam.first] = defparam.second;
+--- a/nexus/fasm.cc
++++ b/nexus/fasm.cc
+@@ -975,7 +975,8 @@
+                 if (cell->params.count(n)) {
+                     write_bit(stringf("%s.%s", name.c_str(), cell->params.at(n).as_string().c_str()));
+                 } else {
+-                    write_bit(stringf("%s.%s", name.c_str(), temp.as_string().c_str()));
++                    // a default that reads as a number made temp an integer, and as_string() an assertion failure
++                    write_bit(stringf("%s.%s", name.c_str(), value.second.c_str()));
+                 }
+             }
+         }

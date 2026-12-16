@@ -1,0 +1,23 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -761,6 +761,11 @@
+                     cfg3 = ctx->get_tile_by_type("CFG3");
+         if (ci->params.count(ctx->id("BGOFF"))) {
+             std::string v = str_or_default(ci->params, ctx->id("BGOFF"));
++            // the vendor flow refuses this on HC parts (MachXO2, MachXO3D), whose regulator needs the bandgap in standby
++            const std::string &dev = ctx->args.device;
++            if (v == "TRUE" && dev.find('-') != std::string::npos && dev.find("HC", dev.find('-')) != std::string::npos)
++                log_error("PCNTR '%s': BGOFF TRUE is not available on %s (an HC part: the bandgap stays on in standby)\n",
++                          ci->name.c_str(ctx), ctx->args.device.c_str());
+             cc.tiles[cfg1].add_enum("PCNTR.BGOFF", v);
+             cc.tiles[cfg2].add_enum("PCNTR.BGOFF", v);
+         }
+@@ -1153,7 +1158,7 @@
+                                                          ".MODE",
+                                                  "ECLKSYNCA");
+             } else if (ci->type == ctx->id("ECLKBRIDGECS")) {
+-                cc.tiles[tile_of_types({"CENTER_EBR_CIB", "CENTER_EBR_CIB_4K", "CENTER_EBR_CIB_SP"})].add_enum(
++                cc.tiles[tile_of_types({"CENTER_EBR_CIB", "CENTER_EBR_CIB_4K", "CENTER_EBR_CIB_10K"})].add_enum(
+                         std::string(ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get()) + ".MODE",
+                         "ECLKBRIDGECS");
+             } else if (ci->type == ctx->id("PCNTR")) {

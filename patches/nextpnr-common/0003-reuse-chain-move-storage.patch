@@ -1,0 +1,169 @@
+Reuse temporary storage during simulated annealing chain swaps
+
+Applies after the family placement patches at nextpnr 9691ce8c.
+
+The placer already assigns contiguous IDs to all cells for its port
+table. Use those IDs to look up original placements during a chain
+move. Preserve the reverse insertion order of nextpnr's dict in both
+cost updates and rollback, and preserve FIFO displacement order. A
+move clears only the indices that the previous move touched. Reuse
+the destination and queue buffers across attempts.
+
+This leaves the number and order of trials, legality checks, random
+draws, acceptance policy and timing calculations unchanged.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -107,6 +107,7 @@
+ 
+         old_cell_udata.reserve(ctx->cells.size());
+         cell_port_offset.resize(ctx->cells.size() + 1, 0);
++        moved_index.assign(ctx->cells.size(), -1);
+         decltype(CellInfo::udata) ci_idx = 0;
+         for (auto &cell : ctx->cells) {
+             CellInfo *ci = cell.second.get();
+@@ -639,32 +640,51 @@
+         return oldBel;
+     }
+ 
++    // Reuse the same dense cell IDs as the port table. As in dict, overwriting
++    // an existing entry leaves its insertion position unchanged. Cost updates
++    // and rollback must visit cells in reverse insertion order.
++    std::vector<int> moved_index;
++    std::vector<std::pair<CellInfo *, BelId>> moved_cells, dest_bels;
++    std::vector<std::pair<ClusterId, BelId>> displaced_clusters;
++
++    void record_move(CellInfo *cell)
++    {
++        int &index = moved_index[cell->udata];
++        if (index == -1) {
++            index = int(moved_cells.size());
++            moved_cells.emplace_back(cell, cell->bel);
++        } else {
++            moved_cells[index].second = cell->bel;
++        }
++    }
++
+     // Attempt to swap a chain with a non-chain
+     bool try_swap_chain(CellInfo *cell, BelId newBase)
+     {
+-        std::vector<std::pair<CellInfo *, Loc>> cell_rel;
+-        dict<IdString, BelId> moved_cells;
++        for (const auto &move : moved_cells)
++            moved_index[move.first->udata] = -1;
++        moved_cells.clear();
+         double delta = 0;
+         int orig_share_cost = total_net_share;
+         moveChange.reset(this);
+ #if CHAIN_DEBUG
+         log_info("finding cells for chain swap %s\n", cell->name.c_str(ctx));
+ #endif
+-        std::queue<std::pair<ClusterId, BelId>> displaced_clusters;
+-        displaced_clusters.emplace(cell->cluster, newBase);
+-        while (!displaced_clusters.empty()) {
+-            std::vector<std::pair<CellInfo *, BelId>> dest_bels;
+-            auto cursor = displaced_clusters.front();
++        displaced_clusters.clear();
++        displaced_clusters.emplace_back(cell->cluster, newBase);
++        for (size_t i = 0; i < displaced_clusters.size(); ++i) {
++            dest_bels.clear();
++            // Copy before growing the queue of displaced clusters.
++            auto cursor = displaced_clusters[i];
+ #if CHAIN_DEBUG
+             log_info("%d Cluster %s\n", __LINE__, cursor.first.c_str(ctx));
+ #endif
+-            displaced_clusters.pop();
+             if (!ctx->getClusterPlacement(cursor.first, cursor.second, dest_bels))
+                 goto swap_fail;
+             for (const auto &db : dest_bels) {
+                 // Ensure the cluster is ripped up
+                 if (db.first->bel != BelId()) {
+-                    moved_cells[db.first->name] = db.first->bel;
++                    record_move(db.first);
+ #if CHAIN_DEBUG
+                     log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(db.first->bel));
+ #endif
+@@ -673,13 +693,14 @@
+             }
+             for (const auto &db : dest_bels) {
+                 CellInfo *bound = ctx->getBoundBelCell(db.second);
+-                BelId old_bel = moved_cells.at(db.first->name);
++                NPNR_ASSERT(moved_index[db.first->udata] >= 0);
++                BelId old_bel = moved_cells[moved_index[db.first->udata]].second;
+                 if (!ctx->checkBelAvail(old_bel) && bound != nullptr) {
+                     // Simple swap no longer possible
+                     goto swap_fail;
+                 }
+                 if (bound != nullptr) {
+-                    if (moved_cells.count(bound->name)) {
++                    if (moved_index[bound->udata] != -1) {
+                         // Don't move a cell multiple times in the same go
+                         goto swap_fail;
+                     } else if (bound->belStrength > STRENGTH_STRONG) {
+@@ -700,16 +721,16 @@
+                         if (new_root == BelId())
+                             goto swap_fail;
+                         for (auto cluster_cell : cluster2cell.at(bound->cluster)) {
+-                            moved_cells[cluster_cell->name] = cluster_cell->bel;
++                            record_move(cluster_cell);
+ #if CHAIN_DEBUG
+                             log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(cluster_cell->bel));
+ #endif
+                             ctx->unbindBel(cluster_cell->bel);
+                         }
+-                        displaced_clusters.emplace(bound->cluster, new_root);
++                        displaced_clusters.emplace_back(bound->cluster, new_root);
+                     } else {
+                         // Just a single cell to move
+-                        moved_cells[bound->name] = bound->bel;
++                        record_move(bound);
+ #if CHAIN_DEBUG
+                         log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(bound->bel));
+                         log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(old_bel), ctx->nameOf(bound));
+@@ -728,12 +749,11 @@
+             }
+         }
+ 
+-        for (const auto &mm : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(mm.first).get();
+-            add_move_cell(moveChange, cell, moved_cells.at(cell->name));
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
++            add_move_cell(moveChange, cell, it->second);
+             if (cfg.netShareWeight > 0)
+-                update_nets_by_tile(cell, ctx->getBelLocation(moved_cells.at(cell->name)),
+-                                    ctx->getBelLocation(cell->bel));
++                update_nets_by_tile(cell, ctx->getBelLocation(it->second), ctx->getBelLocation(cell->bel));
+             if (!ctx->isBelLocationValid(cell->bel) || !cell->testRegion(cell->bel))
+                 goto swap_fail;
+         }
+@@ -763,8 +783,8 @@
+ #if CHAIN_DEBUG
+         log_info("Swap failed\n");
+ #endif
+-        for (auto cell_pair : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(cell_pair.first).get();
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+             if (cell->bel != BelId()) {
+ #if CHAIN_DEBUG
+                 log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(cell->bel));
+@@ -772,12 +792,12 @@
+                 ctx->unbindBel(cell->bel);
+             }
+         }
+-        for (auto cell_pair : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(cell_pair.first).get();
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+ #if CHAIN_DEBUG
+-            log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(cell_pair.second), cell->name.c_str(ctx));
+-#endif
+-            ctx->bindBel(cell_pair.second, cell, STRENGTH_WEAK);
++            log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(it->second), cell->name.c_str(ctx));
++#endif
++            ctx->bindBel(it->second, cell, STRENGTH_WEAK);
+         }
+         return false;
+     }

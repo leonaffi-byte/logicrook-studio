@@ -1,0 +1,7 @@
+set_io q 35
+set_io rst 37
+set_io rgb0 39
+set_io rgb1 40
+set_io rgb2 41
+set_io sin 42
+set_io clk 44

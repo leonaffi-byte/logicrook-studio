@@ -1,0 +1,329 @@
+Reuse Nexus routing endpoints and allocate wire tables on demand
+
+Applies after common patch 0019 at nextpnr 9691ce8c. Nexus bindPip
+stores the driving pip and strength on its sole destination. Share
+the existing Trellis binding cache and conflict accounting. Keep the
+Nexus constant-wire exception, fixed pip delays, exact signed priority
+order and live wire ownership. Use 256-entry pages for sparse tables.
+
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -24,6 +24,7 @@
+ #include <functional>
+ #include <cstdint>
+ #include <mutex>
++#include <memory>
+ #include <queue>
+ 
+ #include "log.h"
+@@ -98,7 +99,7 @@
+ struct FrontierEntry
+ {
+     WireId wire;
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
+     delay_t delay, penalty, bonus;
+     uint64_t key;
+ 
+@@ -128,7 +129,7 @@
+     {
+         delay_t cost = q.delay + q.penalty + q.togo;
+         NPNR_ASSERT(cost >= 0);
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
+         emplace(FrontierEntry{q.wire, q.delay, q.penalty, q.bonus, FrontierEntry::sort_key(cost - q.bonus, q.randtag)});
+ #else
+         emplace(FrontierEntry{q.wire, q.delay, q.penalty, q.bonus, cost - q.bonus, q.randtag});
+@@ -139,6 +140,9 @@
+ // Flat lookup by physical wire on architectures with a dense index.
+ #if defined(ARCH_ICE40) || defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
+ #define ROUTER1_FLAT_TABLES
++#endif
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
++#define ROUTER1_CACHED_ENDPOINTS
+ #endif
+ struct WireIndexer
+ {
+@@ -172,13 +176,50 @@
+ };
+ 
+ #ifdef ROUTER1_FLAT_TABLES
++#ifdef ARCH_NEXUS
++// A Nexus device has millions of wires, only a fraction of which are
++// visited in a typical route. Allocate small contiguous pages on first
++// write. Unallocated pages behave like the original filled vector.
++template <typename T> struct WireTable
++{
++    static constexpr size_t page_size = 256;
++    std::vector<std::unique_ptr<T[]>> pages;
++    size_t count = 0;
++    T initial = 0;
++
++    size_t size() const { return count; }
++    bool empty() const { return count == 0; }
++    void resize(size_t n, T value)
++    {
++        count = n;
++        initial = value;
++        pages.resize((n + page_size - 1) / page_size);
++    }
++    T operator[](size_t i) const
++    {
++        const auto &page = pages[i / page_size];
++        return page ? page[i % page_size] : initial;
++    }
++    T &operator[](size_t i)
++    {
++        auto &page = pages[i / page_size];
++        if (!page) {
++            page.reset(new T[page_size]);
++            std::fill_n(page.get(), page_size, initial);
++        }
++        return page[i % page_size];
++    }
++};
++#else
++template <typename T> using WireTable = std::vector<T>;
++#endif
+ // Only the index scales with the device. Records for touched wires are
+ // contiguous and reused across searches. On reset the index may contain
+ // stale offsets, so both the bounds and the reverse mapping must match.
+ struct VisitedWires
+ {
+     const WireIndexer *wi = nullptr;
+-    std::vector<unsigned> slot;
++    WireTable<unsigned> slot;
+     std::vector<QueuedWire> data;
+ 
+     void reset(const WireIndexer *indexer)
+@@ -247,7 +288,7 @@
+ {
+ #ifdef ROUTER1_FLAT_TABLES
+     const WireIndexer *wi = nullptr;
+-    std::vector<int> val;
++    WireTable<int> val;
+     std::vector<int> changed;
+ 
+     void init(const WireIndexer *indexer) { wi = indexer; }
+@@ -289,27 +330,35 @@
+     VisitedWires visited;
+ 
+ #ifdef ROUTER1_FLAT_TABLES
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#ifdef ROUTER1_CACHED_ENDPOINTS
+     // One copy of each reached wire, shared by all incoming pips. Edge
+     // order, including parallel pips, is the order in the chip database.
+     struct Edge
+     {
+         PipId pip;
+         unsigned target;
++#ifdef ARCH_NEXUS
++        delay_t delay;
++#else
+         int16_t timing_class;
++#endif
+         bool blocked;
+     };
+     struct Endpoint
+     {
+         WireId wire;
+         int index;
++#ifdef ARCH_NEXUS
++        int x, y;
++#else
+         TrellisDelay::Point location;
++#endif
+         unsigned first = 0, last = UINT_MAX;
+         PipId driver;
+         bool locked = false, valid = false;
+     };
+     std::vector<Endpoint> endpoints;
+-    std::vector<unsigned> wire_slot;
++    WireTable<unsigned> wire_slot;
+     unsigned edge_limit = 0;
+ 
+     unsigned endpoint(WireId wire, int index)
+@@ -317,7 +366,12 @@
+         unsigned &slot = wire_slot[index];
+         if (slot >= endpoints.size() || endpoints[slot].wire != wire) {
+             slot = unsigned(endpoints.size());
++#ifdef ARCH_NEXUS
++            const int width = ctx->chip_info->width;
++            endpoints.push_back({wire, index, wire.tile % width, wire.tile / width});
++#else
+             endpoints.push_back({wire, index, TrellisDelay::location(ctx, wire)});
++#endif
+         }
+         return slot;
+     }
+@@ -327,9 +381,7 @@
+         PipId pip;
+         WireId dst;
+         delay_t base;
+-#if defined(ARCH_ICE40)
+         int switch_index;
+-#endif
+         bool blocked;
+     };
+ 
+@@ -347,7 +399,7 @@
+     };
+     std::vector<Edge> edges;
+ 
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#ifdef ROUTER1_CACHED_ENDPOINTS
+     Downhill downhill(WireId src, int index)
+     {
+         if (wire_slot.empty()) {
+@@ -370,8 +422,13 @@
+             for (PipId pip : ctx->getPipsDownhill(src)) {
+                 WireId dst = ctx->getPipDstWire(pip);
+                 unsigned to = endpoint(dst, wire_indexer.idx(dst));
++#ifdef ARCH_NEXUS
++                const bool blocked = ctx->disabled_pips.count(pip) || ctx->is_pseudo_pip_disabled(pip);
++                edges.push_back({pip, to, ctx->getPipDelay(pip).maxDelay(), blocked});
++#else
+                 auto cls = TrellisDelay::tile(ctx, pip)->pip_data[pip.index].timing_class;
+                 edges.push_back({pip, to, cls, ctx->is_pip_blocked(pip)});
++#endif
+             }
+             // Appending targets may have reallocated the endpoint vector.
+             endpoints[slot].first = first;
+@@ -404,14 +461,9 @@
+             line.first = unsigned(edges.size());
+             for (PipId pip : ctx->getPipsDownhill(src)) {
+                 WireId dst = ctx->getPipDstWire(pip);
+-#if defined(ARCH_ICE40)
+                 auto sw = ctx->chip_info->pip_data[pip.index].switch_index;
+                 auto delay = ctx->getPipDelay(pip).maxDelay() + fast_wire_delay(dst);
+                 edges.push_back({pip, dst, delay, int(sw), ctx->ice40_pip_hard_unavail(pip)});
+-#elif defined(ARCH_NEXUS)
+-                bool blocked = ctx->disabled_pips.count(pip) || ctx->is_pseudo_pip_disabled(pip);
+-                edges.push_back({pip, dst, ctx->getPipDelay(pip).maxDelay(), blocked});
+-#endif
+             }
+             line.last = unsigned(edges.size());
+             line.src = src;
+@@ -435,7 +487,7 @@
+ #ifdef ARCH_ICE40
+         if (!wire_locked.empty())
+             wire_locked[wire.index] = 0;
+-#elif defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#elif defined(ROUTER1_CACHED_ENDPOINTS)
+         if (!wire_slot.empty()) {
+             unsigned slot = wire_slot[wire_indexer.idx(wire)];
+             if (slot < endpoints.size() && endpoints[slot].wire == wire) {
+@@ -1084,6 +1136,13 @@
+             target.emplace(ctx, dst_wire);
+         auto estimate = [&](WireId src) { return target->estimate(ctx, src); };
+ #else
++#ifdef ARCH_NEXUS
++        // Match Nexus estimateDelay, including the zero-delay local VCC
++        // exception. Every queued candidate shares this destination.
++        const int width = ctx->chip_info->width;
++        const int dst_x = dst_wire.tile % width, dst_y = dst_wire.tile / width;
++        const bool local_vcc = cfg.useEstimate && ctx->wire_data(dst_wire).name == ID_LOCAL_VCC;
++#endif
+         auto estimate = [&](WireId src) { return ctx->estimateDelay(src, dst_wire); };
+ #endif
+ 
+@@ -1123,21 +1182,31 @@
+             auto qw = queue.top();
+             queue.pop();
+ 
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#ifdef ROUTER1_CACHED_ENDPOINTS
+             const int index = wire_indexer.idx(qw.wire);
++#ifndef ARCH_NEXUS
+             const int fanout = ctx->wire_fanout[index];
++#endif
+             for (const Edge &edge : downhill(qw.wire, index)) {
+                 PipId pip = edge.pip;
+                 auto &dst = endpoints[edge.target];
+                 WireId next_wire = dst.wire;
++#ifdef ARCH_NEXUS
++                delay_t next_delay = qw.delay + edge.delay;
++#else
+                 const auto &timing = ctx->speed_grade->pip_classes[edge.timing_class];
+                 delay_t next_delay = qw.delay + (timing.max_base_delay + fanout * timing.max_fanout_adder);
++#endif
+                 delay_t next_penalty = qw.penalty;
+                 delay_t next_bonus = qw.bonus;
+-                // On Trellis, bindPip records the sole driving pip and its strength on
+-                // the destination. A pip conflict charges the entire owning net,
+-                // superseding the wire penalty. Other pips only conflict on the wire.
++                // Trellis and Nexus bind the sole driving pip and strength
++                // on the destination. A pip conflict charges the entire net
++                // instead of the wire. Other pips conflict only on the wire.
++#ifdef ARCH_NEXUS
++                NetInfo *owner = ctx->getBoundWireNet(next_wire);
++#else
+                 NetInfo *owner = ctx->wire2net.at(dst.index);
++#endif
+                 if (owner == nullptr) {
+                     if (edge.blocked)
+                         continue;
+@@ -1175,7 +1244,7 @@
+                     }
+                 }
+ #else
+-#ifdef ROUTER1_FLAT_TABLES
++#ifdef ARCH_ICE40
+             for (const Edge &edge : downhill(qw.wire)) {
+                 PipId pip = edge.pip;
+                 WireId next_wire = edge.dst;
+@@ -1184,16 +1253,11 @@
+                 const NetInfo *owner = ctx->getBoundWireNet(next_wire);
+                 const bool reused = owner == net_info && ctx->getBoundPipNet(pip) == net_info;
+                 const bool wire_taken = owner != nullptr;
+-#ifdef ARCH_ICE40
+                 // iCE40 switches may be shared by pips with different destinations.
+                 if (!reused && edge.blocked)
+                     continue;
+                 const WireId switch_wire = ctx->switches_locked[edge.switch_index];
+                 auto available = [&] { return switch_wire == WireId(); };
+-#else
+-                // Only an occupied destination can have a bound pip here.
+-                auto available = [&] { return !edge.blocked && (!wire_taken || !ctx->getBoundPipNet(pip)); };
+-#endif
+ #else
+             for (auto pip : ctx->getPipsDownhill(qw.wire)) {
+                 WireId next_wire = ctx->getPipDstWire(pip);
+@@ -1205,7 +1269,7 @@
+                 if (!reused && !ripup && (wire_taken || !available()))
+                     continue;
+ 
+-#if defined(ROUTER1_FLAT_TABLES)
++#ifdef ARCH_ICE40
+                 delay_t next_delay = qw.delay + edge.base;
+ #else
+                 delay_t next_delay = qw.delay + ctx->getPipDelay(pip).maxDelay() + fast_wire_delay(next_wire);
+@@ -1324,7 +1388,7 @@
+                 if ((best_score >= 0) && (next_score - next_bonus - cfg.estimatePrecision > best_score))
+                     continue;
+ 
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#ifdef ROUTER1_CACHED_ENDPOINTS
+                 if (!visited.better_or_unvisited(next_wire, next_score, delay_eps, dst.index))
+ #else
+                 if (!visited.better_or_unvisited(next_wire, next_score, delay_eps))
+@@ -1340,6 +1404,9 @@
+                 if (cfg.useEstimate) {
+ #if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+                     next_qw.togo = target->estimate(ctx, next_wire, &dst.location);
++#elif defined(ARCH_NEXUS)
++                    const int distance = std::abs(dst.x - dst_x) + std::abs(dst.y - dst_y);
++                    next_qw.togo = local_vcc && next_wire.tile == 0 ? 0 : ctx->estimate_delay_mult * distance + 250;
+ #else
+                     next_qw.togo = estimate(next_wire);
+ #endif
+@@ -1351,7 +1418,7 @@
+                 }
+                 next_qw.randtag = ctx->rng();
+ 
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#ifdef ROUTER1_CACHED_ENDPOINTS
+                 visited.set(next_qw, dst.index);
+ #else
+                 visited.set(next_qw);

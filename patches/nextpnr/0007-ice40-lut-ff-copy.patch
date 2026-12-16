@@ -1,0 +1,118 @@
+diff --git a/ice40/chains.cc b/ice40/chains.cc
+index 76dee8f9..e5816260 100644
+--- a/ice40/chains.cc
++++ b/ice40/chains.cc
+@@ -549,6 +549,60 @@ void constrain_cascades(Context *ctx, float min_crit, delay_t est)
+              split, chains, min_crit);
+ }
+ 
++// A flip-flop in a logic cell of its own (its D driven by a LUT with other users) has a pass-through LUT (O = I0)
++// in front: one more LUT and route on the path. For the critical ones (pre-placement estimate, criticality >=
++// min_crit) the pass-through becomes a copy of the driving LUT (same function and inputs): no extra logic cell.
++int copy_luts_into_ffs(Context *ctx, float min_crit, delay_t est)
++{
++    TimingAnalyser tmg(ctx);
++    tmg.setup_only = true;
++    tmg.setup();
++    for (auto &net : ctx->nets) {
++        NetInfo *ni = net.second.get();
++        if (ni->driver.cell == nullptr)
++            continue;
++        delay_t d = ni->driver.port == id_COUT ? 0 : est;
++        for (auto &usr : ni->users)
++            tmg.set_route_delay(CellPortKey(usr), DelayPair(d));
++    }
++    tmg.run(false);
++    static const IdString in[4] = {id_I0, id_I1, id_I2, id_I3};
++    auto dedicated = [&](const NetInfo *n) {
++        return n != nullptr && n->driver.cell != nullptr && n->driver.port.in(id_COUT, id_LO);
++    };
++    std::vector<std::pair<CellInfo *, CellInfo *>> todo;
++    for (auto &cell : ctx->cells) {
++        CellInfo *c = cell.second.get();
++        if (!is_lc(ctx, c) || !bool_or_default(c->params, id_DFF_ENABLE) ||
++            bool_or_default(c->params, id_CARRY_ENABLE) || int_or_default(c->params, id_LUT_INIT, 0) != 2 ||
++            c->getPort(id_I1) || c->getPort(id_I2) || c->getPort(id_I3) || c->cluster != ClusterId())
++            continue;
++        NetInfo *n = c->getPort(id_I0);
++        if (n == nullptr || n->driver.cell == nullptr || n->driver.port != id_O)
++            continue;
++        CellInfo *d = n->driver.cell;
++        if (!is_lc(ctx, d) || bool_or_default(d->params, id_DFF_ENABLE) || bool_or_default(d->params, id_CARRY_ENABLE))
++            continue;
++        bool ok = true;
++        for (auto p : in)
++            ok &= !dedicated(d->getPort(p));
++        if (!ok || tmg.get_criticality(CellPortKey(c->name, id_I0)) < min_crit)
++            continue;
++        todo.emplace_back(c, d);
++    }
++    for (auto &cd : todo) {
++        CellInfo *c = cd.first, *d = cd.second;
++        c->disconnectPort(id_I0);
++        for (auto p : in)
++            if (NetInfo *dn = d->getPort(p))
++                c->connectPort(p, dn);
++        c->params[id_LUT_INIT] = d->params.at(id_LUT_INIT);
++    }
++    log_info("    %4d driving LUTs copied into flip-flop-only logic cells, criticality >= %.2f.\n", int(todo.size()),
++             min_crit);
++    return int(todo.size());
++}
++
+ bool dissolve_cascades(Context *ctx)
+ {
+     int links = 0;
+diff --git a/ice40/chains.h b/ice40/chains.h
+index f2f77aaa..d28ec737 100644
+--- a/ice40/chains.h
++++ b/ice40/chains.h
+@@ -26,6 +26,8 @@ void constrain_chains(Context *ctx);
+ // Joins timing-critical LUT-to-LUT connections (criticality >= min_crit, every fabric arc estimated at `est`) into
+ // LUT cascade chains (lutff_N/lout -> lutff_N+1/in_2) of up to 8 cells
+ void constrain_cascades(Context *ctx, float min_crit, delay_t est);
++// Copies the driving LUT into flip-flop-only logic cells on critical paths; returns the number of copies
++int copy_luts_into_ffs(Context *ctx, float min_crit, delay_t est);
+ // Undoes the LUT cascades (LO back to O, chains unclustered); returns false if there were none
+ bool dissolve_cascades(Context *ctx);
+ 
+diff --git a/ice40/main.cc b/ice40/main.cc
+index 3e666d12..741632f7 100644
+--- a/ice40/main.cc
++++ b/ice40/main.cc
+@@ -86,6 +86,9 @@ po::options_description Ice40CommandHandler::getArchOptions()
+     specific.add_options()("pack-tiles", "pack logic cells into tile-sized clusters before placement (for designs near "
+                                          "full utilisation)");
+     specific.add_options()("no-carry-absorb", "don't move a carry output that feeds one LUT onto that LUT's I3 input");
++    specific.add_options()("lut-ff-copy", "copy the driving LUT into critical flip-flop-only logic cells");
++    specific.add_options()("lut-ff-copy-crit", po::value<float>(),
++                           "minimum criticality (0-1) for --lut-ff-copy (default 0.6)");
+     specific.add_options()("carry-absorb-multi",
+                            "a carry output with several users goes onto I3 of the most critical one (the others keep "
+                            "a pass-out cell)");
+@@ -290,6 +293,10 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         ctx->settings[id_pack_tiles] = Property::State::S1;
+     if (vm.count("no-carry-absorb"))
+         ctx->settings[ctx->id("no_carry_absorb")] = Property::State::S1;
++    if (vm.count("lut-ff-copy"))
++        ctx->settings[ctx->id("lut_ff_copy")] = Property::State::S1;
++    if (vm.count("lut-ff-copy-crit"))
++        ctx->settings[ctx->id("lut_ff_copy_crit")] = std::to_string(vm["lut-ff-copy-crit"].as<float>());
+     if (vm.count("carry-absorb-multi"))
+         ctx->settings[ctx->id("carry_absorb_multi")] = Property::State::S1;
+     if (vm.count("lut-cascade"))
+diff --git a/ice40/pack.cc b/ice40/pack.cc
+index 60569fdf..006c065d 100644
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -1909,6 +1909,10 @@ bool Arch::pack()
+         copy_gb_constraints(ctx);
+         ctx->assignArchInfo();
+         constrain_chains(ctx);
++        if (bool_or_default(ctx->settings, ctx->id("lut_ff_copy"))) {
++            ctx->assignArchInfo();
++            copy_luts_into_ffs(ctx, ctx->setting<float>("lut_ff_copy_crit", 0.6f), ctx->getDelayFromNS(2.5));
++        }
+         if (bool_or_default(ctx->settings, ctx->id("lut_cascade"))) {
+             ctx->assignArchInfo();
+             constrain_cascades(ctx, ctx->setting<float>("lut_cascade_crit", 0.6f), ctx->getDelayFromNS(2.5));

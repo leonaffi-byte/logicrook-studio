@@ -1,0 +1,170 @@
+Measure independent delay sources with tile-local distances
+
+Use the first BEL in each occupied tile for nearest-source searches,
+in the same traversal order. Retain Dijkstra's heap ties and the original
+exploration cap. Each independent search uses private distances and
+the reduction follows the original source order. Respect --threads 1
+and builds with threading disabled.
+
+diff --git a/himbaechel/uarch/xilinx/delay_matrix.cc b/himbaechel/uarch/xilinx/delay_matrix.cc
+--- a/himbaechel/uarch/xilinx/delay_matrix.cc
++++ b/himbaechel/uarch/xilinx/delay_matrix.cc
+@@ -45,6 +45,12 @@
+ 
+ #include <algorithm>
+ #include <fstream>
++#ifndef NPNR_DISABLE_THREADS
++#include <future>
++#include <thread>
++#endif
++#include <limits>
++#include <memory>
+ #include <queue>
+ 
+ NEXTPNR_NAMESPACE_BEGIN
+@@ -68,18 +74,27 @@
+     // which is exactly what a bent wire or a long line does.
+     const int margin = span + 6;
+ 
+-    dict<WireId, delay_t> best;
++    // Wire indices are local to a tile. Allocate only tiles reached by this
++    // source, retaining the priority queue's tie order and exploration cap.
++    std::vector<std::unique_ptr<delay_t[]>> tiles(ctx->chip_info->tile_insts.size());
++    auto distance = [&](WireId w) -> delay_t & {
++        auto &tile = tiles.at(w.tile);
++        if (!tile) {
++            const auto count = chip_tile_info(ctx->chip_info, w.tile).wires.size();
++            tile.reset(new delay_t[count]);
++            std::fill_n(tile.get(), count, std::numeric_limits<delay_t>::max());
++        }
++        return tile[w.index];
++    };
+     std::priority_queue<QueuedWire> queue;
+     queue.push(QueuedWire{src, 0});
+-    best[src] = 0;
++    distance(src) = 0;
+ 
+     int filled = 0, popped = 0;
+     while (!queue.empty()) {
+         auto qw = queue.top();
+         queue.pop();
+-        auto found = best.find(qw.wire);
+-        bool stale_heap_entry = found == best.end() || found->second < qw.delay;
+-        if (stale_heap_entry)
++        if (distance(qw.wire) < qw.delay)
+             continue;
+         if (++popped > dm_max_explore)
+             break;
+@@ -94,7 +109,7 @@
+         // Reaching a logic-tile input pin is what we are timing: the pin
+         // access is part of the cost, the same way it is for a real arc.
+         bool inside_matrix = std::abs(dx) <= span && std::abs(dy) <= span;
+-        if (inside_matrix) {
++        if (inside_matrix && (out.at(dm_index(dx, dy)) < 0 || qw.delay < out.at(dm_index(dx, dy)))) {
+             for (auto bp : ctx->getWireBelPins(qw.wire)) {
+                 bool is_logic_input_pin = is_logic_tile(bp.bel) && ctx->getBelPinType(bp.bel, bp.pin) == PORT_IN;
+                 if (!is_logic_input_pin)
+@@ -115,11 +130,10 @@
+             WireId dst = ctx->getPipDstWire(pip);
+             // As router2 costs a step: the pip and the node it enters.
+             delay_t nd = qw.delay + ctx->getPipDelay(pip).maxDelay() + ctx->getWireDelay(dst).maxDelay();
+-            auto prev = best.find(dst);
+-            bool already_reached_as_fast = prev != best.end() && prev->second <= nd;
+-            if (already_reached_as_fast)
++            auto &prev = distance(dst);
++            if (prev <= nd)
+                 continue;
+-            best[dst] = nd;
++            prev = nd;
+             queue.push(QueuedWire{dst, nd});
+         }
+     }
+@@ -132,10 +146,19 @@
+ std::vector<std::pair<WireId, Loc>> XilinxImpl::pick_delay_sources(int count) const
+ {
+     int max_x = 0, max_y = 0;
+-    for (auto bel : ctx->getBels()) {
+-        Loc l = ctx->getBelLocation(bel);
++    // All BELs of a tile share x and y. Only its first BEL can win
++    // a strict-distance comparison, including the original tile-order ties.
++    const auto *chip = ctx->chip_info;
++    std::vector<BelId> candidates;
++    for (int tile = 0; tile < chip->tile_insts.ssize(); ++tile) {
++        if (chip_tile_info(chip, tile).bels.size() == 0)
++            continue;
++        BelId first(tile, 0);
++        Loc l = ctx->getBelLocation(first);
+         max_x = std::max(max_x, l.x);
+         max_y = std::max(max_y, l.y);
++        if (is_logic_tile(first))
++            candidates.push_back(first);
+     }
+ 
+     std::vector<std::pair<WireId, Loc>> out;
+@@ -148,9 +171,7 @@
+         int tx = max_x / 2 + off.first, ty = max_y / 2 + off.second;
+         BelId best_bel;
+         int best_dist = std::numeric_limits<int>::max();
+-        for (auto bel : ctx->getBels()) {
+-            if (!is_logic_tile(bel))
+-                continue;
++        for (auto bel : candidates) {
+             Loc l = ctx->getBelLocation(bel);
+             int d = std::abs(l.x - tx) + std::abs(l.y - ty);
+             if (d < best_dist) {
+@@ -208,7 +229,7 @@
+         return;
+ 
+     int side = 2 * dm_window + 1;
+-    std::vector<delay_t> sum(side * side, 0), acc(side * side, -1);
++    std::vector<delay_t> sum(side * side, 0);
+     std::vector<int> hits(side * side, 0);
+ 
+     auto sources = pick_delay_sources(nsources);
+@@ -218,16 +239,42 @@
+     }
+ 
+     auto t0 = std::chrono::high_resolution_clock::now();
+-    for (auto &s : sources) {
+-        std::fill(acc.begin(), acc.end(), delay_t(-1));
+-        int filled = measure_from(s.first, s.second.x, s.second.y, acc);
++    // These searches only read the device graph. Reduce in source order on
++    // the calling thread, keeping the original arithmetic and diagnostics.
++    const int count = int(sources.size());
++    std::vector<std::vector<delay_t>> samples(count, std::vector<delay_t>(side * side, -1));
++    std::vector<int> filled(count);
++    auto measure = [&](int i) {
++        const auto &s = sources[i];
++        filled[i] = measure_from(s.first, s.second.x, s.second.y, samples[i]);
++    };
++#ifndef NPNR_DISABLE_THREADS
++    int limit = std::max(1, int(std::thread::hardware_concurrency()));
++    if (ctx->settings.count(ctx->id("threads")))
++        limit = std::max(1, ctx->setting<int>("threads"));
++    const int workers = std::min({count, limit, 3});
++    for (int first = 0; first < count; first += workers) {
++        std::vector<std::future<void>> jobs;
++        for (int i = first + 1; i < std::min(count, first + workers); ++i)
++            jobs.emplace_back(std::async(std::launch::async | std::launch::deferred, measure, i));
++        measure(first);
++        for (auto &job : jobs)
++            job.get();
++    }
++#else
++    for (int i = 0; i < count; ++i)
++        measure(i);
++#endif
++    for (int j = 0; j < count; ++j) {
++        const auto &s = sources[j];
++        const auto &acc = samples[j];
+         for (size_t i = 0; i < acc.size(); i++) {
+             if (acc.at(i) < 0)
+                 continue;
+             sum.at(i) += acc.at(i);
+             ++hits.at(i);
+         }
+-        log_info("    source at X%dY%d reached %d of %d offsets\n", s.second.x, s.second.y, filled, side * side);
++        log_info("    source at X%dY%d reached %d of %d offsets\n", s.second.x, s.second.y, filled[j], side * side);
+     }
+ 
+     dm_delay.assign(side * side, -1);

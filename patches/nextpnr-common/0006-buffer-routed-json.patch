@@ -1,0 +1,405 @@
+Buffer routed JSON and make compact output optional
+
+Use one writer for the standard layout and the compact form selected by
+FPGAFLOW_COMPACT_JSON=1. Keep property order, bus offsets and dummy wire
+assignment across both forms. Batch writes and format integer indices
+directly. Escape quotes, backslashes and control characters in names and
+values. Report stream errors when flushing the completed netlist.
+
+diff --git a/json/jsonwrite.cc b/json/jsonwrite.cc
+--- a/json/jsonwrite.cc
++++ b/json/jsonwrite.cc
+@@ -19,43 +19,21 @@
+ 
+ #include "jsonwrite.h"
+ #include <assert.h>
++#include <charconv>
++#include <cstdlib>
+ #include <fstream>
+ #include <iostream>
+ #include <iterator>
+ #include <log.h>
+ #include <map>
+ #include <string>
++#include <string_view>
+ #include "nextpnr.h"
+ #include "version.h"
+ 
+ NEXTPNR_NAMESPACE_BEGIN
+ 
+ namespace JsonWriter {
+-
+-std::string get_string(std::string str)
+-{
+-    std::string newstr = "\"";
+-    for (char c : str) {
+-        if (c == '\\')
+-            newstr += c;
+-        newstr += c;
+-    }
+-    return newstr + "\"";
+-}
+-
+-std::string get_name(IdString name, Context *ctx) { return get_string(name.c_str(ctx)); }
+-
+-void write_parameters(std::ostream &f, Context *ctx, const dict<IdString, Property> &parameters,
+-                      bool for_module = false)
+-{
+-    bool first = true;
+-    for (auto &param : parameters) {
+-        f << stringf("%s\n", first ? "" : ",");
+-        f << stringf("        %s%s: ", for_module ? "" : "    ", get_name(param.first, ctx).c_str());
+-        f << get_string(param.second.to_string());
+-        first = false;
+-    }
+-}
+ 
+ struct PortGroup
+ {
+@@ -108,125 +86,226 @@
+     return groups;
+ }
+ 
+-std::string format_port_bits(const PortGroup &port, int &dummy_idx)
+-{
+-    std::stringstream s;
+-    s << "[ ";
++// Write in bounded batches instead of formatting every bit and pin with
++// a separate stringstream. Both layouts share the same field and bit order.
++class NetlistWriter
++{
++    std::ostream &stream;
++    std::string buf;
++    unsigned depth = 0;
+     bool first = true;
+-    if (port.bits.size() != 1 || port.bits.at(0) != -1) // skip single disconnected ports
+-        for (auto bit : port.bits) {
+-            if (!first)
+-                s << ", ";
+-            if (bit == -1)
+-                s << (++dummy_idx);
+-            else
+-                s << bit;
+-            first = false;
+-        }
+-    s << " ]";
+-    return s.str();
++    bool compact;
++
++    void line()
++    {
++        if (buf.size() >= 65536)
++            flush();
++        if (!compact) {
++            buf += '\n';
++            buf.append(2 * depth, ' ');
++        }
++    }
++
++    void space()
++    {
++        if (!compact)
++            buf += ' ';
++    }
++
++    void quoted(std::string_view text)
++    {
++        buf += '"';
++        size_t start = 0;
++        for (size_t i = 0; i < text.size(); ++i) {
++            unsigned char c = text[i];
++            if (c >= 32 && c != '"' && c != '\\')
++                continue;
++            buf.append(text.data() + start, i - start);
++            if (c < 32) {
++                static constexpr char hex[] = "0123456789abcdef";
++                buf += "\\u00";
++                buf += hex[c >> 4];
++                buf += hex[c & 15];
++            } else {
++                buf += '\\';
++                buf += c;
++            }
++            start = i + 1;
++        }
++        if (start < text.size())
++            buf.append(text.data() + start, text.size() - start);
++        buf += '"';
++    }
++
++    void key(std::string_view name)
++    {
++        if (!first)
++            buf += ',';
++        line();
++        first = false;
++        quoted(name);
++        buf += ':';
++        space();
++    }
++
++    void number(int value)
++    {
++        char digits[32];
++        auto end = std::to_chars(digits, digits + sizeof(digits), value);
++        buf.append(digits, end.ptr);
++    }
++
++  public:
++    explicit NetlistWriter(std::ostream &stream) : stream(stream)
++    {
++        const char *mode = std::getenv("FPGAFLOW_COMPACT_JSON");
++        compact = mode != nullptr && std::string_view(mode) == "1";
++        buf.reserve(65536);
++        buf += '{';
++        ++depth;
++    }
++
++    void flush()
++    {
++        stream.write(buf.data(), buf.size());
++        buf.clear();
++    }
++
++    void open(std::string_view name)
++    {
++        key(name);
++        buf += '{';
++        ++depth;
++        first = true;
++    }
++
++    void close()
++    {
++        --depth;
++        line();
++        buf += '}';
++        first = false;
++        if (!depth) {
++            buf += '\n';
++            flush();
++        }
++    }
++
++    void text(std::string_view name, std::string_view value)
++    {
++        key(name);
++        quoted(value);
++    }
++
++    void integer(std::string_view name, int value)
++    {
++        key(name);
++        number(value);
++    }
++
++    void parameters(std::string_view name, Context *ctx, const dict<IdString, Property> &params)
++    {
++        open(name);
++        for (const auto &param : params)
++            text(param.first.c_str(ctx), param.second.to_string());
++        close();
++    }
++
++    void bits(std::string_view name, const PortGroup &port, int &dummy_idx)
++    {
++        key(name);
++        buf += '[';
++        space();
++        // A disconnected scalar has no bits. Preserve the indices of
++        // disconnected positions inside a vector with fresh dummy wires.
++        if (port.bits.size() != 1 || port.bits.at(0) != -1) {
++            bool separator = false;
++            for (int bit : port.bits) {
++                if (separator) {
++                    buf += ',';
++                    space();
++                }
++                number(bit == -1 ? ++dummy_idx : bit);
++                separator = true;
++            }
++        }
++        space();
++        buf += ']';
++    }
++
++    void wire(int index)
++    {
++        key("bits");
++        buf += '[';
++        space();
++        number(index);
++        space();
++        buf += ']';
++        space();
++    }
++};
++
++static const char *direction(PortType dir)
++{
++    return dir == PORT_IN ? "input" : dir == PORT_INOUT ? "inout" : "output";
+ }
+ 
+-void write_module(std::ostream &f, Context *ctx)
+-{
++void write_context(std::ostream &f, Context *ctx)
++{
++    NetlistWriter out(f);
++    out.text("creator", "Next Generation Place and Route (Version " GIT_DESCRIBE_STR ")");
++    out.open("modules");
+     auto val = ctx->attrs.find(ctx->id("module"));
+     int dummy_idx = int(ctx->idstring_idx_to_str->size()) + 1000;
+-    if (val != ctx->attrs.end())
+-        f << stringf("    %s: {\n", get_string(val->second.as_string()).c_str());
+-    else
+-        f << stringf("    %s: {\n", get_string("top").c_str());
+-    f << stringf("      \"settings\": {");
+-    write_parameters(f, ctx, ctx->settings, true);
+-    f << stringf("\n      },\n");
+-    f << stringf("      \"attributes\": {");
+-    write_parameters(f, ctx, ctx->attrs, true);
+-    f << stringf("\n      },\n");
+-    f << stringf("      \"ports\": {");
+-
+-    auto ports = group_ports(ctx, ctx->ports);
+-    bool first = true;
+-    for (auto &port : ports) {
+-        f << stringf("%s\n", first ? "" : ",");
+-        f << stringf("        %s: {\n", get_string(port.name).c_str());
+-        f << stringf("          \"direction\": \"%s\",\n", port.dir == PORT_IN      ? "input"
+-                                                           : port.dir == PORT_INOUT ? "inout"
+-                                                                                    : "output");
+-        if (port.offset != 0) {
+-            f << stringf("          \"offset\": %d,\n", port.offset);
+-        }
+-        f << stringf("          \"bits\": %s\n", format_port_bits(port, dummy_idx).c_str());
+-        f << stringf("        }");
+-        first = false;
+-    }
+-    f << stringf("\n      },\n");
+-
+-    f << stringf("      \"cells\": {");
+-    first = true;
++    out.open(val != ctx->attrs.end() ? val->second.as_string() : "top");
++    out.parameters("settings", ctx, ctx->settings);
++    out.parameters("attributes", ctx, ctx->attrs);
++
++    out.open("ports");
++    for (const auto &port : group_ports(ctx, ctx->ports)) {
++        out.open(port.name);
++        out.text("direction", direction(port.dir));
++        if (port.offset != 0)
++            out.integer("offset", port.offset);
++        out.bits("bits", port, dummy_idx);
++        out.close();
++    }
++    out.close();
++
++    out.open("cells");
+     for (auto &pair : ctx->cells) {
+         auto &c = pair.second;
+-        auto cell_ports = group_ports(ctx, c->ports, true);
+-        f << stringf("%s\n", first ? "" : ",");
+-        f << stringf("        %s: {\n", get_name(c->name, ctx).c_str());
+-        f << stringf("          \"hide_name\": %s,\n", c->name.c_str(ctx)[0] == '$' ? "1" : "0");
+-        f << stringf("          \"type\": %s,\n", get_name(c->type, ctx).c_str());
+-        f << stringf("          \"parameters\": {");
+-        write_parameters(f, ctx, c->params);
+-        f << stringf("\n          },\n");
+-        f << stringf("          \"attributes\": {");
+-        write_parameters(f, ctx, c->attrs);
+-        f << stringf("\n          },\n");
+-        f << stringf("          \"port_directions\": {");
+-        bool first2 = true;
+-        for (auto &pg : cell_ports) {
+-            std::string direction = (pg.dir == PORT_IN) ? "input" : (pg.dir == PORT_OUT) ? "output" : "inout";
+-            f << stringf("%s\n", first2 ? "" : ",");
+-            f << stringf("            %s: \"%s\"", get_string(pg.name).c_str(), direction.c_str());
+-            first2 = false;
+-        }
+-        f << stringf("\n          },\n");
+-        f << stringf("          \"connections\": {");
+-        first2 = true;
+-        for (auto &pg : cell_ports) {
+-            f << stringf("%s\n", first2 ? "" : ",");
+-            f << stringf("            %s: %s", get_string(pg.name).c_str(), format_port_bits(pg, dummy_idx).c_str());
+-            first2 = false;
+-        }
+-        f << stringf("\n          }\n");
+-
+-        f << stringf("        }");
+-        first = false;
+-    }
+-
+-    f << stringf("\n      },\n");
+-
+-    f << stringf("      \"netnames\": {");
+-    first = true;
++        auto ports = group_ports(ctx, c->ports, true);
++        out.open(c->name.c_str(ctx));
++        out.integer("hide_name", c->name.c_str(ctx)[0] == '$');
++        out.text("type", c->type.c_str(ctx));
++        out.parameters("parameters", ctx, c->params);
++        out.parameters("attributes", ctx, c->attrs);
++        out.open("port_directions");
++        for (const auto &port : ports)
++            out.text(port.name, direction(port.dir));
++        out.close();
++        out.open("connections");
++        for (const auto &port : ports)
++            out.bits(port.name, port, dummy_idx);
++        out.close();
++        out.close();
++    }
++    out.close();
++
++    out.open("netnames");
+     for (auto &pair : ctx->nets) {
+         auto &w = pair.second;
+-        f << stringf("%s\n", first ? "" : ",");
+-        f << stringf("        %s: {\n", get_name(w->name, ctx).c_str());
+-        f << stringf("          \"hide_name\": %s,\n", w->name.c_str(ctx)[0] == '$' ? "1" : "0");
+-        f << stringf("          \"bits\": [ %d ] ,\n", pair.first.index);
+-        f << stringf("          \"attributes\": {");
+-        write_parameters(f, ctx, w->attrs);
+-        f << stringf("\n          }\n");
+-        f << stringf("        }");
+-        first = false;
+-    }
+-
+-    f << stringf("\n      }\n");
+-    f << stringf("    }");
+-}
+-
+-void write_context(std::ostream &f, Context *ctx)
+-{
+-    f << stringf("{\n");
+-    f << stringf("  \"creator\": %s,\n",
+-                 get_string("Next Generation Place and Route (Version " GIT_DESCRIBE_STR ")").c_str());
+-    f << stringf("  \"modules\": {\n");
+-    write_module(f, ctx);
+-    f << stringf("\n  }");
+-    f << stringf("\n}\n");
++        out.open(w->name.c_str(ctx));
++        out.integer("hide_name", w->name.c_str(ctx)[0] == '$');
++        out.wire(pair.first.index);
++        out.parameters("attributes", ctx, w->attrs);
++        out.close();
++    }
++    out.close();
++    out.close(); // top
++    out.close(); // modules
++    out.close(); // root
+ }
+ 
+ }; // End Namespace JsonWriter
+@@ -238,6 +317,9 @@
+         if (!f)
+             log_error("failed to open JSON file.\n");
+         write_context(f, ctx);
++        f.flush();
++        if (!f)
++            log_error("failed to write JSON file.\n");
+         log_break();
+         return true;
+     } catch (log_execution_error_exception) {

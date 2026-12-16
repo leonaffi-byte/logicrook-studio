@@ -1,0 +1,56 @@
+--- a/src/opt/dar/darPrec.c
++++ b/src/opt/dar/darPrec.c
+@@ -298,5 +298,6 @@
+     char ** pPerms4, * uPhases, * uPerms;
+     int nFuncs, nClasses;
+-    int i, k;
++    int i, k, b, m;
++    unsigned short Perm[24][2][256];
+
+     nFuncs  = (1 << 16);
+@@ -306,4 +307,18 @@
+     uMap    = ABC_CALLOC( unsigned char, nFuncs );
+     pPerms4 = Dar_Permutations( 4 );
++    // Each permutation maps the same 16 minterms for every phase and class.
++    // Tabulate the two disjoint byte contributions once, in the original
++    // permutation order so the first canonical witness stays unchanged.
++    for ( k = 0; k < 24; k++ )
++        for ( b = 0; b < 2; b++ )
++        {
++            Perm[k][b][0] = 0;
++            for ( m = 0; m < 8; m++ )
++            {
++                unsigned Mask = Dar_TruthPermute( 1u << (8*b + m), pPerms4[k], 4, 0 );
++                for ( i = 0; i < (1 << m); i++ )
++                    Perm[k][b][i + (1 << m)] = (unsigned short)(Perm[k][b][i] | Mask);
++            }
++        }
+
+     nClasses = 1;
+@@ -324,5 +339,5 @@
+             for ( k = 0; k < 24; k++ )
+             {
+-                uPerm = Dar_TruthPermute( uPhase, pPerms4[k], 4, 0 );
++                uPerm = Perm[k][0][uPhase & 255] | Perm[k][1][uPhase >> 8];
+                 if ( uCanons[uPerm] == 0 )
+                 {
+@@ -344,5 +359,5 @@
+             for ( k = 0; k < 24; k++ )
+             {
+-                uPerm = Dar_TruthPermute( uPhase, pPerms4[k], 4, 0 );
++                uPerm = Perm[k][0][uPhase & 255] | Perm[k][1][uPhase >> 8];
+                 if ( uCanons[uPerm] == 0 )
+                 {
+--- a/src/sat/bsat/satSolver.c
++++ b/src/sat/bsat/satSolver.c
+@@ -1277,6 +1277,8 @@
+         int old_cap = s->cap;
+         while (s->cap < n) s->cap = s->cap*2+1;
+-        if ( s->cap < 50000 )
+-            s->cap = 50000;
++        // Most verification problems are small. Keep the existing geometric growth
++        // for larger instances without clearing 100,000 watch lists up front.
++        if ( s->cap < 4096 )
++            s->cap = 4096;
+
+         s->wlists    = ABC_REALLOC(veci,   s->wlists,   s->cap*2);

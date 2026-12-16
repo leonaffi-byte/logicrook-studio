@@ -1,0 +1,4 @@
+set_io rst E4
+set_io q F3
+set_io clk G4
+set_io sin H2

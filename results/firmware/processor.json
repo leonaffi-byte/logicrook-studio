@@ -1,0 +1,42 @@
+{
+  "boot_rom_sha256": "acee9b7b7e344cc5bde7557cdeeb69afac38fe37f673ecc17ce6f38df2332d73",
+  "device": "iCE40HX8K",
+  "package": "ct256",
+  "selected_seed": 1,
+  "sha256": "225f41406a57bf0676ce53c628ab607248146a1c7f45ad668208362a64aa0e9d",
+  "timing": {
+    "fmax": 66.43,
+    "source": "icetime (IceStorm timing data)",
+    "state": "met",
+    "targets": {
+      "clock": 12.0
+    }
+  },
+  "utilization": [
+    {
+      "name": "ICESTORM_LC",
+      "pct": 24,
+      "total": 7680,
+      "used": 1881
+    },
+    {
+      "name": "ICESTORM_RAM",
+      "pct": 18,
+      "total": 32,
+      "used": 6
+    },
+    {
+      "name": "SB_IO",
+      "pct": 4,
+      "total": 206,
+      "used": 10
+    },
+    {
+      "name": "SB_GB",
+      "pct": 50,
+      "total": 8,
+      "used": 4
+    }
+  ],
+  "verdict": "Verified"
+}

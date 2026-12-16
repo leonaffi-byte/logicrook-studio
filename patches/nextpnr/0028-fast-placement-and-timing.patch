@@ -1,0 +1,1535 @@
+diff --git a/common/kernel/timing.cc b/common/kernel/timing.cc
+index 3f7fac3e..68390faf 100644
+--- a/common/kernel/timing.cc
++++ b/common/kernel/timing.cc
+@@ -44,6 +44,7 @@ void TimingAnalyser::setup(bool update_net_timings, bool update_histogram, bool
+     topo_sort();
+     setup_port_domains();
+     identify_related_domains();
++    build_fast_tables();
+     run(true, update_net_timings, update_histogram, update_crit_paths);
+ }
+ 
+@@ -168,16 +169,10 @@ void TimingAnalyser::get_cell_delays()
+ 
+ void TimingAnalyser::get_route_delays()
+ {
+-    for (auto &net : ctx->nets) {
+-        NetInfo *ni = net.second.get();
+-        if (ni->driver.cell == nullptr || ni->driver.cell->bel == BelId())
++    for (const auto &arc : route_delay_arcs) {
++        if (arc.ni->driver.cell->bel == BelId() || arc.usr.cell->bel == BelId())
+             continue;
+-
+-        for (auto &usr : ni->users) {
+-            if (usr.cell->bel == BelId())
+-                continue;
+-            ports.at(CellPortKey(usr)).route_delay = DelayPair(ctx->getNetinfoRouteDelay(ni, usr));
+-        }
++        arc.usr_pd->route_delay = DelayPair(ctx->getNetinfoRouteDelay(arc.ni, arc.usr));
+     }
+ }
+ 
+@@ -502,30 +497,156 @@ void TimingAnalyser::identify_related_domains()
+     }
+ }
+ 
++void TimingAnalyser::build_fast_tables()
++{
++    const size_t ndom = domains.size();
++    topo_port_ptrs.clear();
++    topo_port_ptrs.reserve(topological_order.size());
++
++    for (auto &port : ports) {
++        auto &pd = port.second;
++        pd.fast_arrival.clear();
++        pd.fast_required.clear();
++        pd.arrival_by_dom.assign(ndom, nullptr);
++        pd.required_by_dom.assign(ndom, nullptr);
++        pd.fast_dp.clear();
++        pd.net_user_ports.clear();
++        pd.net_driver_port = nullptr;
++        pd.fwd_comb_arcs.clear();
++        pd.bwd_comb_arcs.clear();
++
++        pd.fast_arrival.reserve(pd.arrival.size());
++        for (auto &arr : pd.arrival) {
++            pd.fast_arrival.emplace_back(arr.first, &arr.second);
++            pd.arrival_by_dom[arr.first] = &arr.second;
++        }
++        pd.fast_required.reserve(pd.required.size());
++        for (auto &req : pd.required) {
++            pd.fast_required.emplace_back(req.first, &req.second);
++            pd.required_by_dom[req.first] = &req.second;
++        }
++        pd.fast_dp.reserve(pd.domain_pairs.size());
++        for (auto &pdp : pd.domain_pairs) {
++            auto &dp = domain_pairs.at(pdp.first);
++            const auto &launch_clock = domains.at(dp.key.launch).key.clock;
++            const auto &capture_clock = domains.at(dp.key.capture).key.clock;
++            delay_t c2c = 0;
++            auto it = clock_delays.find(std::make_pair(launch_clock, capture_clock));
++            if (it != clock_delays.end())
++                c2c = it->second;
++            bool is_async = domains.at(dp.key.launch).key.is_async() || domains.at(dp.key.capture).key.is_async();
++            pd.fast_dp.push_back(FastDomainPair{pdp.first, &pdp.second, &pd.arrival.at(dp.key.launch),
++                                                &pd.required.at(dp.key.capture), c2c,
++                                                dp.key.launch == dp.key.capture, is_async});
++        }
++    }
++
++    for (const auto &p : topological_order) {
++        PerPort *pd = &ports.at(p);
++        topo_port_ptrs.push_back(pd);
++        NetInfo *net = port_info(p).net;
++        if (pd->type == PORT_OUT) {
++            if (net != nullptr) {
++                pd->net_user_ports.reserve(net->users.entries());
++                for (auto &usr : net->users)
++                    pd->net_user_ports.push_back(&ports.at(CellPortKey(usr)));
++            }
++            for (const auto &fanin : pd->cell_arcs) {
++                if (fanin.type == CellArc::COMBINATIONAL)
++                    pd->bwd_comb_arcs.emplace_back(&ports.at(CellPortKey(p.cell, fanin.other_port)),
++                                                   fanin.value.maxDelay());
++            }
++        } else if (pd->type == PORT_IN) {
++            if (net != nullptr && net->driver.cell != nullptr)
++                pd->net_driver_port = &ports.at(CellPortKey(net->driver));
++            for (const auto &fanout : pd->cell_arcs) {
++                if (fanout.type == CellArc::COMBINATIONAL)
++                    pd->fwd_comb_arcs.emplace_back(&ports.at(CellPortKey(p.cell, fanout.other_port)),
++                                                   fanout.value.delayPair());
++            }
++        }
++    }
++
++    route_delay_arcs.clear();
++    for (auto &net : ctx->nets) {
++        NetInfo *ni = net.second.get();
++        if (ni->driver.cell == nullptr)
++            continue;
++        for (auto &usr : ni->users)
++            route_delay_arcs.push_back(RouteDelayArc{ni, usr, &ports.at(CellPortKey(usr))});
++    }
++
++    fast_startpoints.assign(ndom, {});
++    fast_endpoints.assign(ndom, {});
++    for (domain_id_t dom_id = 0; dom_id < domain_id_t(ndom); ++dom_id) {
++        auto &dom = domains.at(dom_id);
++        fast_startpoints[dom_id].reserve(dom.startpoints.size());
++        for (auto &sp : dom.startpoints) {
++            PerPort *pd = &ports.at(sp.first);
++            DelayPair base(0);
++            PerPort *clk_pd = nullptr;
++            CellPortKey clock_key;
++            if (sp.second != IdString()) {
++                for (auto &fanin : pd->cell_arcs) {
++                    if (fanin.type == CellArc::CLK_TO_Q && fanin.other_port == sp.second) {
++                        base += fanin.value.delayPair();
++                        clk_pd = &ports.at(CellPortKey(sp.first.cell, fanin.other_port));
++                        break;
++                    }
++                }
++                clock_key = CellPortKey(sp.first.cell, sp.second);
++            }
++            fast_startpoints[dom_id].push_back(FastStartEnd{pd, clk_pd, clock_key, base});
++        }
++        fast_endpoints[dom_id].reserve(dom.endpoints.size());
++        for (auto &ep : dom.endpoints) {
++            PerPort *pd = &ports.at(ep.first);
++            DelayPair base(0);
++            PerPort *clk_pd = nullptr;
++            CellPortKey clock_key;
++            if (ep.second != IdString()) {
++                for (auto &fanin : pd->cell_arcs) {
++                    if (fanin.type == CellArc::SETUP && fanin.other_port == ep.second) {
++                        clk_pd = &ports.at(CellPortKey(ep.first.cell, fanin.other_port));
++                        base.min_delay -= fanin.value.maxDelay();
++                    }
++                    if (fanin.type == CellArc::HOLD && fanin.other_port == ep.second)
++                        base.max_delay += fanin.value.maxDelay();
++                }
++                clock_key = CellPortKey(ep.first.cell, ep.second);
++            }
++            fast_endpoints[dom_id].push_back(FastStartEnd{pd, clk_pd, clock_key, base});
++        }
++    }
++}
++
+ void TimingAnalyser::reset_times()
+ {
+     static const auto init_delay =
+             DelayPair(std::numeric_limits<delay_t>::max(), std::numeric_limits<delay_t>::lowest());
+     for (auto &port : ports) {
+-        auto do_reset = [&](dict<domain_id_t, ArrivReqTime> &times) {
+-            for (auto &t : times) {
+-                t.second.value = init_delay;
+-                t.second.path_length = 0;
+-                t.second.bwd_min = CellPortKey();
+-                t.second.bwd_max = CellPortKey();
+-            }
+-        };
+-        do_reset(port.second.arrival);
+-        do_reset(port.second.required);
+-        for (auto &dp : port.second.domain_pairs) {
+-            dp.second.setup_slack = std::numeric_limits<delay_t>::max();
+-            dp.second.hold_slack = std::numeric_limits<delay_t>::max();
+-            dp.second.max_path_length = 0;
+-            dp.second.criticality = 0;
++        auto &pd = port.second;
++        for (auto &t : pd.fast_arrival) {
++            t.second->value = init_delay;
++            t.second->path_length = 0;
++            t.second->bwd_min = CellPortKey();
++            t.second->bwd_max = CellPortKey();
++        }
++        for (auto &t : pd.fast_required) {
++            t.second->value = init_delay;
++            t.second->path_length = 0;
++            t.second->bwd_min = CellPortKey();
++            t.second->bwd_max = CellPortKey();
++        }
++        for (auto &fdp : pd.fast_dp) {
++            fdp.pdp->setup_slack = std::numeric_limits<delay_t>::max();
++            fdp.pdp->hold_slack = std::numeric_limits<delay_t>::max();
++            fdp.pdp->max_path_length = 0;
++            fdp.pdp->criticality = 0;
+         }
+-        port.second.worst_crit = 0;
+-        port.second.worst_setup_slack = std::numeric_limits<delay_t>::max();
+-        port.second.worst_hold_slack = std::numeric_limits<delay_t>::max();
++        pd.worst_crit = 0;
++        pd.worst_setup_slack = std::numeric_limits<delay_t>::max();
++        pd.worst_hold_slack = std::numeric_limits<delay_t>::max();
+     }
+ }
+ 
+@@ -561,54 +682,46 @@ void TimingAnalyser::set_required_time(CellPortKey target, domain_id_t domain, D
+ 
+ void TimingAnalyser::walk_forward()
+ {
++    auto update_arr = [&](ArrivReqTime &arr, const DelayPair &arrival, int path_length, const CellPortKey &prev) {
++        if (arrival.max_delay > arr.value.max_delay) {
++            arr.value.max_delay = arrival.max_delay;
++            arr.bwd_max = prev;
++        }
++        if (!setup_only && (arrival.min_delay < arr.value.min_delay)) {
++            arr.value.min_delay = arrival.min_delay;
++            arr.bwd_min = prev;
++        }
++        if (path_length > arr.path_length)
++            arr.path_length = path_length;
++    };
+     // Assign initial arrival time to domain startpoints
+     for (domain_id_t dom_id = 0; dom_id < domain_id_t(domains.size()); ++dom_id) {
+-        auto &dom = domains.at(dom_id);
+-        for (auto &sp : dom.startpoints) {
+-            auto &pd = ports.at(sp.first);
+-            DelayPair init_arrival(0);
+-            CellPortKey clock_key;
+-            if (sp.second != IdString()) {
+-                // clocked startpoints have a clock-to-out time
+-                for (auto &fanin : pd.cell_arcs) {
+-                    if (fanin.type == CellArc::CLK_TO_Q && fanin.other_port == sp.second) {
+-                        init_arrival += fanin.value.delayPair();
+-                        // Include the clock delay if clock_skew analysis is enabled
+-                        if (with_clock_skew) {
+-                            init_arrival += ports.at(CellPortKey(sp.first.cell, fanin.other_port)).route_delay;
+-                        }
+-                        break;
+-                    }
+-                }
+-                clock_key = CellPortKey(sp.first.cell, sp.second);
+-            }
+-            set_arrival_time(sp.first, dom_id, init_arrival, 1, clock_key);
++        for (const auto &sp : fast_startpoints[dom_id]) {
++            DelayPair init_arrival = sp.base_delay;
++            if (with_clock_skew && sp.clk_pd != nullptr)
++                init_arrival += sp.clk_pd->route_delay;
++            update_arr(*sp.pd->arrival_by_dom[dom_id], init_arrival, 1, sp.clock_key);
+         }
+     }
+     // Walk forward in topological order
+-    for (auto p : topological_order) {
+-        auto &pd = ports.at(p);
+-        for (auto &arr : pd.arrival) {
+-            if (pd.type == PORT_OUT) {
+-                // Output port: propagate delay through net, adding route delay
+-                NetInfo *net = port_info(p).net;
+-                if (net != nullptr)
+-                    for (auto &usr : net->users) {
+-                        CellPortKey usr_key(usr);
+-                        auto &usr_pd = ports.at(usr_key);
+-                        auto next_arr = arr.second.value + usr_pd.route_delay;
+-                        set_arrival_time(usr_key, arr.first, next_arr, arr.second.path_length, p);
+-                    }
+-            } else if (pd.type == PORT_IN) {
+-                // Input port; propagate delay through cell, adding combinational delay
+-                for (auto &fanout : pd.cell_arcs) {
+-                    if (fanout.type != CellArc::COMBINATIONAL)
+-                        continue;
+-
+-                    auto next_arr = arr.second.value + fanout.value.delayPair();
+-                    set_arrival_time(CellPortKey(p.cell, fanout.other_port), arr.first, next_arr,
+-                                     arr.second.path_length + 1, p);
+-                }
++    for (PerPort *pd : topo_port_ptrs) {
++        if (pd->fast_arrival.empty())
++            continue;
++        if (pd->type == PORT_OUT) {
++            for (const auto &arr : pd->fast_arrival) {
++                const domain_id_t dom = arr.first;
++                const DelayPair &aval = arr.second->value;
++                const int plen = arr.second->path_length;
++                for (PerPort *usr_pd : pd->net_user_ports)
++                    update_arr(*usr_pd->arrival_by_dom[dom], aval + usr_pd->route_delay, plen, pd->cell_port);
++            }
++        } else if (pd->type == PORT_IN) {
++            for (const auto &arr : pd->fast_arrival) {
++                const domain_id_t dom = arr.first;
++                const DelayPair &aval = arr.second->value;
++                const int plen = arr.second->path_length + 1;
++                for (const auto &arc : pd->fwd_comb_arcs)
++                    update_arr(*arc.first->arrival_by_dom[dom], aval + arc.second, plen, pd->cell_port);
+             }
+         }
+     }
+@@ -616,54 +729,47 @@ void TimingAnalyser::walk_forward()
+ 
+ void TimingAnalyser::walk_backward()
+ {
++    auto update_req = [&](ArrivReqTime &req, const DelayPair &required, int path_length, const CellPortKey &prev) {
++        if (required.min_delay < req.value.min_delay) {
++            req.value.min_delay = required.min_delay;
++            req.bwd_min = prev;
++        }
++        if (!setup_only && (required.max_delay > req.value.max_delay)) {
++            req.value.max_delay = required.max_delay;
++            req.bwd_max = prev;
++        }
++        if (path_length > req.path_length)
++            req.path_length = path_length;
++    };
+     // Assign initial required time to domain endpoints
+-    // Note that clock frequency will be considered later in the analysis for, for now all required times are normalised
+-    // to 0ns
+     for (domain_id_t dom_id = 0; dom_id < domain_id_t(domains.size()); ++dom_id) {
+-        auto &dom = domains.at(dom_id);
+-        for (auto &ep : dom.endpoints) {
+-            auto &pd = ports.at(ep.first);
+-            DelayPair init_required(0);
+-            CellPortKey clock_key;
+-            // TODO: clock routing delay, if analysis of that is enabled
+-            if (ep.second != IdString()) {
+-                // Add setup/hold time, if this endpoint is clocked
+-                for (auto &fanin : pd.cell_arcs) {
+-
+-                    if (fanin.type == CellArc::SETUP && fanin.other_port == ep.second) {
+-                        if (with_clock_skew) {
+-                            init_required += ports.at(CellPortKey(ep.first.cell, fanin.other_port)).route_delay;
+-                        }
+-                        init_required.min_delay -= fanin.value.maxDelay();
+-                    }
+-                    if (fanin.type == CellArc::HOLD && fanin.other_port == ep.second)
+-                        init_required.max_delay += fanin.value.maxDelay();
+-                }
+-                clock_key = CellPortKey(ep.first.cell, ep.second);
+-            }
+-            set_required_time(ep.first, dom_id, init_required, 1, clock_key);
++        for (const auto &ep : fast_endpoints[dom_id]) {
++            DelayPair init_required = ep.base_delay;
++            if (with_clock_skew && ep.clk_pd != nullptr)
++                init_required += ep.clk_pd->route_delay;
++            update_req(*ep.pd->required_by_dom[dom_id], init_required, 1, ep.clock_key);
+         }
+     }
+     // Walk backwards in topological order
+-    for (auto p : reversed_range(topological_order)) {
+-        auto &pd = ports.at(p);
+-        for (auto &req : pd.required) {
+-            if (pd.type == PORT_IN) {
+-                // Input port: propagate delay back through net, subtracting route delay
+-                NetInfo *net = port_info(p).net;
+-                if (net != nullptr && net->driver.cell != nullptr)
+-                    set_required_time(CellPortKey(net->driver), req.first,
+-                                      req.second.value - DelayPair(pd.route_delay.maxDelay()), req.second.path_length,
+-                                      p);
+-            } else if (pd.type == PORT_OUT) {
+-                // Output port : propagate delay back through cell, subtracting combinational delay
+-                for (auto &fanin : pd.cell_arcs) {
+-                    if (fanin.type != CellArc::COMBINATIONAL)
+-                        continue;
+-                    set_required_time(CellPortKey(p.cell, fanin.other_port), req.first,
+-                                      req.second.value - DelayPair(fanin.value.maxDelay()), req.second.path_length + 1,
+-                                      p);
+-                }
++    for (auto it = topo_port_ptrs.rbegin(); it != topo_port_ptrs.rend(); ++it) {
++        PerPort *pd = *it;
++        if (pd->fast_required.empty())
++            continue;
++        if (pd->type == PORT_IN) {
++            PerPort *drv_pd = pd->net_driver_port;
++            if (drv_pd != nullptr) {
++                const DelayPair rdel(pd->route_delay.maxDelay());
++                for (const auto &req : pd->fast_required)
++                    update_req(*drv_pd->required_by_dom[req.first], req.second->value - rdel, req.second->path_length,
++                               pd->cell_port);
++            }
++        } else if (pd->type == PORT_OUT) {
++            for (const auto &req : pd->fast_required) {
++                const domain_id_t dom = req.first;
++                const DelayPair &rval = req.second->value;
++                const int plen = req.second->path_length + 1;
++                for (const auto &arc : pd->bwd_comb_arcs)
++                    update_req(*arc.first->required_by_dom[dom], rval - DelayPair(arc.second), plen, pd->cell_port);
+             }
+         }
+     }
+@@ -737,34 +843,22 @@ void TimingAnalyser::compute_slack()
+         dp.worst_setup_slack = std::numeric_limits<delay_t>::max();
+         dp.worst_hold_slack = std::numeric_limits<delay_t>::max();
+     }
+-    for (auto p : topological_order) {
+-        auto &pd = ports.at(p);
+-        for (auto &pdp : pd.domain_pairs) {
+-            auto &dp = domain_pairs.at(pdp.first);
+-
+-            // Get clock names
+-            const auto &launch_clock = domains.at(dp.key.launch).key.clock;
+-            const auto &capture_clock = domains.at(dp.key.capture).key.clock;
+-
+-            // Get clock-to-clock delay if any
+-            delay_t clock_to_clock = 0;
+-            auto clocks = std::make_pair(launch_clock, capture_clock);
+-            if (clock_delays.count(clocks)) {
+-                clock_to_clock = clock_delays.at(clocks);
+-            }
+-
+-            auto &arr = pd.arrival.at(dp.key.launch);
+-            auto &req = pd.required.at(dp.key.capture);
+-            pdp.second.setup_slack = 0 - (arr.value.maxDelay() - req.value.minDelay() + clock_to_clock);
+-            if (!setup_only)
+-                pdp.second.hold_slack = arr.value.minDelay() - req.value.maxDelay() + clock_to_clock;
+-            pdp.second.max_path_length = arr.path_length + req.path_length;
+-            if (dp.key.launch == dp.key.capture)
+-                pd.worst_setup_slack = std::min(pd.worst_setup_slack, dp.period.minDelay() + pdp.second.setup_slack);
+-            dp.worst_setup_slack = std::min(dp.worst_setup_slack, pdp.second.setup_slack);
++    for (PerPort *pd : topo_port_ptrs) {
++        for (const auto &fdp : pd->fast_dp) {
++            auto &dp = domain_pairs[fdp.dp_id];
++            auto &arr = *fdp.arr;
++            auto &req = *fdp.req;
++            delay_t sslack = 0 - (arr.value.maxDelay() - req.value.minDelay() + fdp.clock_to_clock);
++            fdp.pdp->setup_slack = sslack;
++            fdp.pdp->max_path_length = arr.path_length + req.path_length;
++            if (fdp.same_dom)
++                pd->worst_setup_slack = std::min(pd->worst_setup_slack, dp.period.minDelay() + sslack);
++            dp.worst_setup_slack = std::min(dp.worst_setup_slack, sslack);
+             if (!setup_only) {
+-                pd.worst_hold_slack = std::min(pd.worst_hold_slack, pdp.second.hold_slack);
+-                dp.worst_hold_slack = std::min(dp.worst_hold_slack, pdp.second.hold_slack);
++                delay_t hslack = arr.value.minDelay() - req.value.maxDelay() + fdp.clock_to_clock;
++                fdp.pdp->hold_slack = hslack;
++                pd->worst_hold_slack = std::min(pd->worst_hold_slack, hslack);
++                dp.worst_hold_slack = std::min(dp.worst_hold_slack, hslack);
+             }
+         }
+     }
+@@ -772,20 +866,17 @@ void TimingAnalyser::compute_slack()
+ 
+ void TimingAnalyser::compute_criticality()
+ {
+-    for (auto p : topological_order) {
+-        auto &pd = ports.at(p);
+-        for (auto &pdp : pd.domain_pairs) {
+-            auto &dp = domain_pairs.at(pdp.first);
+-            // Do not set criticality for asynchronous paths
+-            if (domains.at(dp.key.launch).key.is_async() || domains.at(dp.key.capture).key.is_async())
++    for (PerPort *pd : topo_port_ptrs) {
++        for (const auto &fdp : pd->fast_dp) {
++            if (fdp.is_async)
+                 continue;
+-
++            auto &dp = domain_pairs[fdp.dp_id];
+             float crit =
+-                    1.0f - (float(pdp.second.setup_slack) - float(dp.worst_setup_slack)) / float(-dp.worst_setup_slack);
++                    1.0f - (float(fdp.pdp->setup_slack) - float(dp.worst_setup_slack)) / float(-dp.worst_setup_slack);
+             crit = std::min(crit, 1.0f);
+             crit = std::max(crit, 0.0f);
+-            pdp.second.criticality = crit;
+-            pd.worst_crit = std::max(pd.worst_crit, crit);
++            fdp.pdp->criticality = crit;
++            pd->worst_crit = std::max(pd->worst_crit, crit);
+         }
+     }
+ }
+diff --git a/common/kernel/timing.h b/common/kernel/timing.h
+index 4fe42866..60961ffb 100644
+--- a/common/kernel/timing.h
++++ b/common/kernel/timing.h
+@@ -112,6 +112,7 @@ struct TimingAnalyser
+     void topo_sort();
+     void setup_port_domains();
+     void identify_related_domains();
++    void build_fast_tables();
+ 
+     void reset_times();
+ 
+@@ -189,6 +190,18 @@ struct TimingAnalyser
+     };
+ 
+     // Timing data for every cell port
++    struct PerPort;
++    struct FastDomainPair
++    {
++        domain_id_t dp_id;
++        PortDomainPairData *pdp;
++        ArrivReqTime *arr;
++        ArrivReqTime *req;
++        delay_t clock_to_clock;
++        bool same_dom;
++        bool is_async;
++    };
++
+     struct PerPort
+     {
+         CellPortKey cell_port;
+@@ -205,6 +218,31 @@ struct TimingAnalyser
+         float worst_crit = 0;
+         delay_t worst_setup_slack = std::numeric_limits<delay_t>::max(),
+                 worst_hold_slack = std::numeric_limits<delay_t>::max();
++        // Pre-resolved fast-path tables built once in setup() to avoid hash lookups in run()
++        std::vector<std::pair<domain_id_t, ArrivReqTime *>> fast_arrival;
++        std::vector<std::pair<domain_id_t, ArrivReqTime *>> fast_required;
++        std::vector<ArrivReqTime *> arrival_by_dom;
++        std::vector<ArrivReqTime *> required_by_dom;
++        std::vector<FastDomainPair> fast_dp;
++        std::vector<PerPort *> net_user_ports;
++        PerPort *net_driver_port = nullptr;
++        std::vector<std::pair<PerPort *, DelayPair>> fwd_comb_arcs;
++        std::vector<std::pair<PerPort *, delay_t>> bwd_comb_arcs;
++    };
++
++    struct RouteDelayArc
++    {
++        NetInfo *ni;
++        PortRef usr;
++        PerPort *usr_pd;
++    };
++
++    struct FastStartEnd
++    {
++        PerPort *pd;
++        PerPort *clk_pd;
++        CellPortKey clock_key;
++        DelayPair base_delay;
+     };
+ 
+     struct PerDomain
+@@ -242,6 +280,10 @@ struct TimingAnalyser
+     dict<std::pair<IdString, IdString>, delay_t> clock_delays;
+ 
+     std::vector<CellPortKey> topological_order;
++    std::vector<PerPort *> topo_port_ptrs;
++    std::vector<RouteDelayArc> route_delay_arcs;
++    std::vector<std::vector<FastStartEnd>> fast_startpoints;
++    std::vector<std::vector<FastStartEnd>> fast_endpoints;
+ 
+     domain_id_t async_clock_id;
+ 
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+index a7fcfeb0..4acada39 100644
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -87,16 +87,44 @@ class SAPlacer
+         }
+ 
+         net_bounds.resize(ctx->nets.size());
+-        net_arc_tcost.resize(ctx->nets.size());
++        net_arc_offset.resize(ctx->nets.size());
++        net_ignored_cache.assign(ctx->nets.size(), 0);
++        net_tmg_active.assign(ctx->nets.size(), 0);
+         old_udata.reserve(ctx->nets.size());
+         net_by_udata.reserve(ctx->nets.size());
+         decltype(NetInfo::udata) n = 0;
++        size_t total_arcs = 0;
+         for (auto &net : ctx->nets) {
+             old_udata.emplace_back(net.second->udata);
+-            net_arc_tcost.at(n).resize(net.second->users.capacity());
++            net_arc_offset[n] = total_arcs;
++            total_arcs += net.second->users.capacity();
+             net.second->udata = n++;
+             net_by_udata.push_back(net.second.get());
+         }
++        flat_arc_tcost.assign(total_arcs, 0.0);
++        flat_arc_weight.assign(total_arcs, 0.0);
++        flat_arc_stamp.assign(total_arcs, 0);
++
++        old_cell_udata.reserve(ctx->cells.size());
++        cell_port_offset.resize(ctx->cells.size() + 1, 0);
++        decltype(CellInfo::udata) ci_idx = 0;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            old_cell_udata.emplace_back(ci->udata);
++            ci->udata = ci_idx;
++            cell_port_offset[ci_idx] = cell_fast_ports.size();
++            if (!ci->isPseudo()) {
++                for (const auto &port : ci->ports) {
++                    NetInfo *pn = port.second.net;
++                    if (pn == nullptr)
++                        continue;
++                    uint8_t pt = (port.second.type == PORT_OUT) ? 1 : ((port.second.type == PORT_IN) ? 2 : 0);
++                    cell_fast_ports.push_back(CellFastPort{uint32_t(pn->udata), port.second.user_idx, pt});
++                }
++            }
++            ++ci_idx;
++        }
++        cell_port_offset[ci_idx] = cell_fast_ports.size();
+         for (auto &region : ctx->region) {
+             Region *r = region.second.get();
+             BoundingBox bb;
+@@ -132,6 +160,8 @@ class SAPlacer
+     {
+         for (auto &net : ctx->nets)
+             net.second->udata = old_udata[net.second->udata];
++        for (auto &cell : ctx->cells)
++            cell.second->udata = old_cell_udata[cell.second->udata];
+     }
+ 
+     bool place(bool refine = false)
+@@ -251,6 +281,16 @@ class SAPlacer
+         if (cfg.netShareWeight > 0)
+             setup_nets_by_tile();
+ 
++        auto build_autoplaced_fb = [&]() {
++            autoplaced_fb.resize(autoplaced.size());
++            for (size_t i = 0; i < autoplaced.size(); ++i) {
++                FastBels::FastBelsData *bd = nullptr;
++                int cnt = fast_bels.getBelsForCellType(autoplaced[i]->type, &bd);
++                autoplaced_fb[i] = std::make_pair(bd, cnt);
++            }
++        };
++        build_autoplaced_fb();
++
+         wirelen_t avg_wirelen = curr_wirelen_cost;
+         wirelen_t min_wirelen = curr_wirelen_cost;
+ 
+@@ -269,9 +309,10 @@ class SAPlacer
+ 
+             for (int m = 0; m < 15; ++m) {
+                 // Loop through all automatically placed cells
+-                for (auto cell : autoplaced) {
++                for (size_t i = 0; i < autoplaced.size(); ++i) {
++                    CellInfo *cell = autoplaced[i];
+                     // Find another random Bel for this cell
+-                    BelId try_bel = random_bel_for_cell(cell);
++                    BelId try_bel = random_bel_for_cell(cell, -1, autoplaced_fb[i].first, autoplaced_fb[i].second);
+                     // If valid, try and swap to a new position and see if
+                     // the new position is valid/worthwhile
+                     if (try_bel != BelId() && try_bel != cell->bel)
+@@ -365,6 +406,7 @@ class SAPlacer
+                     // temp = post_legalise_temp;
+                     // diameter = std::min<int>(M, diameter * post_legalise_dia_scale);
+                     ctx->shuffle(autoplaced);
++                    build_autoplaced_fb();
+                 }
+                 require_legal = false;
+             }
+@@ -478,7 +520,6 @@ class SAPlacer
+     bool try_swap_position(CellInfo *cell, BelId newBel)
+     {
+         static const double epsilon = 1e-20;
+-        moveChange.reset(this);
+         if (!require_legal && cell->cluster != ClusterId())
+             return false;
+         BelId oldBel = cell->bel;
+@@ -487,12 +528,6 @@ class SAPlacer
+             (other_cell->cluster != ClusterId() || other_cell->belStrength > STRENGTH_WEAK)) {
+             return false;
+         }
+-        int old_dist = get_constraints_distance(ctx, cell);
+-        int new_dist;
+-        if (other_cell != nullptr)
+-            old_dist += get_constraints_distance(ctx, other_cell);
+-        double delta = 0;
+-
+         if (!ctx->isValidBelForCellType(cell->type, newBel)) {
+             return false;
+         }
+@@ -500,6 +535,18 @@ class SAPlacer
+             return false;
+         }
+ 
++        const bool has_cluster =
++                (cell->cluster != ClusterId()) || (other_cell != nullptr && other_cell->cluster != ClusterId());
++        int old_dist = 0;
++        if (has_cluster) {
++            if (cell->cluster != ClusterId())
++                old_dist += get_constraints_distance(ctx, cell);
++            if (other_cell != nullptr && other_cell->cluster != ClusterId())
++                old_dist += get_constraints_distance(ctx, other_cell);
++        }
++        int new_dist = 0;
++        double delta = 0;
++
+         int net_delta_score = 0;
+         if (cfg.netShareWeight > 0)
+             net_delta_score += update_nets_by_tile(cell, ctx->getBelLocation(cell->bel), ctx->getBelLocation(newBel));
+@@ -518,14 +565,7 @@ class SAPlacer
+                         update_nets_by_tile(other_cell, ctx->getBelLocation(newBel), ctx->getBelLocation(oldBel));
+         }
+ 
+-        add_move_cell(moveChange, cell, oldBel);
+-
+-        if (other_cell != nullptr) {
+-            add_move_cell(moveChange, other_cell, newBel);
+-        }
+-
+-        // Always check both the new and old locations; as in some cases of dedicated routing ripping up a cell can deny
+-        // use of a dedicated path and thus make a site illegal
++        // Check legality BEFORE expensive port/BB/arc cost evaluation!
+         if (!ctx->isBelLocationValid(newBel) || !ctx->isBelLocationValid(oldBel)) {
+             ctx->unbindBel(newBel);
+             if (other_cell != nullptr)
+@@ -533,15 +573,26 @@ class SAPlacer
+             goto swap_fail;
+         }
+ 
++        moveChange.reset(this);
++        add_move_cell(moveChange, cell, oldBel);
++
++        if (other_cell != nullptr) {
++            add_move_cell(moveChange, other_cell, newBel);
++        }
++
+         // Recalculate metrics for all nets touched by the perturbation
+         compute_cost_changes(moveChange);
+ 
+-        new_dist = get_constraints_distance(ctx, cell);
+-        if (other_cell != nullptr)
+-            new_dist += get_constraints_distance(ctx, other_cell);
++        if (has_cluster) {
++            if (cell->cluster != ClusterId())
++                new_dist += get_constraints_distance(ctx, cell);
++            if (other_cell != nullptr && other_cell->cluster != ClusterId())
++                new_dist += get_constraints_distance(ctx, other_cell);
++        }
+         delta = lambda * (moveChange.timing_delta / std::max<double>(last_timing_cost, epsilon)) +
+                 (1 - lambda) * (double(moveChange.wirelen_delta) / std::max<double>(last_wirelen_cost, epsilon));
+-        delta += (cfg.constraintWeight / temp) * (new_dist - old_dist) / last_wirelen_cost;
++        if (has_cluster && new_dist != old_dist)
++            delta += (cfg.constraintWeight / temp) * (new_dist - old_dist) / last_wirelen_cost;
+         if (cfg.netShareWeight > 0)
+             delta += -cfg.netShareWeight * (net_delta_score / std::max<double>(total_net_share, epsilon));
+         n_move++;
+@@ -740,7 +791,8 @@ class SAPlacer
+ 
+     // Find a random Bel of the correct type for a cell, within the specified
+     // diameter
+-    BelId random_bel_for_cell(CellInfo *cell, int force_z = -1)
++    BelId random_bel_for_cell(CellInfo *cell, int force_z = -1, FastBels::FastBelsData *bel_data = nullptr,
++                              int type_cnt = -1)
+     {
+         IdString targetType = cell->type;
+         Loc curr_loc = ctx->getBelLocation(cell->bel);
+@@ -758,30 +810,39 @@ class SAPlacer
+             curr_loc.y = std::min(region_bounds[cell->region->name].y1, curr_loc.y);
+         }
+ 
+-        FastBels::FastBelsData *bel_data;
+-        auto type_cnt = fast_bels.getBelsForCellType(targetType, &bel_data);
++        if (bel_data == nullptr)
++            type_cnt = fast_bels.getBelsForCellType(targetType, &bel_data);
++        const bool check_locked = !locked_bels.empty();
++        const bool has_region = (cell->region != nullptr);
++        const int x_base = std::max(curr_loc.x - dx, 0);
++        const int y_base = std::max(curr_loc.y - dy, 0);
++        const int x_span = 2 * dx + 1;
++        const int y_span = 2 * dy + 1;
++        const bool small_type = (cfg.minBelsForGridPick >= 0 && type_cnt < cfg.minBelsForGridPick);
++        const int bd_x = int(bel_data->size());
+ 
+         while (true) {
+-            int nx = ctx->rng(2 * dx + 1) + std::max(curr_loc.x - dx, 0);
+-            int ny = ctx->rng(2 * dy + 1) + std::max(curr_loc.y - dy, 0);
+-            if (cfg.minBelsForGridPick >= 0 && type_cnt < cfg.minBelsForGridPick)
++            int nx = ctx->rng(x_span) + x_base;
++            int ny = ctx->rng(y_span) + y_base;
++            if (small_type)
+                 nx = ny = 0;
+-            if (nx >= int(bel_data->size()))
++            if (nx >= bd_x)
+                 continue;
+-            if (ny >= int(bel_data->at(nx).size()))
++            const auto &col = (*bel_data)[nx];
++            if (ny >= int(col.size()))
+                 continue;
+-            const auto &fb = bel_data->at(nx).at(ny);
+-            if (fb.size() == 0)
++            const auto &fb = col[ny];
++            if (fb.empty())
+                 continue;
+-            BelId bel = fb.at(ctx->rng(int(fb.size())));
++            BelId bel = fb[ctx->rng(int(fb.size()))];
+             if (force_z != -1) {
+                 Loc loc = ctx->getBelLocation(bel);
+                 if (loc.z != force_z)
+                     continue;
+             }
+-            if (!cell->testRegion(bel))
++            if (has_region && !cell->testRegion(bel))
+                 continue;
+-            if (locked_bels.find(bel) != locked_bels.end())
++            if (check_locked && locked_bels.find(bel) != locked_bels.end())
+                 continue;
+             return bel;
+         }
+@@ -799,7 +860,8 @@ class SAPlacer
+     {
+         BoundingBox bb;
+         NPNR_ASSERT(net->driver.cell != nullptr);
+-        Loc dloc = net->driver.cell->getLocation();
++        Loc dloc = net->driver.cell->isPseudo() ? net->driver.cell->getLocation()
++                                                : ctx->getBelLocation(net->driver.cell->bel);
+         bb.x0 = dloc.x;
+         bb.x1 = dloc.x;
+         bb.y0 = dloc.y;
+@@ -811,7 +873,7 @@ class SAPlacer
+         for (auto user : net->users) {
+             if (!user.cell->isPseudo() && user.cell->bel == BelId())
+                 continue;
+-            Loc uloc = user.cell->getLocation();
++            Loc uloc = user.cell->isPseudo() ? user.cell->getLocation() : ctx->getBelLocation(user.cell->bel);
+             if (bb.x0 == uloc.x)
+                 ++bb.nx0;
+             else if (uloc.x < bb.x0) {
+@@ -858,14 +920,31 @@ class SAPlacer
+     // Set up the cost maps
+     void setup_costs()
+     {
+-        for (auto &net : ctx->nets) {
+-            NetInfo *ni = net.second.get();
+-            if (ignore_net(ni))
++        for (size_t n = 0; n < net_by_udata.size(); ++n) {
++            NetInfo *ni = net_by_udata[n];
++            bool ign = ignore_net(ni);
++            net_ignored_cache[n] = ign ? 1 : 0;
++            if (ign) {
++                net_tmg_active[n] = 0;
+                 continue;
+-            net_bounds[ni->udata] = get_net_bounds(ni);
+-            if (cfg.timing_driven && int(ni->users.entries()) < cfg.timingFanoutThresh)
+-                for (auto usr : ni->users.enumerate())
+-                    net_arc_tcost[ni->udata][usr.index.idx()] = get_timing_cost(ni, usr.value);
++            }
++            net_bounds[n] = get_net_bounds(ni);
++            bool tmg_on = false;
++            if (cfg.timing_driven && int(ni->users.entries()) < cfg.timingFanoutThresh && ni->driver.cell != nullptr) {
++                int cc;
++                tmg_on = (ctx->getPortTimingClass(ni->driver.cell, ni->driver.port, cc) != TMG_IGNORE);
++            }
++            net_tmg_active[n] = tmg_on ? 1 : 0;
++            const size_t base = net_arc_offset[n];
++            if (tmg_on) {
++                for (auto usr : ni->users.enumerate()) {
++                    const size_t idx = base + usr.index.idx();
++                    float crit = tmg.get_criticality(CellPortKey(usr.value));
++                    double w = (crit > 0.0f) ? double(std::pow(crit, crit_exp)) : 0.0;
++                    flat_arc_weight[idx] = w;
++                    flat_arc_tcost[idx] = (w == 0.0) ? 0.0 : ctx->getDelayNS(ctx->predictArcDelay(ni, usr.value)) * w;
++                }
++            }
+         }
+     }
+ 
+@@ -882,11 +961,8 @@ class SAPlacer
+     double total_timing_cost()
+     {
+         double cost = 0;
+-        for (const auto &net : net_arc_tcost) {
+-            for (auto arc_cost : net) {
+-                cost += arc_cost;
+-            }
+-        }
++        for (double arc_cost : flat_arc_tcost)
++            cost += arc_cost;
+         return cost;
+     }
+ 
+@@ -906,22 +982,17 @@ class SAPlacer
+         std::vector<std::pair<decltype(NetInfo::udata), store_index<PortRef>>> changed_arcs;
+ 
+         std::vector<BoundChangeType> already_bounds_changed_x, already_bounds_changed_y;
+-        std::vector<std::vector<bool>> already_changed_arcs;
+ 
+         std::vector<BoundingBox> new_net_bounds;
+-        std::vector<std::pair<std::pair<decltype(NetInfo::udata), store_index<PortRef>>, double>> new_arc_costs;
++        std::vector<std::pair<size_t, double>> new_arc_costs;
+ 
+         wirelen_t wirelen_delta = 0;
+         double timing_delta = 0;
+ 
+         void init(SAPlacer *p)
+         {
+-            already_bounds_changed_x.resize(p->ctx->nets.size());
+-            already_bounds_changed_y.resize(p->ctx->nets.size());
+-            already_changed_arcs.resize(p->ctx->nets.size());
+-            for (auto &net : p->ctx->nets) {
+-                already_changed_arcs.at(net.second->udata).resize(net.second->users.capacity());
+-            }
++            already_bounds_changed_x.resize(p->ctx->nets.size(), NO_CHANGE);
++            already_bounds_changed_y.resize(p->ctx->nets.size(), NO_CHANGE);
+             new_net_bounds = p->net_bounds;
+         }
+ 
+@@ -935,11 +1006,15 @@ class SAPlacer
+                 new_net_bounds[bc] = p->net_bounds[bc];
+                 already_bounds_changed_y[bc] = NO_CHANGE;
+             }
+-            for (const auto &tc : changed_arcs)
+-                already_changed_arcs[tc.first][tc.second.idx()] = false;
++            if (!changed_arcs.empty()) {
++                if (++p->cur_arc_stamp == 0) {
++                    std::fill(p->flat_arc_stamp.begin(), p->flat_arc_stamp.end(), 0);
++                    p->cur_arc_stamp = 1;
++                }
++                changed_arcs.clear();
++            }
+             bounds_changed_nets_x.clear();
+             bounds_changed_nets_y.clear();
+-            changed_arcs.clear();
+             new_arc_costs.clear();
+             wirelen_delta = 0;
+             timing_delta = 0;
+@@ -951,151 +1026,142 @@ class SAPlacer
+     {
+         Loc curr_loc = ctx->getBelLocation(cell->bel);
+         Loc old_loc = ctx->getBelLocation(old_bel);
+-        // Check net bounds
+-        for (const auto &port : cell->ports) {
+-            NetInfo *pn = port.second.net;
+-            if (pn == nullptr)
++        const bool moved_x = (curr_loc.x != old_loc.x);
++        const bool moved_y = (curr_loc.y != old_loc.y);
++        const size_t p_beg = cell_port_offset[cell->udata];
++        const size_t p_end = cell_port_offset[cell->udata + 1];
++        const uint32_t stamp = cur_arc_stamp;
++        // Check net bounds using flat contiguous per-cell port slice
++        for (size_t pi = p_beg; pi < p_end; ++pi) {
++            const CellFastPort &fp = cell_fast_ports[pi];
++            const auto nid = fp.net_id;
++            if (net_ignored_cache[nid])
+                 continue;
+-            if (ignore_net(pn))
+-                continue;
+-            BoundingBox &curr_bounds = mc.new_net_bounds[pn->udata];
++            BoundingBox &curr_bounds = mc.new_net_bounds[nid];
+             // Incremental bounding box updates
+-            // Note that everything other than full updates are applied immediately rather than being queued,
+-            // so further updates to the same net in the same move are dealt with correctly.
+-            // If a full update is already queued, this can be considered a no-op
+-            if (mc.already_bounds_changed_x[pn->udata] != MoveChangeData::FULL_RECOMPUTE) {
++            if (moved_x && mc.already_bounds_changed_x[nid] != MoveChangeData::FULL_RECOMPUTE) {
+                 // Bounds x0
+                 if (curr_loc.x < curr_bounds.x0) {
+-                    // Further out than current bounds x0
+                     curr_bounds.x0 = curr_loc.x;
+                     curr_bounds.nx0 = 1;
+-                    if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        // Checking already_bounds_changed_x ensures that each net is only added once
+-                        // to bounds_changed_nets, lest we add its HPWL change multiple times skewing the
+-                        // overall cost change
+-                        mc.already_bounds_changed_x[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_x.push_back(pn->udata);
++                    if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_x[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_x.push_back(nid);
+                     }
+                 } else if (curr_loc.x == curr_bounds.x0 && old_loc.x > curr_bounds.x0) {
+                     curr_bounds.nx0++;
+-                    if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        mc.already_bounds_changed_x[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_x.push_back(pn->udata);
++                    if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_x[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_x.push_back(nid);
+                     }
+                 } else if (old_loc.x == curr_bounds.x0 && curr_loc.x > curr_bounds.x0) {
+-                    if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE)
+-                        mc.bounds_changed_nets_x.push_back(pn->udata);
++                    if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE)
++                        mc.bounds_changed_nets_x.push_back(nid);
+                     if (curr_bounds.nx0 == 1) {
+-                        mc.already_bounds_changed_x[pn->udata] = MoveChangeData::FULL_RECOMPUTE;
++                        mc.already_bounds_changed_x[nid] = MoveChangeData::FULL_RECOMPUTE;
+                     } else {
+                         curr_bounds.nx0--;
+-                        if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE)
+-                            mc.already_bounds_changed_x[pn->udata] = MoveChangeData::CELL_MOVED_INWARDS;
++                        if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE)
++                            mc.already_bounds_changed_x[nid] = MoveChangeData::CELL_MOVED_INWARDS;
+                     }
+                 }
+ 
+                 // Bounds x1
+                 if (curr_loc.x > curr_bounds.x1) {
+-                    // Further out than current bounds x1
+                     curr_bounds.x1 = curr_loc.x;
+                     curr_bounds.nx1 = 1;
+-                    if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        // Checking already_bounds_changed_x ensures that each net is only added once
+-                        // to bounds_changed_nets, lest we add its HPWL change multiple times skewing the
+-                        // overall cost change
+-                        mc.already_bounds_changed_x[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_x.push_back(pn->udata);
++                    if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_x[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_x.push_back(nid);
+                     }
+                 } else if (curr_loc.x == curr_bounds.x1 && old_loc.x < curr_bounds.x1) {
+                     curr_bounds.nx1++;
+-                    if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        mc.already_bounds_changed_x[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_x.push_back(pn->udata);
++                    if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_x[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_x.push_back(nid);
+                     }
+                 } else if (old_loc.x == curr_bounds.x1 && curr_loc.x < curr_bounds.x1) {
+-                    if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE)
+-                        mc.bounds_changed_nets_x.push_back(pn->udata);
++                    if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE)
++                        mc.bounds_changed_nets_x.push_back(nid);
+                     if (curr_bounds.nx1 == 1) {
+-                        mc.already_bounds_changed_x[pn->udata] = MoveChangeData::FULL_RECOMPUTE;
++                        mc.already_bounds_changed_x[nid] = MoveChangeData::FULL_RECOMPUTE;
+                     } else {
+                         curr_bounds.nx1--;
+-                        if (mc.already_bounds_changed_x[pn->udata] == MoveChangeData::NO_CHANGE)
+-                            mc.already_bounds_changed_x[pn->udata] = MoveChangeData::CELL_MOVED_INWARDS;
++                        if (mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE)
++                            mc.already_bounds_changed_x[nid] = MoveChangeData::CELL_MOVED_INWARDS;
+                     }
+                 }
+             }
+-            if (mc.already_bounds_changed_y[pn->udata] != MoveChangeData::FULL_RECOMPUTE) {
++            if (moved_y && mc.already_bounds_changed_y[nid] != MoveChangeData::FULL_RECOMPUTE) {
+                 // Bounds y0
+                 if (curr_loc.y < curr_bounds.y0) {
+-                    // Further out than current bounds y0
+                     curr_bounds.y0 = curr_loc.y;
+                     curr_bounds.ny0 = 1;
+-                    if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        mc.already_bounds_changed_y[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_y.push_back(pn->udata);
++                    if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_y[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_y.push_back(nid);
+                     }
+                 } else if (curr_loc.y == curr_bounds.y0 && old_loc.y > curr_bounds.y0) {
+                     curr_bounds.ny0++;
+-                    if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        mc.already_bounds_changed_y[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_y.push_back(pn->udata);
++                    if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_y[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_y.push_back(nid);
+                     }
+                 } else if (old_loc.y == curr_bounds.y0 && curr_loc.y > curr_bounds.y0) {
+-                    if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE)
+-                        mc.bounds_changed_nets_y.push_back(pn->udata);
++                    if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE)
++                        mc.bounds_changed_nets_y.push_back(nid);
+                     if (curr_bounds.ny0 == 1) {
+-                        mc.already_bounds_changed_y[pn->udata] = MoveChangeData::FULL_RECOMPUTE;
++                        mc.already_bounds_changed_y[nid] = MoveChangeData::FULL_RECOMPUTE;
+                     } else {
+                         curr_bounds.ny0--;
+-                        if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE)
+-                            mc.already_bounds_changed_y[pn->udata] = MoveChangeData::CELL_MOVED_INWARDS;
++                        if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE)
++                            mc.already_bounds_changed_y[nid] = MoveChangeData::CELL_MOVED_INWARDS;
+                     }
+                 }
+ 
+                 // Bounds y1
+                 if (curr_loc.y > curr_bounds.y1) {
+-                    // Further out than current bounds y1
+                     curr_bounds.y1 = curr_loc.y;
+                     curr_bounds.ny1 = 1;
+-                    if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        mc.already_bounds_changed_y[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_y.push_back(pn->udata);
++                    if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_y[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_y.push_back(nid);
+                     }
+                 } else if (curr_loc.y == curr_bounds.y1 && old_loc.y < curr_bounds.y1) {
+                     curr_bounds.ny1++;
+-                    if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE) {
+-                        mc.already_bounds_changed_y[pn->udata] = MoveChangeData::CELL_MOVED_OUTWARDS;
+-                        mc.bounds_changed_nets_y.push_back(pn->udata);
++                    if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE) {
++                        mc.already_bounds_changed_y[nid] = MoveChangeData::CELL_MOVED_OUTWARDS;
++                        mc.bounds_changed_nets_y.push_back(nid);
+                     }
+                 } else if (old_loc.y == curr_bounds.y1 && curr_loc.y < curr_bounds.y1) {
+-                    if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE)
+-                        mc.bounds_changed_nets_y.push_back(pn->udata);
++                    if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE)
++                        mc.bounds_changed_nets_y.push_back(nid);
+                     if (curr_bounds.ny1 == 1) {
+-                        mc.already_bounds_changed_y[pn->udata] = MoveChangeData::FULL_RECOMPUTE;
++                        mc.already_bounds_changed_y[nid] = MoveChangeData::FULL_RECOMPUTE;
+                     } else {
+                         curr_bounds.ny1--;
+-                        if (mc.already_bounds_changed_y[pn->udata] == MoveChangeData::NO_CHANGE)
+-                            mc.already_bounds_changed_y[pn->udata] = MoveChangeData::CELL_MOVED_INWARDS;
++                        if (mc.already_bounds_changed_y[nid] == MoveChangeData::NO_CHANGE)
++                            mc.already_bounds_changed_y[nid] = MoveChangeData::CELL_MOVED_INWARDS;
+                     }
+                 }
+             }
+ 
+-            if (cfg.timing_driven && int(pn->users.entries()) < cfg.timingFanoutThresh) {
+-                // Output ports - all arcs change timing
+-                if (port.second.type == PORT_OUT) {
+-                    int cc;
+-                    TimingPortClass cls = ctx->getPortTimingClass(cell, port.first, cc);
+-                    if (cls != TMG_IGNORE)
+-                        for (auto usr : pn->users.enumerate())
+-                            if (!mc.already_changed_arcs[pn->udata][usr.index.idx()]) {
+-                                mc.changed_arcs.emplace_back(std::make_pair(pn->udata, usr.index));
+-                                mc.already_changed_arcs[pn->udata][usr.index.idx()] = true;
+-                            }
+-                } else if (port.second.type == PORT_IN) {
+-                    auto usr_idx = port.second.user_idx;
+-                    if (!mc.already_changed_arcs[pn->udata][usr_idx.idx()]) {
+-                        mc.changed_arcs.emplace_back(std::make_pair(pn->udata, usr_idx));
+-                        mc.already_changed_arcs[pn->udata][usr_idx.idx()] = true;
++            if (net_tmg_active[nid]) {
++                const size_t base = net_arc_offset[nid];
++                if (fp.port_type == 1) {
++                    NetInfo *pn = net_by_udata[nid];
++                    for (auto usr : pn->users.enumerate()) {
++                        const size_t fidx = base + usr.index.idx();
++                        if (flat_arc_weight[fidx] != 0.0 && flat_arc_stamp[fidx] != stamp) {
++                            flat_arc_stamp[fidx] = stamp;
++                            mc.changed_arcs.emplace_back(nid, usr.index);
++                        }
++                    }
++                } else if (fp.port_type == 2) {
++                    const size_t fidx = base + fp.user_idx.idx();
++                    if (flat_arc_weight[fidx] != 0.0 && flat_arc_stamp[fidx] != stamp) {
++                        flat_arc_stamp[fidx] = stamp;
++                        mc.changed_arcs.emplace_back(nid, fp.user_idx);
+                     }
+                 }
+             }
+@@ -1122,12 +1188,13 @@ class SAPlacer
+ 
+         if (cfg.timing_driven) {
+             for (const auto &tc : md.changed_arcs) {
+-                double old_cost = net_arc_tcost.at(tc.first).at(tc.second.idx());
+-                double new_cost =
+-                        get_timing_cost(net_by_udata.at(tc.first), net_by_udata.at(tc.first)->users.at(tc.second));
+-                md.new_arc_costs.emplace_back(std::make_pair(tc, new_cost));
++                const size_t fidx = net_arc_offset[tc.first] + tc.second.idx();
++                const double w = flat_arc_weight[fidx];
++                const double old_cost = flat_arc_tcost[fidx];
++                NetInfo *ni = net_by_udata[tc.first];
++                const double new_cost = ctx->getDelayNS(ctx->predictArcDelay(ni, ni->users.at(tc.second))) * w;
++                md.new_arc_costs.emplace_back(fidx, new_cost);
+                 md.timing_delta += (new_cost - old_cost);
+-                md.already_changed_arcs[tc.first][tc.second.idx()] = false;
+             }
+         }
+     }
+@@ -1139,7 +1206,7 @@ class SAPlacer
+         for (const auto &bc : md.bounds_changed_nets_y)
+             net_bounds[bc] = md.new_net_bounds[bc];
+         for (const auto &tc : md.new_arc_costs)
+-            net_arc_tcost[tc.first.first].at(tc.first.second.idx()) = tc.second;
++            flat_arc_tcost[tc.first] = tc.second;
+         curr_wirelen_cost += md.wirelen_delta;
+         curr_timing_cost += md.timing_delta;
+     }
+@@ -1205,10 +1272,28 @@ class SAPlacer
+         return lambda * curr_timing_cost + (1 - lambda) * curr_wirelen_cost - cfg.netShareWeight * total_net_share;
+     }
+ 
++    struct CellFastPort
++    {
++        uint32_t net_id;
++        store_index<PortRef> user_idx;
++        uint8_t port_type; // 1 = PORT_OUT, 2 = PORT_IN
++    };
++
+     // Map nets to their bounding box (so we can skip recompute for moves that do not exceed the bounds
+     std::vector<BoundingBox> net_bounds;
+-    // Map net arcs to their timing cost (criticality * delay ns)
+-    std::vector<std::vector<double>> net_arc_tcost;
++    // Flat 1D per-arc timing tables (indexed by net_arc_offset[net_id] + usr_idx)
++    std::vector<size_t> net_arc_offset;
++    std::vector<double> flat_arc_tcost;
++    std::vector<double> flat_arc_weight;
++    std::vector<uint32_t> flat_arc_stamp;
++    uint32_t cur_arc_stamp = 1;
++    std::vector<uint8_t> net_ignored_cache;
++    std::vector<uint8_t> net_tmg_active;
++    // Flat CSR per-cell connected ports (indexed by cell->udata)
++    std::vector<size_t> cell_port_offset;
++    std::vector<CellFastPort> cell_fast_ports;
++    std::vector<decltype(CellInfo::udata)> old_cell_udata;
++    std::vector<std::pair<FastBels::FastBelsData *, int>> autoplaced_fb;
+ 
+     // Fast lookup for cell to clusters
+     dict<ClusterId, std::vector<CellInfo *>> cluster2cell;
+diff --git a/common/place/placer_heap.cc b/common/place/placer_heap.cc
+index dd17ead8..94dc31b9 100644
+--- a/common/place/placer_heap.cc
++++ b/common/place/placer_heap.cc
+@@ -77,24 +77,7 @@ template <typename T> struct EquationSystem
+         std::fill(rhs.begin(), rhs.end(), T());
+     }
+ 
+-    void add_coeff(int row, int col, T val)
+-    {
+-        auto &Ac = A.at(col);
+-        // Binary search
+-        int b = 0, e = int(Ac.size()) - 1;
+-        while (b <= e) {
+-            int i = (b + e) / 2;
+-            if (Ac.at(i).first == row) {
+-                Ac.at(i).second += val;
+-                return;
+-            }
+-            if (Ac.at(i).first > row)
+-                e = i - 1;
+-            else
+-                b = i + 1;
+-        }
+-        Ac.insert(Ac.begin() + b, std::make_pair(row, val));
+-    }
++    void add_coeff(int row, int col, T val) { A[col].emplace_back(row, val); }
+ 
+     void add_rhs(int row, T val) { rhs[row] += val; }
+ 
+@@ -105,31 +88,45 @@ template <typename T> struct EquationSystem
+             return;
+         NPNR_ASSERT(x.size() == A.size());
+ 
+-        VectorXd vx(x.size()), vb(rhs.size());
+-        SparseMatrix<T> mat(A.size(), A.size());
+-
+-        std::vector<int> colnnz;
+-        for (auto &Ac : A)
+-            colnnz.push_back(int(Ac.size()));
+-        mat.reserve(colnnz);
+-        for (int col = 0; col < int(A.size()); col++) {
+-            auto &Ac = A.at(col);
+-            for (auto &el : Ac)
+-                mat.insert(el.first, col) = el.second;
++        const int ncols = int(A.size());
++        VectorXd vx(ncols), vb(rhs.size());
++        SparseMatrix<T> mat(ncols, ncols);
++
++        size_t total_nnz = 0;
++        for (int col = 0; col < ncols; col++) {
++            auto &Ac = A[col];
++            if (Ac.size() > 1) {
++                std::sort(Ac.begin(), Ac.end(),
++                          [](const std::pair<int, T> &a, const std::pair<int, T> &b) { return a.first < b.first; });
++                size_t w = 0;
++                for (size_t r = 1; r < Ac.size(); ++r) {
++                    if (Ac[r].first == Ac[w].first)
++                        Ac[w].second += Ac[r].second;
++                    else
++                        Ac[++w] = Ac[r];
++                }
++                Ac.resize(w + 1);
++            }
++            total_nnz += Ac.size();
+         }
++        mat.reserve(total_nnz);
++        for (int col = 0; col < ncols; col++) {
++            mat.startVec(col);
++            for (const auto &el : A[col])
++                mat.insertBack(el.first, col) = el.second;
++        }
++        mat.finalize();
+ 
+-        for (int i = 0; i < int(x.size()); i++)
+-            vx[i] = x.at(i);
++        for (int i = 0; i < ncols; i++)
++            vx[i] = x[i];
+         for (int i = 0; i < int(rhs.size()); i++)
+-            vb[i] = rhs.at(i);
++            vb[i] = rhs[i];
+ 
+         ConjugateGradient<SparseMatrix<T>, Lower | Upper> solver;
+         solver.setTolerance(tolerance);
+         VectorXd xr = solver.compute(mat).solveWithGuess(vb, vx);
+-        for (int i = 0; i < int(x.size()); i++)
+-            x.at(i) = xr[i];
+-        // for (int i = 0; i < int(x.size()); i++)
+-        //    log_info("x[%d] = %f\n", i, x.at(i));
++        for (int i = 0; i < ncols; i++)
++            x[i] = xr[i];
+     }
+ };
+ 
+@@ -182,6 +179,7 @@ class HeAPPlacer
+         build_fast_bels();
+         alloc_control_sets();
+         seed_placement();
++        update_timing_weights();
+         update_all_chains();
+         wirelen_t hpwl = total_hpwl();
+         log_info("Creating initial analytic placement for %d cells, random placement wirelen = %d.\n",
+@@ -275,8 +273,6 @@ class HeAPPlacer
+                 update_all_chains();
+                 solved_hpwl = total_hpwl();
+ 
+-                update_all_chains();
+-
+                 // Run the spreader
+                 for (const auto &group : cfg.cellGroups)
+                     CutSpreader(this, group).run();
+@@ -303,8 +299,10 @@ class HeAPPlacer
+             }
+ 
+             // Update timing weights
+-            if (cfg.timing_driven)
++            if (cfg.timing_driven) {
+                 tmg.run();
++                update_timing_weights();
++            }
+ 
+             if (legal_hpwl < best_hpwl) {
+                 best_hpwl = legal_hpwl;
+@@ -453,7 +451,11 @@ class HeAPPlacer
+ 
+     dict<ClusterId, std::vector<CellInfo *>> cluster2cells;
+     dict<IdString, int> cell_ctrl_set;
+-    dict<ClusterId, int> chain_size;
++    std::vector<int> chain_size;
++    // Precomputed net list & flat per-arc timing multipliers (refreshed once per HeAP iter)
++    std::vector<NetInfo *> active_nets;
++    std::vector<size_t> net_arc_offset;
++    std::vector<double> arc_tmg_mult;
+     // Tracking control sets
+     array2d<std::vector<ControlSetState>> control_sets;
+     dict<int, int> z_to_ctrl_set;
+@@ -472,6 +474,33 @@ class HeAPPlacer
+         }
+         cell_locs.resize(index);
+         cell_to_var.resize(index);
++        chain_size.assign(index, 1);
++
++        active_nets.clear();
++        net_arc_offset.clear();
++        size_t total_arcs = 0;
++        for (auto &net : ctx->nets) {
++            NetInfo *ni = net.second.get();
++            if (ni->driver.cell == nullptr || ni->users.empty())
++                continue;
++            active_nets.push_back(ni);
++            net_arc_offset.push_back(total_arcs);
++            total_arcs += ni->users.capacity();
++        }
++        arc_tmg_mult.assign(total_arcs, 1.0);
++    }
++
++    void update_timing_weights()
++    {
++        for (size_t ni_idx = 0; ni_idx < active_nets.size(); ++ni_idx) {
++            NetInfo *ni = active_nets[ni_idx];
++            const size_t base = net_arc_offset[ni_idx];
++            for (auto usr : ni->users.enumerate()) {
++                float crit = tmg.get_criticality(CellPortKey(usr.value));
++                arc_tmg_mult[base + usr.index.idx()] =
++                        1.0 + cfg.timingWeight * std::pow(crit, cfg.criticalityExponent);
++            }
++        }
+     }
+ 
+     // Place cells with the BEL attribute set to constrain them
+@@ -714,8 +743,8 @@ class HeAPPlacer
+     // Build and solve in one direction
+     void build_solve_direction(bool yaxis, int iter)
+     {
++        EquationSystem<double> esx(solve_cells.size(), solve_cells.size());
+         for (int i = 0; i < 5; i++) {
+-            EquationSystem<double> esx(solve_cells.size(), solve_cells.size());
+             build_equations(esx, yaxis, iter);
+             solve_equations(esx, yaxis);
+         }
+@@ -869,12 +898,12 @@ class HeAPPlacer
+     void update_all_chains()
+     {
+         for (auto cell : place_cells) {
+-            chain_size[cell->name] = 1;
++            chain_size[cell->udata] = 1;
+             if (cell->cluster != ClusterId()) {
+                 const auto base = cell_locs[ctx->getClusterRootCell(cell->cluster)->udata];
+                 for (auto child : cluster2cells.at(cell->cluster)) {
+                     if (child != cell)
+-                        chain_size[cell->name]++;
++                        chain_size[cell->udata]++;
+                     Loc offset = ctx->getClusterOffset(child);
+                     cell_locs[child->udata].x = std::max(0, std::min(max_x, base.x + offset.x));
+                     cell_locs[child->udata].y = std::max(0, std::min(max_y, base.y + offset.y));
+@@ -905,14 +934,13 @@ class HeAPPlacer
+ 
+         es.reset();
+ 
+-        for (auto &net : ctx->nets) {
+-            NetInfo *ni = net.second.get();
+-            if (ni->driver.cell == nullptr)
+-                continue;
+-            if (ni->users.empty())
+-                continue;
+-            if (cell_locs.at(ni->driver.cell->udata).global)
++        const double hpwl_scale = yaxis ? cfg.hpwl_scale_y : cfg.hpwl_scale_x;
++        for (size_t ni_idx = 0; ni_idx < active_nets.size(); ++ni_idx) {
++            NetInfo *ni = active_nets[ni_idx];
++            if (cell_locs[ni->driver.cell->udata].global)
+                 continue;
++            const size_t net_base = net_arc_offset[ni_idx];
++            const double inv_users = 1.0 / double(ni->users.entries());
+             // Find the bounds of the net in this axis, and the ports that correspond to these bounds
+             PortRef *lbport = nullptr, *ubport = nullptr;
+             int lbpos = std::numeric_limits<int>::max(), ubpos = std::numeric_limits<int>::min();
+@@ -931,36 +959,30 @@ class HeAPPlacer
+             NPNR_ASSERT(ubport != nullptr);
+ 
+             auto stamp_equation = [&](PortRef &var, PortRef &eqn, double weight) {
+-                if (cell_to_var.at(eqn.cell->udata) == dont_solve)
++                const unsigned row = cell_to_var[eqn.cell->udata];
++                if (row == dont_solve)
+                     return;
+-                int row = cell_to_var.at(eqn.cell->udata);
+-                int v_pos = cell_pos(var.cell);
+-                if (cell_to_var.at(var.cell->udata) != dont_solve) {
+-                    es.add_coeff(row, cell_to_var.at(var.cell->udata), weight);
++                const unsigned col = cell_to_var[var.cell->udata];
++                if (col != dont_solve) {
++                    es.add_coeff(int(row), int(col), weight);
+                 } else {
+-                    es.add_rhs(row, -v_pos * weight);
++                    es.add_rhs(int(row), -cell_pos(var.cell) * weight);
+                 }
+                 if (var.cell->cluster != ClusterId()) {
+                     Loc offset = ctx->getClusterOffset(var.cell);
+-                    es.add_rhs(row, -(yaxis ? offset.y : offset.x) * weight);
++                    es.add_rhs(int(row), -(yaxis ? offset.y : offset.x) * weight);
+                 }
+             };
+ 
+             // Add all relevant connections to the matrix
+             foreach_port(ni, [&](PortRef &port, store_index<PortRef> user_idx) {
+                 int this_pos = cell_pos(port.cell);
++                const double tmult = user_idx ? arc_tmg_mult[net_base + user_idx.idx()] : 1.0;
+                 auto process_arc = [&](PortRef *other) {
+                     if (other == &port)
+                         return;
+                     int o_pos = cell_pos(other->cell);
+-                    double weight = 1.0 / (ni->users.entries() *
+-                                           std::max<double>(1, (yaxis ? cfg.hpwl_scale_y : cfg.hpwl_scale_x) *
+-                                                                       std::abs(o_pos - this_pos)));
+-
+-                    if (user_idx) {
+-                        weight *= (1.0 + cfg.timingWeight * std::pow(tmg.get_criticality(CellPortKey(port)),
+-                                                                     cfg.criticalityExponent));
+-                    }
++                    double weight = (inv_users / std::max<double>(1, hpwl_scale * std::abs(o_pos - this_pos))) * tmult;
+ 
+                     // If cell 0 is not fixed, it will stamp +w on its equation and -w on the other end's equation,
+                     // if the other end isn't fixed
+@@ -1105,7 +1127,7 @@ class HeAPPlacer
+             // At the moment we don't follow the full HeAP algorithm using cuts for legalisation, instead using
+             // the simple greedy largest-macro-first approach.
+             for (auto cell : p->solve_cells) {
+-                remaining.emplace(p->chain_size[cell->name] * p->cfg.get_cell_legalisation_weight(ctx, cell),
++                remaining.emplace(p->chain_size[cell->udata] * p->cfg.get_cell_legalisation_weight(ctx, cell),
+                                   cell->name);
+             }
+             ripup_radius = 2;
+@@ -1257,7 +1279,7 @@ class HeAPPlacer
+                     if (bound != nullptr) {
+                         p->unbind_ctrl_set(bound->bel);
+                         ctx->unbindBel(bound->bel);
+-                        remaining.emplace(p->chain_size[bound->name] * p->cfg.get_cell_legalisation_weight(ctx, bound),
++                        remaining.emplace(p->chain_size[bound->udata] * p->cfg.get_cell_legalisation_weight(ctx, bound),
+                                           bound->name);
+                     }
+                     p->bind_ctrl_set(bestBel, ci->name);
+@@ -1386,7 +1408,7 @@ class HeAPPlacer
+                         // It's legal, and we've tried enough. Finish.
+                         if (bound != nullptr) {
+                             p->unbind_ctrl_set(sz);
+-                            remaining.emplace(p->chain_size[bound->name] *
++                            remaining.emplace(p->chain_size[bound->udata] *
+                                                       p->cfg.get_cell_legalisation_weight(ctx, bound),
+                                               bound->name);
+                         }
+@@ -1489,7 +1511,7 @@ class HeAPPlacer
+                     // Where we have ripped up cells; add them to the queue
+                     if (move.second != nullptr && (move.second->cluster == ClusterId() ||
+                                                    ctx->getClusterRootCell(move.second->cluster) == move.second))
+-                        remaining.emplace(p->chain_size[move.second->name] *
++                        remaining.emplace(p->chain_size[move.second->udata] *
+                                                   p->cfg.get_cell_legalisation_weight(ctx, move.second),
+                                           move.second->name);
+                 }
+@@ -1921,7 +1943,7 @@ class HeAPPlacer
+                 }
+             }
+             for (auto &cell : cut_cells) {
+-                total_cells += p->chain_size.count(cell->name) ? p->chain_size.at(cell->name) : 1;
++                total_cells += p->chain_size[cell->udata];
+             }
+             std::sort(cut_cells.begin(), cut_cells.end(), [&](const CellInfo *a, const CellInfo *b) {
+                 return dir ? (p->cell_locs.at(a->udata).rawy < p->cell_locs.at(b->udata).rawy)
+@@ -1934,7 +1956,7 @@ class HeAPPlacer
+             int pivot_cells = 0;
+             int pivot = 0;
+             for (auto &cell : cut_cells) {
+-                pivot_cells += p->chain_size.count(cell->name) ? p->chain_size.at(cell->name) : 1;
++                pivot_cells += p->chain_size[cell->udata];
+                 if (pivot_cells >= total_cells / 2)
+                     break;
+                 pivot++;
+@@ -2006,11 +2028,9 @@ class HeAPPlacer
+             std::vector<int> left_cells_v(buckets.size(), 0), right_cells_v(buckets.size(), 0);
+             std::vector<int> left_bels_v(buckets.size(), 0), right_bels_v(r.bels);
+             for (int i = 0; i <= pivot; i++)
+-                left_cells_v.at(cell_index(*cut_cells.at(i))) +=
+-                        p->chain_size.count(cut_cells.at(i)->name) ? p->chain_size.at(cut_cells.at(i)->name) : 1;
++                left_cells_v.at(cell_index(*cut_cells.at(i))) += p->chain_size[cut_cells[i]->udata];
+             for (int i = pivot + 1; i < int(cut_cells.size()); i++)
+-                right_cells_v.at(cell_index(*cut_cells.at(i))) +=
+-                        p->chain_size.count(cut_cells.at(i)->name) ? p->chain_size.at(cut_cells.at(i)->name) : 1;
++                right_cells_v.at(cell_index(*cut_cells.at(i))) += p->chain_size[cut_cells[i]->udata];
+ 
+             int best_tgt_cut = -1;
+             double best_deltaU = std::numeric_limits<double>::max();
+@@ -2076,14 +2096,14 @@ class HeAPPlacer
+             };
+             while (pivot > 0 && is_part_overutil(false)) {
+                 auto &move_cell = cut_cells.at(pivot);
+-                int size = p->chain_size.count(move_cell->name) ? p->chain_size.at(move_cell->name) : 1;
++                int size = p->chain_size[move_cell->udata];
+                 left_cells_v.at(cell_index(*cut_cells.at(pivot))) -= size;
+                 right_cells_v.at(cell_index(*cut_cells.at(pivot))) += size;
+                 pivot--;
+             }
+             while (pivot < int(cut_cells.size()) - 1 && is_part_overutil(true)) {
+                 auto &move_cell = cut_cells.at(pivot + 1);
+-                int size = p->chain_size.count(move_cell->name) ? p->chain_size.at(move_cell->name) : 1;
++                int size = p->chain_size[move_cell->udata];
+                 left_cells_v.at(cell_index(*cut_cells.at(pivot))) += size;
+                 right_cells_v.at(cell_index(*cut_cells.at(pivot))) -= size;
+                 pivot++;

@@ -1,0 +1,24 @@
+Report elapsed Yosys pass time on Windows
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557).
+Use a monotonic clock for pass accounting, ID garbage collection and
+external solver timing on Windows. The old timer always returned zero,
+so --perffile showed a single nanosecond even for expensive passes.
+Other platforms retain their process CPU timing.
+
+diff --git a/kernel/log.h b/kernel/log.h
+--- a/kernel/log.h
++++ b/kernel/log.h
+@@ -637,7 +637,11 @@
+ 
+ 	static int64_t query() {
+ #  ifdef _WIN32
+-		return 0;
++		// Measure elapsed pass time on Windows, including child processes.
++		// The monotonic clock keeps nested pass and ID collection deltas
++		// comparable without relying on the coarse process CPU tick.
++		using namespace std::chrono;
++		return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+ #  elif defined(RUSAGE_SELF)
+ 		struct rusage rusage;
+ 		int64_t t = 0;

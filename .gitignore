@@ -1,0 +1,58 @@
+# private planning and working state (names, local paths, licence host, hardware)
+PLAN.md
+PLAN_LATTICE.md
+GOAL.md
+goal_prompt_rules.md
+AGENT_GUIDE.md
+HANDOFF.md
+STATUS.md
+dashboard/status.json
+scripts/env.local.sh
+scripts/privacy_patterns.local
+# iCEcube2 outputs, reference numbers included: the speed and build-time comparison is internal (owner, 2026-11-15);
+# iCEcube2 is a black box and its logs name the licence and the host
+designs/*/ice/
+designs/*/iceref/bitmap.bin
+designs/*/iceref/icetime.txt
+designs/*/iceref/times.txt
+designs/*/synplify.vm
+designs/*/build/
+designs/*/.fpgaflow/
+# built files
+/wave.vcd
+build/
+.gui_runs/
+gui/target/
+gui/target-*/
+toolchain/
+dist/
+lib/yosys/*.so
+lib/yosys/*.dylib
+lib/yosys/*.d
+lib/fw/*.elf
+lib/fw/*.bin
+__pycache__/
+*.tmp
+*.cli.tmp
+# private work files (vendor-tool scripts kept out of Temp, which Windows cleans)
+work/
+# outputs of the comparison probes (vendor output; logs name the host and local paths)
+tests/*_diamond/*/dia/
+tests/ecp5_diamond/tshx2/oss/
+tests/ecp5_diamond/tshx2/oss_build.log
+# vendor comparisons are internal (owner, 2026-11-15): probes, the vendor build script, the licence note
+tests/ecp5_diamond/
+tests/machxo_diamond/
+scripts/diamond_build.sh
+results/licence-check.md
+# the iCEcube2 comparison report, its scoreboards and A/B runs (internal, owner 2026-11-15); public summary: results/ice40-flow.md
+results/REPORT.md
+results/scoreboard_*.md
+results/vox-fir.md
+results/ab*.txt
+results/sweep*.txt
+
+# Historical vendor reference outputs are excluded from the public repository.
+designs/*/iceref/
+results/ice_fw_rebuild.log
+results/ice_new_designs.log

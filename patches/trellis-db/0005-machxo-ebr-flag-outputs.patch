@@ -1,0 +1,340 @@
+diff --git a/MachXO2/tiledata/EBR0/bits.db b/MachXO2/tiledata/EBR0/bits.db
+index d6bfed4..a62e8e4 100644
+--- a/MachXO2/tiledata/EBR0/bits.db
++++ b/MachXO2/tiledata/EBR0/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO2/tiledata/EBR0_END/bits.db b/MachXO2/tiledata/EBR0_END/bits.db
+index b78b6f7..466a8ff 100644
+--- a/MachXO2/tiledata/EBR0_END/bits.db
++++ b/MachXO2/tiledata/EBR0_END/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3/tiledata/EBR0/bits.db b/MachXO3/tiledata/EBR0/bits.db
+index d6bfed4..a62e8e4 100644
+--- a/MachXO3/tiledata/EBR0/bits.db
++++ b/MachXO3/tiledata/EBR0/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3/tiledata/EBR0_10K/bits.db b/MachXO3/tiledata/EBR0_10K/bits.db
+index d6bfed4..a62e8e4 100644
+--- a/MachXO3/tiledata/EBR0_10K/bits.db
++++ b/MachXO3/tiledata/EBR0_10K/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3/tiledata/EBR0_END/bits.db b/MachXO3/tiledata/EBR0_END/bits.db
+index b78b6f7..466a8ff 100644
+--- a/MachXO3/tiledata/EBR0_END/bits.db
++++ b/MachXO3/tiledata/EBR0_END/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3/tiledata/EBR0_END_10K/bits.db b/MachXO3/tiledata/EBR0_END_10K/bits.db
+index b78b6f7..466a8ff 100644
+--- a/MachXO3/tiledata/EBR0_END_10K/bits.db
++++ b/MachXO3/tiledata/EBR0_END_10K/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3D/tiledata/EBR0/bits.db b/MachXO3D/tiledata/EBR0/bits.db
+index d6bfed4..a62e8e4 100644
+--- a/MachXO3D/tiledata/EBR0/bits.db
++++ b/MachXO3D/tiledata/EBR0/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3D/tiledata/EBR0_10K/bits.db b/MachXO3D/tiledata/EBR0_10K/bits.db
+index d6bfed4..a62e8e4 100644
+--- a/MachXO3D/tiledata/EBR0_10K/bits.db
++++ b/MachXO3D/tiledata/EBR0_10K/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3D/tiledata/EBR0_END/bits.db b/MachXO3D/tiledata/EBR0_END/bits.db
+index b78b6f7..466a8ff 100644
+--- a/MachXO3D/tiledata/EBR0_END/bits.db
++++ b/MachXO3D/tiledata/EBR0_END/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 
+diff --git a/MachXO3D/tiledata/EBR0_END_10K/bits.db b/MachXO3D/tiledata/EBR0_END_10K/bits.db
+index b78b6f7..466a8ff 100644
+--- a/MachXO3D/tiledata/EBR0_END_10K/bits.db
++++ b/MachXO3D/tiledata/EBR0_END_10K/bits.db
+@@ -198,9 +198,9 @@ PDPW8KC -
+ 
+ .fixed_conn JADB9_EBR E1_JC0
+ 
+-.fixed_conn JAE_EBR E1_JQ4
++.fixed_conn E1_JQ4 JAE_EBR
+ 
+-.fixed_conn JAF_EBR E1_JF4
++.fixed_conn E1_JF4 JAF_EBR
+ 
+ .fixed_conn JCEA_EBR E1_JCE1
+ 
+@@ -258,7 +258,7 @@ PDPW8KC -
+ 
+ .fixed_conn JDIB8_EBR E2_JA4
+ 
+-.fixed_conn JEF_EBR E1_JQ3
++.fixed_conn E1_JQ3 JEF_EBR
+ 
+ .fixed_conn JF0 JDOA0_EBR
+ 
+@@ -266,7 +266,7 @@ PDPW8KC -
+ 
+ .fixed_conn JF2 JDOA2_EBR
+ 
+-.fixed_conn JFF_EBR E1_JF3
++.fixed_conn E1_JF3 JFF_EBR
+ 
+ .fixed_conn JOCEA_EBR JCE0
+ 

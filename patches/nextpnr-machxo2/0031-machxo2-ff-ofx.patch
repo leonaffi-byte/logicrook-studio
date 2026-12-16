@@ -1,0 +1,80 @@
+diff --git a/machxo2/arch.cc b/machxo2/arch.cc
+--- a/machxo2/arch.cc
++++ b/machxo2/arch.cc
+@@ -468,7 +468,8 @@ BoundingBox Arch::getRouteBoundingBox(WireId src, WireId dst) const
+ 
+ delay_t Arch::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+ {
+-    if ((src_pin == id_FCO && dst_pin == id_FCI) || dst_pin.in(id_FXA, id_FXB) || (src_pin == id_F && dst_pin == id_DI))
++    if ((src_pin == id_FCO && dst_pin == id_FCI) || dst_pin.in(id_FXA, id_FXB) ||
++        (src_pin.in(id_F, id_OFX) && dst_pin == id_DI))
+         return 0;
+     auto driver_loc = getBelLocation(src_bel);
+     auto sink_loc = getBelLocation(dst_bel);
+diff --git a/machxo2/main.cc b/machxo2/main.cc
+--- a/machxo2/main.cc
++++ b/machxo2/main.cc
+@@ -58,6 +58,7 @@ po::options_description MachXO2CommandHandler::getArchOptions()
+     specific.add_options()("xo2-iol-q", po::value<std::string>(),
+                            "IOLOGIC pin of an input register and of Q0 of a DDR input, IP (default) or IN: not known for "
+                            "certain, see patches/nextpnr-machxo2/README.md");
++    specific.add_options()("ff-ofx", "pack a flip-flop with the LUT5-7 mux that drives it (DI instead of M)");
+ 
+     return specific;
+ }
+@@ -89,6 +90,8 @@ std::unique_ptr<Context> MachXO2CommandHandler::createContext(dict<std::string,
+         ctx->settings[ctx->id("arch.xo2_ioff")] = 1;
+     if (vm.count("xo2-iol-q"))
+         ctx->settings[ctx->id("arch.xo2_iol_q")] = vm["xo2-iol-q"].as<std::string>();
++    if (vm.count("ff-ofx"))
++        ctx->settings[ctx->id("arch.ff_ofx")] = 1;
+     return ctx;
+ }
+ 
+diff --git a/machxo2/pack.cc b/machxo2/pack.cc
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -182,10 +182,17 @@ class MachXO2Packer
+         for (auto &sl : lts.slices)
+             sl.dirty = true;
+ 
++        // The cells of a LUT6 cluster sit below their root (negative relative z), the lowest one starts a slice
++        int z_ofs = 0;
++        CellInfo *z_root = (comb->cluster != ClusterId()) ? ctx->getClusterRootCell(comb->cluster) : comb;
++        z_ofs = std::max(z_ofs, -get_macro_cell_z(z_root));
++        for (auto &ch : z_root->constr_children)
++            z_ofs = std::max(z_ofs, -get_macro_cell_z(ch));
++
+         auto process_cell = [&](CellInfo *ci) {
+             if (get_macro_cell_xy(ci) != get_macro_cell_xy(comb))
+                 return;
+-            int z = get_macro_cell_z(ci);
++            int z = get_macro_cell_z(ci) + z_ofs;
+             auto &slot = lts.cells.at(z);
+             NPNR_ASSERT(slot == nullptr);
+             slot = ci;
+@@ -203,7 +210,7 @@ class MachXO2Packer
+             for (auto &ch : comb->constr_children)
+                 process_cell(ch);
+         }
+-        int ff_z = get_macro_cell_z(comb) + (Arch::BEL_FF - Arch::BEL_COMB);
++        int ff_z = get_macro_cell_z(comb) + z_ofs + (Arch::BEL_FF - Arch::BEL_COMB);
+         if (lts.cells.at(ff_z) != nullptr)
+             return false;
+         ctx->assign_arch_info_for_cell(ff);
+@@ -215,11 +222,14 @@ class MachXO2Packer
+     {
+         log_info("Packing FFs...\n");
+         int pairs = 0;
++        // The output mux of an LC (OFX) drives the same wire as its F, so that wire's DI also reaches the mux output
++        bool ff_ofx = ctx->setting<bool>("arch.ff_ofx", false);
+         for (auto &cell : ctx->cells) {
+             CellInfo *ci = cell.second.get();
+             if (is_ff(ctx, ci)) {
+                 NetInfo *di = ci->getPort(id_DI);
+-                if (di->driver.cell != nullptr && di->driver.cell->type == id_TRELLIS_COMB && di->driver.port == id_F) {
++                if (di && di->driver.cell != nullptr && di->driver.cell->type == id_TRELLIS_COMB &&
++                    (di->driver.port == id_F || (ff_ofx && di->driver.port == id_OFX))) {
+                     CellInfo *comb = di->driver.cell;
+                     if (comb->cluster != ClusterId()) {
+                         // Special procedure where the comb cell is part of an existing macro

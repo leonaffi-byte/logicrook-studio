@@ -1,0 +1,21 @@
+cov_mul1836_lifcl base | EQUIV PASS (115 proven; 31 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 116 named nets)
+cov_mul1836_lifcl dsp_in.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT18X36_Z: REGBH1: netlist BYPASS, bitstream REGISTER
+cov_mul1836_lifcl dsp_reset.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT18X36_Z: RESETO0: netlist SYNC, bitstream ASYNC
+cov_mul1836_lifcl dsp_reset.2 ESCAPED | EQUIV PASS (115 proven; 31 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 116 named nets); R19C4_PREADD9_H1.PREADD9_H1.RESET.SYNC;R19C4_PREADD9_H1.PREADD9_H1.RESET.ASYNC;
+cov_mul1836_lifcl dsp_wide.0 CAUGHT | EQUIV FAIL: DSP R20C2: REG18_L1_1 is not in mode REG18_CORE: ['NONE']
+cov_mul36_lifcl base | EQUIV PASS (119 proven; 52 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_mul36_lifcl dsp_clk.1 CAUGHT | EQUIV FAIL: Found 120 $equiv cells in equiv:   Of those cells 119 are proven and 1 are unproven.  (52 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_mul36_lifcl dsp_in.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: REGAH3: netlist REGISTER, bitstream BYPASS
+cov_mul36_lifcl dsp_out.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: REGO1: netlist REGISTER, bitstream BYPASS
+cov_mul36_lifcl dsp_reset.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: RESETO2: netlist SYNC, bitstream ASYNC
+cov_mul36_lifcl dsp_reset.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: RESETO1: netlist SYNC, bitstream ASYNC
+cov_mul36_lifcl dsp_reset.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: RESETO0: netlist SYNC, bitstream ASYNC
+cov_mul36_lifcl dsp_reset.3 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: RESETAH3: netlist SYNC, bitstream ASYNC
+cov_mul36_lifcl dsp_rstmux.1 CAUGHT | EQUIV FAIL: Found 120 $equiv cells in equiv:   Of those cells 119 are proven and 1 are unproven.  (52 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_mul36_lifcl dsp_wide.0 CAUGHT | EQUIV FAIL: DSP R20C2: MULT36 is enabled but MULT18X36_0 reads ('DISABLED', 'ENABLED', 'USED_AS_LOWER_BIT_GENERATION'): only the settings nextpnr writes for MULT36X36 are modelled
+cov_mul36_lifcl dsp_wide.1 CAUGHT | EQUIV FAIL: DSP R20C2: MULT36 is enabled but MULT18X36_0 reads ('ENABLED', 'DISABLED', 'USED_AS_LOWER_BIT_GENERATION'): only the settings nextpnr writes for MULT36X36 are modelled
+cov_mul36_lifcl dsp_wide.3 CAUGHT | EQUIV FAIL: DSP R20C2: MULT36 is enabled but MULT18X36_1 reads ('DISABLED', 'ENABLED', 'USED_AS_HIGHER_BIT_GENERATION'): only the settings nextpnr writes for MULT36X36 are modelled
+cov_mul36s_lifcl base | EQUIV PASS (115 proven; 31 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 114 named nets)
+cov_mul36s_lifcl dsp_out.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: REGO2: netlist REGISTER, bitstream BYPASS
+cov_mul36s_lifcl dsp_reset.3 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT36X36_Z: RESETAH3: netlist SYNC, bitstream ASYNC
+cov_mul36s_lifcl dsp_wide.0 CAUGHT | EQUIV FAIL: DSP R20C14: MULT36 is enabled but MULT18X36_0 reads ('DISABLED', 'ENABLED', 'USED_AS_LOWER_BIT_GENERATION'): only the settings nextpnr writes for MULT36X36 are modelled

@@ -1,0 +1,200 @@
+Reuse resolved node timing when routing with the default zero-load cost.
+Avoid lookups in unoccupied wires and empty resource maps and compute
+the queue priority once. Keep visited state, ordering, RNG and congestion
+updates unchanged. FPGAFLOW_VERIFY_WIRE_COST compares the fast path with
+the ordinary callback at each expansion.
+
+diff --git a/himbaechel/arch.h b/himbaechel/arch.h
+--- a/himbaechel/arch.h
++++ b/himbaechel/arch.h
+@@ -614,21 +614,21 @@
+                 // Scale delay (fF * mOhm -> ps)
+                 total_delay = (input_res * input_cap) / uint64_t(1e6);
+             }
+-            total_delay += pip_tmg->int_delay.slow_max;
+-
+-            WireId dst = getPipDstWire(pip);
+-            auto dst_tmg = get_node_timing(dst);
+-            if (dst_tmg != nullptr) {
+-                total_delay +=
+-                        ((pip_tmg->out_res.slow_max + uint64_t(dst_tmg->res.slow_max) / 2) * dst_tmg->cap.slow_max) /
+-                        uint64_t(1e6);
+-            }
+-
+-            return DelayQuad(total_delay);
+-        } else {
+-            // Pip with no specified delay. Return a notional value so the router still has something to work with.
+-            return DelayQuad(100);
++            return DelayQuad(total_delay + pip_output_delay(pip_tmg, get_node_timing(getPipDstWire(pip))));
+         }
++        return DelayQuad(pip_output_delay(nullptr, nullptr));
++    }
++
++    static delay_t pip_output_delay(const PipTimingPOD *pip_tmg, const NodeTimingPOD *dst_tmg)
++    {
++        // Uncharacterized pips keep the architecture's notional delay.
++        if (!pip_tmg)
++            return 100;
++        delay_t delay = pip_tmg->int_delay.slow_max;
++        if (dst_tmg)
++            delay += ((pip_tmg->out_res.slow_max + uint64_t(dst_tmg->res.slow_max) / 2) * dst_tmg->cap.slow_max) /
++                     uint64_t(1e6);
++        return delay;
+     }
+     DownhillPipRange getPipsDownhill(WireId wire) const override
+     {
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -356,6 +356,28 @@
+     bool timing_driven, timing_driven_ripup;
+     TimingAnalyser tmg;
+ 
++    // Use the already resolved downstream wire while the Xilinx router
++    // uses the zero-load delay model. This is the same arithmetic as
++    // Arch::getPipDelay plus default_base_cost. In the forward direction
++    // this also reuses the destination node timing for the wire cost.
++    bool direct_delay = false;
++
++    template <bool Uphill>
++    float wire_cost(WireId next, WireId current, PipId pip, float weight) const
++    {
++        if (!direct_delay)
++            return cfg.get_base_cost(ctx, next, pip, weight);
++        const auto *p = ctx->get_pip_timing(chip_pip_info(ctx->chip_info, pip));
++        const auto *node = ctx->get_node_timing(next);
++        const auto *dst = Uphill && p ? ctx->get_node_timing(current) : node;
++        delay_t delay = ctx->pip_output_delay(p, dst);
++        float result = ctx->getDelayNS(delay + (node ? node->delay.slow_max : 0) + ctx->getDelayEpsilon());
++#ifdef FPGAFLOW_VERIFY_WIRE_COST
++        NPNR_ASSERT(result == cfg.get_base_cost(ctx, next, pip, weight));
++#endif
++        return result;
++    }
++
+     void setup_nets()
+     {
+         // Populate per-net and per-arc structures at start of routing
+@@ -588,19 +610,17 @@
+     {
+ 
+         explicit QueuedWire(int wire = -1, WireScore score = WireScore{}, int randtag = 0)
+-                : wire(wire), score(score), randtag(randtag) {};
++                : wire(wire), delay(score.delay), cost(score.cost), total(score.total()), randtag(randtag) {};
+ 
+         int wire;
+-        WireScore score;
++        float delay, cost, total;
+         int randtag = 0;
+ 
+         struct Greater
+         {
+             bool operator()(const QueuedWire &lhs, const QueuedWire &rhs) const noexcept
+             {
+-                float lhs_score = lhs.score.cost + lhs.score.togo_cost,
+-                      rhs_score = rhs.score.cost + rhs.score.togo_cost;
+-                return lhs_score == rhs_score ? lhs.randtag > rhs.randtag : lhs_score > rhs_score;
++                return lhs.total == rhs.total ? lhs.randtag > rhs.randtag : lhs.total > rhs.total;
+             }
+         };
+     };
+@@ -1310,25 +1330,29 @@
+                         if (nwd.reserved_net != -1 && nwd.reserved_net != net->udata)
+                             continue;
+                         // Don't allow the same wire to be bound to the same net with a different driving pip
+-                        auto fnd_wire = nd.wires.find(next);
++                        // A zero count means no net has an entry for this wire.
++#ifdef FPGAFLOW_VERIFY_WIRE_COST
++                        NPNR_ASSERT(nwd.curr_cong || !nd.wires.count(next));
++#endif
++                        auto fnd_wire = nwd.curr_cong ? nd.wires.find(next) : nd.wires.end();
+                         if (fnd_wire != nd.wires.end() && fnd_wire->second.first != dh)
+                             continue;
+                         // Don't allow the same resource to be bound to the same net with a different value
+-                        auto resource_key = ctx->getResourceKeyForPip(dh);
++                        auto resource_key = nd.resources.empty() ? GroupId() : ctx->getResourceKeyForPip(dh);
+                         if (resource_key != GroupId()) {
+                             auto fnd_resource = nd.resources.find(resource_key);
+                             if (fnd_resource != nd.resources.end() &&
+                                 fnd_resource->second.value != ctx->getResourceValueForPip(dh))
+                                 continue;
+                         }
+-                        float base = cfg.get_base_cost(ctx, next, dh, crit_weight);
++                        float base = wire_cost<false>(next, curr_data.w, dh, crit_weight);
+                         WireScore next_score;
+-                        next_score.delay = curr.score.delay + base;
++                        next_score.delay = curr.delay + base;
+                         if (was_visited_fwd(next_idx, next_score.delay))
+                             continue;
+                         const bool present = fnd_wire != nd.wires.end();
+                         const int uses = present ? fnd_wire->second.second : 0;
+-                        next_score.cost = curr.score.cost +
++                        next_score.cost = curr.cost +
+                                           score_wire_for_arc(net, nwd, dh, crit_weight, base, present, uses);
+                         next_score.togo_cost =
+                                 cfg.estimate_weight * get_togo_cost(nwd, dst_wire, false, crit_weight, uses);
+@@ -1345,16 +1369,16 @@
+                     if (const_mode && ctx->getWireConstantValue(curr_data.w) == net->constant_value) {
+                         if (midpoint_wire == -1) {
+                             midpoint_wire = curr.wire;
+-                            best_midpoint_cost = curr.score.cost;
++                            best_midpoint_cost = curr.cost;
+                             if (curr_cong_weight >= 10) {
+                                 // try harder at this point to prevent infinite iterations when constants conflict
+-                                toexplore = iter + std::min(200, int(curr.score.cost));
++                                toexplore = iter + std::min(200, int(curr.cost));
+                             } else {
+                                 break;
+                             }
+-                        } else if (curr.score.cost < best_midpoint_cost) {
++                        } else if (curr.cost < best_midpoint_cost) {
+                             midpoint_wire = curr.wire;
+-                            best_midpoint_cost = curr.score.cost;
++                            best_midpoint_cost = curr.cost;
+                         }
+                     } else {
+                         if (was_visited_fwd(curr.wire, std::numeric_limits<float>::max())) {
+@@ -1387,22 +1411,26 @@
+                         if (nwd.reserved_net != -1 && nwd.reserved_net != net->udata)
+                             continue;
+                         // Don't allow the same resource to be bound to the same net with a different value
+-                        auto resource_key = ctx->getResourceKeyForPip(uh);
++                        auto resource_key = nd.resources.empty() ? GroupId() : ctx->getResourceKeyForPip(uh);
+                         if (resource_key != GroupId()) {
+                             auto fnd_resource = nd.resources.find(resource_key);
+                             if (fnd_resource != nd.resources.end() &&
+                                 fnd_resource->second.value != ctx->getResourceValueForPip(uh))
+                                 continue;
+                         }
+-                        float base = cfg.get_base_cost(ctx, next, uh, crit_weight);
++                        float base = wire_cost<true>(next, curr_data.w, uh, crit_weight);
+                         WireScore next_score;
+-                        next_score.delay = curr.score.delay + base;
++                        next_score.delay = curr.delay + base;
+                         if (was_visited_bwd(next_idx, next_score.delay))
+                             continue;
+-                        auto next_entry = nd.wires.find(next);
++                        // A zero count means no net has an entry for this wire.
++#ifdef FPGAFLOW_VERIFY_WIRE_COST
++                        NPNR_ASSERT(nwd.curr_cong || !nd.wires.count(next));
++#endif
++                        auto next_entry = nwd.curr_cong ? nd.wires.find(next) : nd.wires.end();
+                         const bool present = next_entry != nd.wires.end();
+                         const int uses = present ? next_entry->second.second : 0;
+-                        next_score.cost = curr.score.cost +
++                        next_score.cost = curr.cost +
+                                           score_wire_for_arc(net, nwd, uh, crit_weight, base, present, uses);
+                         next_score.togo_cost =
+                                 const_mode ? 0.0f : cfg.estimate_weight * get_togo_cost(nwd, src_wire, true, crit_weight, uses);
+@@ -2610,6 +2638,11 @@
+         log_info("Setting up routing resources...\n");
+         auto rstart = std::chrono::high_resolution_clock::now();
+         setup_resources();
++        auto fn = cfg.get_base_cost.target<decltype(&default_base_cost)>();
++        direct_delay = ctx->fast_pip_delays && fn && *fn == &default_base_cost;
++#ifdef FPGAFLOW_VERIFY_WIRE_COST
++        NPNR_ASSERT(direct_delay);
++#endif
+         setup_nets();
+         setup_wires();
+         find_all_reserved_wires();

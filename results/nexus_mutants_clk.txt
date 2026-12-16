@@ -1,0 +1,15 @@
+# design kind place outcome ...   caught 11, escaped 1, n/a 0, not planted 0, pack fail 0, error 0
+cov_dcs_lifcl base 0 CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_dcs_lifcl dcs_mode 1 CAUGHT refused CHECK FAIL: CIB_R29C49:CMUX_0: DCS mode DCS: only the static modes (BUF0, BUF1, GND, VCC) are modelled
+cov_dcs_lifcl dcs_mode 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000001, bitstream 2 0000000000000000
+cov_dcs_lifcl dcs_mode 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000001, bitstream 2 0000000000000000
+cov_dcs_lifcl arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000001, bitstream 2 0000000000000011
+cov_dcs_lifcl arc 1 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000001, bitstream 2 0000000100000001
+cov_dcs_lifcl arc 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000001, bitstream 2 0000000010000001
+cov_dcs_lifcl clkmux 0 CAUGHT refused CHECK FAIL: R5C44:PLC: SLICEA.CLKMUX.DDR: DDR flip-flops are not modelled
+cov_dcs_lifcl clkmux 1 CAUGHT refused CHECK FAIL: R5C44:PLC: SLICEA.CLKMUX.DDR: DDR flip-flops are not modelled
+cov_dcs_lifcl clkmux 2 CAUGHT refused CHECK FAIL: R5C43:PLC: SLICEC.CLKMUX.DDR: DDR flip-flops are not modelled
+cov_dcsdef_lifcl base 0 CHECK PASS (20001 cycles, 19927 output changes, 100.0 % of output bits known in RTL)
+cov_dcsdef_lifcl dcs_mode 2 CAUGHT refused CHECK FAIL: CIB_R29C49:CMUX_0: DCS mode DCS: only the static modes (BUF0, BUF1, GND, VCC) are modelled
+cov_dcsdef_lifcl dcs_mode 0 ESCAPED netlist=differs trace=same cycles_differ=0 | CIB_R29C49__CMUX_0.DCS0.DCSMODE.GND;CIB_R29C49__CMUX_0.DCS0.DCSMODE.VCC; | CHECK PASS (20001 cycles, 19927 output changes, 100.0 % of output bits known in RTL)
+cov_dcsdef_lifcl dcs_mode 1 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0011000000110000, bitstream 2 0011000000110001

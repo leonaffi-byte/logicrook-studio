@@ -1,0 +1,21 @@
+nexus: a DSP macro's register parameter that the netlist leaves out takes the library's default, REGISTER, as Yosys' simulation model has it; copy_param skipped it, so a MULT18X18 (or any DSP macro) instantiated without parameters was built with its registers bypassed. Found by the check and the formal check (designs/cov_muldef_lifcl).
+
+--- a/nexus/pack.cc
++++ b/nexus/pack.cc
+@@ -2054,6 +2054,16 @@
+             if (!dsp_types.count(ci->type))
+                 continue;
+             auto &mt = dsp_types.at(ci->type);
++            // A register parameter the netlist leaves out takes the library's default, REGISTER (Yosys' cells_sim_nexus.v declares it so). copy_param
++            // skips a missing parameter, which left that register bypassed: a macro instantiated without them was built other than it simulates
++            for (IdString p : {id_REGINPUTA, id_REGINPUTB, id_REGINPUTC, id_REGOUTPUT, id_REGADDSUB, id_REGLOADC, id_REGLOADC2, id_REGCIN,
++                               id_REGPIPELINE})
++                if (!ci->params.count(p))
++                    ci->params[p] = std::string("REGISTER");
++            if (mt.wide > 0)
++                for (int i = 0; i < 4; i++)
++                    if (!ci->params.count(ctx->idf("REGINPUTAB%d", i)))
++                        ci->params[ctx->idf("REGINPUTAB%d", i)] = std::string("REGISTER");
+             int Nreg18 = (mt.wide > 0) ? 4 : (mt.z_width / 18);
+ 
+             // Create consituent cells

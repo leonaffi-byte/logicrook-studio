@@ -1,0 +1,56 @@
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1091,6 +1091,17 @@
+                 ci->type = id_DP8KC;
+             } else if (ci->type == id_FIFO8KB) {
+                 ci->params[ctx->id("FIFO_MODE")] = 1;
++                // the vendor flow leaves constant controls unrouted: chip selects of either value, FULLI / EMPTYI / RPRST low, ORE high
++                for (auto p : {"CSW0", "CSW1", "CSR0", "CSR1"}) {
++                    NetInfo *n = ci->getPort(ctx->id(p));
++                    if (net_is_const(n, id_GND) || net_is_const(n, id_VCC))
++                        ci->disconnectPort(ctx->id(p));
++                }
++                for (auto p : {"FULLI", "EMPTYI", "RPRST"})
++                    if (net_is_const(ci->getPort(ctx->id(p)), id_GND))
++                        ci->disconnectPort(ctx->id(p));
++                if (net_is_const(ci->getPort(ctx->id("ORE")), id_VCC))
++                    ci->disconnectPort(ctx->id("ORE"));
+                 rename_bus(ci, "DI", "DIA", 9, 0, 0);
+                 rename_bus(ci, "DI", "DIB", 9, 9, 0);
+                 rename_bus(ci, "DO", "DOA", 9, 9, 0);
+@@ -1101,8 +1112,8 @@
+                 ci->renamePort(ctx->id("EMPTYI"), id_CSB2);
+                 ci->renamePort(id_CLKW, id_CLKA);
+                 ci->renamePort(id_CLKR, id_CLKB);
+-                ci->renamePort(ctx->id("WE"), id_WEA);
+-                ci->renamePort(ctx->id("RE"), id_WEB);
++                ci->renamePort(ctx->id("WE"), id_CEA); // the vendor flow: write and read enable on the clock enables
++                ci->renamePort(ctx->id("RE"), id_CEB);
+                 ci->renamePort(ctx->id("ORE"), id_OCEB);
+                 ci->renamePort(id_RST, id_RSTA);
+                 ci->renamePort(ctx->id("RPRST"), id_RSTB);
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -848,9 +848,11 @@
+             tg.config.add_enum(ebr + ".FIFO8KB.DATA_WIDTH_R", intstr_or_default(ci->params, id_DATA_WIDTH_R, "9"));
+             tg.config.add_enum(ebr + ".FIFO8KB.FULLIMUX", str_or_default(ci->params, ctx->id("FULLIMUX"), "FULLI"));
+             tg.config.add_enum(ebr + ".FIFO8KB.EMPTYIMUX", str_or_default(ci->params, ctx->id("EMPTYIMUX"), "EMPTYI"));
+-            for (auto s : {"CSDECODE_W", "CSDECODE_R"})
+-                tg.config.add_word(ebr + ".FIFO8KB." + s,
+-                                   str_to_bitvector(str_or_default(ci->params, ctx->id(s), "0b11"), 2));
++            for (auto s : {"CSDECODE_W", "CSDECODE_R"}) { // bit-reversed, as the vendor flow (CS0's bit is the word's high bit)
++                auto v = str_to_bitvector(str_or_default(ci->params, ctx->id(s), "0b11"), 2);
++                std::reverse(v.begin(), v.end());
++                tg.config.add_word(ebr + ".FIFO8KB." + s, v);
++            }
+             for (auto s : {"AEPOINTER", "AEPOINTER1", "AFPOINTER", "AFPOINTER1", "FULLPOINTER", "FULLPOINTER1"})
+                 tg.config.add_word(ebr + ".FIFO8KB." + s,
+                                    str_to_bitvector(str_or_default(ci->params, ctx->id(s), "0b00000000000000"), 14));
+@@ -870,6 +872,7 @@
+             tg.config.add_enum(ebr + ".RESETMODE", str_or_default(ci->params, id_RESETMODE, "ASYNC"));
+             tg.config.add_enum(ebr + ".ASYNC_RESET_RELEASE", str_or_default(ci->params, id_ASYNC_RESET_RELEASE, "SYNC"));
+             tg.config.add_enum(ebr + ".GSR", str_or_default(ci->params, id_GSR, "DISABLED"));
++            tg.config.add_enum(ebr + ".REGMODE_A", str_or_default(ci->params, id_REGMODE_A, "NOREG"));
+             tg.config.add_enum(ebr + ".REGMODE_B", str_or_default(ci->params, id_REGMODE_B, "NOREG"));
+             tg.config.add_word(ebr + ".WID", int_to_bitvector(int_or_default(ci->attrs, id_WID, 0), 9));
+             tg.config.add_enum(ebr + ".CLKAMUX", "CLKA");

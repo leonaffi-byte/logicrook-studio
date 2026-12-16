@@ -1,0 +1,65 @@
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1960,6 +1960,7 @@
+             return;
+         }
+         std::vector<std::pair<int, IdString>> clk_fanout;
++        std::vector<NetInfo *> dcm_nets;
+         int available_globals = 8;
+         for (auto &net : ctx->nets) {
+             NetInfo *ni = net.second.get();
+@@ -1969,6 +1970,8 @@
+             if (ni->name.in(ctx->id("$PACKER_GND_NET"), ctx->id("$PACKER_VCC_NET")))
+                 continue;
+             if (ni->driver.cell->type == id_DCMA) {
++                dcm_nets.push_back(ni);
++                --available_globals;
+                 continue;
+             }
+             if (ni->driver.cell->type == id_DCCA) {
+@@ -1986,6 +1989,8 @@
+             if (clk_count > 0)
+                 clk_fanout.emplace_back(clk_count, ni->name);
+         }
++        for (NetInfo *ni : dcm_nets)
++            insert_buffer(ni, id_DCCA, "dcm", id_CLKI, id_CLKO, [&](const PortRef &port) { return port.cell->type != id_DCCA; });
+         if (available_globals <= 0)
+             return;
+         // Sort clocks by max fanout
+@@ -2003,6 +2008,36 @@
+     // Place certain global cells
+     void place_globals()
+     {
++        // A clock mux and its DCC, by the bels' numbers
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type != id_DCMA || ci->attrs.count(id_BEL))
++                continue;
++            BelId best, best_dcc;
++            for (BelId bel : ctx->getBels()) {
++                if (ctx->getBelType(bel) != id_DCMA || used_bels.count(bel))
++                    continue;
++                std::string name = ctx->getBelName(bel).str(ctx);
++                BelId dcc = ctx->getBelByNameStr(name.substr(0, name.rfind('/') + 1) + "DCC" + name.back());
++                if (dcc == BelId() || used_bels.count(dcc))
++                    continue;
++                if (best == BelId() || dcc_reach(dcc) > dcc_reach(best_dcc)) {
++                    best = bel;
++                    best_dcc = dcc;
++                }
++            }
++            if (best == BelId())
++                log_error("no free clock mux for '%s'\n", ctx->nameOf(ci));
++            ci->attrs[id_BEL] = ctx->getBelName(best).str(ctx);
++            used_bels.insert(best);
++            used_bels.insert(best_dcc);
++            NetInfo *out = ci->getPort(id_DCMOUT);
++            if (out != nullptr)
++                for (auto &usr : out->users)
++                    if (usr.cell->type == id_DCCA)
++                        usr.cell->attrs[id_BEL] = ctx->getBelName(best_dcc).str(ctx);
++            log_info("    constraining clock mux '%s' to '%s' and its DCC\n", ctx->nameOf(ci), ctx->nameOfBel(best));
++        }
+         // Keep running until we reach a fixed point
+         log_info("Placing globals...\n");
+         bool did_something = true;

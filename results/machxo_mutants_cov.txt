@@ -1,0 +1,181 @@
+# design kind place outcome ...   caught 103, escaped 47, n/a 12, pack fail 0, not planted 0, error 0
+crc8_xo2 base 0 CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19951 output changes, 100.0 % of output bits kn
+crc8_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/crc8_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/crc8_xo2/mismat
+crc8_xo2 lut 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 lut 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 lut 2 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 arc_del 0 CAUGHT CHECK FAIL: output par[4]: no port par[4]$I in the decompiled module
+crc8_xo2 arc_del 1 CAUGHT CHECK FAIL: output dout[1]: no port dout[1]$I in the decompiled module
+crc8_xo2 arc_del 2 CAUGHT CHECK FAIL: output dout[2]: no port dout[2]$I in the decompiled module
+crc8_xo2 sd 0 CAUGHT CHECK FAIL: first difference at cycle 16: RTL 16 10001110 11111110, bitstream 16 10001110 11111111
+crc8_xo2 sd 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 sd 2 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 regset 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 regset 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 regset 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 cemux 0 n/a mutate_machxo.py: nothing to mutate for cemux
+crc8_xo2 cemux 1 n/a mutate_machxo.py: nothing to mutate for cemux
+crc8_xo2 cemux 2 n/a mutate_machxo.py: nothing to mutate for cemux
+crc8_xo2 clkmux 0 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 00000000 00000000, bitstream 12 00000000 00000001
+crc8_xo2 clkmux 1 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 00000000 00000000, bitstream 12 00000000 00000001
+crc8_xo2 clkmux 2 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 00000000 00000000, bitstream 12 00000000 00000001
+crc8_xo2 lsr 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 lsr 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 lsr 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 ccu2 0 n/a mutate_machxo.py: nothing to mutate for ccu2
+crc8_xo2 ccu2 1 n/a mutate_machxo.py: nothing to mutate for ccu2
+crc8_xo2 ccu2 2 n/a mutate_machxo.py: nothing to mutate for ccu2
+uart_xo2 base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/uart_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/uart_xo2/mismat
+uart_xo2 lsr 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 1052: RTL 1052 1111 0000, bitstream 1052 0111 0000
+uart_xo2 lsr 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo2 lsr 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo2 sd 0 CAUGHT CHECK FAIL: first difference at cycle 341: RTL 341 0x1x 0xxx, bitstream 341 1111 0111
+uart_xo2 sd 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo2 sd 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 1194: RTL 1194 011x 0xxx, bitstream 1194 1111 0000
+uart_xo2 cemux 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo2 cemux 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo2 cemux 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 1210: RTL 1210 111x 0xxx, bitstream 1210 0111 0100
+uart_xo2 clkmux 0 CAUGHT CHECK FAIL: first difference at cycle 518: RTL 518 111x 0xxx, bitstream 518 0111 0000
+uart_xo2 clkmux 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo2 clkmux 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 1194: RTL 1194 011x 0xxx, bitstream 1194 1111 0000
+ebrw_xo2 base 0 CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/ebrw_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/ebrw_xo2/mismat
+ebrw_xo2 ebr_init 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo2 ebr_init 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo2 ebr_init 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo2 ebr_width 0 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo2 ebr_width 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo2 ebr_width 2 CAUGHT CHECK FAIL: first difference at cycle 5: RTL 5 111001001, bitstream 5 111111001
+ebrw_xo2 ebr_wm 0 CAUGHT CHECK FAIL: first difference at cycle 7: RTL 7 101010011, bitstream 7 010110111
+ebrw_xo2 ebr_wm 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo2 ebr_wm 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo2 ebr_clk 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 111100001, bitstream 13 101001101
+ebrw_xo2 ebr_clk 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo2 ebr_clk 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+acc8_xo3 base 0 CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/acc8_xo3/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/acc8_xo3/mismat
+acc8_xo3 lut 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 00111111 11100111, bitstream 13 00111111 11101000
+acc8_xo3 lut 1 CAUGHT CHECK FAIL: first difference at cycle 1405: RTL 1405 00011111 11110000, bitstream 1405 00011111 11101111
+acc8_xo3 lut 2 CAUGHT CHECK FAIL: first difference at cycle 15: RTL 15 11010000 11001011, bitstream 15 11010000 11001010
+acc8_xo3 arc_del 0 CAUGHT CHECK FAIL: output hit[4]: no port hit[4]$I in the decompiled module
+acc8_xo3 arc_del 1 CAUGHT CHECK FAIL: output dout[5]: no port dout[5]$I in the decompiled module
+acc8_xo3 arc_del 2 CAUGHT CHECK FAIL: output hit[5]: no port hit[5]$I in the decompiled module
+acc8_xo3 sd 0 CAUGHT CHECK FAIL: first difference at cycle 19: RTL 19 00011000 01101001, bitstream 19 00011000 01101010
+acc8_xo3 sd 1 CAUGHT CHECK FAIL: first difference at cycle 19: RTL 19 00011000 01101001, bitstream 19 00011000 01101010
+acc8_xo3 sd 2 CAUGHT CHECK FAIL: first difference at cycle 86: RTL 86 11100000 11100101, bitstream 86 11100000 11100110
+acc8_xo3 regset 0 CAUGHT CHECK FAIL: first difference at cycle 15: RTL 15 11010000 11001011, bitstream 15 11010000 11001010
+acc8_xo3 regset 1 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 4012: RTL 4012 00001011 11110000, bitstream 4012 00001011 11101111
+acc8_xo3 regset 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 4026: RTL 4026 01100110 01101001, bitstream 4026 01100110 01101000
+acc8_xo3 cemux 0 n/a mutate_machxo.py: nothing to mutate for cemux
+acc8_xo3 cemux 1 n/a mutate_machxo.py: nothing to mutate for cemux
+acc8_xo3 cemux 2 n/a mutate_machxo.py: nothing to mutate for cemux
+acc8_xo3 clkmux 0 CAUGHT CHECK FAIL: first difference at cycle 15: RTL 15 11010000 11001011, bitstream 15 11010000 11001010
+acc8_xo3 clkmux 1 CAUGHT CHECK FAIL: first difference at cycle 15: RTL 15 11010000 11001011, bitstream 15 11010000 11001010
+acc8_xo3 clkmux 2 CAUGHT CHECK FAIL: first difference at cycle 157: RTL 157 01011110 01000000, bitstream 157 01011110 01000001
+acc8_xo3 lsr 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 4012: RTL 4012 00001011 11110000, bitstream 4012 00001011 11101111
+acc8_xo3 lsr 1 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 4012: RTL 4012 00001011 11110000, bitstream 4012 00001011 11101111
+acc8_xo3 lsr 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 4026: RTL 4026 01100110 01101001, bitstream 4026 01100110 01101000
+acc8_xo3 ccu2 0 CAUGHT CHECK FAIL: first difference at cycle 15: RTL 15 11010000 11001011, bitstream 15 11010000 11001010
+acc8_xo3 ccu2 1 CAUGHT CHECK FAIL: first difference at cycle 99: RTL 99 10011111 01100011, bitstream 99 10011111 01100100
+acc8_xo3 ccu2 2 CAUGHT CHECK FAIL: first difference at cycle 26: RTL 26 01011000 00111000, bitstream 26 01011000 00111001
+uart_xo3 base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/uart_xo3/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/uart_xo3/mismat
+uart_xo3 lut 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3 lut 1 CAUGHT CHECK FAIL: first difference at cycle 341: RTL 341 0x1x 0xxx, bitstream 341 1111 0111
+uart_xo3 lut 2 CAUGHT CHECK FAIL: first difference at cycle 341: RTL 341 0x1x 0xxx, bitstream 341 1111 0111
+uart_xo3 arc_del 0 CAUGHT CHECK FAIL: output led[1]: no port led[1]$I in the decompiled module
+uart_xo3 arc_del 1 CAUGHT CHECK FAIL: output led[0]: no port led[0]$I in the decompiled module
+uart_xo3 arc_del 2 CAUGHT CHECK FAIL: output tx[3]: no port tx[3]$I in the decompiled module
+uart_xo3 sd 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3 sd 1 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 3135: RTL 3135 1111 0011, bitstream 3135 1111 0111
+uart_xo3 sd 2 CAUGHT CHECK FAIL: first difference at cycle 277: RTL 277 1110 0xxx, bitstream 277 1111 0000
+uart_xo3 lsr 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 8017: RTL 8017 1111 0000, bitstream 8017 1110 0000
+uart_xo3 lsr 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3 lsr 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3 cemux 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 3135: RTL 3135 1111 0011, bitstream 3135 1111 0010
+uart_xo3 cemux 1 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 3135: RTL 3135 1111 0011, bitstream 3135 1111 0010
+uart_xo3 cemux 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3 clkmux 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3 clkmux 1 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 3160: RTL 3160 1101 0xxx, bitstream 3160 1100 0011
+uart_xo3 clkmux 2 CAUGHT CHECK FAIL: first difference at cycle 264: RTL 264 1111 0000, bitstream 264 1111 0111
+ebrw_xo3 base 0 CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/ebrw_xo3/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/ebrw_xo3/mismat
+ebrw_xo3 ebr_init 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo3 ebr_init 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo3 ebr_init 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo3 ebr_width 0 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3 ebr_width 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3 ebr_width 2 CAUGHT CHECK FAIL: first difference at cycle 5: RTL 5 111001001, bitstream 5 111111001
+ebrw_xo3 ebr_wm 0 CAUGHT CHECK FAIL: first difference at cycle 7: RTL 7 101010011, bitstream 7 010110111
+ebrw_xo3 ebr_wm 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3 ebr_wm 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3 ebr_clk 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 111100001, bitstream 13 101001101
+ebrw_xo3 ebr_clk 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3 ebr_clk 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3 arc_del 0 CAUGHT CHECK FAIL: output dout[4]: no port dout[4]$I in the decompiled module
+ebrw_xo3 arc_del 1 CAUGHT CHECK FAIL: first difference at cycle 5: RTL 5 111001001, bitstream 5 101001001
+ebrw_xo3 arc_del 2 CAUGHT CHECK FAIL: first difference at cycle 6: RTL 6 000101000, bitstream 6 001101000
+acc8_xo3d base 0 CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3d mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/acc8_xo3d/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/acc8_xo3d/mism
+acc8_xo3d lut 0 CAUGHT CHECK FAIL: first difference at cycle 501: RTL 501 11100111 11100100, bitstream 501 11100111 11100101
+acc8_xo3d lut 1 CAUGHT CHECK FAIL: first difference at cycle 23: RTL 23 10011001 11000101, bitstream 23 10011001 11000011
+acc8_xo3d lut 2 CAUGHT CHECK FAIL: first difference at cycle 23: RTL 23 10011001 11000101, bitstream 23 10011001 11000011
+acc8_xo3d arc_del 0 CAUGHT CHECK FAIL: output hit[4]: no port hit[4]$I in the decompiled module
+acc8_xo3d arc_del 1 CAUGHT CHECK FAIL: output dout[5]: no port dout[5]$I in the decompiled module
+acc8_xo3d arc_del 2 CAUGHT CHECK FAIL: output hit[5]: no port hit[5]$I in the decompiled module
+acc8_xo3d sd 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 00111111 11100111, bitstream 13 00011111 11100111
+acc8_xo3d sd 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 00111111 11100111, bitstream 13 00111110 11100111
+acc8_xo3d sd 2 CAUGHT CHECK FAIL: first difference at cycle 44: RTL 44 11100100 01000100, bitstream 44 11100100 01000101
+acc8_xo3d regset 0 ESCAPED CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3d regset 1 ESCAPED CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3d regset 2 ESCAPED CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3d cemux 0 n/a mutate_machxo.py: nothing to mutate for cemux
+acc8_xo3d cemux 1 n/a mutate_machxo.py: nothing to mutate for cemux
+acc8_xo3d cemux 2 n/a mutate_machxo.py: nothing to mutate for cemux
+acc8_xo3d clkmux 0 CAUGHT CHECK FAIL: first difference at cycle 15: RTL 15 11010000 11001011, bitstream 15 11010000 11001001
+acc8_xo3d clkmux 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 00111111 11100111, bitstream 13 00111111 11101000
+acc8_xo3d clkmux 2 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 00111111 11100111, bitstream 13 00111111 11101011
+acc8_xo3d lsr 0 ESCAPED CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3d lsr 1 ESCAPED CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3d lsr 2 ESCAPED CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits kn
+acc8_xo3d ccu2 0 CAUGHT CHECK FAIL: first difference at cycle 20: RTL 20 00101111 00001000, bitstream 20 00001111 00001000
+acc8_xo3d ccu2 1 CAUGHT CHECK FAIL: first difference at cycle 43: RTL 43 11100100 10010001, bitstream 43 11000100 10010001
+acc8_xo3d ccu2 2 CAUGHT CHECK FAIL: first difference at cycle 29: RTL 29 00110110 00110111, bitstream 29 00010110 00110111
+uart_xo3d base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/uart_xo3d/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/uart_xo3d/mism
+uart_xo3d lut 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d lut 1 CAUGHT CHECK FAIL: first difference at cycle 176: RTL 176 1111 0000, bitstream 176 1111 0111
+uart_xo3d lut 2 CAUGHT CHECK FAIL: first difference at cycle 320: RTL 320 101x 0xxx, bitstream 320 1111 0000
+uart_xo3d arc_del 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d arc_del 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d arc_del 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 3135: RTL 3135 1111 0011, bitstream 3135 1111 0111
+uart_xo3d sd 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 6534: RTL 6534 1x00 0xxx, bitstream 6534 1101 0000
+uart_xo3d sd 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d sd 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d lsr 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d lsr 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d lsr 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 3135: RTL 3135 1111 0011, bitstream 3135 1111 0111
+uart_xo3d cemux 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d cemux 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d cemux 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 11839: RTL 11839 1101 0111, bitstream 11839 1101 0001
+uart_xo3d clkmux 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 6534: RTL 6534 1x00 0xxx, bitstream 6534 1101 0000
+uart_xo3d clkmux 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+uart_xo3d clkmux 2 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 7424: RTL 7424 x111 0xxx, bitstream 7424 0110 0110
+ebrw_xo3d base 0 CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/ebrw_xo3d/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/ebrw_xo3d/mism
+ebrw_xo3d ebr_init 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo3d ebr_init 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo3d ebr_init 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo3d ebr_width 0 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d ebr_width 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d ebr_width 2 CAUGHT CHECK FAIL: first difference at cycle 5: RTL 5 111001001, bitstream 5 111111001
+ebrw_xo3d ebr_wm 0 CAUGHT CHECK FAIL: first difference at cycle 7: RTL 7 101010011, bitstream 7 010110111
+ebrw_xo3d ebr_wm 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d ebr_wm 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d ebr_clk 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 111100001, bitstream 13 101001101
+ebrw_xo3d ebr_clk 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d ebr_clk 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d arc_del 0 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits kn
+ebrw_xo3d arc_del 1 CAUGHT CHECK FAIL: first difference at cycle 1182: RTL 1182 100010001, bitstream 1182 101010001
+ebrw_xo3d arc_del 2 CAUGHT CHECK FAIL: first difference at cycle 1186: RTL 1186 111111010, bitstream 1186 101111010

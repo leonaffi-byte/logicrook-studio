@@ -1,0 +1,15 @@
+crc8_xo2 arc:0 PACKFAIL
+crc8_xo2 arc:1 PACKFAIL
+crc8_xo2 arc:2 PACKFAIL
+crc8_xo2 arc_del:0 CAUGHT crc8_xo2: 609 endpoints compared, 0 differ; offsets [(0, 625)]; only in nextpnr 2, only in the timer 0
+crc8_xo2 arc_del:1 CAUGHT crc8_xo2: 609 endpoints compared, 0 differ; offsets [(0, 624)]; only in nextpnr 2, only in the timer 0
+acc8_xo3d arc:0 PACKFAIL
+acc8_xo3d arc:1 ESCAPED acc8_xo3d: 408 endpoints compared, 0 differ; offsets [(0, 424)]; only in nextpnr 0, only in the timer 0
+acc8_xo3d arc:2 PACKFAIL
+acc8_xo3d arc_del:0 CAUGHT acc8_xo3d: 406 endpoints compared, 0 differ; offsets [(0, 421)]; only in nextpnr 2, only in the timer 0
+acc8_xo3d arc_del:1 CAUGHT acc8_xo3d: 406 endpoints compared, 0 differ; offsets [(0, 421)]; only in nextpnr 2, only in the timer 0
+uart_xo3 arc:0 PACKFAIL
+uart_xo3 arc:1 PACKFAIL
+uart_xo3 arc:2 PACKFAIL
+uart_xo3 arc_del:0 CAUGHT uart_xo3: 996 endpoints compared, 0 differ; offsets [(0, 1152)]; only in nextpnr 1, only in the timer 0
+uart_xo3 arc_del:1 CAUGHT uart_xo3: 996 endpoints compared, 0 differ; offsets [(0, 1152)]; only in nextpnr 1, only in the timer 0

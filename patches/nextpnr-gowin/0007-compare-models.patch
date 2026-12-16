@@ -1,0 +1,67 @@
+diff --git a/common/kernel/command.cc b/common/kernel/command.cc
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -400,6 +400,7 @@
+ 
+     general.add_options()("report", po::value<std::string>(),
+                           "write timing and utilization report in JSON format to file");
++    general.add_options()("gowin-compare-models", "compare hypothetical delay models on an untimed Gowin route");
+     general.add_options()("detailed-timing-report", "Append detailed net timing data to the JSON report");
+ 
+     general.add_options()("placed-svg", po::value<std::string>(), "write render of placement to SVG file");
+@@ -698,6 +699,55 @@
+         ctx->writeJsonReport(f);
+     }
+ 
++    // Only after the routed design and normal report have been finalized.
++    // Keep each hypothetical analysis local, with no target, timing verdict,
++    // selection feedback or modification to the saved placement / bitstream.
++    if (vm.count("gowin-compare-models")) {
++        if (!ctx->settings.count(ctx->id("packer.untimed")) || !vm.count("no-tmdriv") ||
++            !vm.count("write") || !vm.count("report") || vm.count("no-route") || vm.count("pack-only"))
++            log_error("Model comparison requires a completed untimed Gowin route.\n");
++        auto die = ctx->settings.at(ctx->id("packer.chipdb")).as_string();
++        std::vector<std::string> models;
++        if (die == "GW1NZ-1")
++            models = {"8", "9", "10", "11"};
++        else if (die == "GW2A-18")
++            models = {"A6", "C7/I6", "C8/I7", "C9/I8"};
++        else
++            log_error("No experimental models for %s.\n", die.c_str());
++
++        for (const auto &model : models) {
++            // set_speed_grade searches for a match but leaves an earlier
++            // pointer intact on a miss. Clear that and per-cell table offsets.
++            ctx->speed_grade = nullptr;
++            ctx->set_speed_grade(model);
++            for (auto &cell : ctx->cells)
++                cell.second->timing_index = -1;
++            ctx->assignArchInfo();
++            TimingAnalyser analysis(ctx.get());
++            analysis.setup_only = false;
++            analysis.with_clock_skew = true;
++            analysis.setup(false, false, true);
++            auto &result = analysis.get_timing_result();
++            // The asynchronous input/output domain has no clock of its own.
++            if (result.clock_fmax.size() != 1 || result.empty_paths.size() != size_t(result.empty_paths.count(IdString())))
++                break;
++            const auto &clock = *result.clock_fmax.begin();
++            const auto &path = result.clock_paths.at(clock.first);
++            using Segment = CriticalPath::Segment::Type;
++            double routing = 0, logic = 0, total = 0;
++            for (const auto &seg : path.segments) {
++                double ns = ctx->getDelayNS(seg.delay);
++                total += ns;
++                if (seg.type == Segment::ROUTING)
++                    routing += ns;
++                if (seg.type == Segment::CLK_TO_Q || seg.type == Segment::LOGIC || seg.type == Segment::SETUP)
++                    logic += ns;
++            }
++            log_info("Unverified Gowin model %s  MHz %.6f  path_ns %.6f  cells_ns %.6f  routing_ns %.6f\n",
++                     model.c_str(), double(clock.second.achieved), total, logic, routing);
++        }
++    }
++
+ #ifndef NO_PYTHON
+     deinit_python();
+ #endif

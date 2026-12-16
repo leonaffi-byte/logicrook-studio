@@ -1,0 +1,17 @@
+Apply the commercial PL limits and common routing maps for Z-7012S and Z-7014S
+
+The generator verifies the die, interposer and bond identity against
+Project Combine. Keep the actual part number and grade for each build.
+
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -165,6 +165,8 @@
+             {"xc7a35t", "xc7a50t", {20800, 41600, 50, 90}},
+             {"xc7a75t", "xc7a100t", {47200, 94400, 105, 180}},
+             {"xc7z007s", "xc7z010", {14400, 28800, 50, 66}},
++            {"xc7z012s", "xc7z015", {34400, 68800, 72, 120}},
++            {"xc7z014s", "xc7z020", {40600, 81200, 107, 170}},
+             {"xc7z035", "xc7z045", {171900, 343800, 500, 900}},
+             {"xc7s75", "xc7s100", {48000, 96000, 90, 140}},
+             {"xc7s6", "xc7s15", {3750, 7500, 5, 10}},

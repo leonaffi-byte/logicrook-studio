@@ -1,0 +1,343 @@
+diff --git a/ecp5/arch.h b/ecp5/arch.h
+index efe6fc9..98439e5 100644
+--- a/ecp5/arch.h
++++ b/ecp5/arch.h
+@@ -446,6 +446,7 @@ struct ArchRanges : BaseArchRanges
+ 
+ struct Arch : BaseArch<ArchRanges>
+ {
++    std::vector<IdString> wide_lut_nets; // nets inside re-expanded LUT5-7s, renamed after the bitstream is written
+     const ChipInfoPOD *chip_info;
+     const PackageInfoPOD *package_info;
+     const SpeedGradePOD *speed_grade;
+diff --git a/ecp5/main.cc b/ecp5/main.cc
+index 6f5c3bb..d4720e8 100644
+--- a/ecp5/main.cc
++++ b/ecp5/main.cc
+@@ -88,6 +88,7 @@ po::options_description ECP5CommandHandler::getArchOptions()
+ 
+     specific.add_options()("allow-fabric-eclk", "allow fabric routing of ECLKs");
+     specific.add_options()("ff-ofx", "pack a flip-flop with the LUT5-7 mux that drives it (DI instead of M)");
++    specific.add_options()("wide-lut-selects", "re-expand LUT5-7s with their latest inputs on the mux selects");
+ 
+     return specific;
+ }
+@@ -97,6 +98,58 @@ void ECP5CommandHandler::validate()
+         log_error("Only one device type can be set\n");
+ }
+ 
++// The nets inside a re-expanded wide LUT carry other functions than the nets of the input netlist they were named after, and
++// the routed netlist must not say otherwise: a formal check pairs nets by name. This is done at the very end since new names
++// mean new IdString numbers, which would change the result of a seed. ctx->nets is rebuilt in the same order.
++static void rename_wide_lut_nets(Context *ctx)
++{
++    dict<IdString, IdString> renamed;
++    for (IdString name : ctx->wide_lut_nets)
++        if (ctx->nets.count(name))
++            renamed[name] = ctx->idf("%s$wide_lut", name.c_str(ctx));
++    if (renamed.empty())
++        return;
++    std::vector<std::unique_ptr<NetInfo>> nets;
++    for (auto &net : ctx->nets)
++        nets.push_back(std::move(net.second));
++    ctx->nets.clear();
++    for (auto it = nets.rbegin(); it != nets.rend(); ++it) {
++        NetInfo *ni = it->get();
++        auto found = renamed.find(ni->name);
++        if (found != renamed.end()) {
++            IdString name = found->second;
++            ctx->net_aliases[ni->name] = name;
++            for (IdString alias : ni->aliases)
++                ctx->net_aliases[alias] = name;
++            ctx->net_aliases[name] = name;
++            ni->aliases.push_back(name);
++            ni->name = name;
++        }
++        ctx->nets[ni->name] = std::move(*it);
++    }
++    // The timing report finds nets by name
++    TimingResult &result = ctx->timing_result;
++    auto rename_path = [&](CriticalPath &path) {
++        for (auto &segment : path.segments) {
++            auto found = renamed.find(segment.net);
++            if (found != renamed.end())
++                segment.net = found->second;
++        }
++    };
++    for (auto &path : result.clock_paths)
++        rename_path(path.second);
++    for (auto &path : result.xclock_paths)
++        rename_path(path);
++    for (auto &path : result.min_delay_violations)
++        rename_path(path);
++    dict<IdString, std::vector<NetSinkTiming>> net_timings;
++    for (auto &timing : result.detailed_net_timings) {
++        auto found = renamed.find(timing.first);
++        net_timings[found != renamed.end() ? found->second : timing.first] = std::move(timing.second);
++    }
++    result.detailed_net_timings = std::move(net_timings);
++}
++
+ void ECP5CommandHandler::customBitstream(Context *ctx)
+ {
+     std::string basecfg;
+@@ -117,6 +170,7 @@ void ECP5CommandHandler::customBitstream(Context *ctx)
+         std::string textcfg = vm["textcfg"].as<std::string>();
+         write_bitstream(ctx, basecfg, textcfg);
+     }
++    rename_wide_lut_nets(ctx);
+ }
+ 
+ static std::string speedString(ArchArgs::SpeedGrade speed)
+@@ -265,6 +319,8 @@ std::unique_ptr<Context> ECP5CommandHandler::createContext(dict<std::string, Pro
+         ctx->settings[ctx->id("arch.fabric_eclk")] = 1;
+     if (vm.count("ff-ofx"))
+         ctx->settings[ctx->id("arch.ff_ofx")] = 1;
++    if (vm.count("wide-lut-selects"))
++        ctx->settings[ctx->id("arch.wide_lut_selects")] = 1;
+     return ctx;
+ }
+ 
+diff --git a/ecp5/pack.cc b/ecp5/pack.cc
+index 295bc34..aedd92b 100644
+--- a/ecp5/pack.cc
++++ b/ecp5/pack.cc
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include <algorithm>
++#include <functional>
+ #include <boost/optional.hpp>
+ #include <iterator>
+ #include <queue>
+@@ -329,6 +330,221 @@ class Ecp5Packer
+         return false;
+     }
+ 
++    // Estimated time (ps) a net leaves its driver: logic depth with a constant for each route, the same model for every
++    // cell type that matters; only used to compare the inputs of one wide LUT
++    float net_output_time(NetInfo *net, dict<IdString, float> &memo)
++    {
++        const float route = 700;
++        if (net == nullptr || net->driver.cell == nullptr)
++            return 0;
++        auto found = memo.find(net->name);
++        if (found != memo.end())
++            return found->second;
++        memo[net->name] = 0; // combinational loops end here
++        CellInfo *ci = net->driver.cell;
++        auto in = [&](IdString port, float extra) {
++            NetInfo *n = ci->getPort(port);
++            return n == nullptr ? 0.0f : (net_output_time(n, memo) + extra);
++        };
++        float t = 1000;
++        if (is_lut(ctx, ci)) {
++            t = 0;
++            for (IdString port : {id_A, id_B, id_C, id_D})
++                t = std::max(t, in(port, route + 240));
++        } else if (is_pfumx(ctx, ci)) {
++            t = std::max({in(id_C0, route + 260), in(id_ALUT, 170), in(id_BLUT, 170)});
++        } else if (is_l6mux(ctx, ci)) {
++            t = std::max({in(id_SD, route + 260), in(id_D0, 240), in(id_D1, 240)});
++        } else if (ci->type == id_TRELLIS_COMB) {
++            bool carry_out = net->driver.port == id_FCO;
++            t = 0;
++            for (IdString port : {id_A, id_B, id_C, id_D})
++                t = std::max(t, in(port, route + (carry_out ? 450 : 240)));
++            t = std::max(t, in(id_FCI, carry_out ? 70 : 400));
++        } else if (is_ff(ctx, ci)) {
++            t = 520;
++        } else if (ci->type == id_DP16KD) {
++            t = 5600;
++        } else if (ci->type == id_MULT18X18D) {
++            t = 4000;
++        } else if (ci->type == id_TRELLIS_IO) {
++            t = 0;
++        }
++        memo[net->name] = t;
++        return t;
++    }
++
++    // One LUT5-7 as a tree of PFUMX / L6MUX21 over LUT4s: its inputs, re-expanded so that the latest inputs are the selects.
++    // A mux select has a fast dedicated path to the output, an input through a LUT4 has the LUT and all muxes to pass.
++    struct WideLut
++    {
++        std::vector<CellInfo *> muxes[3]; // per level, level 0 above the LUT4s
++        std::vector<CellInfo *> luts;     // in order of the select values, level 0 select = lowest index bit
++        std::vector<NetInfo *> vars;
++    };
++
++    // Fills `wl` below `net`, the LUT index of its subtree going from `index` on, returns false if not a plain tree
++    bool wide_lut_tree(NetInfo *net, int level, WideLut &wl, bool top)
++    {
++        if (net == nullptr || net->driver.cell == nullptr || (!top && net->users.entries() != 1))
++            return false;
++        CellInfo *ci = net->driver.cell;
++        if (level < 0) {
++            if (!is_lut(ctx, ci))
++                return false;
++            wl.luts.push_back(ci);
++            return true;
++        }
++        if (level == 0 ? !is_pfumx(ctx, ci) : !is_l6mux(ctx, ci))
++            return false;
++        wl.muxes[level].push_back(ci);
++        NetInfo *a = ci->getPort(level == 0 ? id_BLUT : id_D0), *b = ci->getPort(level == 0 ? id_ALUT : id_D1);
++        return wide_lut_tree(a, level - 1, wl, false) && wide_lut_tree(b, level - 1, wl, false);
++    }
++
++    void wide_lut_selects()
++    {
++        dict<IdString, float> memo;
++        std::vector<CellInfo *> roots;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (!is_pfumx(ctx, ci) && !is_l6mux(ctx, ci))
++                continue;
++            NetInfo *z = ci->getPort(id_Z);
++            if (z == nullptr)
++                continue;
++            bool inner = false;
++            for (auto &usr : z->users)
++                if (is_l6mux(ctx, usr.cell) && usr.port.in(id_D0, id_D1))
++                    inner = true;
++            if (!inner)
++                roots.push_back(ci);
++        }
++        std::sort(roots.begin(), roots.end(), [](CellInfo *a, CellInfo *b) { return a->name < b->name; });
++        int changed = 0;
++        for (CellInfo *root : roots) {
++            // Tree depth: PFUMX 1, L6MUX21 over PFUMX 2, L6MUX21 over L6MUX21 3
++            int levels = 1;
++            if (is_l6mux(ctx, root)) {
++                NetInfo *d0 = root->getPort(id_D0);
++                levels = (d0 && d0->driver.cell && is_l6mux(ctx, d0->driver.cell)) ? 3 : 2;
++            }
++            WideLut wl;
++            if (!wide_lut_tree(root->getPort(id_Z), levels - 1, wl, true))
++                continue;
++            if (int(wl.luts.size()) != (1 << levels))
++                continue;
++            // All input nets
++            std::vector<NetInfo *> vars;
++            auto add_var = [&](NetInfo *n) {
++                if (std::find(vars.begin(), vars.end(), n) == vars.end())
++                    vars.push_back(n);
++            };
++            bool ok = true;
++            for (int l = 0; l < levels; l++)
++                for (CellInfo *m : wl.muxes[l]) {
++                    NetInfo *sel = m->getPort(l == 0 ? id_C0 : id_SD);
++                    if (sel == nullptr || sel->driver.cell == nullptr)
++                        ok = false;
++                    else
++                        add_var(sel);
++                }
++            for (CellInfo *lut : wl.luts)
++                for (IdString port : {id_A, id_B, id_C, id_D}) {
++                    NetInfo *n = lut->getPort(port);
++                    if (n != nullptr && n->driver.cell == nullptr)
++                        ok = false;
++                    else if (n != nullptr)
++                        add_var(n);
++                }
++            if (!ok || int(vars.size()) > 4 + levels || int(vars.size()) < levels + 1)
++                continue;
++            // Truth table of the tree over `vars`
++            int n = int(vars.size());
++            auto var_idx = [&](NetInfo *net) { return int(std::find(vars.begin(), vars.end(), net) - vars.begin()); };
++            std::vector<bool> table(size_t(1) << n);
++            for (int v = 0; v < (1 << n); v++) {
++                auto value = [&](NetInfo *net) { return bool((v >> var_idx(net)) & 1); };
++                std::function<bool(CellInfo *, int)> tree_value = [&](CellInfo *m, int l) -> bool {
++                    bool sel = value(m->getPort(l == 0 ? id_C0 : id_SD));
++                    NetInfo *in = m->getPort(l == 0 ? (sel ? id_ALUT : id_BLUT) : (sel ? id_D1 : id_D0));
++                    CellInfo *d = in->driver.cell;
++                    if (l > 0)
++                        return tree_value(d, l - 1);
++                    int idx = 0, bit = 0;
++                    for (IdString port : {id_A, id_B, id_C, id_D}) {
++                        NetInfo *pn = d->getPort(port);
++                        // an unconnected LUT input is high
++                        if (pn == nullptr || value(pn))
++                            idx |= (1 << bit);
++                        bit++;
++                    }
++                    return bool((int_or_default(d->params, id_INIT) >> idx) & 1);
++                };
++                table[v] = tree_value(root, levels - 1);
++            }
++            // The latest inputs become the selects, the latest of all at the top
++            std::vector<std::pair<float, int>> order;
++            for (int i = 0; i < n; i++)
++                order.emplace_back(net_output_time(vars.at(i), memo), i);
++            std::stable_sort(order.begin(), order.end(),
++                             [](const std::pair<float, int> &a, const std::pair<float, int> &b) { return a.first > b.first; });
++            bool same = true;
++            for (int l = 0; l < levels; l++) {
++                int v = order.at(levels - 1 - l).second;
++                for (CellInfo *m : wl.muxes[l])
++                    if (m->getPort(l == 0 ? id_C0 : id_SD) != vars.at(v))
++                        same = false;
++            }
++            if (same)
++                continue;
++            std::vector<int> selects, rest;
++            for (int l = 0; l < levels; l++)
++                selects.push_back(order.at(levels - 1 - l).second);
++            for (int i = levels; i < n; i++)
++                rest.push_back(order.at(i).second);
++            // Re-expand: LUT k has the selects at the bits of k
++            for (int k = 0; k < (1 << levels); k++) {
++                int init = 0;
++                for (int i = 0; i < 16; i++) {
++                    int v = 0;
++                    for (int l = 0; l < levels; l++)
++                        if ((k >> l) & 1)
++                            v |= (1 << selects.at(l));
++                    for (int r = 0; r < int(rest.size()); r++)
++                        if ((i >> r) & 1)
++                            v |= (1 << rest.at(r));
++                    if (table[v])
++                        init |= (1 << i);
++                }
++                CellInfo *lut = wl.luts.at(k);
++                IdString pins[4] = {id_A, id_B, id_C, id_D};
++                for (auto port : pins) {
++                    lut->disconnectPort(port);
++                    if (!lut->ports.count(port))
++                        lut->addInput(port);
++                }
++                // Without a connection an input is high: the function must not depend on it
++                for (int r = 0; r < int(rest.size()); r++)
++                    lut->connectPort(pins[r], vars.at(rest.at(r)));
++                lut->params[id_INIT] = Property(init, 16);
++            }
++            for (int l = 0; l < levels; l++)
++                for (CellInfo *m : wl.muxes[l]) {
++                    IdString port = l == 0 ? id_C0 : id_SD;
++                    m->disconnectPort(port);
++                    m->connectPort(port, vars.at(selects.at(l)));
++                }
++            for (CellInfo *lut : wl.luts)
++                ctx->wide_lut_nets.push_back(lut->getPort(id_Z)->name);
++            for (int l = 0; l < levels - 1; l++)
++                for (CellInfo *m : wl.muxes[l])
++                    ctx->wide_lut_nets.push_back(m->getPort(id_Z)->name);
++            changed++;
++        }
++        log_info("    %d of %d wide LUTs with new mux selects.\n", changed, int(roots.size()));
++    }
++
+     // Pass to pack LUT5s into a newly created slice
+     void pack_lut5xs()
+     {
+@@ -3074,6 +3290,8 @@ class Ecp5Packer
+         pack_constants();
+         pack_dram();
+         pack_carries();
++        if (ctx->setting<bool>("arch.wide_lut_selects", false))
++            wide_lut_selects();
+         pack_luts();
+         pack_lut5xs();
+         pack_ffs();

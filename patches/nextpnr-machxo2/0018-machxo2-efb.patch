@@ -1,0 +1,491 @@
+--- a/machxo2/arch.cc
++++ b/machxo2/arch.cc
+@@ -808,6 +808,11 @@
+         if (port == id_CLK)
+             return TMG_CLOCK_INPUT;
+         return (cell->ports.at(port).type == PORT_OUT) ? TMG_STARTPOINT : TMG_ENDPOINT;
++    } else if (cell->type.in(id("EFB"), id("EFBB"))) {
++        // the embedded function block: no timing data; its pins start and end paths, its clocks are not timed
++        if (port.in(id("WBCLKI"), id("TCCLKI")))
++            return TMG_IGNORE;
++        return (cell->ports.at(port).type == PORT_OUT) ? TMG_STARTPOINT : TMG_ENDPOINT;
+     } else if (cell->type == id_CLKDIVC) {
+         if (port == id_CLKI)
+             return TMG_CLOCK_INPUT;
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -415,8 +415,80 @@
+         }
+     }
+ 
++    // the 3.3 / 2.5 V input threshold bit of a pad: the LVCMOS33 / LVCMOS25 base type's bit without the output enable
++    void add_pad_threshold(const std::string &tile, char l)
++    {
++        std::string type = tile.substr(tile.find(':') + 1);
++        bool ac = l == 'A' || l == 'C', cd = l == 'C' || l == 'D';
++        if (type == "PIC_T0")
++            cc.tiles[tile].add_unknown(ac ? 1 : 0, 32 + (cd ? 1 : 0));
++        else if (type == "PIC_B0")
++            cc.tiles[tile].add_unknown(ac ? 4 : 5, 38 + (cd ? 1 : 0));
++        else
++            log_warning("EFB pad %s%c: not in a top or bottom pad tile as on the dies measured; its threshold bit is not written\n",
++                        tile.c_str(), l);
++    }
++
++    std::string pad_function(BelId bel)
++    {
++        for (auto &pio : ctx->chip_info->pio_info)
++            if (pio.abs_loc.x == bel.location.x && pio.abs_loc.y == bel.location.y && pio.bel_index == bel.index)
++                return pio.function_name.get() ? pio.function_name.get() : "";
++        return "";
++    }
++
++    // an IO on an EFB pad: written as the vendor flow writes it (see write_efb); false for any other IO
++    bool write_efb_io(CellInfo *ci)
++    {
++        std::string pin;
++        for (auto &p : ci->ports) {
++            NetInfo *n = p.second.net;
++            if (n == nullptr)
++                continue;
++            auto look = [&](CellInfo *c, IdString port) {
++                if (c == nullptr || !c->type.in(ctx->id("EFB"), ctx->id("EFBB")))
++                    return;
++                std::string s = port.str(ctx);
++                if ((s.rfind("I2C1S", 0) == 0 && efb_on(c, "EFB_I2C1")) ||
++                    ((s.rfind("SPISCK", 0) == 0 || s.rfind("SPIMISO", 0) == 0 || s.rfind("SPIMOSI", 0) == 0 || s == "SPISCSN" ||
++                      s == "SPIMCSN0") &&
++                     efb_on(c, "EFB_SPI")))
++                    pin = s;
++            };
++            look(n->driver.cell, n->driver.port);
++            for (auto &u : n->users)
++                look(u.cell, u.port);
++        }
++        if (pin.empty())
++            return false;
++        BelId bel = ci->bel;
++        std::string pio = ctx->tile_info(bel)->bel_data[bel.index].name.get();
++        std::string tile = get_pic_tile(bel), type = tile.substr(tile.find(':') + 1);
++        std::string iotype = str_or_default(ci->attrs, id_IO_TYPE, "LVCMOS33");
++        const std::string dev = ctx->chip_info->device_name.get();
++        bool xo2 = dev.rfind("LCMXO2", 0) == 0, xo3d = dev.rfind("LCMXO3D", 0) == 0;
++        // the chip select input: a plain input (the SN pad belongs to the slave SPI port while it is on, and the vendor flow keeps
++        // the design off it); chip select 0 on its own pad (CSSPIN): no setting at all, as the vendor flow writes it
++        if (pin == "SPISCSN")
++            return false;
++        if (pin == "SPIMCSN0")
++            return pad_function(bel) == "CSSPIN";
++        if (type != "PIC_T0" && type != "PIC_B0")
++            return false;
++        if (iotype != "LVCMOS33" && iotype != "LVCMOS25" && iotype != "LVTTL33")
++            log_error("IO '%s' (EFB %s): IO type %s on a pad the EFB drives: not measured, LVCMOS33 or LVCMOS25 only\n",
++                      ci->name.c_str(ctx), pin.c_str(), iotype.c_str());
++        add_pad_threshold(tile, pio[3]);
++        cc.tiles[tile].add_enum(pio + ".CLAMP", (xo2 && type == "PIC_B0") ? "PCI" : "ON");
++        if (xo3d)
++            cc.tiles[tile].add_enum(pio + ".SLEWRATE", "FAST");
++        return true;
++    }
++
+     void write_io(CellInfo *ci)
+     {
++        if (write_efb_io(ci))
++            return;
+         BelId bel = ci->bel;
+         std::string pio = ctx->tile_info(bel)->bel_data[bel.index].name.get();
+         std::string iotype = str_or_default(ci->attrs, id_IO_TYPE, "LVCMOS33");
+@@ -809,6 +881,160 @@
+                                                                   str_or_default(ci->params, ctx->id("POROFF")));
+     }
+ 
++    // EFB: parameters as the vendor flow reads them ("ENABLED" / "ON"; numbers decimal, or "0b" / "0x" strings)
++    bool efb_on(CellInfo *ci, const char *p, const char *def = "DISABLED")
++    {
++        std::string v = str_or_default(ci->params, ctx->id(p), def);
++        return v == "ENABLED" || v == "ON";
++    }
++
++    // the dedicated pad an EFB output drives through its fixed connection: (pad tile, pad letter), or ("", 0)
++    std::pair<std::string, char> efb_pad(CellInfo *ci, const char *pin)
++    {
++        WireId w = ctx->getBelPinWire(ci->bel, ctx->id(pin));
++        if (w == WireId())
++            return {"", 0};
++        for (PipId pip : ctx->getPipsDownhill(w)) {
++            WireId dst = ctx->getPipDstWire(pip);
++            std::string n = ctx->tile_info(dst)->wire_data[dst.index].name.get();
++            auto k = n.find("PADDO");
++            if (k != std::string::npos && k + 5 < n.size() && n[k + 5] >= 'A' && n[k + 5] <= 'D') {
++                BelId b;
++                b.location = dst.location;
++                b.index = 0;
++                return {get_pic_tile(b), n[k + 5]};
++            }
++        }
++        return {"", 0};
++    }
++
++    bool tile_has_enum(const std::string &tile, const std::string &name)
++    {
++        auto t = cc.tiles.find(tile);
++        if (t == cc.tiles.end())
++            return false;
++        for (auto &e : t->second.cenums)
++            if (e.name == name)
++                return true;
++        return false;
++    }
++
++    // a configuration port the EFB needs: on unless the constraints turned it off (refused)
++    void efb_port(CellInfo *ci, const std::string &key, const std::string &value, const char *why)
++    {
++        auto s = ctx->settings.find(ctx->id("arch.sysconfig." + key));
++        if (s != ctx->settings.end()) {
++            if (s->second.as_string() == "DISABLE")
++                log_error("EFB '%s': %s needs SYSCONFIG %s, the constraints set it to DISABLE\n", ci->name.c_str(ctx), why,
++                          key.c_str());
++            return; // written with the other SYSCONFIG settings
++        }
++        std::string cfg1 = ctx->get_tile_by_type("CFG1");
++        if (!tile_has_enum(cfg1, "SYSCONFIG." + key))
++            cc.tiles[cfg1].add_enum("SYSCONFIG." + key, value);
++    }
++
++    void write_efb(CellInfo *ci)
++    {
++        auto num = [&](const char *p, int def) {
++            auto f = ci->params.find(ctx->id(p));
++            if (f == ci->params.end())
++                return def;
++            if (!f->second.is_string)
++                return int(f->second.as_int64());
++            std::string s = f->second.as_string();
++            if (s.size() > 2 && s[0] == '0' && (s[1] == 'b' || s[1] == 'B'))
++                return int(std::stol(s.substr(2), nullptr, 2));
++            return int(std::stol(s, nullptr, 0));
++        };
++        auto net_of = [&](const char *p) -> NetInfo * {
++            NetInfo *n = ci->getPort(ctx->id(p));
++            return (n != nullptr && n->driver.cell != nullptr) ? n : nullptr;
++        };
++        auto is_vcc = [&](NetInfo *n) { return n != nullptr && n->name == ctx->id("$PACKER_VCC_NET"); };
++        const std::string dev = ctx->chip_info->device_name.get();
++        bool xo2 = dev.rfind("LCMXO2", 0) == 0;
++        // primary and secondary I2C: 0x80 (on) | 0x40 general call | 0x20 wake-up, 0x04, the clock divider - 1 (10 bits)
++        int i2c_addr = -1;
++        for (int n = 1; n <= 2; n++) {
++            std::string pre = "I2C" + std::to_string(n) + "_";
++            if (!efb_on(ci, ("EFB_I2C" + std::to_string(n)).c_str()))
++                continue;
++            int d = num((pre + "CLK_DIVIDER").c_str(), 1) - 1;
++            cc.efb_data[n == 1 ? 0x40 : 0x4A] = {
++                    uint8_t(0x80 | (efb_on(ci, (pre + "GEN_CALL").c_str()) ? 0x40 : 0) | (efb_on(ci, (pre + "WAKEUP").c_str()) ? 0x20 : 0)),
++                    0x04, uint8_t(d & 0xFF), uint8_t((d >> 8) & 0x03), 0x00};
++            int a = num((pre + "SLAVE_ADDR").c_str(), n == 1 ? 0b1000001 : 0b1000010);
++            if (i2c_addr >= 0 && (i2c_addr >> 2) != (a >> 2))
++                log_error("EFB '%s': the primary and secondary I2C slave addresses differ above their two lowest bits; the device keeps one "
++                          "upper address for both\n", ci->name.c_str(ctx));
++            i2c_addr = a;
++        }
++        if (i2c_addr >= 0)
++            cc.sysconfig["I2C_SLAVE_ADDR"] = "0x" + [](int v) { std::ostringstream s; s << std::hex << v; return s.str(); }(i2c_addr);
++        if (efb_on(ci, "EFB_I2C1")) {
++            efb_port(ci, "I2C_PORT", "ENABLE", "the primary I2C");
++            for (const char *pin : {"I2C1SCLO", "I2C1SDAO"}) {
++                auto pad = efb_pad(ci, pin);
++                if (pad.second != 0)
++                    add_pad_threshold(pad.first, pad.second);
++            }
++        }
++        // SPI: 0, 0x80 | 0x40 wake-up, mode bits, the clock divider - 1, chip selects (0xFF slave, 0xFE master), interrupt enables
++        bool spi_master = str_or_default(ci->params, ctx->id("SPI_MODE"), "SLAVE") == "MASTER";
++        if (efb_on(ci, "EFB_SPI")) {
++            std::vector<uint8_t> b(10, 0);
++            b[1] = 0x80 | (efb_on(ci, "SPI_WAKEUP") ? 0x40 : 0);
++            b[2] = (spi_master ? 0x80 : 0) | (efb_on(ci, "SPI_LSB_FIRST") ? 1 : 0) | (efb_on(ci, "SPI_PHASE_ADJ") ? 2 : 0) |
++                   (efb_on(ci, "SPI_CLK_INV") ? 4 : 0) | (efb_on(ci, "SPI_SLAVE_HANDSHAKE") ? 0x28 : 0);
++            b[3] = uint8_t(num("SPI_CLK_DIVIDER", 1) - 1);
++            b[4] = spi_master ? 0xFE : 0xFF;
++            b[9] = (efb_on(ci, "SPI_INTR_TXRDY") ? 0x10 : 0) | (efb_on(ci, "SPI_INTR_RXRDY") ? 0x08 : 0) |
++                   (efb_on(ci, "SPI_INTR_TXOVR") ? 0x04 : 0) | (efb_on(ci, "SPI_INTR_RXOVR") ? 0x02 : 0);
++            cc.efb_data[0x54] = b;
++            if (spi_master)
++                efb_port(ci, "MASTER_SPI_PORT", "ENABLE", "a master SPI");
++            else
++                efb_port(ci, "SLAVE_SPI_PORT", "ENABLE", "a slave SPI");
++            if (xo2) {
++                for (const char *pin : {"SPISCKO", "SPIMISOO", "SPIMOSIO"}) {
++                    auto pad = efb_pad(ci, pin);
++                    if (pad.second != 0)
++                        add_pad_threshold(pad.first, pad.second);
++                }
++            }
++        }
++        // timer / counter: reset (bits 7:6: open 0x80, tied high 0x40, global reset off 0xC0), clock prescaler code (bits 5:3); mode
++        // (bits 1:0), compare-output mode (3:2), TOP from the register (4), input capture (5), bit 6 always; TOP; compare value;
++        // interrupt enables (byte 17)
++        if (efb_on(ci, "EFB_TC")) {
++            std::vector<uint8_t> b(18, 0);
++            static const std::map<int, int> cclk = {{1, 1}, {8, 2}, {64, 3}, {256, 4}, {1024, 5}};
++            static const std::map<std::string, int> mode = {{"WATCHDOG", 0}, {"CTCM", 1}, {"FASTPWM", 2}, {"PFCPWM", 3}};
++            static const std::map<std::string, int> ocm = {{"TOGGLE", 1}, {"WAVE_GENERATOR", 2}};
++            NetInfo *rst = net_of("TCRSTN");
++            b[0] = uint8_t((str_or_default(ci->params, ctx->id("GSR"), "ENABLED") == "DISABLED" ? 0xC0 : 0) |
++                           (rst == nullptr ? 0x80 : is_vcc(rst) ? 0x40 : 0) | (cclk.at(num("TC_CCLK_SEL", 1)) << 3));
++            b[1] = uint8_t(0x40 | (efb_on(ci, "TC_ICAPTURE") ? 0x20 : 0) |
++                           (str_or_default(ci->params, ctx->id("TC_TOP_SEL"), "ON") == "ON" ? 0x10 : 0) |
++                           (ocm.at(str_or_default(ci->params, ctx->id("TC_OC_MODE"), "TOGGLE")) << 2) |
++                           mode.at(str_or_default(ci->params, ctx->id("TC_MODE"), "CTCM")));
++            int top = num("TC_TOP_SET", 65535), ocr = num("TC_OCR_SET", 32767);
++            b[2] = top & 0xFF;
++            b[3] = (top >> 8) & 0xFF;
++            b[4] = ocr & 0xFF;
++            b[5] = (ocr >> 8) & 0xFF;
++            b[17] = (efb_on(ci, "TC_OV_INT", "OFF") ? 1 : 0) | (efb_on(ci, "TC_OCR_INT", "OFF") ? 2 : 0) |
++                    (efb_on(ci, "TC_ICR_INT", "OFF") ? 4 : 0);
++            cc.efb_data[0x5E] = b;
++        }
++        // inputs without a net: tied in the configuration
++        if (net_of("SPISCSN") == nullptr)
++            cc.tiles[ctx->get_tile_by_type("CIB_CFG3")].add_unknown(3, 0);
++        if (net_of("WBRSTI") == nullptr)
++            cc.tiles[ctx->get_tile_by_type("CIB_CFG2")].add_unknown(3, 0);
++    }
++
+     void write_sed(CellInfo *ci)
+     {
+         std::string cfg2 = ctx->get_tile_by_type("CFG2"), cfg3 = ctx->get_tile_by_type("CFG3");
+@@ -1216,6 +1442,8 @@
+                 write_sed(ci);
+             } else if (ci->type == ctx->id("DQSDLLC")) {
+                 write_dqsdll(ci);
++            } else if (ci->type.in(ctx->id("EFB"), ctx->id("EFBB"))) {
++                write_efb(ci);
+             } else if (ci->type == id_PLLREFCS) {
+                 // no setting: the PLL's reference clock muxes, set by the routing
+             } else if (ci->type == id_DLLDELC) {
+--- a/machxo2/config.cc
++++ b/machxo2/config.cc
+@@ -294,6 +294,15 @@
+         out.flags(f);
+         out << std::endl;
+     }
++    for (const auto &efb : cc.efb_data) {
++        std::ios_base::fmtflags f(out.flags());
++        out << ".efb_init " << std::hex << std::setw(2) << std::setfill('0') << int(efb.first) << std::endl;
++        for (size_t i = 0; i < efb.second.size(); i++)
++            out << std::setw(2) << std::setfill('0') << int(efb.second.at(i))
++                << ((i % 16 == 15 || i + 1 == efb.second.size()) ? "\n" : " ");
++        out.flags(f);
++        out << std::endl;
++    }
+     for (const auto &tg : cc.tilegroups) {
+         out << ".tile_group";
+         for (const auto &tile : tg.tiles) {
+--- a/machxo2/config.h
++++ b/machxo2/config.h
+@@ -118,6 +118,8 @@
+     std::vector<TileGroup> tilegroups;
+     std::map<std::string, std::string> sysconfig;
+     std::map<uint16_t, std::vector<uint16_t>> bram_data;
++    // the EFB's register image: first register -> bytes (".efb_init", written by ecppack as command 0x72)
++    std::map<uint8_t, std::vector<uint8_t>> efb_data;
+ };
+ 
+ std::ostream &operator<<(std::ostream &out, const ChipConfig &cc);
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -933,6 +933,183 @@
+     }
+ 
+     // Pack constants (simple implementation)
++    // the PIO a pad wire belongs to ("JPADDOC", "JPADDIC_PIO" ...: the letter after the prefix), or none
++    BelId pio_of_wire(WireId w, const char *prefix)
++    {
++        std::string n = ctx->tile_info(w)->wire_data[w.index].name.get();
++        auto k = n.find(prefix);
++        size_t l = std::string(prefix).size();
++        if (k == std::string::npos || k + l >= n.size() || n[k + l] < 'A' || n[k + l] > 'D')
++            return BelId();
++        std::string want = std::string("PIO") + n[k + l];
++        for (BelId b : ctx->getBelsByTile(w.location.x, w.location.y))
++            if (ctx->tile_info(b)->bel_data[b.index].name.get() == want)
++                return b;
++        return BelId();
++    }
++
++    // an IO on an EFB pin with a fixed pad connection (primary I2C, SPI, the SN pad) goes to that pad, as the vendor flow places it;
++    // constrained to another pad, it is refused (the pin reaches no other)
++    void place_efb_pads(CellInfo *ci)
++    {
++        BelId efb;
++        for (BelId b : ctx->getBels())
++            if (ctx->getBelType(b).in(ctx->id("EFB"), ctx->id("EFBB"))) {
++                efb = b;
++                break;
++            }
++        if (efb == BelId())
++            log_error("EFB '%s': this device has no EFB%s", ci->name.c_str(ctx), "\n");
++        for (auto &port : ci->ports) {
++            NetInfo *n = port.second.net;
++            if (n == nullptr)
++                continue;
++            WireId w = ctx->getBelPinWire(efb, port.first);
++            if (w == WireId())
++                continue;
++            BelId pad;
++            if (port.second.type == PORT_OUT) {
++                for (PipId pip : ctx->getPipsDownhill(w))
++                    if ((pad = pio_of_wire(ctx->getPipDstWire(pip), "PADDO")) != BelId())
++                        break;
++            } else {
++                for (PipId pip : ctx->getPipsUphill(w))
++                    if ((pad = pio_of_wire(ctx->getPipSrcWire(pip), "PADDI")) != BelId())
++                        break;
++            }
++            if (pad == BelId())
++                continue;
++            CellInfo *io = nullptr;
++            if (port.second.type == PORT_OUT) {
++                for (auto &u : n->users)
++                    if (u.cell != nullptr && u.cell->type == id_TRELLIS_IO && u.port.in(id_I, id_T))
++                        io = u.cell;
++            } else if (n->driver.cell != nullptr && n->driver.cell->type == id_TRELLIS_IO) {
++                io = n->driver.cell;
++            }
++            if (io == nullptr)
++                continue;
++            io->attrs[ctx->id("EFB_PAD")] = Property(1); // its pad may be a configuration port's (reserve_config_pads, 0019)
++            std::string want = ctx->getBelName(pad).str(ctx);
++            auto b = io->attrs.find(id_BEL);
++            if (b == io->attrs.end()) {
++                io->attrs[id_BEL] = want;
++                log_info("EFB '%s': IO '%s' (on %s) placed on its dedicated pad %s%s", ci->name.c_str(ctx), io->name.c_str(ctx),
++                         port.first.c_str(ctx), ctx->nameOfBel(pad), "\n");
++            } else if (b->second.as_string() != want) {
++                log_error("EFB '%s': IO '%s' is on %s, which is wired to the dedicated pad %s only; it is constrained elsewhere%s",
++                          ci->name.c_str(ctx), io->name.c_str(ctx), port.first.c_str(ctx), ctx->nameOfBel(pad), "\n");
++            }
++        }
++    }
++
++    // an input pad that drives nothing: removed, as the vendor flow removes it (the pad stays unused)
++    void remove_unloaded_inputs()
++    {
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type != id_TRELLIS_IO || str_or_default(ci->params, id_DIR, "INPUT") != "INPUT")
++                continue;
++            NetInfo *o = ci->getPort(id_O);
++            if (o != nullptr && o->users.entries() > 0)
++                continue;
++            log_warning("input '%s' drives nothing: removed, as the vendor flow removes it\n", ci->name.c_str(ctx));
++            std::vector<IdString> ports;
++            for (auto &p : ci->ports)
++                ports.push_back(p.first);
++            for (auto p : ports)
++                ci->disconnectPort(p);
++            packed_cells.insert(ci->name);
++        }
++        flush_cells();
++    }
++
++    // the vendor flow's rules for the EFB (refused there, so here)
++    void check_efb()
++    {
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (!ci->type.in(ctx->id("EFB"), ctx->id("EFBB")))
++                continue;
++            auto s = [&](const char *p, const char *def) { return str_or_default(ci->params, ctx->id(p), def); };
++            auto on = [&](const char *p) { return s(p, "DISABLED") == "ENABLED"; };
++            auto num = [&](const char *p, int def) {
++                auto f = ci->params.find(ctx->id(p));
++                if (f == ci->params.end())
++                    return def;
++                if (!f->second.is_string)
++                    return int(f->second.as_int64());
++                std::string v = f->second.as_string();
++                if (v.size() > 2 && v[0] == '0' && (v[1] == 'b' || v[1] == 'B'))
++                    return int(std::stol(v.substr(2), nullptr, 2));
++                return int(std::stol(v, nullptr, 0));
++            };
++            auto connected = [&](const char *p) {
++                NetInfo *n = ci->getPort(ctx->id(p));
++                return n != nullptr && n->driver.cell != nullptr && !n->driver.cell->type.in(id_GND, ctx->id("VLO"));
++            };
++            const char *nm = ci->name.c_str(ctx);
++            // inputs fed only from their dedicated pad (the SN pad, the SPI pads): a constant there cannot be routed and is left
++            // open, as the vendor flow does (UFMSN tied high is the usual case)
++            for (const char *p : {"UFMSN", "SPISCKI", "SPIMISOI", "SPIMOSII"}) {
++                NetInfo *n = ci->getPort(ctx->id(p));
++                if (n != nullptr && n->driver.cell != nullptr &&
++                    (n->driver.cell->type.in(id_GND, id_VCC, ctx->id("VLO"), ctx->id("VHI")) ||
++                     n->name.in(ctx->id("$PACKER_GND_NET"), ctx->id("$PACKER_VCC_NET")))) {
++                    if (std::string(p) != "UFMSN")
++                        log_warning("EFB '%s': %s is tied to a constant; it is fed from its pad only, left open\n", nm, p);
++                    ci->disconnectPort(ctx->id(p));
++                }
++            }
++            place_efb_pads(ci);
++            for (int n = 1; n <= 2; n++) {
++                std::string pre = "I2C" + std::to_string(n) + "_";
++                if (!on(("EFB_I2C" + std::to_string(n)).c_str()))
++                    continue;
++                int a = num((pre + "SLAVE_ADDR").c_str(), n == 1 ? 0b1000001 : 0b1000010);
++                if ((a & 3) != n)
++                    log_error("EFB '%s': I2C%d_SLAVE_ADDR must end in %s (the %s I2C)\n", nm, n, n == 1 ? "01" : "10",
++                              n == 1 ? "primary" : "secondary");
++                if (s((pre + "ADDRESSING").c_str(), "7BIT") == "7BIT" && (a == 0b0000001 || a == 0b0000010 || a == 0b1111111 || a > 127))
++                    log_error("EFB '%s': I2C%d_SLAVE_ADDR 0x%x is reserved or out of range\n", nm, n, a);
++                int d = num((pre + "CLK_DIVIDER").c_str(), 1);
++                if (d < 1 || d > 1024)
++                    log_error("EFB '%s': I2C%d_CLK_DIVIDER %d is out of range (1-1024)\n", nm, n, d);
++            }
++            if (on("EFB_I2C1") && !(connected("I2C1SCLI") && connected("I2C1SDAI")))
++                log_error("EFB '%s': the primary I2C is on but I2C1SCLI or I2C1SDAI has no driver (both pads are needed)\n", nm);
++            if (on("EFB_SPI")) {
++                int d = num("SPI_CLK_DIVIDER", 1);
++                if (d < 1 || d > 50)
++                    log_error("EFB '%s': SPI_CLK_DIVIDER %d is out of range (1-50)\n", nm, d);
++                if (s("SPI_MODE", "SLAVE") == "MASTER") {
++                    auto m = ctx->settings.find(ctx->id("arch.sysconfig.MASTER_SPI_PORT"));
++                    if (m == ctx->settings.end() || m->second.as_string() == "DISABLE")
++                        log_error("EFB '%s': a master SPI needs the constraint SYSCONFIG MASTER_SPI_PORT=EFB_USER (or ENABLE)\n", nm);
++                }
++            }
++            if (on("EFB_TC")) {
++                std::string mode = s("TC_MODE", "CTCM"), ocm = s("TC_OC_MODE", "TOGGLE"), sclk = s("TC_SCLK_SEL", "PCLOCK");
++                if (mode != "WATCHDOG" && mode != "CTCM" && mode != "FASTPWM" && mode != "PFCPWM")
++                    log_error("EFB '%s': TC_MODE %s is not one of WATCHDOG, CTCM, FASTPWM, PFCPWM\n", nm, mode.c_str());
++                if (ocm != "TOGGLE" && ocm != "WAVE_GENERATOR")
++                    log_error("EFB '%s': TC_OC_MODE %s is not one of TOGGLE, WAVE_GENERATOR\n", nm, ocm.c_str());
++                if (sclk != "PCLOCK")
++                    log_error("EFB '%s': TC_SCLK_SEL %s: only PCLOCK (the TCCLKI pin)\n", nm, sclk.c_str());
++                int cclk = num("TC_CCLK_SEL", 1);
++                if (cclk != 1 && cclk != 8 && cclk != 64 && cclk != 256 && cclk != 1024)
++                    log_error("EFB '%s': TC_CCLK_SEL %d is not one of 1, 8, 64, 256, 1024\n", nm, cclk);
++                int top = num("TC_TOP_SET", 65535), ocr = num("TC_OCR_SET", 32767);
++                if (top < 0 || top > 65535 || ocr < 0 || ocr > 65535)
++                    log_error("EFB '%s': TC_TOP_SET and TC_OCR_SET are 16-bit values\n", nm);
++                if ((mode == "FASTPWM" || mode == "PFCPWM") && ocr >= top)
++                    log_error("EFB '%s': in %s mode TC_OCR_SET (%d) must be below TC_TOP_SET (%d)\n", nm, mode.c_str(), ocr, top);
++                if (mode == "WATCHDOG" && s("EFB_TC_PORTMODE", "NO_WB") != "WB")
++                    log_error("EFB '%s': the watchdog mode needs the Wishbone port (EFB_TC_PORTMODE \"WB\")\n", nm);
++            }
++        }
++    }
++
+     void pack_constants()
+     {
+         log_info("Packing constants..\n");
+@@ -2272,6 +2449,8 @@
+         pack_ebr();
+         pack_pairs();
+         pack_misc();
++        remove_unloaded_inputs();
++        check_efb();
+         pack_constants();
+         pack_dram();
+         pack_carries();

@@ -1,0 +1,12 @@
+--- a/libtrellis/src/Chip.cpp
++++ b/libtrellis/src/Chip.cpp
+@@ -387,7 +387,8 @@
+             // Single I/O pair.
+             if (tile->info.type.find("LS0") != string::npos || tile->info.type.find("RS0") != string::npos ||
+                 tile->info.type.find("BS0") != string::npos || tile->info.type.find("TS0") != string::npos ||
+-                tile->info.type.find("LLC0PIC") != string::npos) {
++                tile->info.type == "LLC0PIC") { // LCMXO2-256's corner: one pair. The 9400 dies' LLC0PIC_VREF3 and
++                                                  // LLC0PIC_I3C_VREF3 have four pads (iodb.json, and PIOC/PIOD settings)
+                 for (int z = 0; z < 2; z++) {
+                     MachXO2Bels::add_pio(*rg, x, y, z, have_lvds, is_xo3);
+                     MachXO2Bels::add_iologic(*rg, side, x, y, z, have_dqs, have_lvds);

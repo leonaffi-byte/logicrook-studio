@@ -1,0 +1,169 @@
+Share the first layers of a forward breadth-first search across the sinks
+of a high-fanout clock or segment-gate net. Keep uphill edge ordering.
+
+diff --git a/himbaechel/uarch/gowin/globals.cc b/himbaechel/uarch/gowin/globals.cc
+--- a/himbaechel/uarch/gowin/globals.cc
++++ b/himbaechel/uarch/gowin/globals.cc
+@@ -189,10 +189,48 @@
+         return tile.at(wire.index);
+     }
+ 
++    // Sinks of a clock or segment-gate net share a source and an edge
++    // filter. The only new bindings during the sink loop belong to that
++    // same net and remain legal. Compute distances once for all sinks.
++    using SourceDistances = dict<WireId, unsigned>;
++    template <typename Tfilt>
++    SourceDistances source_distances(NetInfo *net, WireId src, Tfilt pip_filter, unsigned steps = 3)
++    {
++        SourceDistances dist;
++        if (src == WireId())
++            return dist;
++        dist[src] = 0;
++        std::vector<WireId> queue{src};
++        for (size_t i = 0; i < queue.size(); ++i) {
++            WireId wire = queue[i];
++            unsigned depth = dist.at(wire);
++            if (depth >= steps)
++                break;
++            if (!ctx->checkWireAvail(wire) && ctx->getBoundWireNet(wire) != net)
++                continue;
++            for (PipId pip : ctx->getPipsDownhill(wire)) {
++                WireId dst = ctx->getPipDstWire(pip);
++                if (dist.count(dst))
++                    continue;
++                if (!global_pip_available(pip) && ctx->getBoundPipNet(pip) != net)
++                    continue;
++                if (!pip_filter(pip, src))
++                    continue;
++                // Never use an incomplete layer. An unusually broad fanout
++                // falls back to the ordinary uphill search.
++                if (queue.size() >= 32768)
++                    return {};
++                dist[dst] = depth + 1;
++                queue.push_back(dst);
++            }
++        }
++        return dist;
++    }
++
+     // Dedicated backwards BFS routing for global networks
+     template <typename Tfilt>
+     bool backwards_bfs_route(NetInfo *net, WireId src, WireId dst, int iter_limit, bool strict, Tfilt pip_filter,
+-                             std::vector<PipId> *path = nullptr)
++                             std::vector<PipId> *path = nullptr, const SourceDistances *prefix = nullptr)
+     {
+         if (src == dst)
+             return true;
+@@ -206,7 +244,12 @@
+         visit.push_back({dst, PipId(), 0});
+         stamp(dst) = generation;
+ 
+-        for (size_t head = 0; head < visit.size() && int(head) < iter_limit; ++head) {
++        auto legal = [&](PipId pip, WireId prev) {
++            return (global_pip_available(pip) || ctx->getBoundPipNet(pip) == net) &&
++                   (ctx->checkWireAvail(prev) || ctx->getBoundWireNet(prev) == net) && pip_filter(pip, src);
++        };
++        auto reached = [&](WireId wire) { return wire == src || (prefix && prefix->count(wire)); };
++        for (size_t head = 0; head < visit.size() && int(head) < iter_limit && !reached(visit.back().wire); ++head) {
+             WireId cursor = visit[head].wire;
+             // Search uphill pips
+             for (PipId pip : ctx->getPipsUphill(cursor)) {
+@@ -216,19 +259,33 @@
+                     continue;
+                 // Only mark a wire after this particular edge is legal.
+                 // Another edge to the same wire may still be usable.
+-                if (!global_pip_available(pip) && ctx->getBoundPipNet(pip) != net)
+-                    continue;
+-                if (!ctx->checkWireAvail(prev) && ctx->getBoundWireNet(prev) != net)
+-                    continue;
+-                if (!pip_filter(pip, src))
++                if (!legal(pip, prev))
+                     continue;
+                 mark = generation;
+                 visit.push_back({prev, pip, head});
+-                if (prev == src)
++                if (reached(prev))
+                     break;
+             }
+-            if (visit.back().wire == src)
+-                break;
++        }
++
++        // The first contact with a complete forward layer is on a shortest path.
++        // Choose the first legal uphill edge reducing distance at each step
++        // to preserve the original sink-first BFS tie order.
++        if (prefix && visit.back().wire != src && prefix->count(visit.back().wire)) {
++            for (unsigned d = prefix->at(visit.back().wire); d > 0; --d) {
++                WireId cursor = visit.back().wire;
++                for (PipId pip : ctx->getPipsUphill(cursor)) {
++                    WireId prev = ctx->getPipSrcWire(pip);
++                    if (!prefix->count(prev) || prefix->at(prev) != d - 1)
++                        continue;
++                    if (!legal(pip, prev))
++                        continue;
++                    visit.push_back({prev, pip, visit.size() - 1});
++                    break;
++                }
++                if (visit.back().wire == cursor)
++                    return backwards_bfs_route(net, src, dst, iter_limit, strict, pip_filter, path);
++            }
+         }
+ 
+         if (visit.back().wire == src) {
+@@ -270,7 +327,7 @@
+ 
+     template <typename Tfilter>
+     RouteResult route_direct_net(NetInfo *net, Tfilter pip_filter, WireId aux_src = WireId(),
+-                                 std::vector<PipId> *path = nullptr)
++                                 std::vector<PipId> *path = nullptr, bool clock = false)
+     {
+         WireId src;
+         src = aux_src == WireId() ? ctx->getNetinfoSourceWire(net) : aux_src;
+@@ -283,6 +340,9 @@
+             ctx->bindWire(src, net, STRENGTH_LOCKED);
+         }
+ 
++        SourceDistances prefix;
++        if (clock && net->users.entries() >= 128)
++            prefix = source_distances(net, src, pip_filter, 4);
+         RouteResult routed = NOT_ROUTED;
+         for (auto usr : net->users) {
+             WireId dst = ctx->getNetinfoSinkWire(net, usr, 0);
+@@ -293,7 +353,8 @@
+             bool bfs_res;
+             bfs_res = backwards_bfs_route(
+                     net, src, dst, 1000000, false,
+-                    [&](PipId pip, WireId src_wire) { return (is_relaxed_sink(usr) || pip_filter(pip, src)); }, path);
++                    [&](PipId pip, WireId src_wire) { return (is_relaxed_sink(usr) || pip_filter(pip, src)); }, path,
++                    prefix.empty() || is_relaxed_sink(usr) ? nullptr : &prefix);
+             if (bfs_res) {
+                 routed = routed == ROUTED_PARTIALLY ? routed : ROUTED_ALL;
+             } else {
+@@ -668,7 +729,7 @@
+         RouteResult route_result = route_direct_net(net, [&](PipId pip, WireId src_wire) {
+             return clock_gate_wire_filter(pip) && global_pip_filter(pip, src_wire) && segment_wire_filter(pip) &&
+                    dcs_input_filter(pip);
+-        });
++        }, WireId(), nullptr, true);
+         if (route_result != NOT_ROUTED) {
+             log_info("    '%s' net was routed using global resources %s.\n", ctx->nameOf(net),
+                      route_result == ROUTED_ALL ? "only" : "partially");
+@@ -794,14 +855,14 @@
+         std::vector<PipId> gate_bound_pips;
+         pool<WireId> gate_bound_wires;
+ 
++        auto gate_filter = [&](PipId pip, WireId) { return dcs_input_filter(pip) && !gwu.is_global_pip(pip); };
++        auto prefix = source_distances(gate_ni, src_wire, gate_filter);
+         for (WireId gatewire : gate_wires) {
+             if (ctx->debug) {
+                 log_info("      %s\n", ctx->nameOfWire(gatewire));
+             }
+-            routed = backwards_bfs_route(
+-                    gate_ni, src_wire, gatewire, 1000000, false,
+-                    [&](PipId pip, WireId src) { return dcs_input_filter(pip) && !gwu.is_global_pip(pip); },
+-                    &gate_bound_pips);
++            routed = backwards_bfs_route(gate_ni, src_wire, gatewire, 1000000, false, gate_filter,
++                                         &gate_bound_pips, prefix.empty() ? nullptr : &prefix);
+             if (routed) {
+                 // bind src
+                 if (ctx->checkWireAvail(src_wire)) {

@@ -1,0 +1,38 @@
+nexus: an INITVAL given as a Verilog number (not a "0x" string), on a block RAM or a large RAM, was written to the FASM lowest bit first after 'b, which reads
+highest bit first: the contents came out bit-reversed across the whole parameter. Found by the check (designs/cov_lrampdp_lifcl, a PDPSC512K instantiated by hand).
+
+--- a/nexus/fasm.cc
++++ b/nexus/fasm.cc
+@@ -122,6 +122,14 @@
+             write_bit(stringf("%s.%s", name.c_str(), fnd->second.c_str()));
+         }
+     }
++    // A bit-vector property as FASM binary digits: nextpnr holds bit 0 first, FASM's 'b reads the highest bit first (x and z as 0)
++    static std::string msb_first(const Property &prop)
++    {
++        std::string bits;
++        for (auto it = prop.str.rbegin(); it != prop.str.rend(); ++it)
++            bits.push_back(*it == Property::S1 ? '1' : '0');
++        return bits;
++    }
+     // Look up an IO attribute in the cell's attributes and write it to the FASM in name.value format
+     void write_ioattr(const CellInfo *cell, const std::string &name, const std::string &defval = "")
+     {
+@@ -707,7 +715,7 @@
+                     value = stringf("320'h%s", value.c_str());
+                 } else {
+                     // True Verilog bitvector
+-                    value = stringf("320'b%s", prop.str.c_str());
++                    value = stringf("320'b%s", msb_first(prop).c_str());
+                 }
+                 write_bit(stringf("INITVAL_%02X[319:0] = %s", i, value.c_str()));
+             }
+@@ -1044,7 +1052,7 @@
+                 value = stringf("5120'h%s", value.c_str());
+             } else {
+                 // True Verilog bitvector
+-                value = stringf("5120'b%s", prop.str.c_str());
++                value = stringf("5120'b%s", msb_first(prop).c_str());
+             }
+             write_bit(stringf("INITVAL_%02X[5119:0] = %s", i, value.c_str()));
+         }

@@ -1,0 +1,13 @@
+--- a/ice40/chipdb.py
++++ b/ice40/chipdb.py
+@@ -736,8 +736,8 @@
+             continue
+ 
+         if mode[0] == "gbufpin":
+-            # LM4K: these two pads are no global buffer inputs (iCEcube2 refuses them, Project Combine lists them on no network)
+-            if dev_name == "lm4k" and line[0:3] in (["6", "21", "0"], ["19", "21", "0"]):
++            # LM4K, iCE5LP, UP5K: these two pads are no global buffer inputs (iCEcube2 refuses a SB_GB_IO on them, Project Combine lists them on no network)
++            if (dev_name in ("lm4k", "u4k") and line[0:3] in (["6", "21", "0"], ["19", "21", "0"])) or (dev_name == "5k" and line[0:3] in (["6", "31", "0"], ["19", "31", "0"])):
+                 continue
+             idx = int(line[3])
+             glbinfo[idx]['pi_gb_x']   = int(line[0])

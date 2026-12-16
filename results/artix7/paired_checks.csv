@@ -1,0 +1,6 @@
+design,previous_sites,new_sites,new_mhz,pairs,matched_init_bits,matched_frames,verdict
+counter,32,32,349.53,0,0,True,Verified
+crc8,420,377,332.34,115,7360,True,Verified
+acc8,454,454,327.01,0,0,True,Verified
+fir,299,279,200.84,71,4544,True,Verified
+multi_rv,1087,1071,130.01,102,6528,True,Verified

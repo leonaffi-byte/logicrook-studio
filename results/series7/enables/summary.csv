@@ -1,0 +1,5 @@
+family,previous_sites,updated_sites,site_reduction_pct,previous_mhz,updated_mhz,frequency_change_pct,enable_trial
+spartan7,4932,4207,14.7,56.957,58.099,2.01,Met target
+kintex7,4871,4146,14.88,78.358,78.394,0.05,Met target
+zynq7,4912,4203,14.43,54.077,61.039,12.87,Met target
+artix7,4856,4125,15.05,57.79,63.251,9.45,Met target

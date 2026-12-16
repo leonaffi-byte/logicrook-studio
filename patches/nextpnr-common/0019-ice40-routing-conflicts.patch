@@ -1,0 +1,88 @@
+Avoid repeated net lookups when iCE40 Router1 considers a rip-up
+
+Applies after 0018 at nextpnr 9691ce8c. iCE40 exposes the conflicting
+wire for a locked switch directly. Preserve reuse, hard restrictions,
+pre-routed locks and the exact penalty for each distinct displaced wire.
+
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -432,7 +432,10 @@
+             ctx->bindWire(wire, net, STRENGTH_WEAK);
+         else
+             ctx->bindPip(pip, net, STRENGTH_WEAK);
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#ifdef ARCH_ICE40
++        if (!wire_locked.empty())
++            wire_locked[wire.index] = 0;
++#elif defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+         if (!wire_slot.empty()) {
+             unsigned slot = wire_slot[wire_indexer.idx(wire)];
+             if (slot < endpoints.size() && endpoints[slot].wire == wire) {
+@@ -455,6 +458,9 @@
+     WireScores wireScores;
+     dict<NetInfo *, int, hash_ptr_ops> netScores;
+ #ifdef ARCH_ICE40
++    // Only pre-routed wires can be stronger than STRENGTH_STRONG.
++    // Most designs have none. Keep the common path allocation-free.
++    std::vector<uint8_t> wire_locked;
+     std::vector<delay_t> wire_delay_cache;
+     inline delay_t fast_wire_delay(WireId w)
+     {
+@@ -489,6 +495,13 @@
+         wireScores.init(&wire_indexer);
+ #ifdef ARCH_ICE40
+         wire_delay_cache.assign(wire_indexer.num_wires, INT_MIN);
++        for (const auto &net : ctx->nets)
++            for (const auto &wire : net.second->wires)
++                if (wire.second.strength > STRENGTH_STRONG) {
++                    if (wire_locked.empty())
++                        wire_locked.resize(wire_indexer.num_wires);
++                    wire_locked[wire.first.index] = 1;
++                }
+ #endif
+         timing_driven = ctx->setting<bool>("timing_driven");
+         tmg.setup_only = false;
+@@ -1044,7 +1057,10 @@
+                 const bool wire_taken = owner != nullptr;
+ #ifdef ARCH_ICE40
+                 // iCE40 switches may be shared by pips with different destinations.
+-                auto available = [&] { return !edge.blocked && ctx->switches_locked[edge.switch_index] == WireId(); };
++                if (!reused && edge.blocked)
++                    continue;
++                const WireId switch_wire = ctx->switches_locked[edge.switch_index];
++                auto available = [&] { return switch_wire == WireId(); };
+ #else
+                 // Only an occupied destination can have a bound pip here.
+                 auto available = [&] { return !edge.blocked && (!wire_taken || !ctx->getBoundPipNet(pip)); };
+@@ -1069,6 +1085,22 @@
+                 delay_t next_bonus = qw.bonus;
+                 delay_t penalty_delta = 0;
+ 
++#ifdef ARCH_ICE40
++                if (reused) {
++                    next_bonus += reuse_bonus;
++                } else if (ripup) {
++                    // iCE40 reports conflicts by wire. A shared switch can
++                    // displace a second wire. Charge each distinct wire once.
++                    if (!wire_locked.empty() && ((wire_taken && wire_locked[next_wire.index]) ||
++                                                 (!available() && wire_locked[switch_wire.index])))
++                        continue;
++                    if (wire_taken && next_wire != switch_wire)
++                        penalty_delta += (wireScores.get(next_wire) + 1) * cfg.wireRipupPenalty;
++                    if (!available())
++                        penalty_delta += (wireScores.get(switch_wire) + 1) * cfg.wireRipupPenalty;
++                    next_penalty += penalty_delta * ripup_scale;
++                }
++#else
+                 WireId conflictWireWire = WireId(), conflictPipWire = WireId();
+                 NetInfo *conflictWireNet = nullptr, *conflictPipNet = nullptr;
+ 
+@@ -1154,6 +1186,7 @@
+                     }
+                     next_penalty += penalty_delta * ripup_scale;
+                 }
++#endif
+ #endif
+ 
+                 delay_t next_score = next_delay + next_penalty;

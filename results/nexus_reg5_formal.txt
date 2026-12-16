@@ -1,0 +1,64 @@
+cov_carry_lifcl | EQUIV PASS (159 proven; 48 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 171 na
+cov_dccgate_lifcl | EQUIV PASS (60 proven; 32 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 1 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 60 name
+cov_dcs_lifcl | EQUIV PASS (68 proven; 36 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 1 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 76 name
+cov_dcsdef_lifcl | EQUIV PASS (76 proven; 32 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 1 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 84 name
+cov_dot_lifcl | EQUIV PASS (137 proven; 90 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 148 na
+cov_dotreg_lifcl | EQUIV PASS (197 proven; 105 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 199 n
+cov_dotsgn_lifcl | EQUIV PASS (135 proven; 89 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 146 na
+cov_ebrbe_lifcl | EQUIV PASS (76 proven; 25 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 76 name
+cov_ebrdp_lifcl | EQUIV PASS (73 proven; 26 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 72 name
+cov_ebrdprst_lifcl | EQUIV PASS (85 proven; 27 flip-flops, 2 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 83 name
+cov_ebroutreg_lifcl | EQUIV PASS (34 proven; 9 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 33 named
+cov_ebrrst_lifcl | EQUIV PASS (64 proven; 25 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 63 name
+cov_ebrsp_lifcl | EQUIV FAIL: refused: EBR CIB_R11C3:EBR_1: its mode cannot be told (['DP16K_MODE', 'PDP16K_MODE']): not modelled
+cov_ebrx18_lifcl | EQUIV PASS (74 proven; 25 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 73 name
+cov_ebrx1_lifcl | EQUIV PASS (65 proven; 29 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 64 name
+cov_ebrx2_lifcl | EQUIV PASS (63 proven; 28 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 62 name
+cov_ebrx36_lifcl | EQUIV PASS (106 proven; 25 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 105 na
+cov_ebrx4_lifcl | EQUIV PASS (63 proven; 27 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 62 name
+cov_ebrx9_lifcl | EQUIV PASS (65 proven; 26 flip-flops, 1 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 64 name
+cov_ffmix_lifcl | EQUIV PASS (37 proven; 32 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 45 name
+cov_lram2_lifcl | EQUIV PASS (132 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 na
+cov_lram_lifcl | EQUIV PASS (119 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 na
+cov_lramdef_lifcl | EQUIV FAIL: refused: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl | EQUIV PASS (123 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 na
+cov_lramsp_lifcl | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 na
+cov_lutram_lifcl | EQUIV PASS (53 proven; 20 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 8 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 59 name
+cov_mac_lifcl | EQUIV PASS (127 proven; 68 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 139 na
+cov_macreg_lifcl | EQUIV PASS (157 proven; 78 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 161 na
+cov_macsub_lifcl | EQUIV PASS (147 proven; 92 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 158 na
+cov_mul1836_lifcl | EQUIV PASS (115 proven; 31 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 116 na
+cov_mul36_lifcl | EQUIV PASS (119 proven; 52 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 na
+cov_mul36s_lifcl | EQUIV PASS (115 proven; 31 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 114 na
+cov_mul9_lifcl | EQUIV PASS (165 proven; 76 flip-flops, 0 EBR, 0 LRAM, 4 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 176 na
+cov_mul9reg_lifcl | EQUIV PASS (66 proven; 28 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 75 name
+cov_mulcomb_lifcl | EQUIV PASS (31 proven; 0 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 30 named
+cov_muldef_lifcl | EQUIV PASS (91 proven; 32 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 99 name
+cov_mulinreg_lifcl | EQUIV PASS (47 proven; 16 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 46 name
+cov_mulout_lifcl | EQUIV PASS (48 proven; 16 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 47 name
+cov_mulsgn_lifcl | EQUIV PASS (87 proven; 27 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 90 name
+cov_mulshared_lifcl | EQUIV PASS (103 proven; 52 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 102 na
+cov_mulsquare_lifcl | EQUIV PASS (44 proven; 16 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 43 name
+cov_osc_lifcl | EQUIV PASS (61 proven; 32 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 1 oscillators, 0 pads with an enable, 62 name
+cov_pll_lifcl | EQUIV PASS (60 proven; 31 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 1 PLLs, 0 oscillators, 0 pads with an enable, 60 name
+cov_preadd9_lifcl | EQUIV PASS (76 proven; 36 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 88 name
+cov_preadd_lifcl | EQUIV PASS (84 proven; 32 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 96 name
+cov_preaddsgn_lifcl | EQUIV PASS (127 proven; 74 flip-flops, 0 EBR, 0 LRAM, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 140 na
+cov_tristate_lifcl | EQUIV PASS (19 proven; 17 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 1 pads with an enable, 21 name
+cov_widefn_lifcl | EQUIV PASS (97 proven; 32 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 109 nam
+crc8_lfd2nx | EQUIV PASS (1076 proven; 400 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 1088
+crc8_lifcl | EQUIV PASS (1076 proven; 400 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 1088
+acc8_lifcl | EQUIV PASS (1282 proven; 288 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 1304
+acc8_lfd2nx | EQUIV PASS (1282 proven; 288 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 1304
+multi_rv2_lfd2nx | formal skipped (long)
+multi_rv2_lifcl | formal skipped (long)
+rv1_lfd2nx | formal skipped (long)
+rv1_lifcl | formal skipped (long)
+rv32i_lfd2nx | formal skipped (long)
+rv32i_lifcl | formal skipped (long)
+uart_lfd2nx | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 1016
+uart_lifcl | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 1016
+uart_lifcl17 | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 1016
+fir_lfd2nx | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 0 LRAM, 8 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 996 n
+fir_lifcl | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 0 LRAM, 8 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 996 n
+DONE

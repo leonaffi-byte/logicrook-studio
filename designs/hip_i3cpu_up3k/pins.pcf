@@ -1,0 +1,6 @@
+set_io i3c1 A1
+set_io i3c0 A2
+set_io sin A4
+set_io q C1
+set_io rst F2
+set_io clk F5

@@ -1,0 +1,100 @@
+Resolve immutable clock wire names once per Xilinx tile type
+
+Preserve the first-encounter order of repeated BEL types. Cache only
+the database string predicates, never tile occupancy, site variants,
+design BUFR use, programmable connections or net ownership.
+
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -244,18 +244,39 @@
+ 
+     // Resolve the repeated-name bel types once (the placer looks buckets up per
+     // cell); everything else buckets as its own type.
+-    for (auto bel : ctx->getBels()) {
+-        IdString bel_type = ctx->getBelType(bel);
+-        IdString primitive_name = primitive_name_of_bel_type(ctx, bel_type);
+-        const bool bel_type_repeats_its_primitive = primitive_name != bel_type;
+-        if (bel_type_repeats_its_primitive)
+-            primitive_bucket_for_bel_type.emplace(bel_type, primitive_name);
+-    }
+-
+-    tile_status.resize(ctx->chip_info->tile_insts.size());
+-    for (int i = 0; i < ctx->chip_info->tile_insts.ssize(); i++) {
++    const auto *chip = ctx->chip_info;
++    routing_names.resize(chip->tile_types.size());
++    std::vector<bool> seen(chip->tile_types.size(), false);
++    tile_status.resize(chip->tile_insts.size());
++    for (int i = 0; i < chip->tile_insts.ssize(); i++) {
+         auto extra_data = tile_extra_data(i);
+         tile_status.at(i).site_variant.resize(extra_data->sites.ssize());
++
++        // Visit tile types in first-instance order to preserve IdString order.
++        int type = chip->tile_insts[i].type;
++        if (seen[type])
++            continue;
++        seen[type] = true;
++        const auto &tile = chip->tile_types[type];
++        for (const auto &bel : tile.bels) {
++            IdString bel_type(bel.bel_type);
++            IdString primitive = primitive_name_of_bel_type(ctx, bel_type);
++            if (primitive != bel_type)
++                primitive_bucket_for_bel_type.emplace(bel_type, primitive);
++        }
++        IdString tile_name(tile.type_name);
++        const auto &name = tile_name.str(ctx);
++        auto &flags = routing_names[type];
++        flags.bufg_tile = boost::starts_with(name, "CLK_BUFG_TOP_R") || boost::starts_with(name, "CLK_BUFG_BOT_R");
++        flags.drives_bufr.reserve(tile.wires.size());
++        for (const auto &wire : tile.wires) {
++            IdString wire_name(wire.name);
++            const auto &d = wire_name.str(ctx);
++            flags.drives_bufr.push_back(d.find("CK_BUFRCLK") != std::string::npos ||
++                                        d.find("RCLK_BEFORE_DIV") != std::string::npos ||
++                                        d.find("RCLK_OUT") != std::string::npos ||
++                                        d.find("RCLK2RCLK") != std::string::npos);
++        }
+     }
+     init_part_resources();
+ }
+@@ -479,20 +500,10 @@
+                 }
+             design_has_bufr_valid = true;
+         }
+-        if (!design_has_bufr) {
+-            IdString dst = IdString(chip_tile_info(ctx->chip_info, pip.tile).wires[pip_data.dst_wire].name);
+-            const std::string &d = dst.str(ctx);
+-            bool drives_bufr_clock_path =
+-                    d.find("CK_BUFRCLK") != std::string::npos || d.find("RCLK_BEFORE_DIV") != std::string::npos ||
+-                    d.find("RCLK_OUT") != std::string::npos || d.find("RCLK2RCLK") != std::string::npos;
+-            if (drives_bufr_clock_path)
+-                return true;
+-        }
+-        IdString tt = IdString(chip_tile_info(ctx->chip_info, pip.tile).type_name);
+-        std::string tts = tt.str(ctx);
+-        bool tile_is_clk_bufg_r =
+-                (boost::starts_with(tts, "CLK_BUFG_TOP_R") || boost::starts_with(tts, "CLK_BUFG_BOT_R"));
+-        if (tile_is_clk_bufg_r) {
++        const auto &names = routing_names[ctx->chip_info->tile_insts[pip.tile].type];
++        if (!design_has_bufr && names.drives_bufr[pip_data.dst_wire])
++            return true;
++        if (names.bufg_tile) {
+             bool has_bound_bufgctrl = false;
+             const auto &tile_data = chip_tile_info(ctx->chip_info, pip.tile);
+             for (int32_t i = 0; i < tile_data.bels.ssize(); ++i) {
+diff --git a/himbaechel/uarch/xilinx/xilinx.h b/himbaechel/uarch/xilinx/xilinx.h
+--- a/himbaechel/uarch/xilinx/xilinx.h
++++ b/himbaechel/uarch/xilinx/xilinx.h
+@@ -181,6 +181,12 @@
+     // (RCLK_BEFORE_DIV -> RCLK_OUT -> RCLK2RCLK -> CK_BUFRCLK) runs through a
+     // BUFR, so those wires are a buffer's output rather than general routing.
+     // Cached: is_pip_unavail is on the router's hot path.
++    // Strings come from the chipdb. Occupancy and clock cells are design-specific.
++    struct RoutingNames {
++        std::vector<uint8_t> drives_bufr;
++        bool bufg_tile = false;
++    };
++    std::vector<RoutingNames> routing_names;
+     mutable bool design_has_bufr = false;
+     mutable bool design_has_bufr_valid = false;
+     bool checkPipAvail(PipId pip) const override { return !is_pip_unavail(pip); }

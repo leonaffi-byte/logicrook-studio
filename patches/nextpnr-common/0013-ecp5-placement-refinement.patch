@@ -1,0 +1,63 @@
+Spend more ECP5 refinement time on local moves
+
+Applies after 0012 at nextpnr 9691ce8c. In large designs with movable
+carry chains a single sweep attempts thousands of moves. Use fewer
+sweeps in the initial high-temperature search and more near
+convergence. During trials with extra critical rerouting, give
+critical paths more weight.
+Keep the initial analytical placement, all seeds and timing checks.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -266,6 +266,36 @@
+             diameter = 3;
+             log_info("Running simulated annealing placer for refinement.\n");
+         }
++#ifdef ARCH_ECP5
++        // With many packed cells even one sweep attempts thousands of moves.
++        // Refresh criticalities more often during the broad initial search and
++        // spend the larger sweep budget when the placement is settling.
++        int hot_sweeps = 15, warm_sweeps = 15, cold_sweeps = 15;
++        const int rounds = ctx->setting<int>("router1/critRounds", 0);
++        // Moving a carry cluster is more expensive than moving one cell.
++        // Keep the full search for placements without movable carry chains.
++        auto is_carry = [](const CellInfo *root) {
++            return root->type == id_TRELLIS_COMB && (root->combInfo.flags & ArchCellInfo::COMB_CARRY);
++        };
++        if (refine && cfg.timing_driven && rounds >= 2 && cfg.refineTemp <= 0.005f && ctx->cells.size() >= 2048 &&
++            std::any_of(chain_basis.begin(), chain_basis.end(), is_carry)) {
++            if (rounds >= 4) {
++                // Emphasize very critical paths for timing-focused trials.
++                // Keep more polishing moves on larger circuits.
++                const bool large = ctx->cells.size() >= 4096;
++                hot_sweeps = 3;
++                warm_sweeps = large ? 7 : 6;
++                cold_sweeps = large ? 12 : 10;
++                crit_exp = 10;
++                lambda = large ? 0.5f : 0.55f;
++            } else {
++                hot_sweeps = 2;
++                warm_sweeps = 8;
++            }
++            log_info("ECP5 refinement: %d, %d, %d sweeps per temperature for %d packed cells.\n",
++                     hot_sweeps, warm_sweeps, cold_sweeps, int(ctx->cells.size()));
++        }
++#endif
+         auto saplace_start = std::chrono::high_resolution_clock::now();
+ 
+         // Invoke timing analysis to obtain criticalities
+@@ -309,7 +339,12 @@
+                          "%.0f, wirelen = %.0f\n",
+                          iter, temp, double(curr_timing_cost), double(curr_wirelen_cost));
+ 
+-            for (int m = 0; m < 15; ++m) {
++#ifdef ARCH_ECP5
++            const int sweeps = temp > 0.0001f ? hot_sweeps : (temp < 0.000005f ? cold_sweeps : warm_sweeps);
++#else
++            constexpr int sweeps = 15;
++#endif
++            for (int m = 0; m < sweeps; ++m) {
+                 // Loop through all automatically placed cells
+                 for (size_t i = 0; i < autoplaced.size(); ++i) {
+                     CellInfo *cell = autoplaced[i];

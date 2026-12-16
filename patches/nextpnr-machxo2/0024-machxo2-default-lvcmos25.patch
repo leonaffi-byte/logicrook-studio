@@ -1,0 +1,35 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -730,11 +730,8 @@
+                     bv[bank] = !ratioed ? get_vccio(type) : sfx == "R33" ? IOVoltage::VCC_3V3 : IOVoltage::VCC_2V5;
+         }
+         for (auto &u : unset) {
+-            if (!bv.count(u.second)) {
+-                if (!small)
+-                    continue;
+-                bv[u.second] = IOVoltage::VCC_2V5; // LCMXO2-256/640: the vendor flow's default type there, LVCMOS25
+-            }
++            if (!bv.count(u.second))
++                bv[u.second] = IOVoltage::VCC_2V5; // the vendor flow's default type, LVCMOS25 (every MachXO2/3/3D die)
+             static const dict<int, std::string> lvcmos = {{int(IOVoltage::VCC_3V3), "LVCMOS33"}, {int(IOVoltage::VCC_2V5), "LVCMOS25"},
+                                                           {int(IOVoltage::VCC_1V8), "LVCMOS18"}, {int(IOVoltage::VCC_1V5), "LVCMOS15"},
+                                                           {int(IOVoltage::VCC_1V2), "LVCMOS12"}};
+@@ -1113,6 +1110,18 @@
+                 if (pad.second != 0)
+                     add_pad_threshold(pad.first, pad.second);
+             }
++        } else if (str_or_default(ctx->settings, ctx->id("arch.sysconfig.I2C_PORT"), "") == "ENABLE") {
++            // the I2C configuration port alone: the vendor flow sets up its pads (reserved for the port, no design IO there): the input
++            // threshold bit and F1B25 (pad C) / F0B25 (pad D) of the top tile (LCMXO2-1200)
++            for (const char *pin : {"I2C1SCLO", "I2C1SDAO"}) {
++                auto pad = efb_pad(ci, pin);
++                if (pad.second == 0)
++                    continue;
++                add_pad_threshold(pad.first, pad.second);
++                std::string type = pad.first.substr(pad.first.find(':') + 1);
++                if (type == "PIC_T0" || type == "PIC_T0_256" || type == "PIC_TS0")
++                    cc.tiles[pad.first].add_unknown((pad.second == 'A' || pad.second == 'C') ? 1 : 0, 25);
++            }
+         }
+         // SPI: 0, 0x80 | 0x40 wake-up, mode bits, the clock divider - 1, chip selects (0xFF slave, 0xFE master), interrupt enables
+         bool spi_master = str_or_default(ci->params, ctx->id("SPI_MODE"), "SLAVE") == "MASTER";

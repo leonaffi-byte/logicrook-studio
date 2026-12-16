@@ -1,0 +1,132 @@
+--- a/ecp5/arch.cc
++++ b/ecp5/arch.cc
+@@ -1102,6 +1102,14 @@
+         if (cell->ports.at(port).name == id_STOP)
+             return TMG_ENDPOINT;
+         return (cell->ports.at(port).type == PORT_OUT) ? TMG_COMB_OUTPUT : TMG_COMB_INPUT;
++    } else if (cell->type == id_DLLDELD) {
++        if (port == id_A)
++            return TMG_CLOCK_INPUT;
++        else if (port == id_Z)
++            return TMG_GEN_CLOCK;
++        else if (port == id_DDRDEL)
++            return TMG_IGNORE;
++        return (cell->ports.at(port).type == PORT_OUT) ? TMG_STARTPOINT : TMG_ENDPOINT;
+     } else if (cell->type == id_ECLKBRIDGECS) {
+         if (cell->ports.at(port).name == id_SEL)
+             return TMG_ENDPOINT;
+--- a/ecp5/bitstream.cc
++++ b/ecp5/bitstream.cc
+@@ -1543,6 +1543,51 @@
+                 std::string tile = ctx->get_tile_by_type(std::string("ECLK_") + (r ? "R" : "L"));
+                 if (ci->getPort(id_STOP) != nullptr)
+                     cc.tiles[tile].add_enum(eclkb + ".MODE", "ECLKBRIDGECS");
++            } else if (ci->type == id_DLLDELD) {
++                // Settings in the side's ECLK tile; the four DLLDELs sit one row above to two rows below it (Trellis
++                // Chip.cpp), named as in Trellis' fuzzer 132-dlldel
++                Loc loc = ctx->getBelLocation(ci->bel);
++                bool r = loc.x > 5;
++                std::string ttype = r ? "ECLK_R" : "ECLK_L";
++                int ecol = r ? loc.x - 2 : loc.x + 2, erow = -1;
++                for (int row = std::max(0, loc.y - 2); row <= std::min(ctx->chip_info->height - 1, loc.y + 1); row++)
++                    for (auto &tn : ctx->chip_info->tile_info[row * ctx->chip_info->width + ecol].tile_names)
++                        if (ctx->chip_info->tiletype_names[tn.type_idx].get() == ttype)
++                            erow = row;
++                NPNR_ASSERT(erow != -1);
++                static const char *names_l[] = {"70", "71", "60", "61"}, *names_r[] = {"20", "21", "30", "31"};
++                std::string dlldel = std::string("DLLDEL_") + (r ? names_r : names_l)[loc.y - erow + 1];
++                std::string tile = ctx->get_tile_by_type_loc(erow, ecol, ttype);
++                std::string adj = str_or_default(ci->params, ctx->id("DEL_ADJ"), "PLUS");
++                if (adj != "PLUS" && adj != "MINUS")
++                    log_error("DLLDELD '%s': DEL_ADJ must be PLUS or MINUS, not '%s'\n", ctx->nameOf(ci), adj.c_str());
++                int val = int_or_default(ci->params, ctx->id("DEL_VAL"), 0);
++                if (val < 0 || val > 255)
++                    log_error("DLLDELD '%s': DEL_VAL %d out of range\n", ctx->nameOf(ci), val);
++                if (adj == "MINUS")
++                    val = (256 - val) & 0xFF;	// two's complement, as the DQS delays
++                cc.tiles[tile].add_enum(dlldel + ".DEL_ADJ", adj);
++                cc.tiles[tile].add_word(dlldel + ".DEL_VAL", int_to_bitvector(val, 8));
++            } else if (ci->type == id_SEDGA) {
++                // Trellis fuzzer 105-sedga: the clock settings the vendor tool offers, no external SED clock
++                std::string tile = ctx->get_tile_by_type("EFB2_PICB0");
++                std::string freq = str_or_default(ci->params, ctx->id("SED_CLK_FREQ"), "");
++                if (freq == "") {
++                    freq = "2.4";
++                    log_warning("SEDGA '%s': no SED_CLK_FREQ given, using %s MHz\n", ctx->nameOf(ci), freq.c_str());
++                }
++                static const std::set<std::string> freqs{"2.4", "4.8", "9.7", "19.4", "38.8", "62.0"};
++                if (freq == "62")
++                    freq = "62.0";
++                if (!freqs.count(freq))
++                    log_error("SEDGA '%s': SED_CLK_FREQ '%s' is not one of 2.4, 4.8, 9.7, 19.4, 38.8, 62.0\n", ctx->nameOf(ci),
++                              freq.c_str());
++                std::string always = str_or_default(ci->params, ctx->id("CHECKALWAYS"), "DISABLED");
++                if (always != "DISABLED" && always != "ENABLED")
++                    log_error("SEDGA '%s': CHECKALWAYS must be DISABLED or ENABLED, not '%s'\n", ctx->nameOf(ci), always.c_str());
++                cc.tiles[tile].add_enum("SED.CLK_FREQ", freq);
++                cc.tiles[tile].add_enum("SED.CHECKALWAYS", always);
++                cc.tiles[tile].add_enum("SED.SEDEXCLK_USED", "NO");
+             } else if (ci->type == id_DDRDLL) {
+                 Loc loc = ctx->getBelLocation(ci->bel);
+                 bool u = loc.y < 15, r = loc.x > 15;
+--- a/ecp5/globals.cc
++++ b/ecp5/globals.cc
+@@ -548,6 +548,21 @@
+             if (out != nullptr && !bool_or_default(out->attrs, id_ECP5_IS_GLOBAL, false))
+                 insert_dcc(out);
+         }
++        // A DLLDEL output reaches flip-flops only over the clock network: a global when it clocks only fabric cells
++        std::vector<CellInfo *> dlldel_cells;
++        for (auto &cell : ctx->cells)
++            if (cell.second->type == id_DLLDELD)
++                dlldel_cells.push_back(cell.second.get());
++        for (auto ci : dlldel_cells) {
++            NetInfo *z = ci->getPort(id_Z);
++            if (z == nullptr || bool_or_default(z->attrs, id_ECP5_IS_GLOBAL, false) || z->users.entries() == 0)
++                continue;
++            bool fabric_only = true;
++            for (auto &usr : z->users)
++                fabric_only = fabric_only && (is_clock_port(usr) || is_logic_port(usr));
++            if (fabric_only)
++                insert_dcc(z);
++        }
+     }
+ 
+     void route_globals()
+--- a/ecp5/pack.cc
++++ b/ecp5/pack.cc
+@@ -1485,6 +1485,34 @@
+                 ci->renamePort(id_USRMCLKI, id_PADDO);
+                 ci->renamePort(id_USRMCLKTS, id_PADDT);
+                 ci->renamePort(id_USRMCLKO, id_PADDI);
++            } else if (ci->type == id_DLLDELD) {
++                // A DLLDEL's input A is hard wired to one PCLK input pad: place it at the DLLDEL of the pad that drives A
++                if (ci->attrs.count(id_BEL))
++                    continue;
++                const NetInfo *a = ci->getPort(id_A);
++                if (a == nullptr || a->driver.cell == nullptr || a->driver.cell->type != id_TRELLIS_IO ||
++                    !a->driver.cell->attrs.count(id_BEL))
++                    log_error("DLLDELD '%s': input A must come straight from an input pad with a location\n", ctx->nameOf(ci));
++                BelId io_bel = ctx->getBelByNameStr(a->driver.cell->attrs.at(id_BEL).as_string());
++                WireId pad_wire = ctx->getBelPinWire(io_bel, id_O);
++                BelId found;
++                for (BelId bel : ctx->getBels()) {
++                    if (ctx->getBelType(bel) != id_DLLDELD)
++                        continue;
++                    WireId a_wire = ctx->getBelPinWire(bel, id_A);
++                    bool reach = a_wire == pad_wire;
++                    for (PipId pip : ctx->getPipsUphill(a_wire))
++                        reach = reach || ctx->getPipSrcWire(pip) == pad_wire;
++                    if (reach) {
++                        found = bel;
++                        break;
++                    }
++                }
++                if (found == BelId())
++                    log_error("DLLDELD '%s': pad '%s' has no DLLDEL (only some PCLK input pads of banks 2, 3, 6 and 7 do)\n",
++                              ctx->nameOf(ci), ctx->nameOfBel(io_bel));
++                log_info("Constraining DLLDELD '%s' to bel '%s'\n", ctx->nameOf(ci), ctx->nameOfBel(found));
++                ci->attrs[id_BEL] = ctx->getBelName(found).str(ctx);
+             } else if (ci->type.in(id_GSR, id_SGSR)) {
+                 ci->params[id_MODE] = std::string("ACTIVE_LOW");
+                 ci->params[id_SYNCMODE] = ci->type == id_SGSR ? std::string("SYNC") : std::string("ASYNC");

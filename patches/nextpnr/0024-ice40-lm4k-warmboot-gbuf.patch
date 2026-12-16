@@ -1,0 +1,24 @@
+diff --git a/ice40/chipdb.py b/ice40/chipdb.py
+index e87cc588..85d13ff6 100644
+--- a/ice40/chipdb.py
++++ b/ice40/chipdb.py
+@@ -714,6 +714,9 @@ with open(args.filename, "r") as f:
+             continue
+ 
+         if mode[0] == "extra_cell":
++            # LM4K: IceStorm has the right tiles in the wrong order. BOOT, S0, S1 as in iCEcube2's builds (tests/parts, lm_warmboot2_lm4k) and Project Combine
++            if dev_name == "lm4k" and mode[1][0] == "WARMBOOT":
++                line[1:3] = {"BOOT": ["25", "1"], "S0": ["23", "0"], "S1": ["24", "0"]}[line[0]]
+             # LM4K: IceStorm's table has the PLL's SDO on neigh_op_bnr_3; iCEcube2's builds read neigh_op_bnr_4 (tests/parts, lm_plldyn_lm4k)
+             if dev_name == "lm4k" and line[0] == "SDO" and line[3] == "neigh_op_bnr_3":
+                 line[3] = "neigh_op_bnr_4"
+@@ -731,6 +734,9 @@ with open(args.filename, "r") as f:
+             continue
+ 
+         if mode[0] == "gbufpin":
++            # LM4K: these two pads are no global buffer inputs (iCEcube2 refuses them, Project Combine lists them on no network)
++            if dev_name == "lm4k" and line[0:3] in (["6", "21", "0"], ["19", "21", "0"]):
++                continue
+             idx = int(line[3])
+             glbinfo[idx]['pi_gb_x']   = int(line[0])
+             glbinfo[idx]['pi_gb_y']   = int(line[1])

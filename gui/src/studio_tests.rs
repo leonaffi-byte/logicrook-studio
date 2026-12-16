@@ -1,0 +1,1109 @@
+use super::*;
+use std::time::SystemTime;
+
+#[test]
+fn gowin_objectives_use_physical_placement() {
+    use crate::core::Objective;
+    let choices: Vec<_> = Objective::ALL.into_iter()
+        .filter(|mode| mode.supported_on("gowin")).collect();
+    assert_eq!(choices, [Objective::Performance, Objective::MinimumArea, Objective::FastBuild]);
+    assert!(Objective::FastBuild.device_hint("gowin").contains("--area"));
+    assert!(Objective::MinimumArea.device_hint("gowin").contains("--area"));
+    assert!(!Objective::MinimumArea.supported_on("ice40"));
+    assert!(Objective::ALL.iter().all(|mode| mode.supported_on("zynq7")));
+}
+
+#[test]
+fn fast_build_is_limited_to_7_series_and_gowin() {
+    use crate::core::Objective;
+    assert_eq!(Objective::parse("fast-build"), Some(Objective::FastBuild));
+    for flow in ["artix7", "spartan7", "kintex7", "zynq7"] {
+        assert!(Objective::FastBuild.supported_on(flow));
+        assert!(Objective::FastBuild.device_hint(flow).contains("shorter synthesis"));
+    }
+    assert!(Objective::FastBuild.supported_on("gowin"));
+    for flow in ["ecp5", "ice40", "nexus", "machxo2"] {
+        assert!(!Objective::FastBuild.supported_on(flow));
+    }
+}
+
+#[test]
+fn exact_device_picker_uses_only_supported_packages_and_speeds() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let rows = core::read_devices_checked(root).unwrap();
+    for (model, pkg, count) in [
+        ("XC7K355T", "FFG901", 4), ("XC7K410T", "FBV900", 4),
+        ("XC7S15", "CPGA196", 4), ("XC7K325T", "FFG900", 4), ("XC7Z035", "FFG900", 3),
+        ("GW1N-1P5C", "QFN48X", 4),
+        ("GW1N-9C", "QFN60", 1), ("GW2A-18", "PBGA256E", 2), ("GW1NZ-1", "QFN32F", 5), ("XC7Z012S", "CLG485", 2),
+    ] {
+        let (dev, _) = engine::resolve_device(&rows, model).unwrap();
+        let options = picker_parts(dev, pkg);
+        assert_eq!(options.len(), count, "{model} {pkg}");
+        for code in options {
+            let (row, rest) = engine::resolve_device(&rows, &code).unwrap();
+            assert_eq!(dev.device,row.device);
+            assert_eq!(engine::resolve_part(row, &rest, &code, pkg, "", None).unwrap().package, pkg);
+        }
+    }
+    let (dev, _) = engine::resolve_device(&rows, "GW1NR-9C").unwrap();
+    assert!(FamilyFilter::Gowin.matches(&dev.flow));
+    assert!(picker_match(dev, "gw1nr-lv9qn88pc6/i5", None, false));
+}
+
+#[test]
+fn exact_catalog_queries_keep_the_revision_package_and_grade() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let rows = core::read_devices_checked(root).unwrap();
+    let mut counts = [0; 3];
+    for p in engine::gowin::parts() {
+        let code = format!("{}:{}", p.model, p.code);
+        let (d, suffix) = engine::resolve_device(&rows, &code.to_ascii_lowercase()).unwrap();
+        for name in [&code[..], p.code] {
+            let resolved = engine::resolve_device(&rows, name).ok();
+            let item = picker_target(d, name, resolved.as_ref().map(|(row, s)| (*row, s.as_str())))
+                .unwrap().unwrap();
+            assert_eq!((&item.code[..], &item.package[..], &item.speed[..]), (&code[..], p.package, p.speed));
+            assert_eq!(item.buildable, p.supported());
+            assert_eq!(item.untimed, p.untimed());
+            assert_eq!(picker_untimed(&item.code), p.untimed());
+        }
+        assert_eq!(engine::resolve_part(d, &suffix, &code, "", "", None).is_ok(), p.supported());
+        let pins = engine::catalog_pins(d, p.package).unwrap();
+        assert!(pins.starts_with("pin\tbank\tsite\tfunctions\treserved\n"));
+        assert_eq!(pins.lines().count(), engine::gowin::pins(p.model, p.package).len() + 1);
+        assert!(p.supported());
+        let options = picker_parts(d, p.package);
+        assert!(options.contains(&code));
+        assert!(!picker_untimed(&options[0]));
+        if p.untimed() {
+            let default = engine::resolve_part(d, "", p.model, p.package, "", None).unwrap();
+            assert!(!engine::gowin::untimed(p.model, &default.part));
+            let exact = engine::resolve_part(d, "", p.model, p.package, p.speed, None).unwrap();
+            assert_eq!(exact.part, p.code);
+        }
+        counts[usize::from(p.untimed())] += 1;
+    }
+    for d in rows.iter().filter(|d| core::is_series7(&d.flow)) {
+        for pkg in &d.packages {
+            for code in picker_parts(d, pkg) {
+                let (row, suffix) = engine::resolve_device(&rows, &code).unwrap();
+                let item = picker_target(d, &code, Some((row, &suffix))).unwrap().unwrap();
+                assert!(item.buildable);
+                assert_eq!(item.code, code);
+                assert_eq!(&item.package, pkg);
+                let pins = engine::catalog_pins(d, pkg).unwrap();
+                assert!(pins.starts_with("pin\tbank\n") && pins.lines().count() > 1);
+                counts[2] += 1;
+            }
+        }
+    }
+    assert_eq!(counts, [309, 9, 441]);
+    for bad in ["XC7A12TCPG238-9", "GW1NZ-1:GW1NZ-ZV1FN32I9"] {
+        let (d, suffix) = engine::resolve_device(&rows, bad).unwrap();
+        assert!(picker_target(d, bad, Some((d, &suffix))).is_err());
+    }
+}
+
+#[test]
+fn artix_device_search_includes_all_eight_models() {
+    let devices = core::parse_device_table(include_str!("../../lib/artix7.tsv")).unwrap();
+    let (row, _) = engine::resolve_device(&devices, "XC7A25T-1CPG238C").unwrap();
+    assert_eq!(row.build, "yes");
+    assert!(FamilyFilter::Artix7.matches(&row.flow));
+    assert!(row.packages.iter().any(|pkg| pkg == "CPG238"));
+    assert!(picker_match(row, "", None, false));
+    assert!(picker_match(row, "xc7a25t-1cpg238c", Some(&row.device), false));
+    assert!(picker_match(row, "cpg238", None, true));
+    assert_eq!(devices.iter().filter(|d| picker_match(d, "", None, false)).count(), 8);
+}
+
+#[test]
+fn all_artix_package_maps_have_unique_io_pins_and_numeric_banks() {
+    let devices = core::parse_device_table(include_str!("../../lib/artix7.tsv")).unwrap();
+    let mut totals = (0, 0);
+    for device in devices {
+        for pkg in &device.packages {
+            let mut seen = std::collections::HashSet::new();
+            for (bank, pins) in core::artix_io_banks(&device.device, pkg) {
+                assert!(bank.parse::<u16>().is_ok());
+                for pin in pins.split(',') {
+                    assert!(!pin.is_empty() && seen.insert(pin));
+                }
+            }
+            assert!(!seen.is_empty());
+            totals.0 += 1;
+            totals.1 += seen.len();
+        }
+    }
+    assert_eq!(totals, (35, 8052));
+    let banks = core::artix_io_banks("xc7a12t", "cpg238");
+    assert!(banks.iter().any(|(b, pins)| *b == "15" && pins.split(',').any(|pin| pin == "A14")));
+    assert!(core::artix_io_banks("XC7A12T", "CPG236").is_empty());
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        let stamp = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!("studio_test_{}_{stamp}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        let path = self.0.join(name);
+        fs::write(&path, name).unwrap();
+        path
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn installed_app_can_copy_one_project_per_family_without_overwrite() {
+    let scratch = Scratch::new();
+    let examples = start::examples(&scratch.0);
+    let mut devices = core::parse_device_table(include_str!("../../lib/devices.tsv")).unwrap();
+    devices.extend(core::parse_device_table(include_str!("../../lib/artix7.tsv")).unwrap());
+    // OpenXC7 is a separately installed kit, outside the built-in Lattice database packs.
+    assert_eq!(examples.len(), chipdb::Family::ALL.len() + 1);
+    for family in chipdb::Family::ALL {
+        assert!(examples.iter().any(|e| chipdb::Family::from_flow(&e.info.family) == Some(family)));
+    }
+    assert!(examples.iter().any(|e| e.info.family == "artix7"));
+    for sample in &examples {
+        let (device, suffix) = engine::resolve_device(&devices, &sample.info.device).unwrap();
+        let part = engine::resolve_part(device, &suffix, &sample.info.device, &sample.info.package, "", None).unwrap();
+        assert_eq!(part.package, sample.info.package);
+        let dir = sample.create(&scratch.0).unwrap();
+        let cfg = core::parse_cfg(&dir.join("design.cfg"));
+        assert!(dir.join(&cfg["SRCS"]).is_file());
+        assert!(workspace::find_constraints_file(&dir).is_some());
+        let source = dir.join(&cfg["SRCS"]);
+        fs::write(&source, "edited").unwrap();
+        let next = sample.create(&scratch.0).unwrap();
+        assert_ne!(dir, next);
+        assert_eq!(fs::read_to_string(source).unwrap(), "edited");
+    }
+}
+
+#[test]
+fn generated_stimulus_receives_rtl_and_data() {
+    let dir = Scratch::new();
+    let paths = ["latest.sv", "pins.pcf", "memory.hex", "defs.svh", "design.cfg"].map(|name| dir.file(name));
+    let (files, tb) = simulation_inputs(&paths, None, SimMode::Rtl).unwrap();
+    assert_eq!(
+        files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ["latest.sv", "memory.hex", "defs.svh"]
+    );
+    assert!(tb.is_none());
+}
+
+#[test]
+fn selected_testbench_is_compiled_once() {
+    let dir = Scratch::new();
+    let paths = ["core.v", "tb_core.v", "core_test.sv", "stim.sv"].map(|name| dir.file(name));
+    let (files, tb) = simulation_inputs(&paths, Some(&paths[3]), SimMode::Rtl).unwrap();
+    assert_eq!(tb.as_ref(), Some(&paths[3]));
+    assert_eq!(files, [("core.v".to_owned(), "core.v".to_owned())]);
+    let paths = ["core.vhd", "tb_first.vhd", "tb_second.vhdl"].map(|name| dir.file(name));
+    let (files, tb) = simulation_inputs(&paths, Some(&paths[2]), SimMode::Vhdl).unwrap();
+    assert_eq!(
+        files.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(),
+        ["core.vhd", "tb_second.vhdl"]
+    );
+    assert!(tb.is_none());
+    assert!(simulation_inputs(&paths, Some(&dir.0.join("missing.vhd")), SimMode::Vhdl).is_err());
+}
+
+#[test]
+fn empty_diagnostics_do_not_imply_a_successful_lint() {
+    assert!(!core::LintReport::finish(vec![], vec![], true).passed);
+    assert!(!core::LintReport::finish(vec![], vec!["GHDL unavailable".into()], false).passed);
+    assert!(core::LintReport::finish(vec![], vec!["Verilog OK".into()], true).passed);
+}
+
+#[test]
+fn interactive_save_reports_blocked_tabs_and_preserves_edits() {
+    let mut ed = CodeEditor::default();
+    ed.new_tab("top.v", "module top; endmodule", editor::Lang::Verilog);
+    ed.tabs[ed.active].read_only = true;
+    assert!(ed.save_all_interactive().is_err());
+    assert!(ed.any_dirty());
+    assert!(ed.take_saved_paths().is_empty());
+}
+
+#[test]
+fn build_feedback_distinguishes_timing_and_check_failures() {
+    let mut r = BuildReport {
+        build_ok: true,
+        timing_state: "missed".into(),
+        check_state: "pass".into(),
+        formal_state: "pass".into(),
+        fmax: 84.88,
+        target_mhz: 100.0,
+        ..Default::default()
+    };
+    assert_eq!(report::result_status(&r), (Status::Fail, "Timing missed"));
+    assert!(report::completion_message(&r).contains("84.88 MHz < 100.00 MHz"));
+    r.formal_state = "fail".into();
+    assert_eq!(report::result_status(&r), (Status::Fail, "Failed"));
+    let details = report::completion_message(&r);
+    assert!(details.contains("clock target missed") && details.contains("formal check failed"));
+    r.timing_state = "met".into();
+    assert_eq!(report::result_status(&r), (Status::Fail, "Proof failed"));
+    r.formal_state = "unproven".into();
+    assert_eq!(report::result_status(&r).0, Status::Warn);
+    assert!(report::completion_message(&r).contains("inconclusive"));
+    r.check_state = "fail".into();
+    assert_eq!(report::result_status(&r), (Status::Fail, "Simulation failed"));
+    r.build_ok = false;
+    assert_eq!(report::result_status(&r), (Status::Fail, "Build failed"));
+}
+
+#[test]
+fn build_panel_links_to_missed_timing_and_omits_missing_frequency() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.last_report = Some(BuildReport {
+        build_ok: true,
+        timing_state: "missed".into(),
+        check_state: "pass".into(),
+        formal_state: "pass".into(),
+        fmax: 84.88,
+        target_mhz: 100.0,
+        ..Default::default()
+    });
+    let draw = |app: &mut StudioApp, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(260.0, 880.0))),
+            events,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().frame(theme::panel_frame()).show(ctx, |ui| app.flow_panel(ui, ctx));
+        }).shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    draw(&mut app, vec![]);
+    let labels = draw(&mut app, vec![]);
+    let rect = |label: &str| labels.iter().find(|(s, _)| s.contains(label)).unwrap_or_else(|| panic!("missing {label}")).1;
+    let badge = rect("Timing missed");
+    assert!(badge.right() < 260.0 && badge.left() > rect("Results").right());
+    let pos = rect("Inspect timing").center();
+    let click = |pressed| egui::Event::PointerButton {
+        pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+    };
+    app.analysis.sub_tab = Some(analysis::AnalysisSubTab::Schematic);
+    draw(&mut app, vec![egui::Event::PointerMoved(pos), click(true)]);
+    draw(&mut app, vec![click(false)]);
+    assert_eq!(app.page, Page::Timing);
+    assert_eq!(app.analysis.sub_tab, Some(analysis::AnalysisSubTab::Timing));
+    let r = app.last_report.as_mut().unwrap();
+    r.timing_state = "no clock".into();
+    r.fmax = 0.0;
+    assert_eq!(report::completion_message(r), "Build verified");
+    let labels = draw(&mut app, vec![]);
+    assert!(labels.iter().any(|(t, _)| t == "No clocked path"));
+    assert!(!labels.iter().any(|(t, _)| t.contains("Inspect timing") || t == "0.00"));
+}
+
+#[test]
+fn report_timing_link_returns_from_netlist_to_the_top_once() {
+    use crate::analysis::AnalysisSubTab;
+    let scratch = Scratch::new();
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.last_report = Some(BuildReport {
+        out_dir: scratch.0.clone(),
+        fmax: 123.0,
+        target_mhz: 100.0,
+        timing_state: "met".into(),
+        timing_source: "icetime".into(),
+        ..Default::default()
+    });
+    let mut frame = 0;
+    let mut timing_visible = |app: &mut StudioApp, scroll: bool| {
+        frame += 1;
+        let mut input = egui::RawInput {
+            time: Some(frame as f64 / 30.0),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(830.0, 265.0))),
+            ..Default::default()
+        };
+        if scroll {
+            input.events.push(egui::Event::PointerMoved(egui::pos2(300.0, 185.0)));
+            input.events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -180.0),
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.page_timing(ui, ctx));
+        });
+        out.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
+            if t.galley.text() == "Final timing from icetime" && s.clip_rect.contains(t.pos)))
+    };
+    for tab in [AnalysisSubTab::Timing, AnalysisSubTab::Schematic] {
+        app.analysis.sub_tab = Some(tab);
+        app.show_timing_summary();
+        assert_eq!(app.analysis.sub_tab, Some(AnalysisSubTab::Timing));
+        assert!(timing_visible(&mut app, false));
+        timing_visible(&mut app, true);
+        // Let the scroll animation settle and make sure the next frames keep the new position.
+        for _ in 0..30 {
+            timing_visible(&mut app, false);
+        }
+        assert!(!timing_visible(&mut app, false));
+    }
+}
+
+#[test]
+fn report_copy_buttons_use_the_current_build_directory_and_whole_checksum() {
+    let ctx = egui::Context::default();
+    let app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let report = BuildReport {
+        out_dir: PathBuf::from("work/my build"),
+        artifacts: vec![core::ArtifactInfo { name: "design.bin".into(), size: 28_000 }],
+        sha256: "123456789abcdef0".repeat(4),
+        ..Default::default()
+    };
+    let draw = |width, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 1800.0))),
+            events,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                report::summary(ui, &app, &report);
+            });
+        })
+    };
+    for width in [1700.0, 800.0] {
+        for _ in 0..3 {
+            draw(width, vec![]);
+        }
+        let buttons: Vec<_> = draw(width, vec![]).shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) if t.galley.text() == icon::COPY => Some(t.visual_bounding_rect().center()),
+            _ => None,
+        }).collect();
+        assert_eq!(buttons.len(), 2);
+        let path = report.out_dir.join("design.bin").display().to_string();
+        for (pos, expected) in buttons.into_iter().zip([path, report.sha256.clone()]) {
+            let click = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            draw(width, vec![egui::Event::PointerMoved(pos), click(true)]);
+            let result = draw(width, vec![click(false)]);
+            assert_eq!(result.platform_output.copied_text, expected);
+        }
+    }
+}
+
+#[test]
+fn verification_logs_open_on_demand_and_stay_with_their_build() {
+    let ctx = egui::Context::default();
+    let app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let first = Scratch::new();
+    let second = Scratch::new();
+    let mut report = BuildReport {
+        out_dir: first.0.clone(),
+        build_ok: true,
+        timing_state: "met".into(),
+        check_state: "pass".into(),
+        formal_state: "not run".into(),
+        formal_line: "Formal: equivalence unverified. Yosys could not compare the remaining memories or processes.".into(),
+        notes: vec!["The formal model still contains memories or processes. See formal.log for the affected netlist.".into()],
+        ..Default::default()
+    };
+    let draw = |r: &BuildReport, width, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 1800.0))),
+            events,
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                report::summary(ui, &app, r);
+            });
+        })
+    };
+    let shapes = |r: &BuildReport, width| {
+        for _ in 0..3 { draw(r, width, vec![]); }
+        draw(r, width, vec![]).shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) if !t.galley.text().is_empty() => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    let click = |r: &BuildReport, width, label: &str| {
+        let labels = shapes(r, width);
+        let pos = labels.iter().find(|(text, _)| text.contains(label)).unwrap().1.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+        };
+        draw(r, width, vec![egui::Event::PointerMoved(pos), button(true)]);
+        draw(r, width, vec![button(false)]).platform_output.copied_text
+    };
+    fs::write(first.file("check.log"), "successful simulation").unwrap();
+    let path = first.file("formal.log");
+    for width in [590.0, 1750.0] {
+        assert!(!shapes(&report, width).iter().any(|(t, _)| t.contains("Copy excerpt")));
+        fs::write(&path, format!("Discarded prefix {}\nERROR: Gold module contains memories or processes.", "a".repeat(5100))).unwrap();
+        click(&report, width, "View verification logs");
+        fs::write(&path, "later contents").unwrap();
+        let copy = click(&report, width, "Copy excerpt");
+        assert!(copy.contains("formal.log") && copy.contains("last 4 KiB") && copy.contains("ERROR: Gold"));
+        assert!(!copy.contains("Discarded prefix") && !copy.contains("successful simulation"));
+        for (text, rect) in shapes(&report, width) {
+            assert!(rect.left() >= 0.0 && rect.right() <= width, "{width} {text} {rect:?}");
+        }
+        click(&report, width, "Hide verification logs");
+    }
+    click(&report, 800.0, "View verification logs");
+    report.out_dir = second.0.clone();
+    assert!(!shapes(&report, 800.0).iter().any(|(t, _)| t.contains("later contents")));
+    click(&report, 800.0, "View verification logs");
+    assert!(shapes(&report, 800.0).iter().any(|(t, _)| t.contains("No verification logs")));
+    report.formal_state = "pass".into();
+    assert!(!shapes(&report, 800.0).iter().any(|(t, _)| t.contains("verification logs")));
+}
+
+#[test]
+fn report_matches_percentage_to_the_logic_row() {
+    use crate::core::UtilItem;
+    let mut r = BuildReport {
+        utilization: vec![
+            UtilItem { name: "TRELLIS_IO".into(), used: 32, total: 64, pct: 50 },
+            UtilItem { name: "TRELLIS_COMB".into(), used: 32, total: 800, pct: 4 },
+        ],
+        ..Default::default()
+    };
+    let res = workspace::summarize_resources(&r);
+    assert_eq!((res.luts, res.logic_total, res.logic_pct), (32, 800, 4));
+    r.utilization.pop();
+    assert_eq!(workspace::summarize_resources(&r).logic_total, 0);
+}
+
+#[test]
+fn report_reflows_files_and_metrics_without_clipping() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let hash = "abcd0123".repeat(8);
+    let mut report = BuildReport {
+        device: "iCE40HX1K".into(),
+        package: "tq144".into(),
+        build_ok: true,
+        timing_state: "no clock".into(),
+        check_state: "pass".into(),
+        formal_state: "unproven".into(),
+        check_line: "Simulation: 2000 cycles, 0 mismatches".into(),
+        formal_line: "Register transitions could not be proven for every possible input and starting state.".into(),
+        sha256: hash.clone(),
+        ..Default::default()
+    };
+    for name in ["design.bin", "design.asc", "synth.json", "post_pnr.json", "post_pnr.v"] {
+        report.artifacts.push(core::ArtifactInfo { name: name.into(), size: 2_900_000 });
+    }
+    app.last_report = Some(report);
+    for width in [1750.0, 1130.0, 960.0, 740.0, 590.0, 1520.0] {
+        let mut labels = std::collections::HashMap::new();
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 2200.0))),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.report_summary(ui));
+            });
+            labels.clear();
+            for shape in output.shapes {
+                if let egui::Shape::Text(text) = shape.shape {
+                    labels.insert(text.galley.text().to_owned(), text.visual_bounding_rect());
+                }
+            }
+        }
+        for (label, rect) in &labels {
+            assert!(rect.left() >= 0.0 && rect.right() <= width, "{width} {label} {rect:?}");
+        }
+        assert!(labels.contains_key(&hash));
+        assert!(labels.contains_key("No clocked path"));
+        assert!(!labels.keys().any(|t| t.contains("0.00 MHz achieved")));
+        let files = labels["Output files"];
+        let checks = labels["Verification"];
+        let chart = labels["Place-and-route seeds"];
+        if width >= 1520.0 {
+            assert!(files.left() > chart.right());
+            assert!((files.top() - checks.top()).abs() < 5.0);
+        } else {
+            assert!(files.top() > chart.bottom());
+        }
+        let resources = labels["Resource utilization"];
+        assert_eq!(chart.top() > resources.bottom(), width < 900.0, "resource placement at {width}");
+        assert_eq!(labels["Logic used"].top() > labels["Result"].bottom(), width < 1000.0, "metric placement at {width}");
+    }
+}
+
+#[test]
+fn report_uses_completed_trial_count_and_respects_manual_budgets() {
+    assert!(matches!(Effort::next_search("ice40", 4, 0), Some((Effort::Default, "Normal", 8))));
+    assert!(matches!(Effort::next_search("ice40", 8, 0), Some((Effort::High, "High", 16))));
+    for flow in ["ecp5", "nexus", "machxo2"] {
+        assert!(matches!(Effort::next_search(flow, 2, 0), Some((Effort::Default, "Normal", 4))));
+        assert!(matches!(Effort::next_search(flow, 4, 0), Some((Effort::High, "High", 8))));
+        assert!(Effort::next_search(flow, 8, 0).is_none());
+        assert!(Effort::next_search(flow, 2, 2).is_none());
+        assert!(Effort::next_search(flow, 0, 0).is_none());
+    }
+}
+
+#[test]
+fn live_steps_keep_the_clock_verdict_and_wait_for_simulation() {
+    use crate::core::BuildProgress;
+    let view = |build: &widgets::LiveBuild, stage: &str| {
+        let mut steps = widgets::flow_steps(true, stage, None, None);
+        build.apply(&mut steps, stage);
+        assert!(steps.iter().all(|s| s.action == widgets::StepAction::Output));
+        steps
+    };
+    let mut build = widgets::LiveBuild::new(true, true);
+    build.update(BuildProgress::Seeds { finished: 3, total: 8 });
+    assert_eq!(view(&build, "pnr")[1].detail, "3 of 8 seeds finished");
+    build.update(BuildProgress::Checking { simulation: true, formal: true });
+    let packing = view(&build, "pack");
+    assert_eq!(packing[1].status, Status::Pass);
+    for index in [2, 4, 5] {
+        assert_eq!(packing[index].status, Status::Running);
+    }
+    assert_ne!(view(&build, "check")[3].status, Status::Pass);
+    build.update(BuildProgress::Timing { state: "missed".into(), mhz: 85.0, target: 100.0 });
+    build.update(BuildProgress::ProofReady);
+    let checking = view(&build, "check");
+    assert_eq!(checking[3].status, Status::Fail);
+    assert_eq!(checking[3].detail, "85.00 MHz < 100.00 MHz");
+    assert_eq!(checking[4].status, Status::Running);
+    assert_eq!(checking[5].status, Status::Pending);
+    build.update(BuildProgress::Simulation { state: "fail".into(), line: "Simulation: mismatch".into() });
+    let proving = view(&build, "formal");
+    assert_eq!(proving[3].status, Status::Fail);
+    assert_eq!(proving[4].status, Status::Fail);
+    assert_eq!(proving[4].detail, "mismatch");
+    assert_eq!(proving[5].status, Status::Running);
+    let disabled = view(&widgets::LiveBuild::new(false, true), "pnr");
+    assert!(disabled[4..].iter().all(|s| s.status == Status::Skipped));
+    assert_eq!(disabled[3].status, Status::Pending);
+}
+
+#[test]
+fn failed_build_reports_the_actual_stage() {
+    let report = BuildReport::default();
+    for (index, stage) in ["synth", "pnr", "pack"].iter().enumerate() {
+        let steps = widgets::flow_steps(false, "", Some(stage), Some(&report));
+        assert_eq!(steps[index].status, Status::Fail);
+        assert!(steps[index + 1..].iter().all(|step| step.status == Status::Pending));
+    }
+}
+
+#[test]
+fn clearing_search_keeps_focus_and_does_not_move_the_next_control() {
+    let ctx = egui::Context::default();
+    let _app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let draw = |query: &mut String, events| {
+        let mut edge = 0.0;
+        let mut changed = false;
+        let mut focused = false;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(480.0, 120.0))),
+            events,
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let r = theme::search_field(ui, query, "Find", 150.0);
+                    changed = r.changed();
+                    focused = r.has_focus();
+                    edge = ui.label("Next").rect.left();
+                });
+            });
+        });
+        (output, edge, changed, focused)
+    };
+    let mut query = String::new();
+    let (_, empty, _, _) = draw(&mut query, vec![]);
+    query.push_str("clock");
+    let (output, filled, _, _) = draw(&mut query, vec![]);
+    assert!((empty - filled).abs() <= 1.0, "{empty} vs {filled}");
+    let pos = output.shapes.into_iter().find_map(|s| match s.shape {
+        egui::Shape::Text(t) if t.galley.text() == icon::X => Some(t.visual_bounding_rect().center()),
+        _ => None,
+    }).unwrap();
+    let click = |pressed| egui::Event::PointerButton {
+        pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+    };
+    draw(&mut query, vec![egui::Event::PointerMoved(pos), click(true)]);
+    let (_, _, changed, focused) = draw(&mut query, vec![click(false)]);
+    assert!(changed && focused && query.is_empty());
+    draw(&mut query, vec![egui::Event::Text("next".into())]);
+    assert_eq!(query, "next");
+}
+
+#[test]
+fn quick_open_filters_and_wraps_to_a_file_outside_the_viewport() {
+    let scratch = Scratch::new();
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let mut files: Vec<_> = (0..4999).map(|i| scratch.0.join(format!("block_{i:04}.sv"))).collect();
+    let last = scratch.file("block_4999.sv");
+    files.push(last.clone());
+    app.project = Some(Project {
+        dir: scratch.0.clone(),
+        name: "demo".into(),
+        explorer: explorer::FileList::new(&files),
+        files,
+    });
+    app.commands.show();
+    let mut frame = 0;
+    let mut draw = |events: Vec<egui::Event>| {
+        frame += 1;
+        let input = egui::RawInput {
+            time: Some(frame as f64 / 30.0),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 700.0))),
+            events,
+            ..Default::default()
+        };
+        let output = ctx.run(input, |ctx| app.command_dialog(ctx));
+        output
+            .shapes
+            .into_iter()
+            .filter_map(|shape| {
+                if let egui::Shape::Text(text) = shape.shape {
+                    let name = text.galley.text();
+                    if name.starts_with("block_") && shape.clip_rect.contains(text.pos) {
+                        return Some(name.to_owned());
+                    }
+                }
+                None
+            })
+            .collect::<Vec<_>>()
+    };
+    let key = |key| egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for _ in 0..3 {
+        draw(vec![]);
+    }
+    draw(vec![egui::Event::Text("BLOCK_".into())]);
+    let first = draw(vec![]);
+    assert_eq!(first.first().map(String::as_str), Some("block_0000.sv"));
+    assert!(first.len() < 20);
+    draw(vec![key(egui::Key::ArrowUp)]);
+    for _ in 0..20 {
+        draw(vec![]);
+    }
+    let end = draw(vec![]);
+    assert_eq!(end.last().map(String::as_str), Some("block_4999.sv"));
+    draw(vec![key(egui::Key::Enter)]);
+    assert_eq!(app.editor.active_path(), Some(last));
+    assert!(!app.commands.open);
+}
+
+#[test]
+fn collapsing_build_settings_gives_space_to_files_and_keeps_the_options() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let files = (0..50).map(|i| PathBuf::from(format!("unit_{i:02}.sv"))).collect::<Vec<_>>();
+    app.project = Some(Project {
+        name: "project".into(), dir: PathBuf::new(), explorer: explorer::FileList::new(&files), files,
+    });
+    app.auto_pins = true;
+    app.seeds = 4;
+    let draw = |app: &mut StudioApp, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(250.0, 625.0))),
+            events, ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().frame(theme::panel_frame()).show(ctx, |ui| app.explorer(ui));
+        }).shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    let toggle = |app: &mut StudioApp, collapsed: bool| {
+        draw(app, vec![]);
+        let labels = draw(app, vec![]);
+        let (label, rect) = labels.iter().find(|(s, _)| s.contains("Build settings")).unwrap();
+        assert_eq!(label.contains("Trial pins"), collapsed);
+        assert!(rect.bottom() < 625.0 && rect.right() < 250.0);
+        assert_eq!(labels.iter().any(|(s, _)| s == "Objective"), !collapsed);
+        assert_eq!(labels.iter().any(|(s, _)| s == "Effort"), !collapsed);
+        let pos = rect.center();
+        for pressed in [true, false] {
+            draw(app, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        labels.iter().filter(|(s, _)| s.starts_with("unit_")).count()
+    };
+    let initial = toggle(&mut app, false);
+    assert!(toggle(&mut app, true) > initial);
+    assert_eq!(toggle(&mut app, false), initial);
+    assert!(app.auto_pins);
+    assert_eq!(app.seeds, 4);
+}
+
+#[test]
+fn tabs_accept_clicks_on_the_padded_edge_of_the_label() {
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    let mut tab = ConsoleTab::Output;
+    let mut draw = |events: Vec<egui::Event>| {
+        let mut changed = false;
+        let output = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                changed = theme::tabs(ui, &mut tab, &[
+                    (ConsoleTab::Output, "Output"), (ConsoleTab::Problems, "Problems")
+                ]);
+            });
+        });
+        let target = output.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Problems" =>
+                Some(text.pos + Vec2::new(-3.0, 6.0)),
+            _ => None,
+        }).expect("visible Problems tab");
+        (target, changed)
+    };
+    let (pos, _) = draw(vec![]);
+    let button = |pressed| egui::Event::PointerButton {
+        pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+    };
+    draw(vec![egui::Event::PointerMoved(pos), button(true)]);
+    assert!(draw(vec![button(false)]).1);
+    assert!(tab == ConsoleTab::Problems);
+}
+
+#[test]
+fn focus_hides_output_and_restores_it_without_losing_build_messages() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.project = Some(Project {
+        dir: PathBuf::new(),
+        name: "demo".into(),
+        explorer: explorer::FileList::new(&[]),
+        files: Vec::new(),
+    });
+    app.page = Page::Editor;
+    app.reveal_console();
+    app.out_log.push("Previous build");
+    assert!(app.console_visible());
+    app.toggle_focus();
+    assert!(!app.console_visible());
+    assert_eq!(app.visible_panes(1440.0), (false, false));
+    app.toggle_console();
+    assert!(app.console_visible());
+    app.toggle_console();
+    assert!(!app.console_visible());
+    app.toggle_focus();
+    assert!(app.console_visible());
+    assert_eq!(app.visible_panes(1440.0), (true, true));
+    assert_eq!(app.out_log.messages().next().unwrap().0, "Previous build");
+    app.toggle_focus();
+    app.reveal_console();
+    assert!(app.console_visible());
+}
+
+#[test]
+fn double_click_restores_only_the_divider_under_the_pointer() {
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    theme::apply(&ctx, ThemeMode::Dark, 1.0);
+    let size = Vec2::new(1100.0, 700.0);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    let left = egui::Id::new("left_pane");
+    let right = egui::Id::new("right_pane");
+    for id in [left, right] {
+        let rect = egui::Rect::from_min_size(screen.min, Vec2::new(325.0, size.y));
+        ctx.data_mut(|data| data.insert_persisted(id, egui::panel::PanelState { rect }));
+    }
+    let pos = egui::pos2(323.0, 350.0);
+    for frame in 0..6 {
+        let mut events = vec![egui::Event::PointerMoved(pos)];
+        if (1..=4).contains(&frame) {
+            events.push(egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: frame % 2 == 1,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        let _ = ctx.run(egui::RawInput {
+            screen_rect: Some(screen), time: Some(frame as f64 / 60.0), events, ..Default::default()
+        }, |ctx| {
+            let panel = egui::SidePanel::left("left_pane").default_width(250.0)
+                .frame(theme::panel_frame()).show(ctx, |ui| ui.set_min_width(ui.available_width()));
+            theme::resize_grip(&panel.response, egui::panel::Side::Left, "left_pane");
+            // A drag-sensitive divider follows the pointer on press.
+            if frame == 0 { assert_eq!(panel.response.rect.width(), 325.0); }
+            if frame == 5 { assert_eq!(panel.response.rect.width(), 250.0); }
+        });
+    }
+    assert_eq!(egui::panel::PanelState::load(&ctx, right).unwrap().size().x, 325.0);
+}
+
+#[test]
+fn compact_pane_switching_and_focus_preserve_wide_layout() {
+    let ctx = egui::Context::default();
+    let old: StudioSettings = serde_json::from_str(r#"{"show_flow_panel":false}"#).unwrap();
+    let mut app = StudioApp::with_settings(&ctx, old);
+    assert!(app.settings.high_pane_contrast);
+    assert_eq!(app.visible_panes(1440.0), (true, false));
+    app.set_pane(EditorPane::Build, true, 1100.0);
+    assert_eq!(app.visible_panes(1100.0), (false, true));
+    assert_eq!(app.visible_panes(1160.0), (true, false));
+    app.focus_editor = true;
+    assert_eq!(app.visible_panes(1440.0), (false, false));
+    app.set_pane(EditorPane::Files, true, 1100.0);
+    assert_eq!(app.page, Page::Editor);
+    assert_eq!(app.visible_panes(1100.0), (true, false));
+    app.settings.show_files_panel = false;
+    app.settings.show_flow_panel = true;
+    assert_eq!(app.visible_panes(1440.0), (false, true));
+    assert_eq!(app.visible_panes(1100.0), (true, false));
+}
+
+#[test]
+fn pane_shortcuts_switch_compact_slots_and_leave_wide_preferences_alone() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.project = Some(Project {
+        name: "demo".into(), dir: "demo".into(), explorer: Default::default(), files: vec![],
+    });
+    app.page = Page::Reports;
+    app.settings.show_flow_panel = false;
+    assert_eq!(app.pane_action(EditorPane::Files, 1440.0), Some(true));
+    let press = |app: &mut StudioApp, key| {
+        let modifiers = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 700.0))),
+            modifiers,
+            events: vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| app.handle_shortcuts(ctx));
+    };
+    press(&mut app, egui::Key::Num2);
+    assert_eq!(app.page, Page::Editor);
+    assert_eq!(app.visible_panes(1100.0), (false, true));
+    assert_eq!(app.pane_action(EditorPane::Build, 1100.0), None);
+    assert_eq!(app.pane_action(EditorPane::Files, 1100.0), Some(true));
+    press(&mut app, egui::Key::Num2);
+    assert_eq!(app.visible_panes(1100.0), (false, true));
+    app.toggle_focus();
+    press(&mut app, egui::Key::Num1);
+    assert_eq!(app.visible_panes(1100.0), (true, false));
+    assert_eq!(app.visible_panes(1440.0), (true, false));
+    assert_eq!(app.pane_action(EditorPane::Files, 1440.0), Some(false));
+    assert_eq!(app.pane_action(EditorPane::Build, 1440.0), Some(true));
+}
+
+#[test]
+fn narrow_editor_panes_keep_headers_and_actions_visible_while_scrolling() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let files = (0..50).map(|i| PathBuf::from(format!("unit_{i:02}.sv"))).collect::<Vec<_>>();
+    app.project = Some(Project {
+        name: "very_long_project_name".repeat(12),
+        dir: PathBuf::new(),
+        explorer: explorer::FileList::new(&files),
+        files,
+    });
+    app.failed_stage = Some("synth".into());
+    for (flow, width) in [(false, 230.0), (true, 260.0)] {
+        let mut draw = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 180.0))),
+                events,
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().frame(theme::panel_frame()).show(ctx, |ui| {
+                    if flow {
+                        app.flow_panel(ui, ctx);
+                    } else {
+                        app.explorer(ui);
+                    }
+                });
+            })
+        };
+        let items = if flow {
+            ["Results", "Failed", icon::ARROWS_LEFT_RIGHT]
+        } else {
+            [icon::FILE_PLUS, icon::ARROWS_CLOCKWISE, icon::ARROWS_LEFT_RIGHT]
+        };
+        let positions = |frame: egui::FullOutput| {
+            items.map(|label| {
+                let area = frame.shapes.iter().find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => Some(t.visual_bounding_rect()),
+                    _ => None,
+                }).unwrap_or_else(|| panic!("missing {label}"));
+                assert!(area.left() >= 0.0 && area.right() <= width && area.top() >= 0.0 && area.bottom() <= 42.0,
+                        "header {label} outside {width} px pane at {area:?}");
+                area
+            })
+        };
+        draw(vec![]);
+        let before = positions(draw(vec![]));
+        assert!(before.windows(2).all(|pair| pair[0].right() < pair[1].left()));
+        draw(vec![
+            egui::Event::PointerMoved(egui::pos2(90.0, 170.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: Vec2::new(0.0, -110.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+        assert_eq!(before, positions(draw(vec![])));
+    }
+}
+
+/// Run with --release and --nocapture to measure list layout without a GPU.
+#[test]
+fn project_list_redraw_cost() {
+    for count in [8, 1000, 5000] {
+        let ctx = egui::Context::default();
+        let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+        let files: Vec<PathBuf> = (0..count)
+            .map(|i| PathBuf::from(format!("demo/rtl_block_{i:05}.sv")))
+            .collect();
+        app.project = Some(Project {
+            dir: "demo".into(),
+            name: "demo".into(),
+            explorer: explorer::FileList::new(&files),
+            files,
+        });
+        app.page = Page::Editor;
+        for quick in [false, true] {
+            let (view, size) = if quick {
+                app.commands.show();
+                ("Quick Open", Vec2::new(1440.0, 900.0))
+            } else {
+                ("Explorer", Vec2::new(250.0, 710.0))
+            };
+            let mut samples = Vec::new();
+            for frame in 0..36 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    ..Default::default()
+                };
+                let start = Instant::now();
+                let output = ctx.run(input, |ctx| {
+                    if quick {
+                        app.command_dialog(ctx);
+                    } else {
+                        egui::CentralPanel::default().show(ctx, |ui| app.explorer(ui));
+                    }
+                });
+                if frame >= 5 {
+                    samples.push(start.elapsed());
+                    // Allow decoration changes, but catch painting the entire project.
+                    assert!(output.shapes.len() < 250, "{view} drew too many shapes");
+                }
+            }
+            samples.sort_unstable();
+            println!("{view}, {count} files, median redraw {:?}", samples[samples.len() / 2]);
+        }
+    }
+}
+
+#[test]
+fn gowin_fast_build_keeps_the_exact_part_after_reload() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let scratch = Scratch::new();
+    app.db.bundled_share = Some(scratch.0.clone());
+    let part = "GW1N-9C:GW1N-LV9LQ144C6/I5";
+    fs::write(scratch.0.join("design.cfg"),
+        format!("DEVICE={part}\nPACKAGE=LQFP144\nFAMILY=gowin\nTOP=fir\nFREQ=50\n")).unwrap();
+    app.project = Some(Project {
+        name: "Filter".into(), dir: scratch.0.clone(), explorer: explorer::FileList::new(&[]), files: Vec::new(),
+    });
+    app.load_target(&scratch.0);
+    assert_eq!(app.flow(), "gowin");
+    assert_eq!(app.objective, core::Objective::Performance);
+    for mode in [core::Objective::FastBuild, core::Objective::MinimumArea] {
+        app.objective = mode;
+        assert!(app.save_project_cfg());
+        app.objective = core::Objective::Performance;
+        app.load_target(&scratch.0);
+        assert_eq!(app.objective, mode);
+        assert_eq!(app.device, part);
+        assert_eq!(app.package, "LQFP144");
+    }
+}
+
+#[test]
+fn artix7_area_objective_survives_project_reload() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let scratch = Scratch::new();
+    app.db.bundled_share = Some(scratch.0.clone());
+    fs::write(scratch.0.join("design.cfg"),
+        "DEVICE=XC7A35T\nPACKAGE=CPG236\nSPEED=1\nFAMILY=artix7\nTOP=counter\nFREQ=100\n").unwrap();
+    app.project = Some(Project {
+        name: "Artix".into(), dir: scratch.0.clone(), explorer: explorer::FileList::new(&[]), files: Vec::new(),
+    });
+    app.load_target(&scratch.0);
+    assert_eq!(app.flow(), "artix7");
+    assert_eq!(app.objective, core::Objective::Performance);
+    for mode in [core::Objective::Balanced, core::Objective::FastBuild] {
+        app.objective = mode;
+        assert!(app.save_project_cfg());
+        app.objective = core::Objective::Performance;
+        app.load_target(&scratch.0);
+        assert_eq!(app.objective, mode);
+    }
+}
+
+#[test]
+fn objective_is_saved_per_ecp5_project_and_resets_for_existing_projects() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let scratch = Scratch::new();
+    app.db.bundled_share = Some(scratch.0.clone());
+    let original = "DEVICE=25k\nPACKAGE=CABGA381\nFAMILY=ecp5\nTOP=top\nFREQ=50\n";
+    fs::write(scratch.0.join("design.cfg"), original).unwrap();
+    app.project = Some(Project {
+        name: "test".into(), dir: scratch.0.clone(), explorer: explorer::FileList::new(&[]), files: Vec::new(),
+    });
+    app.load_target(&scratch.0);
+    assert_eq!(app.flow(), "ecp5");
+    assert_eq!(app.objective, core::Objective::Performance);
+    app.objective = core::Objective::MinimumArea;
+    assert!(app.save_project_cfg());
+    app.objective = core::Objective::Automatic;
+    app.load_target(&scratch.0);
+    assert_eq!(app.objective, core::Objective::MinimumArea);
+    let other = Scratch::new();
+    fs::write(other.0.join("design.cfg"), original).unwrap();
+    app.load_target(&other.0);
+    assert_eq!(app.objective, core::Objective::Performance);
+}

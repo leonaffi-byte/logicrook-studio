@@ -1,0 +1,14 @@
+kind,width,extra,paired,dsp,cycles,mismatches
+pair,9,0,True,2,2048,0
+pair,12,1,True,2,2048,0
+pair,16,4,True,2,2048,0
+pair,18,12,True,2,2048,0
+chain,16,4,True,2,2048,0
+tap,16,4,False,2,2048,0
+init,16,4,False,2,2048,0
+keep,16,4,False,2,2048,0
+reset,16,4,False,2,2048,0
+enable,16,4,False,2,2048,0
+signed,16,4,False,2,2048,0
+wrap,16,4,False,2,2048,0
+truncated,16,4,False,2,2048,0

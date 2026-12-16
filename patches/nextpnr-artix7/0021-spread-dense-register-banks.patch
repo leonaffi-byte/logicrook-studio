@@ -1,0 +1,24 @@
+Spread large low-density Xilinx Fast builds across columns
+
+A CLB row supplies logic at only some tile columns. When the caller
+requests extra space for a large design, grow an overused region by
+up to four columns per side for each row. Stop as soon as the requested
+density is met. Keep the solver, legality checks and timing model intact.
+
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -1252,6 +1252,13 @@
+         if (packed >= 8192) {
+             cfg.alpha = 0.1f;
+             cfg.criticalityExponent = 2;
++            // Low-density placements of wide register banks can span most
++            // of a clock region vertically before reaching adjacent CLBs.
++            // Grow across the intervening INT and hard-block columns first.
++            if (cfg.beta < 0.5f) {
++                cfg.spread_scale_x = 4;
++                log_info("Fast build: spreading dense banks across columns.\n");
++            }
+         }
+         auto mult = ctx->id("router2/currCongWeightMult");
+         if (ctx->settings.count(ctx->id("router2/alt-weights")) && !ctx->settings.count(mult))

@@ -1,0 +1,19 @@
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1949,6 +1949,16 @@
+     // Insert global buffers
+     void promote_globals()
+     {
++        bool have_dcc = false;
++        for (auto bel : ctx->getBels())
++            if (ctx->getBelType(bel) == id_DCCA) {
++                have_dcc = true;
++                break;
++            }
++        if (!have_dcc) {
++            log_warning("no global clock buffers on this die in the database: clocks stay on the fabric's routing, with its skew\n");
++            return;
++        }
+         std::vector<std::pair<int, IdString>> clk_fanout;
+         int available_globals = 8;
+         for (auto &net : ctx->nets) {

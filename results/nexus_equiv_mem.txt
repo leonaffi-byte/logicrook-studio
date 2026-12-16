@@ -1,0 +1,8 @@
+cov_ebrdprst_lifcl base | EQUIV PASS (85 proven; 27 flip-flops, 2 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 83 named nets)
+cov_ebrsp_lifcl base | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrspamb_lifcl base NOT REFUSED | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_lram2_lifcl base | EQUIV PASS (132 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 named nets)
+cov_lram_lifcl base | EQUIV PASS (119 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_lramdef_lifcl base REFUSED as it must | EQUIV FAIL: refused: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl base | EQUIV PASS (123 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets)
+cov_lramsp_lifcl base | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets)

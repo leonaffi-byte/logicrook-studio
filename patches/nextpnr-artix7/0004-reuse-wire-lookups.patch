@@ -1,0 +1,147 @@
+Reuse each net's wire lookup and the per-worker search queue storage
+
+Feed both arc score terms from one lookup. Preserve the distinction
+between an absent wire and one with zero uses. Clear each thread's two
+queues between arcs while retaining their vector capacities.
+
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -397,6 +397,13 @@
+ 
+     double curr_cong_weight, hist_cong_weight, estimate_weight;
+ 
++    // One pair per worker. Drop the elements between arcs but keep
++    // vector storage so the next arc does not have to grow from zero.
++    struct WireQueue : std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater>
++    {
++        void clear() { this->c.clear(); }
++    };
++
+     struct ThreadContext
+     {
+         // Nets to route
+@@ -406,7 +413,7 @@
+ 
+         std::vector<std::pair<store_index<PortRef>, size_t>> route_arcs;
+ 
+-        std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater> fwd_queue, bwd_queue;
++        WireQueue fwd_queue, bwd_queue;
+         // Special case where one net has multiple logical arcs to the same physical sink
+         pool<WireId> processed_sinks;
+ 
+@@ -548,21 +555,18 @@
+         ad.pre_routed = false;
+     }
+ 
+-    float score_wire_for_arc(NetInfo *net, const PerWireData &wd, PipId pip, float crit_weight, float base_cost)
++    // Both score components need the same per-net entry. A reserved
++    // wire can be present even when its use count is still zero.
++    float score_wire_for_arc(NetInfo *net, const PerWireData &wd, PipId pip, float crit_weight, float base_cost,
++                             bool present, int source_uses)
+     {
+         auto &nd = nets.at(net->udata);
+         WireId wire = wd.w;
+-        int overuse = wd.curr_cong;
++        int overuse = wd.curr_cong - int(present);
+         float hist_cost = 1.0f + crit_weight * (wd.hist_cong_cost - 1.0f);
+         float bias_cost = 0;
+         float resource_hist_cost = 0.0f;
+         float resource_present_cost = 0.0f;
+-        int source_uses = 0;
+-        auto prior = nd.wires.find(wire);
+-        if (prior != nd.wires.end()) {
+-            overuse -= 1;
+-            source_uses = prior->second.second;
+-        }
+         float present_cost = 1.0f + overuse * curr_cong_weight * crit_weight;
+         if (pip != PipId()) {
+             Loc pl = ctx->getPipLocation(pip);
+@@ -599,12 +603,8 @@
+                               base_cost * resource_hist_cost * resource_present_cost / (1 + crit_weight));
+     }
+ 
+-    float get_togo_cost(NetInfo *net, store_index<PortRef> user, int wire, WireId src_sink, bool bwd, float crit_weight)
+-    {
+-        auto &nd = nets.at(net->udata);
+-        auto &wd = flat_wires[wire];
+-        auto prior = nd.wires.find(wd.w);
+-        int source_uses = prior != nd.wires.end() ? prior->second.second : 0;
++    float get_togo_cost(const PerWireData &wd, WireId src_sink, bool bwd, float crit_weight, int source_uses)
++    {
+         // FIXME: timing/wirelength balance?
+         delay_t est_delay = ctx->estimateDelay(bwd ? src_sink : wd.w, bwd ? wd.w : src_sink);
+         return (ctx->getDelayNS(est_delay) / (1 + source_uses * crit_weight)) + cfg.ipin_cost_adder;
+@@ -989,14 +989,8 @@
+ 
+         for (; mode < 2; mode++) {
+             // Clear out the queues
+-            if (!t.fwd_queue.empty()) {
+-                std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater> new_queue;
+-                t.fwd_queue.swap(new_queue);
+-            }
+-            if (!t.bwd_queue.empty()) {
+-                std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater> new_queue;
+-                t.bwd_queue.swap(new_queue);
+-            }
++            t.fwd_queue.clear();
++            t.bwd_queue.clear();
+             // Unvisit any previously visited wires
+             reset_wires(t);
+ 
+@@ -1008,7 +1002,9 @@
+                 base_score.delay = 0;
+                 base_score.cost = 0;
+                 int wire_idx = wire_to_idx.at(wire);
+-                base_score.togo_cost = get_togo_cost(net, i, wire_idx, dst_wire, false, crit_weight);
++                const auto prior = nd.wires.find(wire);
++                const int uses = prior == nd.wires.end() ? 0 : prior->second.second;
++                base_score.togo_cost = get_togo_cost(flat_wires.at(wire_idx), dst_wire, false, crit_weight, uses);
+                 t.fwd_queue.push(QueuedWire(wire_idx, base_score));
+                 set_visited_fwd(t, wire_idx, PipId(), 0.0);
+             };
+@@ -1040,7 +1036,9 @@
+                 base_score.delay = 0;
+                 base_score.cost = 0;
+                 int wire_idx = wire_to_idx.at(wire);
+-                base_score.togo_cost = get_togo_cost(net, i, wire_idx, src_wire, true, crit_weight);
++                const auto prior = nd.wires.find(wire);
++                const int uses = prior == nd.wires.end() ? 0 : prior->second.second;
++                base_score.togo_cost = get_togo_cost(flat_wires.at(wire_idx), src_wire, true, crit_weight, uses);
+                 t.bwd_queue.push(QueuedWire(wire_idx, base_score));
+                 set_visited_bwd(t, wire_idx, PipId(), 0.0);
+             };
+@@ -1105,9 +1103,12 @@
+                         next_score.delay = curr.score.delay + base;
+                         if (was_visited_fwd(next_idx, next_score.delay))
+                             continue;
+-                        next_score.cost = curr.score.cost + score_wire_for_arc(net, nwd, dh, crit_weight, base);
++                        const bool present = fnd_wire != nd.wires.end();
++                        const int uses = present ? fnd_wire->second.second : 0;
++                        next_score.cost = curr.score.cost +
++                                          score_wire_for_arc(net, nwd, dh, crit_weight, base, present, uses);
+                         next_score.togo_cost =
+-                                cfg.estimate_weight * get_togo_cost(net, i, next_idx, dst_wire, false, crit_weight);
++                                cfg.estimate_weight * get_togo_cost(nwd, dst_wire, false, crit_weight, uses);
+                         set_visited_fwd(t, next_idx, dh, next_score.delay);
+                         t.fwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                     }
+@@ -1175,11 +1176,13 @@
+                         next_score.delay = curr.score.delay + base;
+                         if (was_visited_bwd(next_idx, next_score.delay))
+                             continue;
+-                        next_score.cost = curr.score.cost + score_wire_for_arc(net, nwd, uh, crit_weight, base);
+-                        next_score.togo_cost = const_mode
+-                                                       ? 0
+-                                                       : cfg.estimate_weight * get_togo_cost(net, i, next_idx, src_wire,
+-                                                                                             true, crit_weight);
++                        auto next_entry = nd.wires.find(next);
++                        const bool present = next_entry != nd.wires.end();
++                        const int uses = present ? next_entry->second.second : 0;
++                        next_score.cost = curr.score.cost +
++                                          score_wire_for_arc(net, nwd, uh, crit_weight, base, present, uses);
++                        next_score.togo_cost =
++                                const_mode ? 0.0f : cfg.estimate_weight * get_togo_cost(nwd, src_wire, true, crit_weight, uses);
+                         set_visited_bwd(t, next_idx, uh, next_score.delay);
+                         t.bwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                     }

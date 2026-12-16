@@ -1,0 +1,47 @@
+Add GW1N and GW2A product timing from the pinned Apicula MULT tables.
+
+diff --git a/himbaechel/uarch/gowin/gowin_arch_gen.py b/himbaechel/uarch/gowin/gowin_arch_gen.py
+--- a/himbaechel/uarch/gowin/gowin_arch_gen.py
++++ b/himbaechel/uarch/gowin/gowin_arch_gen.py
+@@ -2001,6 +2001,41 @@
+                 alu.add_comb_arc("I1", "COUT", group_to_timingvalue(arc["b0_fco"]))
+                 alu.add_comb_arc("I3", "COUT", group_to_timingvalue(arc["d0_fco"]))
+                 alu.add_comb_arc("CIN", "COUT", group_to_timingvalue(arc["fci_fco"]))
++            elif group == "mult":
++                # Standalone Yosys products with static sign and cascade controls.
++                # pack_dsp.cc removes the brackets from the data ports.
++                for width in (9, 18):
++                    product = tmg.add_cell_variant(speed, f"MULT{width}X{width}")
++                    for bus, field in [("A", "mdia_mout"), ("B", "mdib_mout")]:
++                        delay = group_to_timingvalue(arc[field])
++                        for i in range(width):
++                            for j in range(2 * width):
++                                product.add_comb_arc(f"{bus}{i}", f"DOUT{j}", delay)
++
++                # Apicula doc/agent/timing.md, MULT, no input or pipeline
++                # registers. Setup uses quad element 2. Keep signed hold
++                # values after the per-family mux delay correction.
++                reg = tmg.add_cell_variant(speed, "MULT18X18_OUTREG")
++                mux_ps = 344 if chip.name.startswith("GW2A") else 89
++                for bus, width, setup, hold in [
++                        ("A", 18, "clk_mdias_0", "clk_mdiah_0"),
++                        ("B", 18, "clk_mdibs_0", "clk_mdibh_0"),
++                        ("RESET", 1, "clk_resets", "clk_reseth"),
++                        ("CE", 1, "clk_ces", "clk_ceh")]:
++                    s = round(arc[setup][2] * 1000)
++                    # The standalone setup field alone can make the multiply
++                    # itself effectively free. For an unregistered operand add
++                    # the slower of the bypass and earlier-register product
++                    # paths as an explicit, pessimistic planning allowance.
++                    if bus in ("A", "B"):
++                        path = arc["mdia_mout" if bus == "A" else "mdib_mout"]
++                        s += round(max(*path, *arc["clk_mout_0"]) * 1000)
++                    h = round(arc[hold][2] * 1000) - mux_ps
++                    for i in range(width):
++                        pin = bus if width == 1 else f"{bus}{i}"
++                        reg.add_setup_hold("CLK", pin, ClockEdge.RISING, TimingValue(s, s), TimingValue(h, h))
++                for j in range(36):
++                    reg.add_clock_out("CLK", f"DOUT{j}", ClockEdge.RISING, group_to_timingvalue(arc["clk_mout_1"]))
+             elif group == "sram":
+                 sram = tmg.add_cell_variant(speed, "RAM16SDP4")
+                 for do in range(4):

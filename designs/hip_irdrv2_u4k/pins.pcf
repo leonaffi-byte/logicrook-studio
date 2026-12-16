@@ -1,0 +1,5 @@
+set_io rst A4
+set_io irled A6
+set_io sin B5
+set_io q B6
+set_io clk D2

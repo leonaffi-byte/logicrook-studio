@@ -1,0 +1,12 @@
+--- a/libtrellis/src/Chip.cpp
++++ b/libtrellis/src/Chip.cpp
+@@ -469,7 +469,8 @@
+             MachXO2Bels::add_pllrefrc(*rg, "R", x-1, y+1);
+         }
+         // Config/system Bels
+-        if (tile->info.type == "CFG0") {
++        // LCMXO2-256/640: the config tile CFG0_ENDL (no CFG0): the same bels below it
++        if (tile->info.type == "CFG0" || (tile->info.type == "CFG0_ENDL" && info.family == "MachXO2")) {
+             MachXO2Bels::add_misc(*rg, is_xo3 ? "EFBB" : "EFB", x, y+1);
+             MachXO2Bels::add_misc(*rg, "GSR", x, y+1);
+             MachXO2Bels::add_misc(*rg, "JTAGF", x,y+1);

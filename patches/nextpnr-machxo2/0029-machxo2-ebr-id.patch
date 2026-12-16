@@ -1,0 +1,66 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -21,6 +21,7 @@
+ #include "bitstream.h"
+ 
+ #include <boost/algorithm/string/predicate.hpp>
++#include <algorithm>
+ #include <fstream>
+ #include <iomanip>
+ #include <queue>
+@@ -1283,11 +1284,27 @@
+         }
+     }
+ 
++    // The block RAM's ID as the vendor flow writes it: the block's index on the die, by row, then column, from 0, plus 3
++    int bram_id(BelId bel)
++    {
++        std::vector<std::pair<int, int>> locs;
++        for (auto b : ctx->getBels())
++            if (ctx->getBelType(b) == id_DP8KC)
++                locs.emplace_back(int(b.location.y), int(b.location.x));
++        std::sort(locs.begin(), locs.end());
++        auto it = std::find(locs.begin(), locs.end(), std::make_pair(int(bel.location.y), int(bel.location.x)));
++        NPNR_ASSERT(it != locs.end());
++        return 3 + int(it - locs.begin());
++    }
++
+     void write_bram(CellInfo *ci)
+     {
+         TileGroup tg;
+         tg.tiles = get_bram_tiles(ci->bel);
+         std::string ebr = "EBR";
++        // WID (the init data's address, << 11) and the block ID: both the block's ID
++        int wid = bram_id(ci->bel);
++        ci->attrs[id_WID] = wid;
+ 
+         bool fifo = ci->params.count(ctx->id("FIFO_MODE"));
+         if (fifo) {
+@@ -1322,7 +1339,8 @@
+             tg.config.add_enum(ebr + ".GSR", str_or_default(ci->params, id_GSR, "DISABLED"));
+             tg.config.add_enum(ebr + ".REGMODE_A", str_or_default(ci->params, id_REGMODE_A, "NOREG"));
+             tg.config.add_enum(ebr + ".REGMODE_B", str_or_default(ci->params, id_REGMODE_B, "NOREG"));
+-            tg.config.add_word(ebr + ".WID", int_to_bitvector(int_or_default(ci->attrs, id_WID, 0), 9));
++            tg.config.add_word(ebr + ".WID", int_to_bitvector(wid, 9));
++            tg.config.add_word(ebr + ".ID", int_to_bitvector(wid, 6));
+             tg.config.add_enum(ebr + ".CLKAMUX", "CLKA");
+             tg.config.add_enum(ebr + ".CLKBMUX", "CLKB");
+             cc.tilegroups.push_back(tg);
+@@ -1338,7 +1356,8 @@
+         tg.config.add_enum(ebr + ".ASYNC_RESET_RELEASE", str_or_default(ci->params, id_ASYNC_RESET_RELEASE, "SYNC"));
+         tg.config.add_enum(ebr + ".GSR", str_or_default(ci->params, id_GSR, "DISABLED"));
+ 
+-        tg.config.add_word(ebr + ".WID", int_to_bitvector(int_or_default(ci->attrs, id_WID, 0), 9));
++        tg.config.add_word(ebr + ".WID", int_to_bitvector(wid, 9));
++        tg.config.add_word(ebr + ".ID", int_to_bitvector(wid, 6));
+ 
+         // Invert CSDECODE bits to emulate inversion muxes on CSA/CSB signals
+         for (auto &port : {std::make_pair("CSA", std::ref(csd_a)), std::make_pair("CSB", std::ref(csd_b))}) {
+@@ -1383,7 +1402,6 @@
+                 }
+             }
+         }
+-        int wid = int_or_default(ci->attrs, id_WID, 0);
+         NPNR_ASSERT(!cc.bram_data.count(wid));
+         cc.bram_data[wid] = init_data;
+         cc.tilegroups.push_back(tg);

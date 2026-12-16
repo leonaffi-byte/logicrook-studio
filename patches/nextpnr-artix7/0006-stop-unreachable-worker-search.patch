@@ -1,0 +1,29 @@
+Stop searching when a thread cannot reach its only remaining endpoint
+
+A partition boundary can exclude a seed, especially when the split falls
+at column zero on designs with many edge pins. If that seed has no legal
+first step and cannot be reached from inside this worker, the original
+serial retry is the next possible attempt. Keep the same partitioning,
+legality checks, constant routing and final route validation.
+
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -1053,6 +1053,17 @@
+             while (((mode == 0) ? (!t.fwd_queue.empty() && !t.bwd_queue.empty())
+                                 : (!t.fwd_queue.empty() || !t.bwd_queue.empty())) &&
+                    ((!is_bb && midpoint_wire == -1) || iter < toexplore)) {
++                // The seeds can lie outside this worker's search region. Every
++                // subsequent wire must pass thread_test_wire. After one step,
++                // an empty queue means its only seed had no legal neighbour.
++                // The opposite search cannot meet that seed outside the region.
++                // Let the existing serial retry search without this restriction.
++                // Constants have no forward seed. Mode zero may seed from
++                // existing routing and already stops when either queue empties.
++                if (iter == 1 && is_mt && !const_mode && mode == 1 &&
++                    ((t.fwd_queue.empty() && !thread_test_wire(t, flat_wires.at(src_wire_idx))) ||
++                     (t.bwd_queue.empty() && !thread_test_wire(t, dst_data))))
++                    break;
+                 ++iter;
+                 const bool time_to_report_progress = (iter % 5000000) == 0;
+                 if (time_to_report_progress)

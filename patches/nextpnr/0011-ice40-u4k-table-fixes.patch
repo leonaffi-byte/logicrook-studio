@@ -1,0 +1,27 @@
+diff --git a/ice40/chipdb.py b/ice40/chipdb.py
+index 960609da..3b921b24 100644
+--- a/ice40/chipdb.py
++++ b/ice40/chipdb.py
+@@ -717,7 +717,9 @@ with open(args.filename, "r") as f:
+                 for pkg in line[1:]:
+                     extra_cells[mode[1]].append((("LOCKED_" + pkg), (0, 0, "LOCKED")))
+             else:
+-                extra_cells[mode[1]].append((line[0], (int(line[1]), int(line[2]), line[3])))
++                # the iCE5LP4K table names the SB_HFOSC fabric clock CLKLF_FABRIC: a typo, the wire is the 5k's CLKHF_FABRIC
++                port = "CLKHF_FABRIC" if mode[1][0] == "HFOSC" and line[0] == "CLKLF_FABRIC" else line[0]
++                extra_cells[mode[1]].append((port, (int(line[1]), int(line[2]), line[3])))
+             continue
+ 
+         if mode[0] == "gbufin":
+@@ -736,6 +738,11 @@ with open(args.filename, "r") as f:
+         if mode[0] == "extra_bits":
+             if line[0].startswith('padin_glb_netwk.'):
+                 idx = int(line[0].split('.')[1])
++                # the iCE5LP table has the wrong bits for these names. The bits of iCEcube2 builds (network from the
++                # clocks using it): 0, 1, 2, 4, 5 and 7 measured; 3 and 6 the same pattern as the 5k, 16 frames per missing row
++                if dev_name == "u4k":
++                    line[1:4] = [str(v) for v in {0: (0, 690, 174), 1: (0, 691, 174), 2: (1, 690, 175), 3: (1, 691, 175),
++                                                  4: (1, 690, 174), 5: (1, 691, 174), 6: (0, 690, 175), 7: (0, 691, 175)}[idx]]
+                 glbinfo[idx]['pi_eb_bank'] = int(line[1])
+                 glbinfo[idx]['pi_eb_x']    = int(line[2])
+                 glbinfo[idx]['pi_eb_y']    = int(line[3])

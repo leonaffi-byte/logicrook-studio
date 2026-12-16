@@ -1,0 +1,10 @@
+diff --git a/ice40/bitstream.cc b/ice40/bitstream.cc
+index f689151f..591656f0 100644
+--- a/ice40/bitstream.cc
++++ b/ice40/bitstream.cc
+@@ -730,3 +732,4 @@ void write_asc(const Context *ctx, std::ostream &out)
+                               cell.second->attrs[id_SDA_INPUT_DELAYED].as_bool();
+-            bool sda_out_dly = !cell.second->attrs.count(id_SDA_OUTPUT_DELAYED) ||
++            // iCEcube2's default: input delay on, output delay off (bitstreams of SB_I2C without the attribute, UP and iCE5LP)
++            bool sda_out_dly = cell.second->attrs.count(id_SDA_OUTPUT_DELAYED) &&
+                                cell.second->attrs[id_SDA_OUTPUT_DELAYED].as_bool();

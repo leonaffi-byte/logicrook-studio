@@ -1,0 +1,72 @@
+diff --git a/common/kernel/command.cc b/common/kernel/command.cc
+index 056baa36..fde6266e 100644
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -371,6 +371,12 @@ po::options_description CommandHandler::getGeneralOptions()
+     general.add_options()("no-print-critical-path-source",
+                           "disable printing of the line numbers associated with each net in the critical path");
+ 
++    general.add_options()("router1-visit-factor", po::value<float>(),
++                          "router1: search effort after a sink is reached, in multiples of the wires visited so far "
++                          "(float, default: 2)");
++    general.add_options()("router1-ripup-penalty", po::value<float>(),
++                          "router1: scale of the rip-up penalties; higher means fewer rip-ups and longer detours "
++                          "(float, default: 1)");
+     general.add_options()("placer-heap-alpha", po::value<float>(), "placer heap alpha value (float, default: 0.1)");
+     general.add_options()("placer-heap-beta", po::value<float>(),
+                           "placer heap maximum placement density (float, default: 0.9)");
+@@ -501,6 +507,11 @@ void CommandHandler::setupContext(Context *ctx)
+     if (vm.count("no-tmdriv"))
+         ctx->settings[ctx->id("timing_driven")] = false;
+ 
++    if (vm.count("router1-visit-factor"))
++        ctx->settings[ctx->id("router1/visitFactor")] = std::to_string(vm["router1-visit-factor"].as<float>());
++    if (vm.count("router1-ripup-penalty"))
++        ctx->settings[ctx->id("router1/ripupPenaltyScale")] = std::to_string(vm["router1-ripup-penalty"].as<float>());
++
+     if (vm.count("placer-heap-alpha"))
+         ctx->settings[ctx->id("placerHeap/alpha")] = std::to_string(vm["placer-heap-alpha"].as<float>());
+ 
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+index 84c96856..f3ce1780 100644
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -772,7 +772,8 @@ struct Router1
+                 queue.push(next_qw);
+ 
+                 if (next_wire == dst_wire) {
+-                    maxVisitCnt = std::min(maxVisitCnt, 2 * visitCnt + (next_qw.penalty > 0 ? 100 : 0));
++                    maxVisitCnt =
++                            std::min(maxVisitCnt, int(cfg.visitFactor * visitCnt) + (next_qw.penalty > 0 ? 100 : 0));
+                     best_score = next_score - next_bonus;
+                 }
+             }
+@@ -1208,11 +1209,14 @@ Router1Cfg::Router1Cfg(Context *ctx)
+     fullCleanupReroute = ctx->setting<bool>("router1/fullCleanupReroute", true);
+     useEstimate = ctx->setting<bool>("router1/useEstimate", true);
+ 
+-    wireRipupPenalty = ctx->getRipupDelayPenalty();
+-    netRipupPenalty = 10 * ctx->getRipupDelayPenalty();
++    // higher penalties: fewer rip-ups, longer detours
++    const float pen = ctx->setting<float>("router1/ripupPenaltyScale", 1.0f);
++    wireRipupPenalty = delay_t(pen * ctx->getRipupDelayPenalty());
++    netRipupPenalty = delay_t(10 * pen * ctx->getRipupDelayPenalty());
+     reuseBonus = wireRipupPenalty / 2;
+ 
+     estimatePrecision = 100 * ctx->getRipupDelayPenalty();
++    visitFactor = ctx->setting<float>("router1/visitFactor", 2.0f);
+ }
+ 
+ bool router1(Context *ctx, const Router1Cfg &cfg)
+diff --git a/common/route/router1.h b/common/route/router1.h
+index 4e273604..a964fc2f 100644
+--- a/common/route/router1.h
++++ b/common/route/router1.h
+@@ -37,6 +37,7 @@ struct Router1Cfg
+     delay_t netRipupPenalty;
+     delay_t reuseBonus;
+     delay_t estimatePrecision;
++    float visitFactor; // search effort after the sink is first reached, in multiples of the wires visited so far
+ };
+ 
+ extern bool router1(Context *ctx, const Router1Cfg &cfg);

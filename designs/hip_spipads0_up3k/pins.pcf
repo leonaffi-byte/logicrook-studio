@@ -1,0 +1,9 @@
+set_io miso A1
+set_io sck A2
+set_io csn A4
+set_io q B1
+set_io mosi B3
+set_io sin E3
+set_io rst F2
+set_io scsn F4
+set_io clk F5

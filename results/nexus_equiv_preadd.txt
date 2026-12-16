@@ -1,0 +1,15 @@
+cov_preadd9_lifcl base | EQUIV PASS (76 proven; 36 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 88 named nets)
+cov_preadd9_lifcl dsp_in.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: q_MULTPREADD18X18_Z: REGAH: netlist BYPASS, bitstream REGISTER
+cov_preadd9_lifcl dsp_in.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: q_MULTPREADD18X18_Z: REGBH: netlist BYPASS, bitstream REGISTER
+cov_preadd9_lifcl dsp_out.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: q_MULTPREADD18X18_Z: REGO1: netlist BYPASS, bitstream REGISTER
+cov_preadd9_lifcl dsp_pre.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: q_MULTPREADD18X18_Z: REGCH: netlist BYPASS, bitstream REGISTER
+cov_preadd9_lifcl dsp_pre.3 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: q_MULTPREADD18X18_Z: REGCL: netlist BYPASS, bitstream REGISTER
+cov_preadd9_lifcl dsp_reset.2 ESCAPED | EQUIV PASS (76 proven; 36 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 88 named nets); R19C4_MULT9_L1.MULT9_L1.RESET.SYNC;R19C4_MULT9_L1.MULT9_L1.RESET.ASYNC;
+cov_preadd_lifcl base | EQUIV PASS (84 proven; 32 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 96 named nets)
+cov_preadd_lifcl dsp_pre.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULTPREADD18X18_Z: REGCH: netlist BYPASS, bitstream REGISTER
+cov_preadd_lifcl dsp_pre.1 CAUGHT | EQUIV FAIL: DSP R20C2 PREADD9_H1: PREADDCAS_EN is DISABLED: only the settings nextpnr writes for MULT18X18 are modelled
+cov_preadd_lifcl dsp_reset.0 ESCAPED | EQUIV PASS (84 proven; 32 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 96 named nets); R19C4_MULT9_H1.MULT9_H1.RESET.SYNC;R19C4_MULT9_H1.MULT9_H1.RESET.ASYNC;
+cov_preadd_lifcl dsp_reset.4 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULTPREADD18X18_Z: RESETO1: netlist SYNC, bitstream ASYNC
+cov_preaddsgn_lifcl base | EQUIV PASS (127 proven; 74 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 140 named nets)
+cov_preaddsgn_lifcl dsp_pre.3 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_FD1P3IX_Q_D_MULTPREADD18X18_Z: REGCL: netlist BYPASS, bitstream REGISTER
+cov_preaddsgn_lifcl dsp_reset.1 ESCAPED | EQUIV PASS (127 proven; 74 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 140 named nets); R19C4_PREADD9_H1.PREADD9_H1.RESET.SYNC;R19C4_PREADD9_H1.PREADD9_H1.RESET.ASYNC;

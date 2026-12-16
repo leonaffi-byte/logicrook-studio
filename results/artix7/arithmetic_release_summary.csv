@@ -1,0 +1,6 @@
+design,previous_s,previous_sites,previous_mhz,previous_lut,previous_ff,previous_carry,previous_dsp,previous_bram,fresh_s,fresh_sites,fresh_mhz,fresh_lut,fresh_ff,fresh_carry,fresh_dsp,fresh_bram,trials,same_synthesis,same_image,speedup
+counter,1.1626,32,349.528,64,34,8,0,0,1.13235,24,384.615,43,34,0,0,0,4,True,False,1.0267
+crc8,3.48635,420,403.063,496,400,1,0,0,2.9534,420,403.063,496,400,1,0,0,4,True,True,1.1805
+acc8,2.77655,454,327.011,765,288,76,0,0,2.8137,436,305.81,717,288,68,0,0,4,True,False,0.9868
+fir,2.7889,299,215.239,422,243,17,8,0,2.87485,299,215.239,422,243,17,8,0,4,True,True,0.9701
+multi_rv,7.11725,1151,168.265,1535,471,66,0,0,7.27335,1151,168.265,1535,471,66,0,0,4,True,True,0.9785

@@ -1,0 +1,24 @@
+nexus: fixes. VREF2_LOAD marked VREF1 of the bank as used; the feedback divider of a PLL's generated clock constraint read REF_MMD_DIG.
+
+--- a/nexus/pack.cc
++++ b/nexus/pack.cc
+@@ -2345,7 +2375,7 @@
+ 
+                     int input_div = ctx->parse_lattice_param_from_cell(ci, id_REF_MMD_DIG, 8, 1).as_int64();
+                     period_in *= input_div;
+-                    int feedback_div = ctx->parse_lattice_param_from_cell(ci, id_REF_MMD_DIG, 8, 1).as_int64();
++                    int feedback_div = ctx->parse_lattice_param_from_cell(ci, id_FBK_MMD_DIG, 8, 1).as_int64();
+                     bool found_fbk = false;
+                     std::string clkmux_fb = str_or_default(ci->params, id_CLKMUX_FB, "CMUX_CLKOP");
+                     for (int i = 0; i < 6; i++) {
+--- a/nexus/fasm.cc
++++ b/nexus/fasm.cc
+@@ -465,7 +465,7 @@
+         if (vref_cfg == "VREF1_LOAD") {
+             bank.vref_used[0] = true;
+         } else if (vref_cfg == "VREF2_LOAD") {
+-            bank.vref_used[0] = true;
++            bank.vref_used[1] = true;
+         }
+         write_ioattr(cell, "SLEWRATE", str_or_default(cell->attrs, id_SLEWRATE, "MED").c_str());
+         pop();

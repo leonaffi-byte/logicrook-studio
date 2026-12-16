@@ -1,0 +1,5 @@
+set_io gin A3
+set_io rst A4
+set_io sin B2
+set_io q C1
+set_io clk D2

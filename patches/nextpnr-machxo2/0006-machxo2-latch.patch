@@ -1,0 +1,71 @@
+--- a/machxo2/arch_place.cc
++++ b/machxo2/arch_place.cc
+@@ -96,6 +96,8 @@
+                 if (found_ff) {
+                     if ((flags & ArchCellInfo::FF_GSREN) != (last_ff_flags & ArchCellInfo::FF_GSREN))
+                         return false;
++                    if ((flags & ArchCellInfo::FF_LATCH) != (last_ff_flags & ArchCellInfo::FF_LATCH))
++                        return false;
+                     if ((flags & ArchCellInfo::FF_CECONST) != (last_ff_flags & ArchCellInfo::FF_CECONST))
+                         return false;
+                     if ((flags & ArchCellInfo::FF_CEINV) != (last_ff_flags & ArchCellInfo::FF_CEINV))
+--- a/machxo2/archdefs.h
++++ b/machxo2/archdefs.h
+@@ -182,6 +182,7 @@
+         FF_GSREN = 0x10,
+         FF_ASYNC = 0x20,
+         FF_M_USED = 0x40,
++        FF_LATCH = 0x80,
+     };
+ 
+     struct
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1412,6 +1412,30 @@
+         flush_cells();
+     }
+ 
++    // Latches from lib/machxo/latches_map.v as slice registers
++    void pack_latches()
++    {
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type != ctx->id("XO2_LATCH"))
++                continue;
++            bool en_high = str_or_default(ci->params, ctx->id("ENMUX"), "EN") == "EN";
++            ci->params.clear();
++            ci->params[id_REGMODE] = std::string("LATCH");
++            ci->params[id_CLKMUX] = std::string(en_high ? "INV" : "CLK");
++            ci->params[id_CEMUX] = std::string("1");
++            ci->params[id_GSR] = std::string("DISABLED");
++            ci->params[id_REGSET] = std::string("RESET");
++            ci->params[id_SRMODE] = std::string("LSR_OVER_CE");
++            ci->renamePort(id_E, id_CLK);
++            ci->renamePort(id_D, id_DI);
++            ci->type = id_TRELLIS_FF;
++            ci->addInput(id_LSR);
++            ci->addInput(id_CE);
++            ci->addInput(id_M);
++        }
++    }
++
+     // Miscellaneous packer tasks
+     void pack_misc()
+     {
+@@ -1992,6 +2016,7 @@
+         prepack_checks();
+         print_logic_usage();
+         pack_io();
++        pack_latches();
+         pack_iologic();
+         pack_ebr();
+         pack_misc();
+@@ -2081,6 +2106,8 @@
+         ci->ffInfo.flags = ArchCellInfo::FF_NONE;
+         if (str_or_default(ci->params, id_GSR, "ENABLED") == "ENABLED")
+             ci->ffInfo.flags |= ArchCellInfo::FF_GSREN;
++        if (str_or_default(ci->params, id_REGMODE, "FF") == "LATCH")
++            ci->ffInfo.flags |= ArchCellInfo::FF_LATCH;
+         if (str_or_default(ci->params, id_SRMODE, "LSR_OVER_CE") == "ASYNC")
+             ci->ffInfo.flags |= ArchCellInfo::FF_ASYNC;
+         if (ci->getPort(id_M) != nullptr)

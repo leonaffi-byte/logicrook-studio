@@ -1,0 +1,8 @@
+cov_dcs_lifcl base | EQUIV PASS (68 proven; 36 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 1 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 76 named nets)
+cov_dcs_lifcl dcs_mode.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: sw: DCSMODE: netlist BUF0, bitstream BUF1
+cov_dcs_lifcl dcs_mode.1 CAUGHT | EQUIV FAIL: CIB_R29C49:CMUX_0: DCS mode DCS: only the static modes (BUF0, BUF1, GND, VCC) are modelled
+cov_dcs_lifcl dcs_mode.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: sw: DCSMODE: netlist BUF0, bitstream VCC
+cov_dcsdef_lifcl base | EQUIV PASS (76 proven; 32 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 1 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 84 named nets)
+cov_dcsdef_lifcl dcs_mode.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: sw: DCSMODE: netlist GND, bitstream VCC
+cov_dcsdef_lifcl dcs_mode.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: sw: DCSMODE: netlist GND, bitstream BUF1
+cov_dcsdef_lifcl dcs_mode.2 CAUGHT | EQUIV FAIL: CIB_R29C49:CMUX_0: DCS mode DCS: only the static modes (BUF0, BUF1, GND, VCC) are modelled

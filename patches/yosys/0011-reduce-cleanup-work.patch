@@ -1,0 +1,235 @@
+Avoid duplicate signal maps when removing unused cells and wires
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557).
+Only driver conflicts need a second alias map for warnings. Build it
+before removing cells when conflicts exist. Traverse cell inputs by bit
+without copying the entire port.
+
+Cell connections use their final representatives in both usage sets.
+Store them once. A public alias is kept if its representative differs,
+so the second lookup only needs mapped module ports and kept wires.
+Avoid making an all-X init vector for wires without an init attribute.
+
+diff --git a/passes/opt/clean/cells_all.cc b/passes/opt/clean/cells_all.cc
+--- a/passes/opt/clean/cells_all.cc
++++ b/passes/opt/clean/cells_all.cc
+@@ -115,9 +115,12 @@
+ struct ConflictLogs {
+ 	ShardedVector<std::pair<SigBit, std::string>> logs;
+ 	ConflictLogs(ParallelDispatchThreadPool::Subpool &subpool) : logs(subpool) {}
+-	void print_warnings(pool<SigBit>& used_raw_bits, const SigMap& wire_map, const RTLIL::Module* mod, CleanRunContext &clean_ctx) {
++	void print_warnings(ShardedVector<Wire*> &keep_wires, const SigMap& wire_map, const RTLIL::Module* mod, CleanRunContext &clean_ctx) {
+ 		if (!logs.empty()) {
+-			// We could do this in parallel but hopefully this is rare.
++			pool<SigBit> used_raw_bits;
++			for (Wire *wire : keep_wires)
++				for (int i = 0; i < wire->width; ++i)
++					used_raw_bits.insert(wire_map(SigBit(wire, i)));
+ 			for (auto [_, cell] : mod->cells_) {
+ 				for (auto &[port, sig] : cell->connections()) {
+ 					if (clean_ctx.ct_all.cell_known(cell->type) && !clean_ctx.ct_all.cell_input(cell->type, port))
+@@ -127,7 +130,7 @@
+ 				}
+ 			}
+ 			for (std::pair<SigBit, std::string> &it : logs) {
+-				if (used_raw_bits.count(it.first))
++				if (used_raw_bits.count(wire_map(it.first)))
+ 					log_warning("%s\n", it.second);
+ 			}
+ 		}
+@@ -148,11 +151,9 @@
+ 	CellAnalysis(AnalysisContext& actx)
+ 	: keep_wires(actx.subpool), unused(actx.mod->cells_size()) {}
+ 
+-	pool<SigBit> analyze_kept_wires(CellTraversal& traversal, const SigMap& sigmap, const SigMap& wire_map, int num_threads) {
++	void analyze_kept_wires(CellTraversal& traversal, const SigMap& sigmap, int num_threads) {
+ 		// Also enqueue cells that drive kept wires into cell_queue
+ 		// and mark those cells as used
+-		// and mark all bits of those wires as used
+-		pool<SigBit> used_raw_bits;
+ 		int i = 0;
+ 		for (Wire *wire : keep_wires) {
+ 			for (auto bit : sigmap(wire)) {
+@@ -164,10 +165,7 @@
+ 							traversal.queue.push(fake_thread_index, cell_index);
+ 						}
+ 			}
+-			for (auto raw_bit : SigSpec(wire))
+-				used_raw_bits.insert(wire_map(raw_bit));
+-		}
+-		return used_raw_bits;
++		}
+ 	}
+ 
+ 	void mark_used_and_enqueue(int cell_idx, ConcurrentWorkQueue<int>& queue, const ParallelDispatchThreadPool::RunCtx &ctx) {
+@@ -176,7 +174,7 @@
+ 	}
+ };
+ 
+-ConflictLogs explore(CellAnalysis& analysis, CellTraversal& traversal, const SigMap& wire_map, AnalysisContext& actx, CleanRunContext &clean_ctx) {
++ConflictLogs explore(CellAnalysis& analysis, CellTraversal& traversal, AnalysisContext& actx, CleanRunContext &clean_ctx) {
+ 	ConflictLogs logs(actx.subpool);
+ 	Wire2Drivers::Builder wire2driver_builder(actx.subpool);
+ 	ShardedVector<std::pair<std::string, int>> mem2cells_vector(actx.subpool);
+@@ -186,7 +184,7 @@
+ 	// Prepare "input cone" traversal from memory to write port or meminit as analysis.mem2cells
+ 	// Also check driver conflicts
+ 	// Also mark cells unused to true unless keep (we override this later)
+-	actx.subpool.run([&analysis, &traversal, &logs, &wire_map, &mem2cells_vector, &wire2driver_builder, &actx, &clean_ctx](const ParallelDispatchThreadPool::RunCtx &ctx) {
++	actx.subpool.run([&analysis, &traversal, &logs, &mem2cells_vector, &wire2driver_builder, &actx, &clean_ctx](const ParallelDispatchThreadPool::RunCtx &ctx) {
+ 		for (int i : ctx.item_range(actx.mod->cells_size())) {
+ 			Cell *cell = actx.mod->cell_at(i);
+ 			if (cell->type.in(ID($memwr), ID($memwr_v2), ID($meminit), ID($meminit_v2)))
+@@ -203,7 +201,7 @@
+ 						std::string msg = stringf("Driver-driver conflict "
+ 							"for %s between cell %s.%s and constant %s in %s: Resolved using constant.",
+ 							log_signal(raw_bit), cell->name.unescape(), it2.first.unescape(), log_signal(bit), actx.mod->name.unescape());
+-							logs.logs.insert(ctx, {wire_map(raw_bit), msg});
++							logs.logs.insert(ctx, {raw_bit, std::move(msg)});
+ 						}
+ 						if (bit.wire != nullptr)
+ 							wire2driver_builder.insert(ctx, {{bit, i}, hash_bit(bit)});
+@@ -257,8 +255,8 @@
+ 				Cell *cell = actx.mod->cell_at(cell_index);
+ 				for (auto &it : cell->connections())
+ 					if (!clean_ctx.ct_all.cell_known(cell->type) || clean_ctx.ct_all.cell_input(cell->type, it.first))
+-						for (auto bit : actx.assign_map(it.second))
+-							bits.insert(bit);
++						for (auto bit : it.second)
++							bits.insert(actx.assign_map(bit));
+ 
+ 				if (cell->type.in(ID($memrd), ID($memrd_v2))) {
+ 					std::string mem_id = cell->getParam(ID::MEMID).decode_string();
+@@ -340,17 +338,17 @@
+ {
+ 	AnalysisContext actx(module, subpool);
+ 
+-	// Used for logging warnings only
+-	SigMap wire_map = wire_sigmap(module);
+-
+ 	CellAnalysis analysis(actx);
+ 	CellTraversal traversal(subpool.num_threads());
+ 	// Mark all unkept cells as unused initially
+ 	// and queue up cell traversal from those cells
+-	auto logs = explore(analysis, traversal, wire_map, actx, clean_ctx);
+-	// Mark cells that drive kept wires into cell_queue and those bits as used
+-	// and queue up cell traversal from those cells
+-	pool<SigBit> used_raw_bits = analysis.analyze_kept_wires(traversal, actx.assign_map, wire_map, subpool.num_threads());
++	auto logs = explore(analysis, traversal, actx, clean_ctx);
++	// Preserve the pre-removal wire aliases for conflict diagnostics. A
++	// module without conflicts never needs this second signal map.
++	SigMap wire_map;
++	if (!logs.logs.empty())
++		wire_map = wire_sigmap(module);
++	analysis.analyze_kept_wires(traversal, actx.assign_map, subpool.num_threads());
+ 
+ 	// Mark all memories as unused initially
+ 	MemAnalysis mem_analysis(module);
+@@ -367,7 +365,7 @@
+ 	// Now we know what to kill
+ 	remove_cells(module, ffinit, unused_cells, clean_ctx.flags.verbose, clean_ctx.stats);
+ 	remove_mems(module, mem_analysis, clean_ctx.flags.verbose);
+-	logs.print_warnings(used_raw_bits, wire_map, module, clean_ctx);
++	logs.print_warnings(analysis.keep_wires, wire_map, module, clean_ctx);
+ }
+ 
+ YOSYS_NAMESPACE_END
+diff --git a/passes/opt/clean/wires.cc b/passes/opt/clean/wires.cc
+--- a/passes/opt/clean/wires.cc
++++ b/passes/opt/clean/wires.cc
+@@ -319,15 +319,15 @@
+ 	DeferredUpdates(ParallelDispatchThreadPool::Subpool &subpool) : update_connections(subpool), initialized_wires(subpool) {}
+ };
+ struct UsedSignals {
+-	// here, "connected" means "driven or driving something"
+-	// sigmapped
+-	ShardedSigPool connected;
+-	// pre-sigmapped
++	// Cell ports already use their final representatives. Store them once,
++	// alongside the original module ports. Only the mapped module ports
++	// and kept wires need a separate set for preserving public aliases.
++	ShardedSigPool mapped_ports_and_keeps;
+ 	ShardedSigPool raw_connected;
+ 
+ 	void clear(ParallelDispatchThreadPool::Subpool &subpool) {
+ 		subpool.run([this](const ParallelDispatchThreadPool::RunCtx &ctx) {
+-			connected.clear(ctx);
++			mapped_ports_and_keeps.clear(ctx);
+ 			raw_connected.clear(ctx);
+ 		});
+ 	}
+@@ -348,11 +348,18 @@
+ 		for (int i : ctx.item_range(actx.mod->cells_size())) {
+ 			RTLIL::Cell *cell = actx.mod->cell_at(i);
+ 			for (const auto &[port, sig] : cell->connections_) {
++				if (GetSize(sig) == 1) {
++					SigBit bit = actx.assign_map(sig[0]);
++					if (bit.wire)
++						raw_conn_builder.insert(ctx, {bit, bit.hash_top().yield()});
++					if (bit != sig[0])
++						deferred.update_connections.insert(ctx, {cell, port, SigSpec(bit)});
++					continue;
++				}
+ 				SigSpec spec = actx.assign_map(sig);
++				add_spec(raw_conn_builder, ctx, spec);
+ 				if (spec != sig)
+-					deferred.update_connections.insert(ctx, {cell, port, spec});
+-				add_spec(raw_conn_builder, ctx, spec);
+-				add_spec(conn_builder, ctx, spec);
++					deferred.update_connections.insert(ctx, {cell, port, std::move(spec)});
+ 			}
+ 		}
+ 		for (int i : ctx.item_range(actx.mod->wires_size())) {
+@@ -402,7 +409,7 @@
+ 				bool init_changed = false;
+ 				if (has_init_attribute)
+ 					initval = wire->attributes.at(ID::init);
+-				if (GetSize(initval) != GetSize(wire)) {
++				if (has_init_attribute && GetSize(initval) != GetSize(wire)) {
+ 					initval.resize(GetSize(wire), State::Sx);
+ 					init_changed = true;
+ 				}
+@@ -412,15 +419,15 @@
+ 					if (wire->port_id == 0)
+ 						goto delete_this_wire;
+ 				} else
+-				if (wire->port_id != 0 || wire->get_bool_attribute(ID::keep) || !initval.is_fully_undef()) {
++				if (wire->port_id != 0 || wire->get_bool_attribute(ID::keep) || (has_init_attribute && !initval.is_fully_undef())) {
+ 					// do not delete anything with "keep" or module ports or initialized wires
+ 				} else
+-				if (!purge_mode && check_public_name(wire->name) && (check_any(used_sig_analysis.raw_connected, s1) || check_any(used_sig_analysis.connected, s2) || s1 != s2)) {
+-					// do not get rid of public names unless in purge mode or if the wire is entirely unused, not even aliased
+-				} else
+ 				if (!check_any(used_sig_analysis.raw_connected, s1)) {
+-					// delete wires that aren't used by anything directly
+-					goto delete_this_wire;
++					// Public aliases survive outside purge mode. For s1 == s2
++					// we already ruled out all cell connections above.
++					if (purge_mode || !check_public_name(wire->name) ||
++					    (s1 == s2 && !check_any(used_sig_analysis.mapped_ports_and_keeps, s2)))
++						goto delete_this_wire;
+ 				}
+ 
+ 				if (0)
+@@ -433,7 +440,7 @@
+ 					RTLIL::SigSig new_conn;
+ 					for (int i = 0; i < GetSize(s1); i++)
+ 						if (s1[i] != s2[i]) {
+-							if (s2[i] == State::Sx && (initval[i] == State::S0 || initval[i] == State::S1)) {
++							if (has_init_attribute && s2[i] == State::Sx && (initval[i] == State::S0 || initval[i] == State::S1)) {
+ 								s2[i] = initval[i];
+ 								initval.set(i, State::Sx);
+ 								init_changed = true;
+@@ -443,9 +450,10 @@
+ 						}
+ 					if (new_conn.first.size() > 0)
+ 						new_connections.insert(ctx, std::move(new_conn));
++					if (!has_init_attribute)
++						continue;
+ 					if (initval.is_fully_undef()) {
+-						if (has_init_attribute)
+-							remove_init.insert(ctx, wire);
++						remove_init.insert(ctx, wire);
+ 					} else
+ 						if (init_changed)
+ 							set_init.insert(ctx, {wire, std::move(initval)});

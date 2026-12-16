@@ -1,0 +1,51 @@
+diff --git a/ice40/CMakeLists.txt b/ice40/CMakeLists.txt
+index 56d51a52..101b7c7d 100644
+--- a/ice40/CMakeLists.txt
++++ b/ice40/CMakeLists.txt
+@@ -60,9 +60,9 @@ foreach (device ${ICE40_DEVICES})
+         set(timing_opts
+             --slow ${ICEBOX_DATADIR}/timings_ul1k.txt)
+     elseif (device STREQUAL "lm4k")
+-        # no open timing data for this die: LP8K's tables, an unverified estimate (nextpnr warns)
++        # Project Combine's iCE40LM speed class (open data), converted to IceStorm's format (patches/icestorm)
+         set(timing_opts
+-            --slow ${ICEBOX_DATADIR}/timings_lp8k.txt)
++            --slow ${ICEBOX_DATADIR}/timings_lm4k.txt)
+     elseif (device STREQUAL "384")
+         set(timing_opts
+             --slow ${ICEBOX_DATADIR}/timings_lp384.txt)
+diff --git a/ice40/delay.cc b/ice40/delay.cc
+index ae19d388..db24d20d 100644
+--- a/ice40/delay.cc
++++ b/ice40/delay.cc
+@@ -60,7 +60,7 @@ struct model_params_t
+         if (args.type == ArchArgs::HX1K || args.type == ArchArgs::HX4K || args.type == ArchArgs::HX8K)
+             return model_hx8k;
+ 
+-        // LM4K: LP8K's, an unverified estimate like its timing tables (see ice40/CMakeLists.txt)
++        // LM4K: LP8K's placement estimate; the timing tables are the LM die's own (see ice40/CMakeLists.txt)
+         if (args.type == ArchArgs::LP384 || args.type == ArchArgs::LP1K || args.type == ArchArgs::LP4K ||
+             args.type == ArchArgs::LP8K || args.type == ArchArgs::LM4K)
+             return model_lp8k;
+diff --git a/ice40/main.cc b/ice40/main.cc
+index 81bc9e85..ff65c151 100644
+--- a/ice40/main.cc
++++ b/ice40/main.cc
+@@ -75,7 +75,7 @@ po::options_description Ice40CommandHandler::getArchOptions()
+     if (Arch::is_available(ArchArgs::UL1K))
+         specific.add_options()("ul1k", "set device type to iCE40UL1K (experimental)");
+     if (Arch::is_available(ArchArgs::LM4K))
+-        specific.add_options()("lm4k", "set device type to iCE40LM4K (timing is LP8K's: an unverified estimate)");
++        specific.add_options()("lm4k", "set device type to iCE40LM4K");
+     specific.add_options()("package", po::value<std::string>(), "set device package");
+     specific.add_options()("pcf", po::value<std::string>(), "PCF constraints file to ingest");
+     specific.add_options()("asc", po::value<std::string>(), "asc bitstream file to write");
+@@ -287,7 +287,7 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+     }
+ 
+     if (chipArgs.type == ArchArgs::LM4K)
+-        log_warning("iCE40LM4K: all timing here is LP8K's, an unverified estimate; fmax figures are not valid for this part\n");
++        log_info("iCE40LM4K: timing from Project Combine's open data for the LM parts, not checked against iCEcube2 or hardware\n");
+     auto ctx = std::unique_ptr<Context>(new Context(chipArgs));
+     for (auto &val : values)
+         ctx->settings[ctx->id(val.first)] = val.second;

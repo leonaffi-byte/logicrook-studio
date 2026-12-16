@@ -1,0 +1,5 @@
+set_io sin B6
+set_io q C2
+set_io gin C6
+set_io clk F2
+set_io rst F5

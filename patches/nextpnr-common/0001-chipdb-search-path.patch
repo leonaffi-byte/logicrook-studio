@@ -1,0 +1,65 @@
+diff --git a/common/kernel/embed.cc b/common/kernel/embed.cc
+index 52b7e030..a19ab616 100644
+--- a/common/kernel/embed.cc
++++ b/common/kernel/embed.cc
+@@ -5,6 +5,9 @@
+ #endif
+ #include <boost/iostreams/device/mapped_file.hpp>
+ #include <filesystem>
++#include <cstdlib>
++#include <vector>
++#include "command.h"
+ #include "embed.h"
+ #include "nextpnr.h"
+ 
+@@ -12,13 +15,47 @@ NEXTPNR_NAMESPACE_BEGIN
+ 
+ #if defined(EXTERNAL_CHIPDB_ROOT)
+ 
++// Where chip databases are looked for, in order: each directory in NEXTPNR_CHIPDB_PATH (separated by
++// ';' on Windows and ':' elsewhere), <program dir>/../share/nextpnr, <program dir>/share/nextpnr and
++// EXTERNAL_CHIPDB_ROOT. A bundle can then be moved anywhere, and database packs installed apart from it.
++static std::vector<std::string> chipdb_search_dirs()
++{
++    std::vector<std::string> dirs;
++    if (const char *env = std::getenv("NEXTPNR_CHIPDB_PATH")) {
++#if defined(_WIN32)
++        const char sep = ';';
++#else
++        const char sep = ':';
++#endif
++        std::string s(env);
++        size_t start = 0;
++        while (start <= s.size()) {
++            size_t end = s.find(sep, start);
++            if (end == std::string::npos)
++                end = s.size();
++            if (end > start)
++                dirs.push_back(s.substr(start, end - start));
++            start = end + 1;
++        }
++    }
++    std::string self = proc_self_dirname();
++    dirs.push_back(self + "../share/nextpnr");
++    dirs.push_back(self + "share/nextpnr");
++    dirs.push_back(EXTERNAL_CHIPDB_ROOT);
++    return dirs;
++}
++
+ const void *get_chipdb(const std::string &filename)
+ {
+     static std::map<std::string, boost::iostreams::mapped_file> files;
+     if (!files.count(filename)) {
+-        std::string full_filename = EXTERNAL_CHIPDB_ROOT "/" + filename;
+-        if (std::filesystem::exists(full_filename))
+-            files[filename].open(full_filename, boost::iostreams::mapped_file::priv);
++        for (const auto &dir : chipdb_search_dirs()) {
++            std::string full_filename = dir + "/" + filename;
++            if (std::filesystem::exists(full_filename)) {
++                files[filename].open(full_filename, boost::iostreams::mapped_file::priv);
++                break;
++            }
++        }
+     }
+     if (files.count(filename))
+         return files.at(filename).data();

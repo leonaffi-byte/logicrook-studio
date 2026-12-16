@@ -1,0 +1,8 @@
+set_io clk A4
+set_io o0 B1
+set_io i0 C1
+set_io o1 C2
+set_io i1 C3
+set_io o2 D1
+set_io i2 D2
+set_io o3 D4

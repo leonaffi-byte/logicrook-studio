@@ -1,0 +1,2 @@
+family	device	aliases	flow	nextpnr	yfam	speed	die	packages	tried	status	build	check	formal	timer	timing_source	blocked_on	limits	evidence
+GateMate	CCGM1A1	-	gatemate	CCGM1A1	gatemate	-	CCGM1A1	FBGA324	FBGA324	checked	yes	yes	yes	yes	nextpnr-himbaechel GateMate estimate	-	EVB only. Explicit CCF clock, LEDs and button. Limited routed models. No hardware validation.	results/gatemate/README.md

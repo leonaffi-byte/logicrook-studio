@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LogicRook Studio handbook</title>
+<style>
+:root{--ink:#142d42;--dim:#4d6679;--link:#006a72;--dark:#102337;--line:#d8e2e9;--bar:272px;--head:68px}
+*{box-sizing:border-box}
+@media screen{main{height:calc(100vh - var(--head));height:calc(100dvh - var(--head));overflow:auto;scroll-padding-top:24px}}
+body{margin:0;color:var(--ink);font:16px/1.65 "Segoe UI",system-ui,sans-serif}
+a{color:var(--link);text-underline-offset:3px;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:transparent;border:1px solid var(--line);border-radius:7px;padding:5px 12px}
+button:hover{background:#ebf4f6}
+:focus-visible{outline:3px solid #22adac;outline-offset:3px}
+header{display:flex;align-items:center;gap:20px;height:var(--head);background:white;position:sticky;top:0;border-bottom:1px solid var(--line);z-index:3;padding-right:25px}
+#brand{display:flex;align-items:center;gap:12px;padding:0 24px;align-self:stretch;width:var(--bar);background:var(--dark);color:white;text-decoration:none;font-size:17px;font-weight:650;flex-shrink:0}
+header span{color:var(--dim);font-size:14px}
+#menu{display:none}
+#searchbox{position:relative;margin-left:auto;max-width:455px;flex:1}
+input{width:100%;border:1px solid #bbcfd9;border-radius:8px;background:#f5f9fb;padding:7px 14px;font-size:15px}
+#matches{position:absolute;max-height:70vh;overflow:auto;width:100%;margin-top:6px;background:white;box-shadow:0 12px 36px #132c4630;border-radius:8px}
+#matches a,#matches p{margin:0;display:block;padding:10px 15px;font-size:14px;border-bottom:1px solid var(--line);text-decoration:none}
+#matches a:hover,#matches a:focus{background:#e8f5f7}
+#matches small{display:block;color:var(--dim);font-size:13px}
+nav{position:fixed;top:var(--head);bottom:0;width:var(--bar);background:var(--dark);padding:4px 14px 30px;overflow:auto;z-index:2}
+nav a{display:block;color:#d4e1ed;border-radius:6px;padding:7px 11px;margin:1px 0;font-size:14px;text-decoration:none}
+nav a:hover{background:#1c364d}
+nav a[aria-current]{background:#21485b;color:#a6f4ec;box-shadow:inset 3px 0 #54dfca;font-weight:600}
+nav h2,aside h2,.eyebrow{text-transform:uppercase;letter-spacing:.115em;font-size:11px;font-weight:700;line-height:1.5}
+nav h2{color:#8da9bf;padding:0 11px;margin:19px 0 6px}
+main{margin-left:var(--bar);padding:42px clamp(24px,4vw,74px) 56px}
+article{display:grid;grid-template-columns:minmax(0,875px) 192px;align-items:start;gap:clamp(24px,4vw,65px);max-width:1140px;margin:auto}
+[hidden]{display:none!important}
+aside{position:sticky;top:calc(var(--head) + 38px);max-height:calc(100vh - var(--head) - 65px);overflow:auto;border-left:1px solid var(--line);padding-left:16px}
+aside h2{margin:0 0 12px}
+aside a{display:block;text-decoration:none;font-size:13px;line-height:1.5;padding:5px 0;color:var(--dim)}
+aside a:hover{color:var(--link);text-decoration:underline}
+.eyebrow{color:var(--link);font-size:12px}
+.copy{min-width:0;overflow-wrap:anywhere}
+h1,h2,h3{line-height:1.2;text-wrap:balance}
+h1{font-size:clamp(32px,3.3vw,48px);letter-spacing:-.038em;margin:10px 0 19px}
+h1+p{color:var(--dim);font-size:19px;line-height:1.53;margin-top:0}
+.copy h2{margin:44px 0 17px;font-size:26px;letter-spacing:-.02em;border-top:1px solid var(--line);padding-top:27px}
+.copy p{margin-bottom:16px}
+li{margin-bottom:9px;padding-left:4px}
+li::marker{color:#02767c;font-weight:650}
+img{display:block;width:100%;height:auto;aspect-ratio:8 / 5;object-fit:contain;background:#122032;border-radius:8px}
+.zoom{display:block;border:none;padding:0;width:100%;cursor:zoom-in;margin:24px 0 0}
+p:has(.zoom){margin-bottom:8px}
+p:has(.zoom)+p:has(>em:only-child){margin-top:0;color:var(--dim);line-height:1.5;font-size:14px}
+p>em:only-child{font-style:normal}
+code,pre{font-family:Consolas,"SFMono-Regular",monospace;font-size:.92em}
+code{background:#ecf2f5;border-radius:4px;padding:2px 4px}
+pre{overflow:auto;background:#11283e;color:#e1f4ff;border-radius:8px;padding:17px 20px;line-height:1.55}
+pre code{display:block;padding:0;background:none;font-size:inherit}
+table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.52;margin:18px 0 26px;text-align:left}
+th,td{vertical-align:top;padding:11px 13px;border-bottom:1px solid var(--line)}
+th{background:#e8f1f4;color:#19374b}
+tbody tr:nth-child(even){background:#f8fafc}
+footer{display:flex;justify-content:space-between;gap:16px;margin-top:42px;padding-top:21px;border-top:1px solid var(--line);font-weight:600}
+dialog{border:0;padding:0;background:#091622;color:white;border-radius:12px;max-width:97vw;max-height:95vh}
+dialog::backdrop{background:#021221dd}
+dialog div{position:sticky;top:0;left:0;display:flex;align-items:center;justify-content:space-between;padding:8px 14px;gap:14px;background:#11283e;font-size:14px}
+dialog button:hover{background:#29536c}
+dialog img{width:auto;max-width:none;aspect-ratio:auto;border-radius:0;cursor:zoom-out}
+@media(max-width:1180px){article{grid-template-columns:minmax(0,1fr)}aside{display:none}header span{display:none}}
+@media(max-width:840px){
+header{padding:0 14px;gap:10px}#brand{width:auto;background:white;color:var(--ink);padding:0;font-size:15px}#brand svg{display:none}
+nav{display:none;box-shadow:10px 20px 25px #1233}nav.open{display:block}
+#menu{display:block}#print{display:none}main{margin:0;padding:28px 20px}
+#matches{position:fixed;top:var(--head);left:3vw;width:94vw}
+table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;padding:9px}pre{font-size:13px}
+}
+@media(max-width:530px){#brand{display:none}.copy h2{font-size:23px}body{font-size:15px}h1+p{font-size:17px}}
+@media print{header,nav,aside,footer,dialog{display:none!important}main{padding:0;margin:0}article{display:block}body,table{font-size:10pt}pre{white-space:pre-wrap;color:black}tr,img,h2{break-inside:avoid}h2{break-after:avoid}img{max-height:55vh}a{color:inherit}table{display:table}}
+</style>
+</head>
+<body>
+<header>
+<button id="menu" aria-expanded="false" aria-controls="chapters">Chapters</button>
+<a id="brand" href="#README"><svg width="27" height="27" viewBox="0 0 28 28" fill="none" stroke="#66e1cf" stroke-width="1.9" aria-hidden="true"><rect x="5" y="5" width="18" height="18" rx="3"/><path d="M10 5V1m8 4V1M5 10H1m4 8H1m22-8h4m-4 8h4M10 23v4m8-4v4M10 10h8v8h-8z"/></svg> LogicRook Studio</a>
+<span>Handbook &nbsp; / &nbsp; 1.0.0</span>
+<div id="searchbox"><input id="search" type="search" aria-label="Search the handbook" placeholder="Search the handbook   /" autocomplete="off"><div id="matches" aria-live="polite"></div></div>
+<button id="print">Print chapter</button>
+</header>
+<nav id="chapters" aria-label="Chapters"><!-- NAV --></nav>
+<main><!-- ARTICLES --></main>
+<dialog aria-label="Full size screenshot"><div><span id="pictureLabel"></span><button id="close">Close</button></div><img id="large" alt=""></dialog>
+<script>
+const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))
+const chapters=all('article'),nav=$('nav'),results=$('#matches'),box=$('#search'),modal=$('dialog')
+function menu(open){nav.classList.toggle('open',open);$('#menu').setAttribute('aria-expanded',String(open))}
+function clearSearch(){results.replaceChildren();box.value=''}
+function show(){
+  const id=decodeURIComponentSafe(location.hash.slice(1))
+  const target=document.getElementById(id) || $('#README')
+  const active=target.closest('article') || chapters[0]
+  for(const article of chapters)article.hidden=article!==active
+  for(const a of all('nav a')){
+    if(a.hash==='#'+active.dataset.page)a.setAttribute('aria-current','page')
+    else a.removeAttribute('aria-current')
+  }
+  document.title=active.querySelector('h1').textContent+' · LogicRook Studio'
+  menu(false);clearSearch()
+  if(target.tagName==='H2')target.scrollIntoView()
+  else $('main').scrollTo(0,0)
+  const current=$('nav [aria-current]')
+  if(current.offsetTop+current.clientHeight>nav.scrollTop+nav.clientHeight||current.offsetTop<nav.scrollTop)nav.scrollTop=current.offsetTop-70
+}
+function decodeURIComponentSafe(s){try{return decodeURIComponent(s)}catch{return ''}}
+const index=[]
+for(const article of chapters){
+  const title=article.querySelector('h1').textContent
+  for(const part of article.querySelectorAll('.copy > *')){
+    if(part.matches('h1,h2'))index.push({title,heading:part.textContent,id:part.id,text:''})
+    else if(!part.matches('footer,.eyebrow'))index.at(-1).text+=' '+part.textContent.replace(/\s+/g,' ')
+  }
+}
+box.addEventListener('input',()=>{
+  results.replaceChildren()
+  const terms=box.value.trim().toLowerCase().split(/\s+/)
+  if(!terms[0])return
+  const hits=[]
+  for(const entry of index){
+    const title=(entry.title+' '+entry.heading).toLowerCase()
+    const full=title+' '+entry.text.toLowerCase()
+    if(terms.every(t=>full.includes(t)))hits.push({...entry,rank:terms.filter(t=>title.includes(t)).length})
+  }
+  for(const item of hits.sort((a,b)=>b.rank-a.rank).slice(0,50)){
+    const a=document.createElement('a'),sub=document.createElement('small')
+    a.href='#'+item.id
+    a.textContent=item.title===item.heading?item.title:item.title+' / '+item.heading
+    const start=Math.max(0,item.text.toLowerCase().indexOf(terms[0])-34)
+    sub.textContent=(start?'…':'')+item.text.slice(start,start+120)+(item.text.length>start+120?'…':'')
+    a.append(sub);results.append(a)
+  }
+  if(!hits.length){const p=document.createElement('p');p.textContent='No matches. Try a shorter term.';results.append(p)}
+})
+box.addEventListener('keydown',e=>{
+  if(e.key==='Enter')results.querySelector('a')?.click()
+  if(e.key==='ArrowDown'){e.preventDefault();results.querySelector('a')?.focus()}
+})
+document.addEventListener('keydown',e=>{
+  if(modal.open)return
+  if(e.key==='Escape'){clearSearch();menu(false);box.blur()}
+  if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&document.activeElement!==box){e.preventDefault();box.focus()}
+})
+document.addEventListener('click',e=>{
+  if(e.target.closest('a[href^="#"]'))setTimeout(show,0)
+  if(!e.target.closest('#searchbox'))clearSearch()
+  if(!e.target.closest('nav,#menu'))menu(false)
+})
+for(const img of all('article img')){
+  const button=document.createElement('button')
+  button.className='zoom';button.setAttribute('aria-label','Enlarge '+img.alt)
+  img.replaceWith(button);button.append(img)
+  button.onclick=()=>{$('#large').src=img.src;$('#large').alt=img.alt;$('#pictureLabel').textContent=img.alt;modal.showModal();modal.scrollTo(0,0)}
+}
+$('#large').onclick=$('#close').onclick=()=>modal.close()
+$('#menu').onclick=()=>menu(!nav.classList.contains('open'))
+$('#print').onclick=()=>window.print()
+window.addEventListener('hashchange',show)
+show()
+</script>
+</body>
+</html>

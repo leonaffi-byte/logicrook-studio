@@ -1,0 +1,132 @@
+{
+  "archive": "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-12-13/oss-cad-suite-windows-x64-20261213.tgz",
+  "archive_sha256": "2c7af78542001597a5096baadc076717ba9cc87169b630741db0494cc868d013",
+  "tools": {
+    "current": {
+      "fpgaflow-synth.exe": "16f267ce5e5996fe30c2cf7df6b7b0bcb5e5811e6e2f2d45de9877a6a8b2faa9",
+      "fpgaflow-pnr-ecp5.exe": "fa6836634dacf8097fd3a26168b2059770585f55177a3095b67198e7ba7a3302",
+      "fpgaflow-pack-ecp5.exe": "4c61044698327ed497471f25be6b2a7a120eb1be93405fadeb37415459501a52",
+      "yosys-abc.exe": "d6e408720af8a05187a42d21ea438fcf58d664ffbe565ebe40795bc7d0e44914",
+      "cli": "46195159664e024252b9d9a95c575f8c48b952c1bf536c0ae36f5b68bf2a6589"
+    },
+    "before": {
+      "fpgaflow-synth.exe": "d6e4f037fe9566d8f61461bfcb3cff062742d3a2934851a57c077f934969b5e0",
+      "fpgaflow-pnr-ecp5.exe": "8c583b6d074afbb152d50560cff24e219d3618ef62d0ad179b8ebbaa7cc351d5",
+      "fpgaflow-pack-ecp5.exe": "4c61044698327ed497471f25be6b2a7a120eb1be93405fadeb37415459501a52",
+      "yosys-abc.exe": "e2dd47fda502942e925696f13e4370f4180dfbe9df5cd67829ec16bdb85b4207",
+      "cli": "205beb277286e54fa691d35e201a89cc7c6c3a77747683cd5acbc806a16e78fd"
+    },
+    "stock": {
+      "yosys.exe": "140b284ce31cc4f7bb114223afaadfdb9fcfb006e6e56b9843b797e0f6268c0c",
+      "nextpnr-ecp5.exe": "0f7f947d0ee26cba4820da54a5b2025afc83cf28c9999287283a7fa5cc73c2cc",
+      "ecppack.exe": "a9f0e9043c836280f771df776480c143de4e135e56e7a0ca5b145ac5ff90a0da",
+      "yosys-abc.exe": "54f8d46bd54359a070d68602b5c6af31e8c7777bcbe6c7d305386da72b10f8e0"
+    }
+  },
+  "designs": {
+    "aes": {
+      "repo": "secworks/aes",
+      "revision": "422caf0c7099b00fff748d903e5494812d4a1dde",
+      "top": "aes",
+      "clock": "clk",
+      "device": 25,
+      "package": "CABGA381",
+      "pins_sha256": "f3a25ffdcd4197aaa8a5aaf16087d66d0a08811b0cd069c21ed7948be79e1830",
+      "config_sha256": "8c4a914e54555c4ad9bd28797da6a2389ac31c3dbdf96e040984073870d09d05",
+      "files": {
+        "src/rtl/aes.v": "be8a81ac98ce21a69a2ad2570596096bead46ca6b90cdc6aabbeac09345a370d",
+        "src/rtl/aes_core.v": "3ae164050d8b6b4ce57d48ee46dc214f1bae79689865fd437d2c31340a6e93cf",
+        "src/rtl/aes_decipher_block.v": "5357ff6203286d3447db92b250f877499b54d86cce33773a0092f33ec28b7067",
+        "src/rtl/aes_encipher_block.v": "482da51f6585fa175377f236d1ce751bb346068526e7c1c88c6ac12bc32bb20e",
+        "src/rtl/aes_inv_sbox.v": "86c724af21c554618b49bf32e83fcb736e4f0282deee13670cb2fc3f2fe8adfa",
+        "src/rtl/aes_key_mem.v": "300f2f749ddc67bbe6973abcd988010425a91f9ab77a53fa4e22cbf4afa26979",
+        "src/rtl/aes_sbox.v": "0b7ef082cd5dd4700d570d0bb8cbe7f033338f90f8d94765762fc75251d08763"
+      }
+    },
+    "sha512": {
+      "repo": "secworks/sha512",
+      "revision": "24b048915205a86a1900084c277a87c4eaa7290d",
+      "top": "sha512",
+      "clock": "clk",
+      "device": 25,
+      "package": "CABGA381",
+      "pins_sha256": "bed855be60213aa14a2ecdd65ebe3d369e60db55a22624ce9a7da308d34ec8bb",
+      "config_sha256": "9b08f543b456e568b1047ea0c0753ebf36e468da958ba5775ceb562410b84c1b",
+      "files": {
+        "src/rtl/sha512.v": "175837285a5eb7f8a620f632342629186478d9f0b7f3f959afa48c38d2ea00b1",
+        "src/rtl/sha512_core.v": "4f01ed075906c1ea065c5565ad36f3da72c3c2a482c3defebd3dedc1d5b296ac",
+        "src/rtl/sha512_h_constants.v": "6ab74a4fb77354a648c567cc6677cfaf8d6aab2c8e91d73e585b601cf920807e",
+        "src/rtl/sha512_k_constants.v": "b87e10a1065135f931884a68ae30acf9f78b38e4f050cbbd1ad0b056048923d1",
+        "src/rtl/sha512_w_mem.v": "51aca3c6157670bf3586550a94c33f8dfc52570972cf5c3d1a288a594f8ee46d"
+      }
+    },
+    "pythondata-cpu-vexriscv": {
+      "repo": "litex-hub/pythondata-cpu-vexriscv",
+      "revision": "642ecfed1c84460555d6d803d660cc60cfc1ecb6",
+      "top": "VexRiscv",
+      "clock": "clk",
+      "device": 85,
+      "package": "CABGA756",
+      "pins_sha256": "318d1d46e7e0d1f7b1b7d42e197d9b6cc7954d0e02f12a317ff3353141a9193c",
+      "config_sha256": "9b24cffe07b68e17bbdfd338e527eeeb0b5e0797e05ff5c6e3086a5ba9e90480",
+      "files": {
+        "pythondata_cpu_vexriscv/verilog/VexRiscv_Full.v": "1ee38dc4b0f3a2ce08de9df1f8e2bb8fceb628a89adb7f624f38ae44cebe9fcc"
+      }
+    },
+    "jpeg_idct_85": {
+      "repo": "ultraembedded/core_jpeg",
+      "revision": "bb03cce45d0b7459d395486e9e1db3de1b416bd2",
+      "top": "jpeg_idct",
+      "clock": "clk_i",
+      "device": 85,
+      "package": "CABGA756",
+      "pins_sha256": "fc7100939635606c74fa5a5730471bccb08fe7b598b51236d589193dc15fec3d",
+      "config_sha256": "5cfc95fd759c711b71015d69e6869944a53729de498792ca392aeb7571f354ab",
+      "files": {
+        "src_v/jpeg_idct.v": "5b6a77e6e8ac4271aac6f271518355e1ef46d6ce573b1aa9c13ea7b0a58dc646",
+        "src_v/jpeg_idct_fifo.v": "73eb166196d1a98c4455315dbeae698d50d4f4ea6527c3ff0a1fb73db31f0044",
+        "src_v/jpeg_idct_ram.v": "4c1c888340daef8ad479e998e0aa029049d4e52355b7909fc7bf625b85c5da55",
+        "src_v/jpeg_idct_ram_dp.v": "89f1d8477dfe2959350258c71133a7efe38eea8cd13807f034c027ee010e0836",
+        "src_v/jpeg_idct_transpose.v": "853194d4999aeefa5d82f5bed4c2f856d9fc8d16c02ebf383f409b507af178a2",
+        "src_v/jpeg_idct_transpose_ram.v": "c3a94b4db1d8a842e2c9fef9ced268b3a63660e8fe876dcc7ae9cedf14e3baa0",
+        "src_v/jpeg_idct_x.v": "61644de7c6b5718b05b381b1f268889a59e2a075041af86ff2f629f6912058af",
+        "src_v/jpeg_idct_y.v": "c9240d1005ff81b2a4d93bb9378091ca518841dd8738db09bc2032c6cd900813"
+      }
+    },
+    "core_jpeg": {
+      "repo": "ultraembedded/core_jpeg",
+      "revision": "bb03cce45d0b7459d395486e9e1db3de1b416bd2",
+      "top": "jpeg_core",
+      "clock": "clk_i",
+      "device": 25,
+      "package": "CABGA381",
+      "pins_sha256": "7344b8279323230e55d8943bccd24e46369afc1348259907ac68b4d1dbab090c",
+      "config_sha256": "8db223f332567b4dee85eddf5f53db5fdcfc41c1ee01ea6f9bbfa086fbf9ea9f",
+      "files": {
+        "src_v/jpeg_bitbuffer.v": "e9d7a4be5dc99eb0bbe630bf1259b19abf8d7f3eb6f09cb200c07e9901a7f60d",
+        "src_v/jpeg_core.v": "d71d2f23f627aa271d21e942cd4d7b560f99711a92c86a93bbb91817d6ced39d",
+        "src_v/jpeg_dht.v": "0de67a4994b9abd0bb52cb9fefad5d4f35972f70e5df9100eaa035e949bdcee6",
+        "src_v/jpeg_dht_std_cx_ac.v": "dbcea9dfc5ad2987f5e14b07e26272c29fe896dc0fa8a0930d6102b6d53af62b",
+        "src_v/jpeg_dht_std_cx_dc.v": "178ab97ecb21096f5b9f094d4272473ab597549157fd40eecdc5f92f6799cd1e",
+        "src_v/jpeg_dht_std_y_ac.v": "f9c205ff409136741299ba86239a63135aca32f87f82c3c8d826cb886e3d8b48",
+        "src_v/jpeg_dht_std_y_dc.v": "3ef8f599f039f92e4f512c9106e0c96e5b900bce9d5205c946e8a5221f19519d",
+        "src_v/jpeg_dqt.v": "5e5a363993c4cbec9d1910577278df48112c4851c847c0bf869142f441af55ef",
+        "src_v/jpeg_idct.v": "5b6a77e6e8ac4271aac6f271518355e1ef46d6ce573b1aa9c13ea7b0a58dc646",
+        "src_v/jpeg_idct_fifo.v": "73eb166196d1a98c4455315dbeae698d50d4f4ea6527c3ff0a1fb73db31f0044",
+        "src_v/jpeg_idct_ram.v": "4c1c888340daef8ad479e998e0aa029049d4e52355b7909fc7bf625b85c5da55",
+        "src_v/jpeg_idct_ram_dp.v": "89f1d8477dfe2959350258c71133a7efe38eea8cd13807f034c027ee010e0836",
+        "src_v/jpeg_idct_transpose.v": "853194d4999aeefa5d82f5bed4c2f856d9fc8d16c02ebf383f409b507af178a2",
+        "src_v/jpeg_idct_transpose_ram.v": "c3a94b4db1d8a842e2c9fef9ced268b3a63660e8fe876dcc7ae9cedf14e3baa0",
+        "src_v/jpeg_idct_x.v": "61644de7c6b5718b05b381b1f268889a59e2a075041af86ff2f629f6912058af",
+        "src_v/jpeg_idct_y.v": "c9240d1005ff81b2a4d93bb9378091ca518841dd8738db09bc2032c6cd900813",
+        "src_v/jpeg_input.v": "4acd990e362fc3596ca29ad0cfff61599a31384b7b86294ef1b87377ca6c5e03",
+        "src_v/jpeg_mcu_id.v": "11c95b7163d1812ab5a0478b5a68ea03e373a639387dd8e9286f422b3a70f911",
+        "src_v/jpeg_mcu_proc.v": "9b98976e3a380fb51b6c07e5e6f142542d3bc5cf1f53a01082b6b174b273fee0",
+        "src_v/jpeg_output.v": "a0e19dfc2b2c22b3e213fc8c91d0cbed85cf1613021b3e6ac81e3c2af3384cd1",
+        "src_v/jpeg_output_cx_ram.v": "8817e628b69dc591b28400984821af88b380f28557645f6a6f3600b57e5594fa",
+        "src_v/jpeg_output_fifo.v": "60638ae86bf4249b744dc0af41ed6d897a09bc73c4e607a2b2ec8242fdaa716b",
+        "src_v/jpeg_output_y_ram.v": "f62d6f26d0f708b997c623405a2a40e9d726c160d83372cbdf20e5afdf42a1f0"
+      }
+    }
+  }
+}

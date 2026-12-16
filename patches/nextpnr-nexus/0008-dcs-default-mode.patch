@@ -1,0 +1,14 @@
+nexus: a DCS (clock switch) with no DCSMODE in the netlist was written as VCC, its output held high; the primitive's default (Yosys' cells_bb_nexus.v) is GND.
+Found by the formal check (designs/cov_dcsdef_lifcl: DCSMODE: netlist GND, bitstream VCC); the functional check cannot see it, a held clock never ticks either way.
+
+--- a/nexus/fasm.cc
++++ b/nexus/fasm.cc
+@@ -590,7 +590,7 @@
+         BelId bel = cell->bel;
+         push_tile(bel.tile, ctx->id("CMUX_0"));
+         push_belname(bel);
+-        write_enum(cell, "DCSMODE", "VCC");
++        write_enum(cell, "DCSMODE", "GND"); // the primitive's default (Yosys' cells_bb_nexus.v)
+         pop(2);
+     }
+     // Write config for ECLKDIV

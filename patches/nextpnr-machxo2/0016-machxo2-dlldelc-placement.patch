@@ -1,0 +1,166 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -747,6 +747,38 @@
+         return tile_of_types({"PIC_B_DUMMY_VIQ", "PIC_B_DUMMY_VIQ_VREF"});
+     }
+ 
++    std::string tile_at(int row, int col, const std::set<std::string> &types)
++    {
++        if (row < 0 || row >= ctx->chip_info->height)
++            return "";
++        for (auto &tn : ctx->chip_info->tile_info[row * ctx->chip_info->width + col].tile_names)
++            if (types.count(ctx->chip_info->tiletype_names[tn.type_idx].get()))
++                return tn.name.get();
++        return "";
++    }
++    // The tile with a DLLDELC's settings: the edge clock tile on top and bottom; on the left and right the CIB tile its bel was made from
++    // (libtrellis Chip.cpp, the inverse: the same row, or 7 rows away for LDLLDEL0 / LDLLDEL2 on the larger dies)
++    std::string dlldel_tile(CellInfo *ci, const std::string &bel)
++    {
++        if (bel[0] == 'T' || bel[0] == 'B')
++            return edge_tile(ci);
++        int x = ci->bel.location.x, y = ci->bel.location.y;
++        std::string t;
++        if (bel[0] == 'R')
++            t = tile_at(y, x, {"CIB_EBR2_END0", "CIB_EBR2_END1"});
++        else if (bel == "LDLLDEL0")
++            t = tile_at(y, x, {"CIB_EBR0_END0", "CIB_EBR_DUMMY_END3", "CIB_EBR0_END1"}),
++            t = t.empty() ? tile_at(y + 7, x, {"CIB_EBR0_END2_DLL3", "CIB_EBR0_END0_DLL3"}) : t;
++        else if (bel == "LDLLDEL1")
++            t = tile_at(y, x, {"CIB_EBR0_END0", "CIB_EBR_DUMMY_END3", "CIB_EBR0_END1", "CIB_EBR0_END2_DLL45", "CIB_EBR0_END0_10K"});
++        else if (bel == "LDLLDEL2")
++            t = tile_at(y, x, {"CIB_EBR0_END0", "CIB_EBR_DUMMY_END3", "CIB_EBR0_END1", "CIB_EBR0_END2_DLL45"}),
++            t = t.empty() ? tile_at(y - 7, x, {"CIB_EBR0_END0_DLL5"}) : t;
++        if (t.empty())
++            log_error("DLLDELC '%s': no settings tile for %s\n", ci->name.c_str(ctx), bel.c_str());
++        return t;
++    }
++
+     void write_dcm(CellInfo *ci)
+     {
+         static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
+@@ -1175,8 +1207,9 @@
+             } else if (ci->type == id_DLLDELC) {
+                 // the vendor flow writes this for every DLLDELC, whatever its parameters; the delay comes from the DQSDLLC
+                 std::string bel = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
+-                cc.tiles[edge_tile(ci)].add_word(bel + ".DEL_VAL", str_to_bitvector("0b1111000", 7));
+-                cc.tiles[edge_tile(ci)].add_enum(bel + ".DEL_ADJ", "MINUS");
++                std::string tile = dlldel_tile(ci, bel);
++                cc.tiles[tile].add_word(bel + ".DEL_VAL", str_to_bitvector("0b1111000", 7));
++                cc.tiles[tile].add_enum(bel + ".DEL_ADJ", "MINUS");
+             } else {
+                 NPNR_ASSERT_FALSE("unsupported cell type");
+             }
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1503,6 +1503,37 @@
+                 return b;
+         return BelId();
+     }
++    std::string pio_function(BelId bel)
++    {
++        for (auto &p : ctx->chip_info->pio_info)
++            if (p.abs_loc.x == bel.location.x && p.abs_loc.y == bel.location.y && p.bel_index == bel.index)
++                return p.function_name.get() != nullptr ? p.function_name.get() : "";
++        return "";
++    }
++    static std::vector<std::string> split_slash(const std::string &s)
++    {
++        std::vector<std::string> r;
++        size_t a = 0, b;
++        while ((b = s.find('/', a)) != std::string::npos)
++            r.push_back(s.substr(a, b - a)), a = b + 1;
++        r.push_back(s.substr(a));
++        return r;
++    }
++    int left_pclk_index(int bank, int idx)
++    {
++        std::set<std::pair<int, int>> left;
++        for (auto &p : ctx->chip_info->pio_info)
++            for (auto &f : split_slash(p.function_name.get() != nullptr ? p.function_name.get() : ""))
++                if (f.size() == 8 && f.compare(0, 5, "PCLKT") == 0 && f[6] == '_' && f[5] >= '3')
++                    left.insert({f[5] - '0', f[7] - '0'});
++        int n = 0;
++        for (auto &e : left) {
++            if (e == std::make_pair(bank, idx))
++                return n;
++            n++;
++        }
++        return -1;
++    }
+     void pack_pairs()
+     {
+         pool<BelId> taken;
+@@ -1552,32 +1583,56 @@
+                     log_error("PLLREFCS '%s': no PLLREFCS next to the PLL of '%s'\n", ci->name.c_str(ctx), pll->name.c_str(ctx));
+                 ci->attrs[id_BEL] = ctx->getBelName(rb).str(ctx);
+             } else if (ci->type == id_DLLDELC) {
++                // CLKI: hardwired from one dedicated clock pad, which names the cell
++                NetInfo *ck = ci->getPort(id_CLKI);
++                CellInfo *io = ck != nullptr ? ck->driver.cell : nullptr;
++                if (io == nullptr || io->type != id_TRELLIS_IO || !io->attrs.count(id_BEL))
++                    log_error("DLLDELC '%s': CLKI must come straight from a pad with a location (a PCLK pin)\n",
++                              ci->name.c_str(ctx));
++                BelId pad = ctx->getBelByNameStr(io->attrs.at(id_BEL).as_string());
++                std::string fn = pio_function(pad);
++                int b = -1, k = -1;
++                for (auto &f : split_slash(fn))
++                    if (f.size() == 8 && f.compare(0, 5, "PCLKT") == 0 && f[6] == '_')
++                        b = f[5] - '0', k = f[7] - '0';
++                if (b < 0)
++                    log_error("DLLDELC '%s': CLKI comes from pad '%s' (%s), not a PCLK pin\n", ci->name.c_str(ctx),
++                              io->name.c_str(ctx), fn.empty() ? "no function" : fn.c_str());
++                std::string side = b == 0 ? "T" : b == 1 ? "R" : b == 2 ? "B" : "L";
++                if (side == "L") // the left banks' pads in bank and index order
++                    k = left_pclk_index(b, k);
++                std::string want = side + "DLLDEL" + std::to_string(k);
++                BelId db;
++                for (BelId x : ctx->getBels())
++                    if (ctx->getBelType(x) == id_DLLDELC && bel_short(x) == want)
++                        db = x;
++                if (db == BelId() || taken.count(db))
++                    log_error("DLLDELC '%s': %s for pad '%s' (%s) %s\n", ci->name.c_str(ctx), want.c_str(), io->name.c_str(ctx),
++                              fn.c_str(), db == BelId() ? "does not exist on this die" : "is taken by another DLLDELC");
++                taken.insert(db);
++                ci->attrs[id_BEL] = ctx->getBelName(db).str(ctx);
++                // DQSDEL: hardwired from the DQSDLL of the top (top, right) or the bottom (bottom, left)
+                 NetInfo *d = ci->getPort(id_DQSDEL);
+                 CellInfo *dll = (d != nullptr && d->driver.cell != nullptr && d->driver.cell->type == ctx->id("DQSDLLC"))
+                                         ? d->driver.cell
+                                         : nullptr;
+                 if (dll == nullptr)
+                     log_error("DLLDELC '%s': DQSDEL must come from a DQSDLLC\n", ci->name.c_str(ctx));
+-                std::string side = "B";
++                std::string dside = (side == "T" || side == "R") ? "T" : "B";
+                 if (dll->attrs.count(id_BEL)) {
+-                    side = bel_short(ctx->getBelByNameStr(dll->attrs.at(id_BEL).as_string())).substr(0, 1);
++                    std::string have = bel_short(ctx->getBelByNameStr(dll->attrs.at(id_BEL).as_string()));
++                    if (have != dside + "DQSDLL")
++                        log_error("DLLDELC '%s' (%s) needs the DQSDLLC on %s, but '%s' is on %s\n", ci->name.c_str(ctx),
++                                  want.c_str(), (dside + "DQSDLL").c_str(), dll->name.c_str(ctx), have.c_str());
+                 } else {
+-                    for (BelId b : ctx->getBels())
+-                        if (ctx->getBelType(b) == ctx->id("DQSDLLC") && bel_short(b) == side + "DQSDLL")
+-                            dll->attrs[id_BEL] = ctx->getBelName(b).str(ctx);
++                    for (BelId x : ctx->getBels())
++                        if (ctx->getBelType(x) == ctx->id("DQSDLLC") && bel_short(x) == dside + "DQSDLL")
++                            dll->attrs[id_BEL] = ctx->getBelName(x).str(ctx);
+                     if (!dll->attrs.count(id_BEL))
+-                        log_error("DLLDELC '%s': no DQSDLL on the bottom side\n", ci->name.c_str(ctx));
++                        log_error("DLLDELC '%s': no %sDQSDLL on this die\n", ci->name.c_str(ctx), dside.c_str());
+                 }
+-                BelId db;
+-                for (BelId b : ctx->getBels())
+-                    if (ctx->getBelType(b) == id_DLLDELC && !taken.count(b) && bel_short(b).substr(0, 1) == side) {
+-                        db = b;
+-                        break;
+-                    }
+-                if (db == BelId())
+-                    log_error("DLLDELC '%s': no free DLLDEL on the side of its DQSDLLC\n", ci->name.c_str(ctx));
+-                taken.insert(db);
+-                ci->attrs[id_BEL] = ctx->getBelName(db).str(ctx);
++                ci->disconnectPort(id_CLKI);
++                ci->disconnectPort(id_DQSDEL);
+             }
+         }
+     }

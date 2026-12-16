@@ -1,0 +1,219 @@
+diff --git a/himbaechel/uarch/gowin/globals.cc b/himbaechel/uarch/gowin/globals.cc
+--- a/himbaechel/uarch/gowin/globals.cc
++++ b/himbaechel/uarch/gowin/globals.cc
+@@ -21,7 +21,8 @@
+ #include "nextpnr.h"
+ #include "util.h"
+ 
+-#include <queue>
++#include <cstdint>
++#include <vector>
+ 
+ #define HIMBAECHEL_CONSTIDS "uarch/gowin/constids.inc"
+ #include "himbaechel_constids.h"
+@@ -56,7 +57,7 @@
+ 
+     bool dcs_input_filter(PipId pip) const
+     {
+-        return !ctx->getWireName(ctx->getPipSrcWire(pip))[1].in(
++        return !IdString(chip_wire_info(ctx->chip_info, ctx->getPipSrcWire(pip)).name).in(
+                 id_P16A, id_P16B, id_P16C, id_P16D, id_P17A, id_P17B, id_P17C, id_P17D, id_P26A, id_P26B, id_P26C,
+                 id_P26D, id_P27A, id_P27B, id_P27C, id_P27D, id_P36A, id_P36B, id_P36C, id_P36D, id_P37A, id_P37B,
+                 id_P37C, id_P37D, id_P46A, id_P46B, id_P46C, id_P46D, id_P47A, id_P47B, id_P47C, id_P47D);
+@@ -167,75 +168,73 @@
+ 
+     bool is_relaxed_sink(const PortRef &sink) const { return false; }
+ 
++    // All searches here are serial. Keep their FIFO and tile-local marks
++    // for this global routing pass only. An index remains valid when the
++    // vector reallocates, and each discovery records its exact parent pip.
++    struct Visit
++    {
++        WireId wire;
++        PipId pip;
++        size_t parent;
++    };
++    std::vector<Visit> visit;
++    std::vector<std::vector<uint32_t>> stamps;
++    uint32_t generation = 0;
++
++    uint32_t &stamp(WireId wire)
++    {
++        auto &tile = stamps.at(wire.tile);
++        if (tile.empty())
++            tile.resize(chip_tile_info(ctx->chip_info, wire.tile).wires.size());
++        return tile.at(wire.index);
++    }
++
+     // Dedicated backwards BFS routing for global networks
+     template <typename Tfilt>
+     bool backwards_bfs_route(NetInfo *net, WireId src, WireId dst, int iter_limit, bool strict, Tfilt pip_filter,
+                              std::vector<PipId> *path = nullptr)
+     {
+-        // Queue of wires to visit
+-        std::queue<WireId> visit;
+-        // Wire -> upstream pip
+-        dict<WireId, PipId> backtrace;
+-
+-        if (src == dst) {
+-            // Nothing more to do
++        if (src == dst)
+             return true;
+-        }
+-
+-        visit.push(dst);
+-        backtrace[dst] = PipId();
+-
+-        int iter = 0;
+-
+-        while (!visit.empty() && (iter++ < iter_limit)) {
+-            WireId cursor = visit.front();
+-            visit.pop();
++        if (++generation == 0) {
++            stamps.clear();
++            ++generation;
++        }
++        if (stamps.empty())
++            stamps.resize(ctx->chip_info->tile_insts.size());
++        visit.clear();
++        visit.push_back({dst, PipId(), 0});
++        stamp(dst) = generation;
++
++        for (size_t head = 0; head < visit.size() && int(head) < iter_limit; ++head) {
++            WireId cursor = visit[head].wire;
+             // Search uphill pips
+             for (PipId pip : ctx->getPipsUphill(cursor)) {
+-                // Skip pip if unavailable, and not because it's already used for this net
+-                if (!global_pip_available(pip) && ctx->getBoundPipNet(pip) != net) {
++                WireId prev = ctx->getPipSrcWire(pip);
++                uint32_t &mark = stamp(prev);
++                if (mark == generation)
+                     continue;
+-                }
+-                WireId prev = ctx->getPipSrcWire(pip);
+-                // Ditto for the upstream wire
+-                if (!ctx->checkWireAvail(prev) && ctx->getBoundWireNet(prev) != net) {
++                // Only mark a wire after this particular edge is legal.
++                // Another edge to the same wire may still be usable.
++                if (!global_pip_available(pip) && ctx->getBoundPipNet(pip) != net)
+                     continue;
+-                }
+-                // Skip already visited wires
+-                if (backtrace.count(prev)) {
++                if (!ctx->checkWireAvail(prev) && ctx->getBoundWireNet(prev) != net)
+                     continue;
+-                }
+-                // Apply our custom pip filter
+-                if (!pip_filter(pip, src)) {
++                if (!pip_filter(pip, src))
+                     continue;
+-                }
+-
+-                // Add to the queue
+-                visit.push(prev);
+-                backtrace[prev] = pip;
+-                // Check if we are done yet
+-                if (prev == src) {
+-                    goto done;
+-                }
+-            }
+-            if (false) {
+-            done:
++                mark = generation;
++                visit.push_back({prev, pip, head});
++                if (prev == src)
++                    break;
++            }
++            if (visit.back().wire == src)
+                 break;
+-            }
+-        }
+-
+-        if (backtrace.count(src)) {
+-            WireId cursor = src;
++        }
++
++        if (visit.back().wire == src) {
+             std::vector<PipId> pips;
+-            // Create a list of pips on the routed path
+-            while (true) {
+-                PipId pip = backtrace.at(cursor);
+-                if (pip == PipId()) {
+-                    break;
+-                }
+-                pips.push_back(pip);
+-                cursor = ctx->getPipDstWire(pip);
+-            }
++            for (size_t i = visit.size() - 1; i != 0; i = visit[i].parent)
++                pips.push_back(visit[i].pip);
+             // Reverse that list
+             std::reverse(pips.begin(), pips.end());
+             // Bind pips until we hit already-bound routing
+diff --git a/himbaechel/uarch/gowin/gowin_utils.h b/himbaechel/uarch/gowin/gowin_utils.h
+--- a/himbaechel/uarch/gowin/gowin_utils.h
++++ b/himbaechel/uarch/gowin/gowin_utils.h
+@@ -172,7 +172,9 @@
+     // If wire is an important part of the global network (like SPINExx)
+     inline bool is_global_wire(WireId wire) const
+     {
+-        return ctx->getWireName(wire)[1].in(
++        // Arch::getWireName()[1] is this ID. Avoid constructing the full
++        // tile-qualified name for every availability check.
++        return IdString(chip_wire_info(ctx->chip_info, wire).name).in(
+                 id_SPINE0, id_SPINE1, id_SPINE2, id_SPINE3, id_SPINE4, id_SPINE5, id_SPINE6, id_SPINE7, id_SPINE8,
+                 id_SPINE9, id_SPINE10, id_SPINE11, id_SPINE12, id_SPINE13, id_SPINE14, id_SPINE15, id_SPINE16,
+                 id_SPINE17, id_SPINE18, id_SPINE19, id_SPINE20, id_SPINE21, id_SPINE22, id_SPINE23, id_SPINE24,
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -206,15 +206,38 @@
+         }
+     }
+ 
+-    dict<WireId, int> wire_to_idx;
++    // The standalone Gowin router uses Himbaechel WireIds. Keep the
++    // original root-wire enumeration and queue indices. Only the lookup
++    // from a (tile, local wire) pair changes. Populate before any workers.
++    struct WireIndex
++    {
++        std::vector<std::vector<int>> by_tile;
++
++        int at(WireId wire) const
++        {
++            int i = by_tile.at(wire.tile).at(wire.index);
++            NPNR_ASSERT(i >= 0);
++            return i;
++        }
++    } wire_to_idx;
+     std::vector<PerWireData> flat_wires;
+ 
+     PerWireData &wire_data(WireId w) { return flat_wires[wire_to_idx.at(w)]; }
+ 
+     void setup_wires()
+     {
+-        // Set up per-wire structures, so that MT parts don't have to do any memory allocation
+-        // This is possibly quite wasteful and not cache-optimal; further consideration necessary
++        auto chip = ctx->chip_info;
++        wire_to_idx.by_tile.resize(chip->tile_insts.size());
++        for (int tile = 0; tile < chip->tile_insts.ssize(); ++tile)
++            wire_to_idx.by_tile[tile].assign(chip_tile_info(chip, tile).wires.size(), -1);
++        size_t roots = 0;
++        for (auto wire : ctx->getWires()) {
++            (void)wire;
++            ++roots;
++        }
++        if (roots > size_t(std::numeric_limits<int>::max()))
++            log_error("Too many routing wires for a signed wire index.\n");
++        flat_wires.reserve(roots);
+         for (auto wire : ctx->getWires()) {
+             PerWireData pwd;
+             pwd.w = wire;
+@@ -237,7 +260,7 @@
+             pwd.x = (wire_loc.x0 + wire_loc.x1) / 2;
+             pwd.y = (wire_loc.y0 + wire_loc.y1) / 2;
+ 
+-            wire_to_idx[wire] = int(flat_wires.size());
++            wire_to_idx.by_tile.at(wire.tile).at(wire.index) = int(flat_wires.size());
+             flat_wires.push_back(pwd);
+         }
+ 

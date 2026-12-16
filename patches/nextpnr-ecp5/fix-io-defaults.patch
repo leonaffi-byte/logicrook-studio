@@ -1,0 +1,377 @@
+--- a/ecp5/bitstream.cc
++++ b/ecp5/bitstream.cc
+@@ -639,7 +639,7 @@
+         }
+     };
+ 
+-    dict<int, IOVoltage> bankVcc;
++    dict<int, IOVoltage> bankVcc, inVcc;
+     dict<int, bool> bankLvds, bankVref, bankDiff;
+     void init_io_banks()
+     {
+@@ -650,7 +650,9 @@
+                 std::string dir = str_or_default(ci->params, id_DIR, "INPUT");
+                 std::string iotype = str_or_default(ci->attrs, id_IO_TYPE, "LVCMOS33");
+ 
+-                if (dir != "INPUT" || is_referenced(ioType_from_str(iotype))) {
++                bool od_tb = dir == "OUTPUT" && is_cmos_type(iotype) && pad_drive(ci, iotype, false).od &&
++                             (bank == 0 || bank == 1 || bank == 4 || bank == 5 || bank == 8);
++                if ((dir != "INPUT" || is_referenced(ioType_from_str(iotype))) && !od_tb) {
+                     IOVoltage vcc = get_vccio(ioType_from_str(iotype));
+                     if (bankVcc.find(bank) != bankVcc.end()) {
+                         // TODO: strong and weak constraints
+@@ -664,8 +666,31 @@
+                     }
+                 }
+ 
+-                if (iotype == "LVDS")
++                IOType itype = ioType_from_str(iotype);
++                // A typed single-ended input sets the VCCIO of a bank nothing else sets (as the vendor flow does it)
++                if (dir == "INPUT" && ci->attrs.count(id_IO_TYPE) && itype != IOType::TYPE_UNKNOWN &&
++                    !is_differential(itype) && !is_referenced(itype)) {
++                    IOVoltage v = get_vccio(itype);
++                    if (inVcc.count(bank) && inVcc.at(bank) != v)
++                        log_warning("IO '%s': input needs VCCIO %s, another input of bank %d %s (the vendor flow refuses "
++                                    "this design)\n",
++                                    ci->name.c_str(ctx), iovoltage_to_str(v).c_str(), bank,
++                                    iovoltage_to_str(inVcc.at(bank)).c_str());
++                    else
++                        inVcc[bank] = v;
++                }
++                // LVDSO: LVDS outputs only (LVDS inputs set DIFF_REF below)
++                if (iotype == "LVDS" && dir != "INPUT")
+                     bankLvds[bank] = true;
++                // Emulated and pseudo-differential outputs: DIFF_REF on the left and right banks (the top and bottom ones have
++                // none). Probed: the emulated types, LVCMOS33D/25D/18D, SSTL15D_I/II, SSTL18D_I/II, HSUL12D; SSTL135D_I/II by
++                // analogy (the vendor flow could not place a probe for it)
++                if (dir != "INPUT" && (bank == 2 || bank == 3 || bank == 6 || bank == 7) &&
++                    (iotype == "LVDS25E" || iotype == "BLVDS25E" || iotype == "MLVDS25E" || iotype == "LVPECL33E" ||
++                     iotype == "LVCMOS33D" || iotype == "LVCMOS25D" || iotype == "LVCMOS18D" || iotype == "LVCMOS15D" ||
++                     iotype == "LVCMOS12D" || iotype == "SSTL15D_I" || iotype == "SSTL15D_II" || iotype == "SSTL18D_I" ||
++                     iotype == "SSTL18D_II" || iotype == "SSTL135D_I" || iotype == "SSTL135D_II" || iotype == "HSUL12D"))
++                    bankDiff[bank] = true;
+                 if ((dir == "INPUT" || dir == "BIDIR") && is_differential(ioType_from_str(iotype)))
+                     bankDiff[bank] = true;
+                 if ((dir == "INPUT" || dir == "BIDIR") && is_referenced(ioType_from_str(iotype)))
+@@ -673,6 +698,14 @@
+             }
+         }
+ 
++        for (auto &iv : inVcc) {
++            if (!bankVcc.count(iv.first))
++                bankVcc[iv.first] = iv.second;
++            else if (bankVcc.at(iv.first) != iv.second)
++                log_warning("bank %d: an input needs VCCIO %s, the bank's outputs %s (the vendor flow refuses this design)\n",
++                            iv.first, iovoltage_to_str(iv.second).c_str(), iovoltage_to_str(bankVcc.at(iv.first)).c_str());
++        }
++
+         // Set all bankref tiles to appropriate VccIO
+         for (int y = 0; y < ctx->getGridDimY(); y++) {
+             for (int x = 0; x < ctx->getGridDimX(); x++) {
+@@ -821,6 +854,149 @@
+ 
+     std::set<std::string> cib_tiles = {"CIB", "CIB_LR", "CIB_LR_S", "CIB_EFB0", "CIB_EFB1"};
+ 
++    // DRIVE and OPENDRAIN as the vendor flow writes them (compared bit by bit on every pad of the left, right and top banks). The
++    // database's DRIVE options are the 3.3 V push-pull encodings: five bits per pad, three of which are the bits of its OPENDRAIN
++    // OFF option. Below 3.3 V and on open-drain pads those three are clear except at 16 mA; there 8 mA has no bit set, 12 mA is
++    // option 12, 16 mA is OPENDRAIN ON then option 16 (written in this order, so ON's own bit stays set and the three bits come
++    // back), and 4 mA is the other two bits of option 4, which no option sets alone (written as raw bits, per tile family and pad).
++    // Which drives exist as push-pull: pad_drive. LVCMOS33D at 4 mA has its own encoding (raw bits after option 12).
++    // OPENDRAIN OFF is the plain output: the database's OFF option would set the 3.3 V 8 mA bits over any DRIVE, so it is not written.
++    static const std::vector<std::pair<int, int>> *drive_raw_bits(const std::string &tile, const std::string &pad, bool cmos33d)
++    {
++        typedef std::vector<std::pair<int, int>> V;
++        // 4 mA below 3.3 V and on open-drain pads, pads A to D
++        static const V lv_l[4] = {{{7, 1}, {8, 1}}, {{1, 4}, {2, 4}}, {{5, 6}, {6, 6}}, {{0, 9}, {9, 8}}};
++        static const V lv_r[4] = {{{1, 1}, {2, 1}}, {{7, 4}, {8, 4}}, {{3, 6}, {4, 6}}, {{0, 8}, {9, 9}}};
++        static const V lv_t[2] = {{{18, 0}, {19, 0}}, {{18, 0}, {19, 0}}};
++        static const V lv_b[2] = {{{15, 1}, {16, 1}}, {{15, 1}, {16, 1}}};
++        // LVCMOS33D at 4 mA, the bits besides option 12's
++        static const V d33_l[4] = {{{5, 1}, {6, 1}, {8, 1}}, {{2, 4}, {9, 3}}, {{3, 6}, {4, 6}, {6, 6}}, {{0, 9}, {7, 8}}};
++        static const V d33_r[4] = {{{1, 1}, {3, 1}, {4, 1}}, {{0, 3}, {7, 4}}, {{3, 6}, {5, 6}, {6, 6}}, {{2, 8}, {9, 9}}};
++        static const V d33_t[2] = {{{16, 0}, {17, 0}, {19, 0}}, {{16, 0}, {19, 0}}};
++        std::string tt = tile.substr(tile.find(':') + 1);
++        int p = pad.back() - 'A';
++        if (p < 0 || p > 3)
++            return nullptr;
++        if (tt.rfind("PICL1", 0) == 0)
++            return cmos33d ? &d33_l[p] : &lv_l[p];
++        if (tt.rfind("PICR1", 0) == 0)
++            return cmos33d ? &d33_r[p] : &lv_r[p];
++        if (tt.rfind("PIOT", 0) == 0 && p < 2)
++            return cmos33d ? &d33_t[p] : &lv_t[p];
++        if (tt.find("PICB") != std::string::npos && p < 2 && !cmos33d)
++            return &lv_b[p];
++        return nullptr;
++    }
++
++    static bool is_cmos_type(const std::string &t)
++    {
++        return t == "LVCMOS33" || t == "LVTTL33" || t == "LVCMOS33D" || t == "LVCMOS25" || t == "LVCMOS18" || t == "LVCMOS15" ||
++               t == "LVCMOS12" || t == "LVCMOS25D" || t == "LVCMOS18D" || t == "LVCMOS15D" || t == "LVCMOS12D";
++    }
++
++    // A pad's drive and open drain as the vendor flow sets them: 3.3 V drives 4 to 16 mA push-pull; 2.5 and 1.8 V 4 to 12 mA, and
++    // 16 mA only as open drain; 1.5 and 1.2 V 4 and 8 mA, and 12 and 16 mA only as open drain. An output asking for those is made
++    // open drain. A pseudo-differential pair takes no open drain: OPENDRAIN, and a DRIVE that would need it, are ignored there.
++    struct PadDrive
++    {
++        std::string drive;
++        bool od, has_drive;
++    };
++    PadDrive pad_drive(CellInfo *ci, const std::string &iotype, bool warn)
++    {
++        PadDrive r{str_or_default(ci->attrs, id_DRIVE, "8"), false, ci->attrs.count(id_DRIVE) > 0};
++        std::string odv = str_or_default(ci->attrs, id_OPENDRAIN, "OFF");
++        if (odv != "ON" && odv != "OFF")
++            log_error("IO '%s': OPENDRAIN must be ON or OFF, not %s\n", ctx->nameOf(ci), odv.c_str());
++        r.od = odv == "ON";
++        if (!is_cmos_type(iotype))
++            return r;
++        bool pair = is_differential(ioType_from_str(iotype));
++        bool v33 = iotype == "LVCMOS33" || iotype == "LVTTL33" || iotype == "LVCMOS33D";
++        bool lv15 = iotype == "LVCMOS15" || iotype == "LVCMOS12" || iotype == "LVCMOS15D" || iotype == "LVCMOS12D";
++        if (pair && r.od) {
++            if (warn)
++                log_warning("IO '%s': OPENDRAIN=ON is not available on the pseudo-differential %s, ignored (as the vendor flow "
++                            "does)\n",
++                            ctx->nameOf(ci), iotype.c_str());
++            r.od = false;
++        }
++        if (!r.has_drive)
++            return r;
++        const std::string &d = r.drive;
++        bool known = d == "4" || d == "8" || d == "12" || d == "16";
++        bool needs_od = !v33 && (d == "16" || (lv15 && d == "12"));
++        if (!known || (pair && needs_od)) {
++            if (warn)
++                log_warning("IO '%s': DRIVE=%s is not available for %s, ignored (as the vendor flow does)\n", ctx->nameOf(ci),
++                            d.c_str(), iotype.c_str());
++            r.drive = "8";
++        } else if (needs_od && !r.od) {
++            if (warn)
++                log_warning("IO '%s': DRIVE=%s on %s exists only as open drain; the pad is made open drain, as the vendor "
++                            "flow does it\n",
++                            ctx->nameOf(ci), d.c_str(), iotype.c_str());
++            r.od = true;
++        }
++        return r;
++    }
++
++    void write_drive_od(CellInfo *ci, BelId bel, const std::string &pio, const std::string &iotype, const std::string &pio_tile)
++    {
++        bool has_drive = ci->attrs.count(id_DRIVE), has_od = ci->attrs.count(id_OPENDRAIN);
++        if (!has_drive && !has_od)
++            return;
++        if (!is_cmos_type(iotype)) {
++            if (has_drive)
++                log_warning("IO '%s': DRIVE is for LVCMOS and LVTTL pads, ignored on %s\n", ctx->nameOf(ci), iotype.c_str());
++            if (str_or_default(ci->attrs, id_OPENDRAIN, "OFF") == "ON")
++                log_error("IO '%s': OPENDRAIN is for LVCMOS and LVTTL pads, not %s\n", ctx->nameOf(ci), iotype.c_str());
++            return;
++        }
++        PadDrive pd = pad_drive(ci, iotype, true);
++        const std::string &drive = pd.drive;
++        bool od = pd.od;
++        bool pair = is_differential(ioType_from_str(iotype));
++        bool v33 = iotype == "LVCMOS33" || iotype == "LVTTL33" || iotype == "LVCMOS33D";
++        // the pads: this one, and the complement of a pseudo-differential pair
++        std::vector<std::pair<std::string, std::string>> pads{{pio_tile, pio}};
++        if (pair) {
++            if (bel.location.y == 0)
++                pads.emplace_back(get_comp_pio_tile(bel), "PIOB");
++            else if (pio == "PIOA" || pio == "PIOC")
++                pads.emplace_back(pio_tile, pio == "PIOA" ? "PIOB" : "PIOD");
++            else
++                log_error("cannot set DRIVE or OPENDRAIN on differential IO at location %s\n", pio.c_str());
++        }
++        if (v33 && !od) {
++            // 3.3 V push-pull: the database options; LVCMOS33D 4 mA has its own bits
++            if (!pd.has_drive)
++                return;
++            for (auto &tp : pads) {
++                auto raw = (iotype == "LVCMOS33D" && drive == "4") ? drive_raw_bits(tp.first, tp.second, true) : nullptr;
++                cc.tiles[tp.first].add_enum(tp.second + ".DRIVE", raw ? std::string("12") : drive);
++                if (raw)
++                    for (auto &fb : *raw)
++                        cc.tiles[tp.first].add_unknown(fb.first, fb.second);
++            }
++            return;
++        }
++        for (auto &tp : pads) {
++            auto &tc = cc.tiles[tp.first];
++            if (od)
++                tc.add_enum(tp.second + ".OPENDRAIN", "ON");
++            if (drive == "12" || drive == "16") {
++                tc.add_enum(tp.second + ".DRIVE", drive);
++            } else if (drive == "4") {
++                auto raw = drive_raw_bits(tp.first, tp.second, false);
++                if (!raw)
++                    log_error("IO '%s': no 4 mA encoding known for tile %s\n", ctx->nameOf(ci), tp.first.c_str());
++                for (auto &fb : *raw)
++                    tc.add_unknown(fb.first, fb.second);
++            }
++        }
++    }
++
+     void write_io(CellInfo *ci)
+     {
+         BelId bel = ci->bel;
+@@ -831,7 +1007,38 @@
+         std::string pic_tile = get_pic_tile(bel);
+         cc.tiles[pio_tile].add_enum(pio + ".BASE_TYPE", dir + "_" + iotype);
+         cc.tiles[pic_tile].add_enum(pio + ".BASE_TYPE", dir + "_" + iotype);
+-        if (is_differential(ioType_from_str(iotype))) {
++        {
++            // Types the database has no setting for at this pad or in this direction: a clear error here instead of
++            // ecppack's "cannot set ..." later (bottom tiles: single-ended LVCMOS/LVTTL only; the true differential input types
++            // other than LVDS: inputs only; LVDS: left and right banks, outputs on the A pad of a pair only)
++            bool lr = bel.location.x == 0 || bel.location.x == ctx->chip_info->width - 1;
++            bool se_cmos = iotype == "LVCMOS33" || iotype == "LVCMOS25" || iotype == "LVCMOS18" || iotype == "LVCMOS15" ||
++                           iotype == "LVCMOS12" || iotype == "LVTTL33";
++            if (!lr && bel.location.y != 0 && !se_cmos)
++                log_error("IO '%s': %s is not available on the bottom banks (the database has only single-ended LVCMOS and "
++                          "LVTTL there)\n",
++                          ctx->nameOf(ci), iotype.c_str());
++            if ((iotype == "BLVDS25" || iotype == "MLVDS25" || iotype == "LVPECL33" || iotype == "SLVS" ||
++                 iotype == "SUBLVDS") &&
++                dir != "INPUT")
++                log_error("IO '%s': %s is an input type; the database has no output or bidirectional setting for it (the "
++                          "emulated outputs are LVDS25E, BLVDS25E, MLVDS25E and LVPECL33E)\n",
++                          ctx->nameOf(ci), iotype.c_str());
++            if (iotype == "LVDS" && bel.location.y == 0)
++                log_error("IO '%s': LVDS is not available on the top banks (left and right banks only; LVDS25E is the "
++                          "emulated output for the top)\n",
++                          ctx->nameOf(ci));
++            if (iotype == "LVDS" && dir != "INPUT" && pio == "PIOC")
++                log_error("IO '%s': LVDS outputs exist only on the A pad of a left or right pair (C pads: inputs only)\n",
++                          ctx->nameOf(ci));
++        }
++        bool emulated = iotype == "LVDS25E" || iotype == "BLVDS25E" || iotype == "MLVDS25E" || iotype == "LVPECL33E";
++        if (is_differential(ioType_from_str(iotype)) || emulated) {
++            // the database has the emulated types as outputs only (BLVDS25E and MLVDS25E also bidirectional)
++            if (emulated && (dir == "INPUT" || (dir == "BIDIR" && (iotype == "LVDS25E" || iotype == "LVPECL33E"))))
++                log_error("IO '%s': %s is an emulated output type; the database has no %s setting for it%s\n",
++                          ctx->nameOf(ci), iotype.c_str(), dir == "INPUT" ? "input" : "bidirectional",
++                          dir == "INPUT" ? " (use the matching true differential input type)" : "");
+             if (bel.location.y == 0) {
+                 // Pseudo differential top IO
+                 if (dir != "OUTPUT")
+@@ -840,8 +1047,19 @@
+                     log_error("Pseudo-differential IO '%s' must be constrained to 'A' side of pair\n", ctx->nameOf(ci));
+                 std::string cpio_tile = get_comp_pio_tile(bel);
+                 std::string cpic_tile = get_comp_pic_tile(bel);
++                if (iotype == "BLVDS25E" || iotype == "MLVDS25E")
++                    log_error("IO '%s': %s is not available on the top banks (the database has it on the left and right "
++                              "banks only)\n",
++                              ctx->nameOf(ci), iotype.c_str());
+                 cc.tiles[cpio_tile].add_enum(pio + ".BASE_TYPE", dir + "_" + iotype);
+                 cc.tiles[cpic_tile].add_enum(pio + ".BASE_TYPE", dir + "_" + iotype);
++                if (!ci->attrs.count(id_PULLMODE)) {
++                    // No pull on either pad of the pair, as the vendor flow writes it (the complement is pad B there); HSUL12D
++                    // keeps the complement pad's default pull (DOWN) in the vendor flow
++                    cc.tiles[pio_tile].add_enum(pio + ".PULLMODE", "NONE");
++                    if (iotype != "HSUL12D")
++                        cc.tiles[cpio_tile].add_enum("PIOB.PULLMODE", "NONE");
++                }
+             } else {
+                 // Explicitly disable other pair
+                 std::string other;
+@@ -851,14 +1069,26 @@
+                     other = "PIOD";
+                 else
+                     log_error("cannot place differential IO at location %s\n", pio.c_str());
++                if (iotype == "LVCMOS15D" || iotype == "LVCMOS12D")
++                    log_error("IO '%s': %s exists only on the top banks (0, 1, as an output); the database has no setting "
++                              "for it on the left and right banks\n",
++                              ctx->nameOf(ci), iotype.c_str());
++                if (iotype == "LVCMOS18D" && pio == "PIOC" && dir != "INPUT")
++                    log_error("IO '%s': LVCMOS18D outputs exist only on the A pad of a left or right pair, not on a C pad "
++                              "(no database setting; inputs are fine there); use an A pad, or LVCMOS25D/LVCMOS33D\n",
++                              ctx->nameOf(ci));
+                 // cc.tiles[pio_tile].add_enum(other + ".BASE_TYPE", "_NONE_");
+                 // cc.tiles[pic_tile].add_enum(other + ".BASE_TYPE", "_NONE_");
+-                cc.tiles[pio_tile].add_enum(other + ".PULLMODE", "NONE");
++                if (iotype != "HSUL12D")
++                    cc.tiles[pio_tile].add_enum(other + ".PULLMODE", "NONE");
+                 cc.tiles[pio_tile].add_enum(pio + ".PULLMODE", "NONE");
+             }
+ 
+         } else if (is_referenced(ioType_from_str(iotype))) {
+             cc.tiles[pio_tile].add_enum(pio + ".PULLMODE", "NONE");
++        } else if (dir == "OUTPUT" && !ci->attrs.count(id_PULLMODE)) {
++            // An output pad has no pull in the vendor flow (the database default is DOWN)
++            cc.tiles[pio_tile].add_enum(pio + ".PULLMODE", "NONE");
+         }
+         if (dir != "INPUT" && (ci->ports.find(id_T) == ci->ports.end() || ci->ports.at(id_T).net == nullptr) &&
+             (ci->ports.find(id_IOLTO) == ci->ports.end() || ci->ports.at(id_IOLTO).net == nullptr)) {
+@@ -872,7 +1102,10 @@
+         }
+         if ((dir == "INPUT" || dir == "BIDIR") && !is_differential(ioType_from_str(iotype)) &&
+             !is_referenced(ioType_from_str(iotype))) {
+-            cc.tiles[pio_tile].add_enum(pio + ".HYSTERESIS", str_or_default(ci->attrs, id_HYSTERESIS, "ON"));
++            IOVoltage hv = get_vccio(ioType_from_str(iotype));
++            cc.tiles[pio_tile].add_enum(pio + ".HYSTERESIS",
++                                        str_or_default(ci->attrs, id_HYSTERESIS,
++                                                       (hv == IOVoltage::VCC_3V3 || hv == IOVoltage::VCC_2V5) ? "ON" : "OFF"));
+         }
+         if (ci->attrs.count(id_SLEWRATE) && !is_referenced(ioType_from_str(iotype)))
+             cc.tiles[pio_tile].add_enum(pio + ".SLEWRATE", str_or_default(ci->attrs, id_SLEWRATE, "SLOW"));
+@@ -883,35 +1116,7 @@
+         if (ci->attrs.count(id_CLAMP))
+             cc.tiles[pio_tile].add_enum(pio + ".CLAMP", str_or_default(ci->attrs, id_CLAMP, "OFF"));
+ 
+-        if (ci->attrs.count(id_DRIVE)) {
+-            static bool drive_3v3_warning_done = false;
+-            if (iotype == "LVCMOS33") {
+-                cc.tiles[pio_tile].add_enum(pio + ".DRIVE", str_or_default(ci->attrs, id_DRIVE, "8"));
+-            } else if (iotype == "LVCMOS33D") {
+-                if (bel.location.y == 0) {
+-                    // Pseudo differential top IO
+-                    NPNR_ASSERT(dir == "OUTPUT");
+-                    NPNR_ASSERT(pio == "PIOA");
+-                    std::string cpio_tile = get_comp_pio_tile(bel);
+-                    cc.tiles[pio_tile].add_enum("PIOA.DRIVE", str_or_default(ci->attrs, id_DRIVE, "12"));
+-                    cc.tiles[cpio_tile].add_enum("PIOB.DRIVE", str_or_default(ci->attrs, id_DRIVE, "12"));
+-                } else {
+-                    std::string other;
+-                    if (pio == "PIOA")
+-                        other = "PIOB";
+-                    else if (pio == "PIOC")
+-                        other = "PIOD";
+-                    else
+-                        log_error("cannot set DRIVE on differential IO at location %s\n", pio.c_str());
+-                    cc.tiles[pio_tile].add_enum(pio + ".DRIVE", str_or_default(ci->attrs, id_DRIVE, "12"));
+-                    cc.tiles[pio_tile].add_enum(other + ".DRIVE", str_or_default(ci->attrs, id_DRIVE, "12"));
+-                }
+-            } else {
+-                if (!drive_3v3_warning_done)
+-                    log_warning("Trellis limitation: DRIVE can only be set on 3V3 IO pins.\n");
+-                drive_3v3_warning_done = true;
+-            }
+-        }
++        write_drive_od(ci, bel, pio, iotype, pio_tile);
+         if (ci->attrs.count(id_TERMINATION)) {
+             auto vccio = get_vccio(ioType_from_str(iotype));
+             switch (vccio) {
+@@ -930,19 +1135,6 @@
+                           ci->name.c_str(ctx));
+             }
+         }
+-        if (ci->attrs.count(id_OPENDRAIN)) {
+-            cc.tiles[pio_tile].add_enum(pio + ".OPENDRAIN", str_or_default(ci->attrs, id_OPENDRAIN, "OFF"));
+-            if (is_differential(ioType_from_str(iotype))) {
+-                std::string other;
+-                if (pio == "PIOA")
+-                    other = "PIOB";
+-                else if (pio == "PIOC")
+-                    other = "PIOD";
+-                else
+-                    log_error("cannot set OPENDRAIN on differential IO at location %s\n", pio.c_str());
+-                cc.tiles[pio_tile].add_enum(other + ".OPENDRAIN", str_or_default(ci->attrs, id_OPENDRAIN, "OFF"));
+-            }
+-        }
+ 
+         std::string datamux_oddr = str_or_default(ci->params, id_DATAMUX_ODDR, "PADDO");
+         if (datamux_oddr != "PADDO")

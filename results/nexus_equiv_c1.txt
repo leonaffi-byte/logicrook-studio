@@ -1,0 +1,15 @@
+acc8_lfd2nx c1 s7 | EQUIV PASS (1282 proven; 288 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1304 named nets)
+acc8_lifcl c1 s3 | EQUIV PASS (1282 proven; 288 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1304 named nets)
+crc8_lfd2nx c1 s8 | EQUIV PASS (1076 proven; 400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+crc8_lifcl c1 s6 | EQUIV PASS (1076 proven; 400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+fir_lfd2nx c1 s2 | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+fir_lifcl c1 s5 | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+multi_rv2_lfd2nx c1 s4 | no answer in 2400 s
+multi_rv2_lifcl c1 s1 | no answer in 2400 s
+rv1_lfd2nx c1 s4 | no answer in 2400 s
+rv1_lifcl c1 s2 | no answer in 2400 s
+rv32i_lfd2nx c1 s2 | EQUIV PASS (1920 proven; 453 flip-flops, 4 EBR, 0 multipliers, 128 LUT RAM bits, 1921 named nets)
+rv32i_lifcl c1 s3 | EQUIV PASS (1920 proven; 453 flip-flops, 4 EBR, 0 multipliers, 128 LUT RAM bits, 1921 named nets)
+uart_lfd2nx c1 s3 | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl c1 s8 | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl17 c1 s4 | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)

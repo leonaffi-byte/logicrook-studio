@@ -1,0 +1,116 @@
+diff --git a/ice40/arch.cc b/ice40/arch.cc
+index 3b1d97f7..7e1bb8ea 100644
+--- a/ice40/arch.cc
++++ b/ice40/arch.cc
+@@ -1184,6 +1184,8 @@ TimingPortClass Arch::getPortTimingClass(const CellInfo *cell, IdString port, in
+         if (port.in(id_RGB0, id_RGB1, id_RGB2))
+             return TMG_IGNORE;
+         return TMG_ENDPOINT;
++    } else if (cell->type == id_IO_I3C) {
++        return TMG_ENDPOINT;
+     } else if (cell->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV)) {
+         if (port.in(id_IRLED, id_IRLED1, id_IRLED2, id_BARCODE))
+             return TMG_IGNORE;
+diff --git a/ice40/cells.cc b/ice40/cells.cc
+index 1d488454..1be86d96 100644
+--- a/ice40/cells.cc
++++ b/ice40/cells.cc
+@@ -331,6 +331,9 @@ std::unique_ptr<CellInfo> create_ice_cell(Context *ctx, IdString type, std::stri
+         new_cell->addInput(id_BARCODEEN);
+         new_cell->addInput(id_BARCODEPWM);
+         new_cell->addOutput(id_BARCODE);
++    } else if (type == id_IO_I3C) {
++        new_cell->addInput(id_PU_ENB);
++        new_cell->addInput(id_WEAK_PU_ENB);
+     } else if (type == id_SB_I2C_FIFO) {
+         for (const char *p : {"CLKI", "CSI", "WEI", "STBI", "SCLI", "SDAI", "FIFORST"})
+             new_cell->addInput(ctx->id(p));
+diff --git a/ice40/pack.cc b/ice40/pack.cc
+index 006c065d..600900e8 100644
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -1773,6 +1776,47 @@ static void convert_sb_io_od(Context *ctx)
+     }
+ }
+ 
++// SB_IO_I3C (UltraPlus, the two pads at 19,31): an SB_IO, its pull-up enables from the fabric on an IO_I3C bel at 25,27.
++// In iCEcube2's bitstreams only WEAK_PULLUP changes the IO cell; PULLUP and PULLUP_RESISTOR change no bit.
++static void convert_sb_io_i3c(Context *ctx)
++{
++    // compared as strings: no new id, ids of other designs stay as they are (id-keyed tables' order, results)
++    std::vector<std::unique_ptr<CellInfo>> new_cells;
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (ci->type.str(ctx) != "SB_IO_I3C")
++            continue;
++        if (ctx->args.type != ArchArgs::UP5K && ctx->args.type != ArchArgs::UP3K)
++            log_error("SB_IO_I3C '%s' is only supported on the iCE40 UltraPlus\n", ctx->nameOf(ci));
++        ci->type = id_SB_IO;
++        ci->params.erase(id_PULLUP);
++        ci->attrs.erase(id_PULLUP_RESISTOR);
++        std::unique_ptr<CellInfo> pu = create_ice_cell(ctx, id_IO_I3C, ci->name.str(ctx) + "$i3c");
++        pu->attrs[id_IO_I3C] = ci->name.str(ctx);
++        ci->movePortTo(id_PU_ENB, pu.get(), id_PU_ENB);
++        ci->movePortTo(id_WEAK_PU_ENB, pu.get(), id_WEAK_PU_ENB);
++        new_cells.push_back(std::move(pu));
++    }
++    for (auto &nc : new_cells)
++        ctx->cells[nc->name] = std::move(nc);
++}
++
++// after pack_io: the IO_I3C bel belonging to the pad of each SB_IO_I3C
++static void place_io_i3c(Context *ctx)
++{
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (ci->type != id_IO_I3C)
++            continue;
++        CellInfo *io = ctx->cells.at(ctx->id(ci->attrs.at(id_IO_I3C).as_string())).get();
++        Loc loc = io->attrs.count(id_BEL) ? ctx->getBelLocation(ctx->getBelByNameStr(io->attrs.at(id_BEL).as_string()))
++                                          : Loc(-1, -1, 0);
++        if (loc.x != 19 || loc.y != 31)
++            log_error("SB_IO_I3C '%s' must be constrained to one of the two I3C pads\n", ctx->nameOf(io));
++        ci->attrs[id_BEL] = ctx->getBelName(ctx->getBelByLocation(Loc(25, 27, loc.z))).str(ctx);
++    }
++}
++
+ // UL1K: low two bits of a binary parameter given as "0b..." string or as a bit vector (-1: not binary)
+ static int ul1k_low2(const Property &p)
+ {
+@@ -1891,11 +1935,13 @@ bool Arch::pack()
+     try {
+         log_break();
+         convert_sb_io_od(ctx);
++        convert_sb_io_i3c(ctx);
+         pack_constants(ctx);
+         // after pack_constants, so that inputs tied to the same constant share a net
+         if (ctx->args.type == ArchArgs::UL1K)
+             check_ul1k_hard_ip(ctx);
+         pack_io(ctx);
++        place_io_i3c(ctx);
+         pack_lut_lutffs(ctx);
+         pack_nonlut_ffs(ctx);
+         pack_carries(ctx);
+diff --git a/ice40/bitstream.cc b/ice40/bitstream.cc
+index f689151f..591656f0 100644
+--- a/ice40/bitstream.cc
++++ b/ice40/bitstream.cc
+@@ -599,5 +599,7 @@ void write_asc(const Context *ctx, std::ostream &out)
+                                 pullup_resistor == "3P3K");
++                    // SB_IO_I3C (WEAK_PULLUP only exists there): iCEcube2 clears this bit for it
++                    bool weak = int_or_default(cell.second->params, ctx->id("WEAK_PULLUP"), 0) != 0;
+                     if (iez == 0) {
+                         set_config(ti, config.at(iey).at(iex), "IoCtrl.cf_bit_39",
+-                                   (!pullup) || (pullup_resistor != "100K"));
++                                   ((!pullup) || (pullup_resistor != "100K")) && !weak);
+                         set_config(ti, config.at(iey).at(iex), "IoCtrl.cf_bit_36", pullup && pullup_resistor == "3P3K");
+@@ -607,3 +609,3 @@ void write_asc(const Context *ctx, std::ostream &out)
+                         set_config(ti, config.at(iey).at(iex), "IoCtrl.cf_bit_35",
+-                                   (!pullup) || (pullup_resistor != "100K"));
++                                   ((!pullup) || (pullup_resistor != "100K")) && !weak);
+                         set_config(ti, config.at(iey).at(iex), "IoCtrl.cf_bit_32", pullup && pullup_resistor == "3P3K");
+@@ -725,3 +727,3 @@ void write_asc(const Context *ctx, std::ostream &out)
+             set_ec_cbit(config, ctx, ec, "I2C_ENABLE_1", true, "IpConfig.");
+-        } else if (cell.second->type.in(id_SB_WARMBOOT, id_ICESTORM_LFOSC, id_SB_LEDDA_IP, id_SB_IR_IP)) {
++        } else if (cell.second->type.in(id_SB_WARMBOOT, id_ICESTORM_LFOSC, id_SB_LEDDA_IP, id_SB_IR_IP, id_IO_I3C)) {
+             // No config needed

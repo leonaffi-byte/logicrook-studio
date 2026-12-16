@@ -1,0 +1,1 @@
+ldc_set_port -iobuf {LVCMOS33} [get_ports {clk}]

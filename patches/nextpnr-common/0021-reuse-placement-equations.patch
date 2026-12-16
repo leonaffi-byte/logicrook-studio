@@ -1,0 +1,340 @@
+Reuse analytical placement systems and cache net pin order
+
+Applies after common patch 0020 at nextpnr 9691ce8c. Index each net's
+driver and live users once. Preserve enumeration order, ties, cluster
+offsets and the individual coefficient updates. Refresh timing weights
+after timing analysis and read variable indices from the current solve.
+Each axis owns its column buffers. Use the existing threading threshold
+during initial placement as well as refinement.
+
+diff --git a/common/place/placer_heap.cc b/common/place/placer_heap.cc
+--- a/common/place/placer_heap.cc
++++ b/common/place/placer_heap.cc
+@@ -61,10 +61,12 @@
+ template <typename T> struct EquationSystem
+ {
+ 
+-    EquationSystem(size_t rows, size_t cols)
+-    {
+-        A.resize(cols);
+-        rhs.resize(rows);
++    // A placement run repeatedly solves two independent square
++    // systems. Keep the column buffers between calls on the same axis.
++    void resize(size_t size)
++    {
++        A.resize(size);
++        rhs.resize(size);
+     }
+ 
+     // Simple sparse format, easy to convert to CCS for solver
+@@ -187,14 +189,7 @@
+         for (int i = 0; i < 4; i++) {
+             setup_solve_cells();
+             auto solve_startt = std::chrono::high_resolution_clock::now();
+-#ifdef NPNR_DISABLE_THREADS
+-            build_solve_direction(false, -1);
+-            build_solve_direction(true, -1);
+-#else
+-            boost::thread xaxis([&]() { build_solve_direction(false, -1); });
+-            build_solve_direction(true, -1);
+-            xaxis.join();
+-#endif
++            solve_axes(-1);
+             auto solve_endt = std::chrono::high_resolution_clock::now();
+             solve_time += std::chrono::duration<double>(solve_endt - solve_startt).count();
+ 
+@@ -253,21 +248,8 @@
+                 setup_solve_cells(&run);
+                 if (solve_cells.empty())
+                     continue;
+-                // Heuristic: don't bother with threading below a certain size
+                 auto solve_startt = std::chrono::high_resolution_clock::now();
+-
+-                // Build the connectivity matrix and run the solver; multithreaded between x and y axes if applicable
+-#ifndef NPNR_DISABLE_THREADS
+-                if (solve_cells.size() >= 500) {
+-                    boost::thread xaxis([&]() { build_solve_direction(false, (iter == 0) ? -1 : iter); });
+-                    build_solve_direction(true, (iter == 0) ? -1 : iter);
+-                    xaxis.join();
+-                } else
+-#endif
+-                {
+-                    build_solve_direction(false, (iter == 0) ? -1 : iter);
+-                    build_solve_direction(true, (iter == 0) ? -1 : iter);
+-                }
++                solve_axes(iter == 0 ? -1 : iter);
+                 auto solve_endt = std::chrono::high_resolution_clock::now();
+                 solve_time += std::chrono::duration<double>(solve_endt - solve_startt).count();
+                 update_all_chains();
+@@ -324,6 +306,12 @@
+             ctx->yield();
+             ++iter;
+         }
++
++        // Release the analytical workspace before detailed placement.
++        for (auto &axis : equations)
++            axis = EquationSystem<double>();
++        std::vector<EquationNet>().swap(equation_nets);
++        std::vector<EquationPin>().swap(equation_pins);
+ 
+         // Remove any previous binding
+         for (auto &sc : solution) {
+@@ -448,14 +436,28 @@
+     // cells of a certain type)
+     std::vector<unsigned> cell_to_var;
+     std::vector<CellInfo *> solve_cells;
++    EquationSystem<double> equations[2];
+ 
+     dict<ClusterId, std::vector<CellInfo *>> cluster2cells;
+     dict<IdString, int> cell_ctrl_set;
+     std::vector<int> chain_size;
+-    // Precomputed net list & flat per-arc timing multipliers (refreshed once per HeAP iter)
+-    std::vector<NetInfo *> active_nets;
+-    std::vector<size_t> net_arc_offset;
+-    std::vector<double> arc_tmg_mult;
++    // Net order, pin order and cluster offsets are fixed during placement.
++    // Row numbers and positions still change between solves.
++    struct EquationPin
++    {
++        double timing;
++        unsigned cell;
++        int dx, dy;
++        bool clustered;
++    };
++    struct EquationNet
++    {
++        NetInfo *info;
++        size_t begin, end;
++        double inv_users;
++    };
++    std::vector<EquationNet> equation_nets;
++    std::vector<EquationPin> equation_pins;
+     // Tracking control sets
+     array2d<std::vector<ControlSetState>> control_sets;
+     dict<int, int> z_to_ctrl_set;
+@@ -476,30 +478,43 @@
+         cell_to_var.resize(index);
+         chain_size.assign(index, 1);
+ 
+-        active_nets.clear();
+-        net_arc_offset.clear();
+-        size_t total_arcs = 0;
++        equation_nets.clear();
++        equation_pins.clear();
++        equation_nets.reserve(ctx->nets.size());
++        size_t pins = 0;
++        for (auto &net : ctx->nets) {
++            NetInfo *ni = net.second.get();
++            if (ni->driver.cell != nullptr && !ni->users.empty())
++                pins += 1 + ni->users.entries();
++        }
++        equation_pins.reserve(pins);
++        auto add_pin = [&](CellInfo *cell) {
++            const bool clustered = cell->cluster != ClusterId();
++            const Loc offset = clustered ? ctx->getClusterOffset(cell) : Loc(0, 0, 0);
++            equation_pins.push_back({1.0, unsigned(cell->udata), offset.x, offset.y, clustered});
++        };
+         for (auto &net : ctx->nets) {
+             NetInfo *ni = net.second.get();
+             if (ni->driver.cell == nullptr || ni->users.empty())
+                 continue;
+-            active_nets.push_back(ni);
+-            net_arc_offset.push_back(total_arcs);
+-            total_arcs += ni->users.capacity();
+-        }
+-        arc_tmg_mult.assign(total_arcs, 1.0);
++            const size_t begin = equation_pins.size();
++            add_pin(ni->driver.cell);
++            for (auto usr : ni->users.enumerate())
++                add_pin(usr.value.cell);
++            equation_nets.push_back({ni, begin, equation_pins.size(), 1.0 / double(ni->users.entries())});
++        }
+     }
+ 
+     void update_timing_weights()
+     {
+-        for (size_t ni_idx = 0; ni_idx < active_nets.size(); ++ni_idx) {
+-            NetInfo *ni = active_nets[ni_idx];
+-            const size_t base = net_arc_offset[ni_idx];
+-            for (auto usr : ni->users.enumerate()) {
++        for (const auto &net : equation_nets) {
++            // The driver is first, followed by live users in enumeration order.
++            size_t pin = net.begin + 1;
++            for (auto usr : net.info->users.enumerate()) {
+                 float crit = tmg.get_criticality(CellPortKey(usr.value));
+-                arc_tmg_mult[base + usr.index.idx()] =
+-                        1.0 + cfg.timingWeight * std::pow(crit, cfg.criticalityExponent);
+-            }
++                equation_pins[pin++].timing = 1.0 + cfg.timingWeight * std::pow(crit, cfg.criticalityExponent);
++            }
++            NPNR_ASSERT(pin == net.end);
+         }
+     }
+ 
+@@ -740,10 +755,27 @@
+         return result;
+     }
+ 
++    // Apply the same threading threshold to the initial solves and refinement.
++    // Starting a worker for one small system can cost more than both solves.
++    void solve_axes(int iteration)
++    {
++#ifndef NPNR_DISABLE_THREADS
++        if (solve_cells.size() >= 500) {
++            boost::thread xaxis([&]() { build_solve_direction(false, iteration); });
++            build_solve_direction(true, iteration);
++            xaxis.join();
++            return;
++        }
++#endif
++        build_solve_direction(false, iteration);
++        build_solve_direction(true, iteration);
++    }
++
+     // Build and solve in one direction
+     void build_solve_direction(bool yaxis, int iter)
+     {
+-        EquationSystem<double> esx(solve_cells.size(), solve_cells.size());
++        auto &esx = equations[yaxis];
++        esx.resize(solve_cells.size());
+         for (int i = 0; i < 5; i++) {
+             build_equations(esx, yaxis, iter);
+             solve_equations(esx, yaxis);
+@@ -912,21 +944,12 @@
+         }
+     }
+ 
+-    // Run a function on all ports of a net - including the driver and all users
+-    template <typename Tf> void foreach_port(NetInfo *net, Tf func)
+-    {
+-        if (net->driver.cell != nullptr)
+-            func(net->driver, store_index<PortRef>());
+-        for (auto usr : net->users.enumerate())
+-            func(usr.value, usr.index);
+-    }
+-
+     // Build the system of equations for either X or Y
+     void build_equations(EquationSystem<double> &es, bool yaxis, int iter = -1)
+     {
+         // Return the x or y position of a cell, depending on ydir
+-        auto cell_pos = [&](CellInfo *cell) {
+-            return yaxis ? cell_locs.at(cell->udata).y : cell_locs.at(cell->udata).x;
++        auto cell_pos = [&](unsigned cell) {
++            return yaxis ? cell_locs[cell].y : cell_locs[cell].x;
+         };
+         auto legal_pos = [&](CellInfo *cell) {
+             return yaxis ? cell_locs.at(cell->udata).legal_y : cell_locs.at(cell->udata).legal_x;
+@@ -935,71 +958,60 @@
+         es.reset();
+ 
+         const double hpwl_scale = yaxis ? cfg.hpwl_scale_y : cfg.hpwl_scale_x;
+-        for (size_t ni_idx = 0; ni_idx < active_nets.size(); ++ni_idx) {
+-            NetInfo *ni = active_nets[ni_idx];
+-            if (cell_locs[ni->driver.cell->udata].global)
++        for (const auto &net : equation_nets) {
++            const auto *begin = equation_pins.data() + net.begin;
++            if (cell_locs[begin->cell].global)
+                 continue;
+-            const size_t net_base = net_arc_offset[ni_idx];
+-            const double inv_users = 1.0 / double(ni->users.entries());
+-            // Find the bounds of the net in this axis, and the ports that correspond to these bounds
+-            PortRef *lbport = nullptr, *ubport = nullptr;
+-            int lbpos = std::numeric_limits<int>::max(), ubpos = std::numeric_limits<int>::min();
+-            foreach_port(ni, [&](PortRef &port, store_index<PortRef> user_idx) {
+-                int pos = cell_pos(port.cell);
++            const auto *end = equation_pins.data() + net.end;
++            // Keep the first pin on ties, including coincident bounds.
++            const auto *lo = begin, *hi = begin;
++            int lbpos = cell_pos(begin->cell), ubpos = lbpos;
++            for (auto *pin = begin + 1; pin != end; ++pin) {
++                int pos = cell_pos(pin->cell);
+                 if (pos < lbpos) {
+                     lbpos = pos;
+-                    lbport = &port;
++                    lo = pin;
+                 }
+                 if (pos > ubpos) {
+                     ubpos = pos;
+-                    ubport = &port;
+-                }
+-            });
+-            NPNR_ASSERT(lbport != nullptr);
+-            NPNR_ASSERT(ubport != nullptr);
+-
+-            auto stamp_equation = [&](PortRef &var, PortRef &eqn, double weight) {
+-                const unsigned row = cell_to_var[eqn.cell->udata];
++                    hi = pin;
++                }
++            }
++
++            auto stamp_equation = [&](const EquationPin &var, const EquationPin &eqn, double weight) {
++                const unsigned row = cell_to_var[eqn.cell];
+                 if (row == dont_solve)
+                     return;
+-                const unsigned col = cell_to_var[var.cell->udata];
+-                if (col != dont_solve) {
++                const unsigned col = cell_to_var[var.cell];
++                if (col != dont_solve)
+                     es.add_coeff(int(row), int(col), weight);
+-                } else {
++                else
+                     es.add_rhs(int(row), -cell_pos(var.cell) * weight);
+-                }
+-                if (var.cell->cluster != ClusterId()) {
+-                    Loc offset = ctx->getClusterOffset(var.cell);
+-                    es.add_rhs(int(row), -(yaxis ? offset.y : offset.x) * weight);
+-                }
++                if (var.clustered)
++                    es.add_rhs(int(row), -(yaxis ? var.dy : var.dx) * weight);
+             };
+ 
+-            // Add all relevant connections to the matrix
+-            foreach_port(ni, [&](PortRef &port, store_index<PortRef> user_idx) {
+-                int this_pos = cell_pos(port.cell);
+-                const double tmult = user_idx ? arc_tmg_mult[net_base + user_idx.idx()] : 1.0;
+-                auto process_arc = [&](PortRef *other) {
+-                    if (other == &port)
++            for (auto *pin = begin; pin != end; ++pin) {
++                int pos = cell_pos(pin->cell);
++                auto process_arc = [&](const EquationPin *other, int other_pos) {
++                    if (other == pin)
+                         return;
+-                    int o_pos = cell_pos(other->cell);
+-                    double weight = (inv_users / std::max<double>(1, hpwl_scale * std::abs(o_pos - this_pos))) * tmult;
+-
+-                    // If cell 0 is not fixed, it will stamp +w on its equation and -w on the other end's equation,
+-                    // if the other end isn't fixed
+-                    stamp_equation(port, port, weight);
+-                    stamp_equation(port, *other, -weight);
++                    double weight = (net.inv_users / std::max<double>(1, hpwl_scale * std::abs(other_pos - pos))) *
++                                    pin->timing;
++                    stamp_equation(*pin, *pin, weight);
++                    stamp_equation(*pin, *other, -weight);
+                     stamp_equation(*other, *other, weight);
+-                    stamp_equation(*other, port, -weight);
++                    stamp_equation(*other, *pin, -weight);
+                 };
+-                process_arc(lbport);
+-                process_arc(ubport);
+-            });
++                process_arc(lo, lbpos);
++                process_arc(hi, ubpos);
++            }
+         }
+         if (iter != -1) {
+             float alpha = cfg.alpha;
+             for (size_t row = 0; row < solve_cells.size(); row++) {
+                 int l_pos = legal_pos(solve_cells.at(row));
+-                int c_pos = cell_pos(solve_cells.at(row));
++                int c_pos = cell_pos(solve_cells.at(row)->udata);
+ 
+                 double weight =
+                         alpha * iter /
+@@ -1019,6 +1031,7 @@
+             return yaxis ? cell_locs.at(cell->udata).y : cell_locs.at(cell->udata).x;
+         };
+         std::vector<double> vals;
++        vals.reserve(solve_cells.size());
+         std::transform(solve_cells.begin(), solve_cells.end(), std::back_inserter(vals), cell_pos);
+         es.solve(vals, cfg.solverTolerance);
+         for (size_t i = 0; i < vals.size(); i++)

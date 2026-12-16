@@ -1,0 +1,1575 @@
+#!/usr/bin/env python3
+# fpgaflow   the one command of this project (Linux, WSL works): every Lattice family through one interface. It wraps scripts/ and tools/
+# and adds no flow of its own. Claims about a device come from one table, lib/devices.tsv; what the checks prove: docs/checks.md.
+#
+# Exit status: 0 everything that applies ran and passed; 1 a check or formal check failed, or the clock target was missed; 2 refused before
+# starting (usage, unknown or blocked device, bad constraints, bad source, tool missing); 3 a check, formal check or timing did not run
+# (the bitstream exists but is not checked); 4 the build failed.
+#
+# FPGAFLOW_GATE: a program called with a size in MB before each step that needs much memory (it may wait for free memory).
+import argparse, hashlib, json, os, re, shlex, shutil, signal, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "lib", "fpgaflow"))
+import constraints as cons
+import verified
+
+OK, FAILED, REFUSED, NOT_RUN, BUILD_FAILED = 0, 1, 2, 3, 4
+TABLE = os.environ.get("FPGAFLOW_TABLE") or os.path.join(ROOT, "lib", "devices.tsv")
+FLOW_TOOLS = {
+	"ice40": ["YOSYS", "NEXTPNR", "ICEPACK", "ICETIME"],
+	"ecp5": ["YOSYS", "NEXTPNR_ECP5", "ECPPACK"],
+	"machxo2": ["YOSYS_LATTICE", "NEXTPNR_XO", "ECPPACK"],
+	"nexus": ["YOSYS_LATTICE", "NEXTPNR_NEXUS", "PRJOXIDE"],
+}
+CHECK_SCRIPT = {"ice40": "check.sh", "ecp5": "check.sh", "machxo2": "check_machxo.sh", "nexus": "check_nexus.sh"}
+FORMAL_SCRIPT = {"ice40": "formal.sh", "ecp5": "formal_ecp5.sh", "machxo2": "formal_machxo.sh", "nexus": "formal_nexus.sh"}
+BITSTREAM = {"ice40": "design.bin", "ecp5": "design.bit", "machxo2": "design.bit", "nexus": "design.bit"}
+CHECK_INPUT = {"ice40": "design.asc", "ecp5": "design.bit", "machxo2": "design.bit", "nexus": "design.bit"}
+TIMER_SCRIPT = {"ecp5": "ecp5_time.py", "machxo2": "machxo_time.py", "nexus": "nexus_time.py"}	# same options; used where the table says the device has a timer
+AUTO_PINS = {"ice40": "builtin", "ecp5": "ecp5_pins.py", "machxo2": "machxo_pins.py", "nexus": "lifcl_pins.py"}
+SMALL_DIE_LUTS = {
+	"iCE40LP640": 640, "iCE40HX640": 640, "iCE40UL640": 640,
+	"iCE40LM1K": 1100, "iCE40LM2K": 2048,
+	"iCE5LP1K": 1100, "iCE5LP2K": 2048,
+	"iCE40UP3K": 2800, "LFE5U-12F": 12000,
+}
+PKG_CODE = {"TG": ("TQFP",), "BG": ("CABGA",), "MG": ("CSBGA", "CSFBGA"), "SG": ("QFN",), "FT": ("FTBGA",), "FTG": ("FTBGA",), "FG": ("FPBGA",), "UWG": ("WLCSP",), "UMG": ("UCBGA",), "JM": ("WLCSP",), "JMG": ("WLCSP",)}
+# iCE40 cells the plain formal check knows; anything else in a netlist goes to the check that black-boxes hard IP (tests/hardip/equiv.sh)
+PLAIN_ICE40 = re.compile(r"^(SB_LUT4|SB_CARRY|SB_DFF\w*|SB_RAM40_4K\w*|SB_MAC16|SB_SPRAM256KA|SB_PLL40_\w+|SB_IO|SB_GB|SB_GB_IO|\$\w+)$")
+
+
+def say(*a):
+	print(*a, flush=True)
+
+
+def die(code, msg):
+	print("fpgaflow: " + msg, file=sys.stderr, flush=True)
+	sys.exit(code)
+
+
+# ---- the device table
+class Device:
+	def __init__(self, cols, vals):
+		for c, v in zip(cols, vals):
+			setattr(self, c, "" if v == "-" else v)
+		self.alias_list = [a for a in self.aliases.split(",") if a]
+		self.package_list = [p for p in self.packages.split(",") if p]
+
+	def blocked(self):
+		return self.status == "blocked"
+
+
+def read_table():
+	rows, cols = [], None
+	try:
+		f = open(TABLE, encoding="utf-8")
+	except OSError as e:
+		die(REFUSED, "cannot read the device table %s: %s" % (TABLE, e.strerror))
+	with f:
+		for i, l in enumerate(f, 1):
+			l = l.rstrip("\n")
+			if not l or l.startswith("#"):
+				continue
+			v = l.split("\t")
+			if cols is None:
+				cols = v
+				continue
+			if len(v) != len(cols):
+				die(REFUSED, "%s:%d: %d columns, expected %d" % (TABLE, i, len(v), len(cols)))
+			d = Device(cols, v)
+			if d.status not in ("checked", "check-only", "build-only", "untried", "blocked"):
+				die(REFUSED, "%s:%d: unknown status %r" % (TABLE, i, d.status))
+			for c in ("build", "check", "formal", "timer"):
+				if getattr(d, c) not in ("yes", "same", "no"):
+					die(REFUSED, "%s:%d: %s must be yes, same or no, got %r" % (TABLE, i, c, getattr(d, c)))
+			if d.blocked() and not d.blocked_on:
+				die(REFUSED, "%s:%d: blocked without a reason" % (TABLE, i))
+			rows.append(d)
+	if not rows:
+		die(REFUSED, "%s: no devices" % TABLE)
+	return rows
+
+
+def find_device(rows, name):
+	# exact name or alias first, then the longest device name that starts the part number. Returns the row and the rest of the part number
+	n = name.lower()
+	for d in rows:
+		if n == d.device.lower() or n in [a.lower() for a in d.alias_list]:
+			return d, ""
+	best, rest = None, ""
+	for d in rows:
+		for k in [d.device] + d.alias_list:
+			kl = k.lower()
+			if n.startswith(kl) and not n[len(kl):][:1].isdigit() and (best is None or len(kl) > len(best_key)):
+				best, best_key, rest = d, kl, name[len(k):]
+	if best is not None:
+		return best, rest
+	near = [d.device for d in rows if n in d.device.lower() or n in d.family.lower() or n in ",".join(d.alias_list).lower()]
+	die(REFUSED, "unknown device %r%s. `fpgaflow devices` lists them all" % (name, (": do you mean " + ", ".join(near[:12]) + "?") if near else ""))
+
+
+def refuse_if_blocked(d):
+	if d.blocked():
+		die(REFUSED, "%s (%s) is blocked: %s. Nothing was built. Evidence: %s" % (d.device, d.family, d.blocked_on, d.evidence))
+
+
+# ---- tools: their paths come from scripts/env.sh, the file the scripts themselves use
+_env = None
+
+
+def env_sh():
+	global _env
+	if _env is None:
+		names = "PATH YOSYS NEXTPNR ICETIME ICEPACK ICEBOX_VLOG NEXTPNR_ECP5 ECPPACK YOSYS_LATTICE YOSYS_NEXUS NEXTPNR_XO NEXTPNR_NEXUS PRJOXIDE TRELLIS PYTRELLIS OXIDE OXIDE_DB".split()
+		script = 'source "$1/scripts/env.sh"; for n in %s; do printf "%%s=%%s\\n" "$n" "${!n:-}"; done' % " ".join(names)
+		r = subprocess.run(["bash", "-c", script, "bash", ROOT], capture_output=True, text=True)
+		if r.returncode != 0:
+			die(REFUSED, "scripts/env.sh failed: %s" % r.stderr.strip())
+		_env = dict(l.split("=", 1) for l in r.stdout.splitlines() if "=" in l)
+		_env.setdefault("TRELLIS", "")
+		_env["TRELLIS"] = _env["TRELLIS"] or os.environ.get("TRELLIS") or os.path.join(os.environ.get("FPGAFLOW_SRC") or os.path.join(os.path.expanduser("~"), "fpgaflow-src"), "prjtrellis")
+		_env["OXIDE"] = _env.get("OXIDE") or os.environ.get("OXIDE") or ""
+	return _env
+
+
+def tool_missing(flow, need_sim=True):
+	e, miss = env_sh(), []
+	req = list(FLOW_TOOLS[flow]) + (["iverilog", "vvp"] if need_sim else [])
+	for t in req:
+		p = e.get(t, t)
+		if not shutil.which(p):
+			miss.append("%s (%s)" % (t, p))
+	return miss
+
+
+def preflight(d, need_sim=True):
+	miss = tool_missing(d.flow, need_sim=need_sim)
+	if miss:
+		die(REFUSED, "tools for %s not found: %s. Set the variable or see docs/install.md (scripts/install_deps.sh). Nothing was built." % (d.family, ", ".join(miss)))
+
+
+def gate(mb):
+	g = os.environ.get("FPGAFLOW_GATE")
+	if g:
+		subprocess.run(["bash", g, str(mb)])
+
+
+def run_script(argv, log=None, timeout=None, extra_env=None):
+	# (exit status or None for a timeout, stdout + stderr text)
+	env = dict(os.environ)
+	env.update(extra_env or {})
+	p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True)
+	try:
+		out, _ = p.communicate(timeout=timeout)
+		rc = p.returncode
+	except subprocess.TimeoutExpired:	# the whole process group: a formal check left running holds gigabytes
+		os.killpg(p.pid, signal.SIGKILL)
+		out, _ = p.communicate()
+		rc = None
+	if log:
+		with open(log, "w") as f:
+			f.write(out)
+	return rc, out
+
+
+# ---- design directories: the format the scripts read, design.cfg + pins.pcf / .lpf / .pdc
+def read_cfg(dirname):
+	path = os.path.join(dirname, "design.cfg")
+	if not os.path.isfile(path):
+		die(REFUSED, "%s has no design.cfg: make one with `fpgaflow new`, or give Verilog and constraint files" % dirname)
+	r = subprocess.run(["bash", "-c", 'set -a; source "$1"; set +a; env -0', "bash", path], capture_output=True)
+	if r.returncode != 0:
+		die(REFUSED, "%s: %s" % (path, r.stderr.decode(errors="replace").strip()))
+	base = dict(os.environ)
+	env = dict(x.split("=", 1) for x in r.stdout.decode(errors="replace").split("\0") if "=" in x)
+	cfg = {k: v for k, v in env.items() if k in ("TOP", "DEVICE", "PACKAGE", "FREQ", "SRCS", "CLK", "FAMILY", "YFAM", "SPEED", "TB", "ICE_PART", "FLOW_PART", "FLOW_TARGET", "FLOW_CLOCKS") or k not in base}
+	for k in ("TOP", "DEVICE", "PACKAGE", "SRCS"):
+		if not cfg.get(k):
+			die(REFUSED, "%s: %s is not set" % (path, k))
+	return cfg
+
+
+def device_of_cfg(rows, cfg):
+	flow = cfg.get("FAMILY", "ice40")
+	name = cfg.get("FLOW_PART") or cfg.get("ICE_PART") or cfg["DEVICE"]
+	for n in (name, cfg["DEVICE"]):
+		for d in rows:
+			if d.flow == flow and (n.lower() == d.device.lower() or n.lower() in [a.lower() for a in d.alias_list]):
+				return d
+	d, _ = find_device(rows, cfg["DEVICE"])
+	if d.flow != flow and not d.blocked():
+		die(REFUSED, "design.cfg: FAMILY=%s but DEVICE=%s is %s" % (flow, cfg["DEVICE"], d.family))
+	return d
+
+
+def package_from_code(d, code):
+	# BG256 -> CABGA256 among the device's packages
+	m = re.fullmatch(r"([A-Z]+)(\d+)", code.upper())
+	if not m:
+		return None
+	for p in d.package_list:
+		if p.endswith(m.group(2)) and p.rstrip("0123456789") in PKG_CODE.get(m.group(1), ()):
+			return p
+	return None
+
+
+def nextpnr_parts(d):
+	e = env_sh()
+	tool = e["NEXTPNR_XO"] if d.flow == "machxo2" else e["NEXTPNR_NEXUS"]
+	r = subprocess.run([tool, "--list-devices"], capture_output=True, text=True, errors="replace")
+	return [l.strip() for l in (r.stdout + r.stderr).splitlines() if re.match(r"\s+L[A-Z0-9]", l)]
+
+
+def resolve_part(d, rest, given, package, speed):
+	# (DEVICE, PACKAGE, SPEED) of design.cfg for this table row, part number and options
+	if d.flow == "ice40":
+		pk = package
+		if rest:
+			c = rest.lstrip("-").lower()
+			for cand in (c, c[:-1]):
+				if cand in d.package_list:
+					pk = pk or cand
+					break
+			else:
+				die(REFUSED, "%s: cannot read a package from %r; this device's packages: %s" % (d.device, rest, d.packages))
+		if not pk:
+			die(REFUSED, "%s needs --package, one of: %s" % (d.device, d.packages))
+		pk = pk.lower()
+		if pk not in d.package_list:
+			die(REFUSED, "%s has no package %r. Packages in the database: %s" % (d.device, pk, d.packages))
+		return d.nextpnr, pk, ""
+	if d.flow == "ecp5":
+		sp, pk = speed or d.speed, package
+		m = re.fullmatch(r"-(\d)([A-Z]+\d+)[A-Z]*", rest.upper()) if rest else None
+		if rest and not m:
+			die(REFUSED, "%s: cannot read a speed grade and package from %r" % (d.device, rest))
+		if m:
+			sp = speed or m.group(1)
+			pc = package_from_code(d, m.group(2))
+			if not pc:
+				die(REFUSED, "%s: package code %s is none of %s" % (d.device, m.group(2), d.packages))
+			pk = pk or pc
+		if not pk:
+			die(REFUSED, "%s needs --package, one of: %s" % (d.device, d.packages))
+		pk = pk.upper()
+		if pk not in d.package_list:
+			die(REFUSED, "%s has no package %r. Packages in the database: %s" % (d.device, pk, d.packages))
+		return d.nextpnr, pk, sp
+	# MachXO2/3/3D and Nexus: nextpnr wants the full part number, and the package follows from it
+	parts = nextpnr_parts(d)
+	full = [p for p in parts if p.lower() == given.lower()]
+	if full:
+		m = re.search(r"-\d([A-Z]+\d+)[A-Z0-9]*$", full[0])
+		pc = package_from_code(d, m.group(1)) if m else None
+		if not pc:
+			die(REFUSED, "%s: cannot read its package from the part number" % full[0])
+		return full[0], pc, ""
+	cand = [p for p in parts if p.lower().startswith(given.lower()) and not re.search(r"ES\d?$", p)]
+	if not cand:
+		die(REFUSED, "%s: nextpnr has no part starting %r" % (d.device, given))
+	if not package:
+		pks = sorted({package_from_code(d, re.search(r"-\d([A-Z]+\d+)", p).group(1)) or "?" for p in cand})
+		die(REFUSED, "%s needs --package, one of: %s" % (given, ", ".join(pks)))
+	pk = package.upper()
+	if pk not in d.package_list:
+		die(REFUSED, "%s has no package %r. Packages in the database: %s" % (d.device, pk, d.packages))
+	sel = []
+	for p in cand:
+		m = re.search(r"-(\d)([A-Z]+\d+)([A-Z]*)$", p)
+		if m and package_from_code(d, m.group(2)) == pk and (not speed or m.group(1) == str(speed)):
+			sel.append(p)
+	if not sel:
+		die(REFUSED, "no part of %s in %s%s" % (given, pk, " at speed " + str(speed) if speed else ""))
+	# the fastest grade, commercial, HC before HE and ZE; said out loud, because the user did not name it
+	key = lambda p: (-int(re.search(r"-(\d)[A-Z]+\d+", p).group(1)), not p.endswith("C"), not re.search(r"HC-", p), p)
+	sel.sort(key=key)
+	say("part: %s chosen from %d matching (give the full part number to choose another)" % (sel[0], len(sel)))
+	return sel[0], pk, ""
+
+
+def yosys_for(flow):
+	e = env_sh()
+	return {"machxo2": e["YOSYS_LATTICE"], "nexus": e.get("YOSYS_NEXUS") or e["YOSYS_LATTICE"]}.get(flow, e["YOSYS"])
+
+
+def read_ports(flow, srcdir, srcs, top, work):
+	# the design's ports, from Yosys. Returns (top, ports). A source error stops here, before any long step
+	os.makedirs(work, exist_ok=True)
+	js = os.path.join(work, "ports.json")
+	js_arg = os.path.relpath(js, srcdir)
+	if " " in js_arg:
+		js_arg = '"' + js.replace('"', '\\"') + '"'
+	h = "hierarchy -top %s" % top if top else "hierarchy -auto-top"
+	inc = "-I" + shlex.quote(os.path.relpath(os.path.join(ROOT, "lib", "fw"), srcdir)) if " " not in os.path.relpath(os.path.join(ROOT, "lib", "fw"), srcdir) else ""
+	sv = "-sv " if any(s.lower().endswith(".sv") for s in srcs) else ""
+	script = "read_verilog %s-defer %s %s; %s; proc; write_json %s" % (sv, inc, " ".join(shlex.quote(s) for s in srcs), h, js_arg)
+	r = subprocess.run([yosys_for(flow), "-q", "-p", script], cwd=srcdir, capture_output=True, text=True, errors="replace")
+	if r.returncode != 0:
+		msg = [l for l in (r.stdout + r.stderr).splitlines() if "rror" in l] or (r.stdout + r.stderr).splitlines()[-3:]
+		die(REFUSED, "the Verilog does not read: %s" % " / ".join(msg[:3]))
+	j = json.load(open(js))
+	tops = [n for n, m in j["modules"].items() if m.get("attributes", {}).get("top")]
+	t = top or (tops[0] if tops else None)
+	if t not in j["modules"]:
+		die(REFUSED, "top module %r not found; modules: %s" % (t, ", ".join(j["modules"])))
+	return t, j["modules"][t]["ports"]
+
+
+def pin_set(d, pk):
+	# the package's pins from the open database; None when it is not here (nextpnr still refuses a bad pin)
+	e = env_sh()
+	try:
+		if d.flow == "ice40":
+			db = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(shutil.which(e["ICEPACK"])))), "share", "icebox", "chipdb-%s.txt" % d.die)
+			key = pk + ":4k" if d.nextpnr in ("hx4k", "lp4k") else pk
+			pins, on = set(), False
+			with open(db, errors="replace") as f:
+				for l in f:
+					if l.startswith("."):
+						w = l.split()
+						on = w[0] == ".pins" and len(w) > 1 and w[1] == key
+					elif on and l.strip():
+						pins.add(l.split()[0])
+			return pins or None
+		if d.flow in ("ecp5", "machxo2"):
+			fam = d.family if d.flow != "ecp5" else "ECP5"
+			j = json.load(open(os.path.join(e["TRELLIS"], "database", fam, d.die, "iodb.json")))
+			return set(j["packages"][pk])
+		if d.flow == "nexus":
+			if not e["OXIDE"]:
+				return None
+			j = json.load(open(os.path.join(e["OXIDE"], "database", "LIFCL", d.die, "iodb.json")))
+			ip = j["packages"].index(pk)
+			return {p["pins"][ip] for p in j["pads"] if ip < len(p["pins"]) and p["pins"][ip] != "-"}
+	except (OSError, KeyError, ValueError, TypeError):
+		return None
+	return None
+
+
+def print_notes(c, stream=None):
+	for n in c.notes:
+		print("constraints: " + str(n), file=stream or sys.stdout, flush=True)
+
+
+def clock_guess(ports, given, c):
+	if given:
+		return given
+	pc = [n for n, (mhz, k) in c.clocks.items() if k == "port"]
+	if pc:
+		return max(pc, key=lambda n: c.clocks[n][0])
+	inputs = [n for n, p in ports.items() if p["direction"] == "input" and len(p["bits"]) == 1]
+	m = [n for n in inputs if re.fullmatch(r"(?i)(sys_?)?(clk|clock)(_?\w*)?|\w*_(clk|clock)", n)]
+	return m[0] if len(m) == 1 else ""
+
+
+def includes_of(path):
+	# files a source pulls in by a relative name
+	out = []
+	try:
+		t = open(path, errors="replace").read()
+	except OSError:
+		return out
+	for m in re.finditer(r'`include\s+"([^"]+)"|\$readmem[hb]\s*\(\s*"([^"]+)"', t):
+		out.append(m.group(1) or m.group(2))
+	return out
+
+
+def make_design(dirname, sources, cfiles, d, rest, given, a, srcdir_design=None, base_cfg=None, need_sim=True):
+	# writes dirname/: copies of the sources, design.cfg, the constraints in the family's own format. Never writes anywhere else
+	flow = d.flow
+	preflight(d, need_sim=need_sim)
+	dirname = os.path.abspath(dirname)
+	os.makedirs(dirname, exist_ok=True)
+	names = []
+	for s in sources:
+		if not os.path.isfile(s):
+			die(REFUSED, "no such source file: %s" % s)
+		b = os.path.basename(s)
+		if not re.fullmatch(r"[A-Za-z0-9_.+-]+", b):
+			die(REFUSED, "%s: file names with spaces or shell characters are not supported" % s)
+		if b in names:
+			die(REFUSED, "two sources are named %s: the design directory is flat" % b)
+		names.append(b)
+		if os.path.realpath(s) != os.path.realpath(os.path.join(dirname, b)):
+			shutil.copyfile(s, os.path.join(dirname, b))
+		for inc in includes_of(s):
+			src = os.path.join(os.path.dirname(os.path.abspath(s)), inc)
+			dst = os.path.join(dirname, inc)
+			if os.path.isfile(src) and os.path.realpath(src) != os.path.realpath(dst) and not os.path.isabs(inc) and ".." not in inc:
+				os.makedirs(os.path.dirname(dst), exist_ok=True)
+				shutil.copyfile(src, dst)
+	vhdl_files = [n for n in names if n.lower().endswith((".vhd", ".vhdl"))]
+	if vhdl_files:
+		if not shutil.which("ghdl"):
+			die(REFUSED, "VHDL sources require ghdl (apt install ghdl-mcode)")
+		vtop = a.top or (base_cfg or {}).get("TOP")
+		if not vtop:
+			for vf in vhdl_files:
+				txt = open(os.path.join(dirname, vf), errors="replace").read()
+				ents = re.findall(r"(?im)^\s*entity\s+([A-Za-z_][A-Za-z0-9_]*)\s+is\b", txt)
+				if ents:
+					vtop = ents[-1]
+		if not vtop:
+			die(REFUSED, "VHDL: could not detect top entity name; pass --top NAME")
+		gv = os.path.join(dirname, "ghdl_synth.v")
+		cmd = ["ghdl", "--synth", "--std=08", "--out=verilog"] + [os.path.join(dirname, f) for f in vhdl_files] + ["-e", vtop]
+		r = subprocess.run(cmd, cwd=dirname, capture_output=True, text=True, errors="replace")
+		if r.returncode != 0:
+			die(REFUSED, "ghdl --synth failed:\n%s" % (r.stderr or r.stdout).strip()[-600:])
+		with open(gv, "w", newline="\n") as f:
+			f.write(r.stdout)
+		names = [n for n in names if not n.lower().endswith((".vhd", ".vhdl"))] + ["ghdl_synth.v"]
+	device, package, speed = resolve_part(d, rest, given, a.package, getattr(a, "speed", None))
+	top, ports = read_ports(flow, dirname, names, a.top or (base_cfg or {}).get("TOP"), os.path.join(dirname, ".fpgaflow"))
+	c = cons.Constraints()
+	for f in cfiles:
+		cons.read(f, c)
+	fmt = cons.FLOW_FORMAT[flow]
+	native = os.path.join(dirname, "pins." + fmt)
+	auto = getattr(a, "auto_pins", False)
+	if auto:
+		if flow not in AUTO_PINS:
+			die(REFUSED, "--auto-pins: no pin chooser for %s, give a pin file" % d.family)
+		if c.pins:
+			die(REFUSED, "--auto-pins with a file that has pins: use one or the other")
+	allow_unc = getattr(a, "allow_unconstrained", False)
+	cons.validate(c, ports, None if auto else pin_set(d, package), package, allow_unconstrained=auto or allow_unc)
+	if c.errors():
+		print_notes(c, sys.stderr)
+		die(REFUSED, "%d constraint errors, nothing was built" % len(c.errors()))
+	text = cons.write(c, fmt, flow)
+	if auto:
+		text = auto_pins(d, package, top, os.path.join(dirname, ".fpgaflow", "ports.json"), clock_guess(ports, a.clock, c)) + text
+		say("WARNING: --auto-pins chose pin numbers without knowing any board: for a trial build only. See %s" % native)
+	with open(native, "w", newline="\n") as f:
+		f.write(text)
+	clk = clock_guess(ports, a.clock or (base_cfg or {}).get("CLK"), c)
+	if clk and clk not in ports:
+		die(REFUSED, "--clock %s is not a port of %s" % (clk, top))
+	freq = a.freq or (c.clocks[clk][0] if clk in c.clocks else (max(v[0] for v in c.clocks.values()) if c.clocks else None))
+	target = 1 if freq or (base_cfg and base_cfg.get("FREQ") and base_cfg.get("FLOW_TARGET", "1") != "0") else 0
+	lines = ['TOP=%s' % top, 'SRCS="%s"' % " ".join(names), 'FREQ=%s' % cons._g(freq or (float(base_cfg["FREQ"]) if base_cfg and base_cfg.get("FREQ") else 100)), 'CLK=%s' % clk]
+	if flow != "ice40":
+		lines.append("FAMILY=%s" % flow)
+	if d.yfam:
+		lines.append("YFAM=%s" % d.yfam)
+	lines += ["DEVICE=%s" % device, "PACKAGE=%s" % package]
+	if speed:
+		lines.append("SPEED=%s" % speed)
+	lines += ["FLOW_PART=%s" % d.device, "FLOW_TARGET=%d" % target]
+	if allow_unc:
+		unc_flag = {"ice40": "--pcf-allow-unconstrained", "ecp5": "--lpf-allow-unconstrained", "machxo2": "--lpf-allow-unconstrained", "nexus": "--pdc-allow-unconstrained"}[flow]
+		lines.append('PNR_OPTS="${PNR_OPTS:-} %s"' % unc_flag)
+	if len(c.clocks) > 1:
+		lines.append('FLOW_CLOCKS="%s"' % " ".join("%s=%s" % (n, cons._g(v[0])) for n, v in c.clocks.items()))
+	for k, v in (base_cfg or {}).items():
+		if k in ("CHECK_RST", "CHECK_IGNORE", "YOSYS_PRE", "TB", "SYNTH_EXTRA"):
+			lines.append("%s=%s" % (k, shlex.quote(v)))
+	with open(os.path.join(dirname, "design.cfg"), "w", newline="\n") as f:
+		f.write("\n".join(lines) + "\n")
+	print_notes(c)
+	with open(os.path.join(dirname, ".fpgaflow", "constraints.json"), "w") as f:
+		json.dump({"notes": [str(n) for n in c.notes], "dropped": len(c.dropped()), "clocks": {n: v[0] for n, v in c.clocks.items()}, "net_clocks": [n for n, v in c.clocks.items() if v[1] == "net"]}, f)
+	if getattr(a, "strict_constraints", False) and c.dropped():
+		die(REFUSED, "--strict-constraints: %d statements could not be applied, nothing was built" % len(c.dropped()))
+	if not clk:
+		say("note: no clock port found: the functional check needs one (give --clock), so it will not run")
+	if not target:
+		say("note: no clock frequency given: FREQ=100 is only the placer's aim, and no verdict on timing will be given")
+	return dirname
+
+
+def auto_pins(d, package, top, ports_json, clk):
+	e = env_sh()
+	if d.flow == "ice40":
+		pins = pin_set(d, package)
+		if not pins:
+			die(REFUSED, "--auto-pins: no pin database for %s %s" % (d.device, package))
+		# Prefer global-buffer-capable pins for the clock port when listed in chipdb-.gbufin
+		gbuf_pins = set()
+		try:
+			db = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(shutil.which(e["ICEPACK"])))), "share", "icebox", "chipdb-%s.txt" % d.die)
+			key = package + ":4k" if d.nextpnr in ("hx4k", "lp4k") else package
+			gbuf_xy, on_p, on_g = set(), False, False
+			pin_xy = {}
+			with open(db, errors="replace") as f:
+				for l in f:
+					if l.startswith("."):
+						w = l.split()
+						on_p = w[0] == ".pins" and len(w) > 1 and w[1] == key
+						on_g = w[0] == ".gbufin"
+					elif on_p and l.strip():
+						w = l.split()
+						if len(w) >= 3:
+							pin_xy[w[0]] = (w[1], w[2])
+					elif on_g and l.strip():
+						w = l.split()
+						if len(w) >= 2:
+							gbuf_xy.add((w[0], w[1]))
+			gbuf_pins = {p for p, xy in pin_xy.items() if xy in gbuf_xy}
+		except (OSError, ValueError, TypeError):
+			pass
+		ports = json.load(open(ports_json))["modules"][top]["ports"]
+		bits = []
+		if clk and clk in ports:
+			bits.append(clk)
+		for name, p in ports.items():
+			if name == clk:
+				continue
+			w = len(p["bits"])
+			if w == 1:
+				bits.append(name)
+			else:
+				for i in range(w):
+					bits.append("%s[%d]" % (name, i))
+		pool = sorted(pins, key=lambda s: (0 if s.isdigit() else 1, int(s) if s.isdigit() else 0, s))
+		if len(bits) > len(pool):
+			die(REFUSED, "--auto-pins: design has %d port bits, package %s only has %d pins" % (len(bits), package, len(pool)))
+		lines, used = [], set()
+		for b in bits:
+			if b == clk and gbuf_pins:
+				pick = sorted(gbuf_pins, key=lambda s: (0 if s.isdigit() else 1, int(s) if s.isdigit() else 0, s))[0]
+			else:
+				pick = next(p for p in pool if p not in used)
+			used.add(pick)
+			lines.append("set_io %s %s\n" % (b, pick))
+		return "".join(lines)
+	if d.flow == "nexus":
+		db = os.path.join(e["OXIDE"], "database", "LIFCL", d.die, "iodb.json")
+		argv = [ports_json, top, db, package, clk]
+	else:
+		fam = "ECP5" if d.flow == "ecp5" else d.family
+		db = os.path.join(e["TRELLIS"], "database", fam, d.die, "iodb.json")
+		argv = [ports_json, top, db, package, clk]
+	r = subprocess.run(["python3", os.path.join(ROOT, "scripts", AUTO_PINS[d.flow])] + argv, capture_output=True, text=True, errors="replace")
+	if r.returncode != 0:
+		die(REFUSED, "--auto-pins: %s" % r.stderr.strip()[-300:])
+	return r.stdout
+
+
+# ---- results of one build, kept next to the bitstream
+def load_state(o):
+	try:
+		return json.load(open(os.path.join(o, "flow.json")))
+	except (OSError, ValueError):
+		return {}
+
+
+def save_state(o, st):
+	tmp = os.path.join(o, "flow.json.tmp")
+	with open(tmp, "w") as f:
+		json.dump(st, f, indent=1)
+	os.replace(tmp, os.path.join(o, "flow.json"))
+
+
+def locate(a, rows):
+	# (device row, design dir, build dir, cfg) from "<build dir>" or "<design dir> [--build dir]"
+	t = os.path.abspath(a.target)
+	if os.path.isfile(os.path.join(t, "flow.json")) and not os.path.isfile(os.path.join(t, "design.cfg")):
+		D, O = load_state(t).get("design"), t
+		if not D or not os.path.isdir(D):
+			die(REFUSED, "%s/flow.json names a design directory that is gone: %s" % (t, D))
+	elif os.path.isfile(os.path.join(t, "design.cfg")):
+		D, O = t, os.path.abspath(getattr(a, "build", None) or os.path.join(t, "build"))
+		if not os.path.isdir(O) and os.path.isfile(os.path.join(t, "build", "design", "design.cfg")):
+			O = os.path.join(t, "build")
+	else:
+		die(REFUSED, "%s is neither a design directory (design.cfg) nor a build directory (flow.json)" % a.target)
+	cfg = read_cfg(D)
+	return device_of_cfg(rows, cfg), D, O, cfg
+
+
+def net_clock_check(o, st, cfg):
+	# a clock named by a net: is that net there after synthesis?
+	names = st.get("net_clocks", [])
+	if not names:
+		return
+	try:
+		g = open(os.path.join(o, "v0", "synth.txt")).read().strip()
+		nets = json.load(open(g))["modules"][cfg["TOP"]]["netnames"]
+	except (OSError, ValueError, KeyError):
+		say("note: could not look for clock nets after synthesis: %s" % ", ".join(names))
+		return
+	for n in names:
+		if n not in nets:
+			say("constraints: dropped: clock net %s is not in the netlist after synthesis: the constraint had no effect" % n)
+			st.setdefault("constraint_notes", []).append("dropped: clock net %s is not in the netlist after synthesis" % n)
+
+
+# ---- steps
+def do_timing(d, D, O, cfg, st):
+	# the figure, its source, and the verdict against the clock target
+	path = os.path.join(O, CHECK_INPUT[d.flow])
+	r = {"source": d.timing_source, "state": "not run", "fmax": None, "clocks": {}}
+	st["timing"] = r
+	if not os.path.isfile(path):
+		r["why"] = "no bitstream"
+		return r
+	e = env_sh()
+	logp = os.path.join(O, "best.log")
+	if os.path.isfile(logp):
+		for m in re.finditer(r"Max frequency for clock\s+'([^']+)':\s*([0-9.]+) MHz", open(logp, errors="replace").read()):
+			r["clocks"][m.group(1)] = float(m.group(2))	# the last report of each clock wins
+	out = None
+	if d.timer == "no":
+		r["why"] = "no valid timing data for %s: %s" % (d.device, d.timing_source)
+		return r
+	if d.flow == "ice40":
+		rc, out = run_script([e["ICETIME"], "-d", cfg["DEVICE"], "-m", "-t", "-i", path], os.path.join(O, "timing.txt"))
+		m = re.search(r"\(([0-9.]+) MHz\)", out)
+		if rc == 0 and m:
+			r["fmax"] = float(m.group(1))
+	elif d.timer != "no" and d.flow in TIMER_SCRIPT:
+		js = os.path.join(O, "timing.json")
+		# reuse timing.json already written by build.sh for this bitstream (avoids decoding the bitstream twice on ECP5)
+		fresh = os.path.isfile(js) and os.path.getmtime(js) >= os.path.getmtime(path)
+		if fresh:
+			rc, out = 0, ""
+		else:
+			gate(1300)
+			argv = ["python3", os.path.join(ROOT, "tools", TIMER_SCRIPT[d.flow])]
+			if os.path.isfile(os.path.join(O, "design.config")):
+				argv += ["--config", os.path.join(O, "design.config")]
+			speed = cfg.get("SPEED") or (re.search(r"-(\d)[A-Z]", cfg["DEVICE"]) or [None, "6"])[1]
+			xenv = {"TRELLIS": e["TRELLIS"]}
+			if e.get("PYTRELLIS"):
+				xenv["PYTRELLIS"] = e["PYTRELLIS"]
+			if d.flow == "nexus":	# the timer decompiles the bitstream itself: it needs the pins and the package, and the tools of env.sh
+				argv += ["--pdc", os.path.join(D, "pins.pdc"), "--package", cfg.get("PACKAGE", ""), "--device", cfg["DEVICE"]]
+				xenv.update(PRJOXIDE=e["PRJOXIDE"], OXIDE_DB=e.get("OXIDE_DB") or os.path.join(e["OXIDE"], "database", "LIFCL"))
+			rc, out = run_script(argv + ["--speed", speed, "--json", js, path], os.path.join(O, "timing.txt"), extra_env=xenv)
+		if rc == 0 and os.path.isfile(js):
+			j = json.load(open(js))
+			w = j.get("worst_mhz", j.get("mhz"))	# nexus_time.py names it mhz
+			r["fmax"] = w if isinstance(w, (int, float)) else None
+			if r["fmax"] is None:
+				r["state"], r["why"] = "no clock", "no clocked path"
+				return r
+	elif r["clocks"]:
+		r["fmax"] = min(r["clocks"].values())
+	if r["fmax"] is None:
+		if out is not None and not re.search(r"MHz", out) and rc == 0:
+			r["state"], r["why"] = "no clock", "no clocked path"
+			return r
+		r["why"] = (out or "no figure in the log").strip().splitlines()[-1][:200] if (out or "").strip() else "no figure in the log"
+		return r
+	r["state"] = "no target"
+	if cfg.get("FLOW_TARGET", "1") == "0":
+		return r
+	targets = dict(x.split("=") for x in cfg.get("FLOW_CLOCKS", "").split()) if cfg.get("FLOW_CLOCKS") else {}
+	if targets:
+		r["targets"], miss = {k: float(v) for k, v in targets.items()}, []
+		for k, v in r["targets"].items():
+			got = [f for n, f in r["clocks"].items() if n == k or n.startswith(k + "$")]
+			if not got:
+				r.setdefault("no_figure", []).append(k)
+			elif min(got) < v:
+				miss.append("%s: %.2f MHz < %s MHz" % (k, min(got), v))
+		r["state"], r["miss"] = ("missed", "; ".join(miss)) if miss else ("met", "")
+	else:
+		t = float(cfg["FREQ"])
+		r["targets"] = {cfg.get("CLK") or "clock": t}
+		r["state"] = "met" if r["fmax"] >= t else "missed"
+		r["miss"] = "" if r["state"] == "met" else "%.2f MHz < %s MHz" % (r["fmax"], cfg["FREQ"])
+	return r
+
+
+def show_timing(r):
+	if r["state"] == "not run":
+		say("timing: NOT RUN: %s" % r.get("why", ""))
+	elif r["state"] == "no clock":
+		say("timing: no clocked path, no figure")
+	else:
+		say("timing: %.2f MHz, source: %s" % (r["fmax"], r["source"]))
+		if len(r["clocks"]) > 1 or r["clocks"] and d_flow_timer_differs(r):
+			say("        nextpnr's own, per clock: %s" % ", ".join("%s %.2f" % kv for kv in r["clocks"].items()))
+		if r.get("no_figure"):
+			say("        no figure for clock %s: nextpnr reports no path on it" % ", ".join(r["no_figure"]))
+		if r["state"] == "met":
+			say("        target %s: met" % ", ".join("%s %g MHz" % kv for kv in r["targets"].items() if kv[0] not in r.get("no_figure", [])))
+		elif r["state"] == "missed":
+			say("        TARGET MISSED: %s" % r["miss"])
+		else:
+			say("        no clock frequency was given: no verdict")
+
+
+def d_flow_timer_differs(r):
+	return "nextpnr" not in r["source"]
+
+
+def hard_cells(O, D, cfg):
+	# cell types in the netlist other than plain logic
+	try:
+		g = open(os.path.join(O, "v0", "synth.txt")).read().strip()
+		cells = json.load(open(g))["modules"][cfg["TOP"]]["cells"]
+	except (OSError, ValueError, KeyError):
+		return None
+	return sorted({c["type"] for c in cells.values()})
+
+
+REFUSED_TEXT = re.compile(r"not modelled|no model|without a model|refused|unsupported", re.I)
+CRASH_TEXT = re.compile(r"[A-Z]\w*Error: |Traceback")	# a checker that crashed says nothing about the bitstream
+
+
+def verdict_line(out, word):
+	lines = [l for l in out.strip().splitlines() if l.startswith(word)]
+	return lines[-1] if lines else None
+
+
+def do_check(d, D, O, cfg, st, bitstream=None, sim=None):
+	r = {"state": "not run"}
+	st["check"] = r
+	if d.check == "no":
+		r["why"] = "no functional check exists for %s: %s" % (d.family, d.limits or d.status)
+		return r
+	script = os.path.join(ROOT, "scripts", CHECK_SCRIPT[d.flow])
+	bit = bitstream or os.path.join(O, CHECK_INPUT[d.flow])
+	if not os.path.isfile(script):
+		r["why"] = "the table says a check exists, but %s is not there" % script
+		return r
+	if not os.path.isfile(bit):
+		r["why"] = "no bitstream %s: build first" % bit
+		return r
+	if not cfg.get("CLK"):
+		r["why"] = "no clock port is named in design.cfg (CLK): the check's stimulus needs one"
+		return r
+	gate(500 if d.flow == "ice40" else 1700)
+	env = {"SIM": sim} if sim else None
+	# another file than the build's has its own work directory: sim --post reads check/gate
+	rc, out = run_script(["bash", script, D, bit, os.path.join(O, "check_file" if bitstream else "check")], os.path.join(O, "check.log"), timeout=float(os.environ.get("FPGAFLOW_CHECK_TIMEOUT", 3600)), extra_env=env)
+	v = verdict_line(out, "CHECK ")
+	if rc is None:
+		r["why"] = "timed out"
+	elif v and v.startswith("CHECK PASS"):
+		if rc == 0:
+			r.update(state="pass", line=v)
+			m = re.search(r"([0-9.]+) % of output bits known", v)
+			if m and float(m.group(1)) < 100:
+				r["weak"] = "only %s %% of the output bits are known in the RTL: anything may differ in the others" % m.group(1)
+		else:
+			r["why"] = "exit status %d after a pass line: %s" % (rc, v)
+	elif v and v.startswith("CHECK FAIL"):
+		if CRASH_TEXT.search(v):
+			r["why"] = "the check itself crashed: %s" % v
+		elif REFUSED_TEXT.search(v):
+			r["why"] = "the check refuses this design: %s" % v
+			r["line"] = v
+		else:
+			r.update(state="fail", line=v)
+	else:
+		tail = [l for l in out.strip().splitlines() if l.strip()][-3:]
+		r["why"] = "no verdict from %s (exit %s): %s" % (CHECK_SCRIPT[d.flow], rc, " / ".join(tail)[:300] or "no output")
+	return r
+
+
+def show_check(r, d):
+	if r["state"] == "pass":
+		say("check: PASS: %s" % r["line"][len("CHECK PASS"):].strip(" ():"))
+		if r.get("weak"):
+			say("       weak: %s" % r["weak"])
+	elif r["state"] == "fail":
+		say("check: FAIL: %s" % r["line"])
+	else:
+		say("check: NOT CHECKED: %s" % r.get("why", ""))
+
+
+def do_formal(d, D, O, cfg, st, bitstream=None):
+	r = {"state": "not run"}
+	st["formal"] = r
+	if d.formal == "no":
+		r["why"] = "no formal check exists for %s" % d.family
+		return r
+	script = os.path.join(ROOT, "scripts", FORMAL_SCRIPT[d.flow])
+	if not os.path.isfile(script):
+		r["why"] = "the table says a formal check exists, but %s is not there" % script
+		return r
+	if not os.path.isfile(os.path.join(O, "best.txt")) or not os.path.isfile(os.path.join(O, CHECK_INPUT[d.flow])):
+		r["why"] = "no build in %s: build first" % O
+		return r
+	env = {}
+	if d.flow == "ice40":
+		h = hard_cells(O, D, cfg)
+		if h and [t for t in h if not PLAIN_ICE40.match(t)]:
+			env["EQUIV_SH"] = os.path.join(ROOT, "tests", "hardip", "equiv.sh")
+	gate(int(os.environ.get("FPGAFLOW_FORMAL_MB", 1000 if d.flow == "ice40" else 2000)))
+	rc, out = run_script(["bash", script, D, O], os.path.join(O, "formal.log"), timeout=float(os.environ.get("FPGAFLOW_FORMAL_TIMEOUT", 3600)), extra_env=env)
+	v = verdict_line(out, "EQUIV ")
+	if rc is None:
+		r["why"] = "timed out (FPGAFLOW_FORMAL_TIMEOUT): not proven, not disproven"
+	elif v and v.startswith("EQUIV PASS") and rc == 0:
+		r.update(state="pass", line=v)
+	elif v and v.startswith("EQUIV FAIL"):
+		if CRASH_TEXT.search(v):
+			r["why"] = "the formal check itself crashed: %s" % v
+		elif re.search(r"tristate pads, not checked|^EQUIV FAIL: refused", v):
+			r["why"] = v
+		else:
+			r.update(state="fail", line=v)
+	else:
+		tail = [l for l in out.strip().splitlines() if l.strip()][-3:]
+		r["why"] = "no verdict from %s (exit %s): %s" % (FORMAL_SCRIPT[d.flow], rc, " / ".join(tail)[:300] or "no output")
+	return r
+
+
+def show_formal(r):
+	if r["state"] == "pass":
+		say("formal: PASS: %s (the bitstream against the Yosys netlist, not against your RTL)" % r["line"][len("EQUIV PASS"):].strip(" ()"))
+	elif r["state"] == "fail":
+		say("formal: FAIL: %s" % r["line"])
+	else:
+		say("formal: NOT PROVEN: %s" % r.get("why", ""))
+
+
+def final_status(st, want_formal=True):
+	# the exit status of a build's state, and the sentence that goes with it
+	ck, fo, ti = st.get("check", {}).get("state", "not run"), st.get("formal", {}).get("state", "not run"), st.get("timing", {}).get("state", "not run")
+	if "fail" in (ck, fo) or ti == "missed":
+		bad = [n for n, s in (("check", ck), ("formal check", fo)) if s == "fail"] + (["clock target"] if ti == "missed" else [])
+		return FAILED, "FAILED: %s" % ", ".join(bad)
+	nr = []
+	if ck == "not run":
+		nr.append("NOT CHECKED")
+	if fo == "not run":
+		nr.append("NOT PROVEN (no formal check)")
+	if ti == "not run":
+		nr.append("NO TIMING FIGURE")
+	if nr and ck != "not run" and fo != "not run":
+		return NOT_RUN, "%s: check and formal check passed, but there is no timing figure to hold against a clock target" % ", ".join(nr)
+	if nr:
+		return NOT_RUN, "%s: this bitstream has not been through check and formal check" % ", ".join(nr)
+	return OK, "check and formal check passed. Nothing here has run on hardware"
+
+
+# ---- subcommands
+def cmd_devices(a, rows):
+	sel = rows
+	if a.device:
+		d, _ = find_device(rows, a.device)
+		for k in vars(d):
+			if k not in ("alias_list", "package_list"):
+				say("%-14s %s" % (k, getattr(d, k) or "-"))
+		return OK
+	if a.family:
+		sel = [d for d in rows if a.family.lower() in d.family.lower()]
+		if not sel:
+			die(REFUSED, "no family matches %r; families: %s" % (a.family, ", ".join(sorted({d.family for d in rows}))))
+	if a.status:
+		sel = [d for d in sel if d.status == a.status]
+	w = [max(len(getattr(d, c)) for d in sel) for c in ("family", "device", "status")]
+	say("%-*s  %-*s  %-*s  build check formal timer  timing source / blocked on" % (w[0], "family", w[1], "device", w[2], "status"))
+	for d in sel:
+		tail = ("BLOCKED: " + d.blocked_on) if d.blocked() else d.timing_source
+		if not a.long and len(tail) > 80:
+			tail = tail[:77] + "..."
+		say("%-*s  %-*s  %-*s  %-5s %-5s %-6s %-5s  %s" % (w[0], d.family, w[1], d.device, w[2], d.status, d.build, d.check, d.formal, d.timer, tail))
+	n = {}
+	for d in sel:
+		n[d.status] = n.get(d.status, 0) + 1
+	say("%d rows: %s. `devices --device X` for one in full, `--long` for the whole text; table: lib/devices.tsv" % (len(sel), ", ".join("%d %s" % (v, k) for k, v in sorted(n.items()))))
+	return OK
+
+
+def split_inputs(paths):
+	srcs, cfs = [], []
+	for p in paths:
+		e = p.rsplit(".", 1)[-1].lower() if "." in os.path.basename(p) else ""
+		if e in cons.FORMATS:
+			cfs.append(p)
+		elif e in ("v", "sv", "vh", "vhd", "vhdl"):
+			srcs.append(p)
+		else:
+			die(REFUSED, "%s: not a Verilog/VHDL (.v .sv .vhd) or constraint file (.pcf .lpf .pdc .sdc)" % p)
+	return srcs, cfs
+
+
+def cmd_new(a, rows):
+	srcs, cfs = split_inputs(a.files)
+	cfs += a.constraints or []
+	if not srcs:
+		die(REFUSED, "new: no Verilog files given")
+	if not a.device:
+		die(REFUSED, "new: --device is required")
+	d, rest = find_device(rows, a.device)
+	refuse_if_blocked(d)
+	if os.path.exists(os.path.join(a.dir, "design.cfg")):
+		die(REFUSED, "%s already has a design.cfg" % a.dir)
+	if not cfs and not a.auto_pins:
+		die(REFUSED, "new: no pin file given (or --auto-pins for a trial build)")
+	make_design(a.dir, srcs, cfs, d, rest, a.device, a)
+	say("design directory: %s (design.cfg, pins.%s, sources)" % (a.dir, cons.FLOW_FORMAT[d.flow]))
+	say("next: fpgaflow build %s" % shlex.quote(a.dir))
+	return OK
+
+
+def bits_info(o, flow):
+	p = os.path.join(o, BITSTREAM[flow])
+	if not os.path.isfile(p):
+		return None, None
+	return p, hashlib.sha256(open(p, "rb").read()).hexdigest()
+
+
+def parallel_checks(a, flow):
+	"""Respect single-job and memory-gated builds, including constrained containers."""
+	if a.no_check or a.jobs == 1 or os.environ.get("FPGAFLOW_GATE") or os.environ.get("PNR_JOBS") == "1":
+		return False
+	if os.environ.get("FPGAFLOW_SERIAL_CHECKS") or not hasattr(os, "sched_getaffinity"):
+		return False
+	try:
+		if len(os.sched_getaffinity(0)) < 2:
+			return False
+		with open("/proc/meminfo") as f:
+			available = next(int(l.split()[1]) for l in f if l.startswith("MemAvailable:")) // 1024
+		if os.path.isfile("/sys/fs/cgroup/memory.max"):
+			with open("/sys/fs/cgroup/memory.max") as f:
+				limit = f.read().strip()
+			if limit.isdigit():
+				with open("/sys/fs/cgroup/memory.current") as f:
+					available = min(available, (int(limit) - int(f.read())) // 1048576)
+		return available >= (3000 if flow == "ice40" else 6000)
+	except (OSError, ValueError, StopIteration):
+		return False
+
+
+def verify_build(a, d, D, O, cfg, st, parallel):
+	# Use at most two concurrent stages. iCE40 formal is independent. Other
+	# families publish a checksum file once their decoded netlist is complete.
+	if parallel:
+		from concurrent.futures import ThreadPoolExecutor, wait
+		with ThreadPoolExecutor(max_workers=1) as pool:
+			check = pool.submit(do_check, d, D, O, cfg, st.copy(), sim=a.sim)
+			show_timing(do_timing(d, D, O, cfg, st))
+			save_state(O, st)
+			if not a.no_formal and d.formal != "no":
+				ready = os.path.join(O, "check", "gate", "vlog.sha256")
+				while d.flow != "ice40" and not check.done() and not os.path.isfile(ready):
+					wait([check], timeout=0.1)
+				if not check.done():
+					do_formal(d, D, O, cfg, st)
+			st["check"] = check.result()
+	else:
+		show_timing(do_timing(d, D, O, cfg, st))
+		save_state(O, st)
+		if a.no_check:
+			st["check"] = {"state": "not run", "why": "--no-check"}
+			st["formal"] = {"state": "not run", "why": "--no-check"}
+			return
+		do_check(d, D, O, cfg, st, sim=a.sim)
+	if a.no_formal:
+		st["formal"] = {"state": "not run", "why": "--no-formal"}
+	elif "formal" not in st:
+		if st["check"]["state"] == "fail":
+			st["formal"] = {"state": "not run", "why": "the functional check already failed"}
+		else:
+			do_formal(d, D, O, cfg, st)
+
+
+def cmd_build(a, rows):
+	# what to build: a design directory, or files
+	inputs = a.target
+	base_cfg, srcs, cfs = None, [], list(a.constraints or [])
+	if len(inputs) == 1 and os.path.isdir(inputs[0]):
+		D0 = os.path.abspath(inputs[0])
+		base_cfg = read_cfg(D0)
+	else:
+		D0 = None
+		s, c2 = split_inputs(inputs)
+		srcs, cfs = s, cfs + c2
+		if not srcs:
+			die(REFUSED, "build: no Verilog files and no design directory given")
+	if D0:
+		d0 = device_of_cfg(rows, base_cfg)
+		d, rest, given = (*find_device(rows, a.device), a.device) if a.device else (d0, "", None)
+	else:
+		if not a.device:
+			die(REFUSED, "build: --device is required with files (`fpgaflow devices` lists them)")
+		d, rest = find_device(rows, a.device)
+		given = a.device
+	refuse_if_blocked(d)
+	preflight(d, need_sim=not a.no_check)
+	derived = D0 is None or a.device or a.package or cfs or a.top or a.clock or a.freq or a.auto_pins
+	if D0 is None and not cfs and not a.auto_pins:
+		die(REFUSED, "build: no pin file given (or --auto-pins for a trial build)")
+	if not derived:
+		D, O = D0, os.path.abspath(a.out or os.path.join(D0, "build"))
+		os.makedirs(O, exist_ok=True)
+		cn = {}
+		note = os.path.join(D, ".fpgaflow", "constraints.json")
+		if os.path.isfile(note):
+			cn = json.load(open(note))
+	else:
+		O = os.path.abspath(a.out or (os.path.join(D0, "build") if D0 else "build"))
+		D = os.path.join(O, "design")
+		if os.path.isdir(D):
+			shutil.rmtree(D)
+		os.makedirs(D)
+		if D0:
+			sources = [os.path.join(D0, s) for s in base_cfg["SRCS"].split()]
+			if not cfs and not a.auto_pins:
+				for ext in ("pcf", "lpf", "pdc"):
+					p = os.path.join(D0, "pins." + ext)
+					if os.path.isfile(p):
+						cfs.append(p)
+			if os.path.realpath(D0).startswith(os.path.realpath(os.path.join(ROOT, "designs"))):
+				for vh in os.listdir(os.path.join(ROOT, "lib", "fw")):
+					if vh.endswith(".vh"):
+						shutil.copyfile(os.path.join(ROOT, "lib", "fw", vh), os.path.join(D, vh))
+			if not given:
+				given = base_cfg["DEVICE"]	# the full part on MachXO2/3 and Nexus: the same part again
+				a.package = a.package or base_cfg["PACKAGE"]
+				a.speed = a.speed or base_cfg.get("SPEED")
+		else:
+			sources = srcs
+		if not cfs and not a.auto_pins:
+			die(REFUSED, "build: %s has no pin file (or --auto-pins for a trial build)" % D0)
+		make_design(D, sources, cfs, d, rest, given, a, base_cfg=base_cfg, need_sim=not a.no_check)
+		cn = json.load(open(os.path.join(D, ".fpgaflow", "constraints.json")))
+	cfg = read_cfg(D)
+	say("device: %s (%s), %s; status in the table: %s" % (d.device, d.family, cfg["PACKAGE"], d.status))
+	if d.status == "untried":
+		say("note: nothing has been run on this device here; the flow's scripts are those of a sibling device")
+	if d.limits:
+		say("limits: %s" % d.limits)
+	eff = getattr(a, "effort", "default") or "default"
+	eff_seeds = {"fast": (4, 2), "default": (8, 4), "high": (16, 8)}[eff]
+	eff_n = eff_seeds[0] if d.flow == "ice40" else eff_seeds[1]
+	seeds = a.seeds if a.seeds else (eff_n if eff != "default" else None)
+	st = {"design": D, "device": d.device, "family": d.family, "flow": d.flow, "part": cfg["DEVICE"], "package": cfg["PACKAGE"], "seeds": seeds or eff_n, "effort": eff, "constraint_notes": cn.get("notes", []), "net_clocks": cn.get("net_clocks", [])}
+	env = {}
+	if seeds:
+		env["SEEDN"] = str(seeds)
+	if getattr(a, "route_top", None):
+		env["ROUTE_TOP"] = str(a.route_top)
+	if getattr(a, "jobs", None):
+		env["PNR_JOBS"] = str(a.jobs)
+	parallel = parallel_checks(a, d.flow)
+	if parallel and d.flow == "ecp5" and d.timer != "no":
+		env["FPGAFLOW_DEFER_TIMER"] = "1"
+	if d.flow == "ice40" and not a.no_check and not a.no_formal and (seeds or eff_n) <= 16:
+		env["PNR_WRITE"] = os.environ.get("PNR_WRITE", "1")
+	if a.rebuild or "FPGAFLOW_NO_CACHE" in os.environ:
+		env["SYN_CACHE"] = ""
+	settings = dict(st, args={k: v for k, v in vars(a).items() if k not in ("fn", "rebuild")})
+	def build_key():
+		if a.no_check or a.no_formal or a.route_top or not (D and O):
+			return None
+		return verified.key(ROOT, TABLE, D, O, cfg, settings, env_sh(), FLOW_TOOLS[d.flow])
+	fingerprint = build_key()
+	if fingerprint and not a.rebuild:
+		prev = load_state(O)
+		if verified.matches(O, fingerprint, prev):
+			say("Restored verified build. Inputs and output checksums match.")
+			say("bitstream: %s" % os.path.join(O, BITSTREAM[d.flow]))
+			show_timing(prev["timing"])
+			show_check(prev["check"], d)
+			show_formal(prev["formal"])
+			code, sentence = final_status(prev)
+			say("result: " + sentence)
+			return code
+	# On a miss nothing of an earlier build may stand in for this one.
+	for f in ("design.bin", "design.asc", "design.bit", "design.jed", "design.config", "design.fasm", "routed.json", "best.txt", "best.log", "summary.txt", "timing.txt", "timing.json", "timer.txt", "timer.err", "flow.json"):
+		if os.path.exists(os.path.join(O, f)):
+			os.remove(os.path.join(O, f))
+	for f in ("check", "check_file", "formal", "sim"):
+		shutil.rmtree(os.path.join(O, f), ignore_errors=True)
+	gate((500 + 100 * (seeds or 8)) if d.flow == "ice40" else (1500 + 300 * (seeds or 4)))
+	t0 = time.time()
+	say("building ...")
+	rc, out = run_script(["bash", os.path.join(ROOT, "scripts", "build.sh"), D, O], os.path.join(O, "build.log"), extra_env=env)
+	st["build_seconds"] = round(time.time() - t0, 1)
+	bit = os.path.join(O, BITSTREAM[d.flow])
+	if rc != 0 or not os.path.isfile(bit):
+		st["build"] = "failed"
+		save_state(O, st)
+		errs = []
+		for dp, _, fs in os.walk(O):
+			for f in fs:
+				if f.endswith(".log") and f != "build.log":
+					for l in open(os.path.join(dp, f), errors="replace"):
+						if re.match(r"\s*(ERROR|Error)\b", l) or "ERROR:" in l:
+							errs.append(l.strip())
+							break
+			if len(errs) > 3:
+				break
+		tail = "\n".join(out.strip().splitlines()[-5:])
+		say("BUILD FAILED: no bitstream. Log: %s" % os.path.join(O, "build.log"))
+		for e in sorted(set(errs))[:4]:
+			say("  " + e[:300])
+		if not errs:
+			say(tail)
+		return BUILD_FAILED
+	st["build"] = "ok"
+	st["bitstream"], st["sha256"] = bits_info(O, d.flow)
+	say("bitstream: %s" % bit)
+	# Check smaller-part capacity when built as a larger sibling die (e.g., LP640/UL640/UP3K/LFE5U-12F)
+	cap = SMALL_DIE_LUTS.get(d.device)
+	if cap and os.path.isfile(os.path.join(O, "best.log")):
+		m = re.search(r"Info:\s+(?:ICESTORM_LC|TRELLIS_COMB):\s+(\d+)/", open(os.path.join(O, "best.log"), errors="replace").read())
+		if m and int(m.group(1)) > cap:
+			used_lc = int(m.group(1))
+			if getattr(a, "allow_overcap", False):
+				say("WARNING: %s capacity is %d LUTs, design uses %d (allowed by --allow-overcap)" % (d.device, cap, used_lc))
+			else:
+				say("BUILD FAILED: %s capacity is %d LUTs, design uses %d (pass --allow-overcap to ignore)" % (d.device, cap, used_lc))
+				st["build"] = "overcap"
+				save_state(O, st)
+				return BUILD_FAILED
+	net_clock_check(O, st, cfg)
+	save_state(O, st)
+	verify_build(a, d, D, O, cfg, st, parallel)
+	show_check(st["check"], d)
+	show_formal(st["formal"])
+	save_state(O, st)
+	dropped = [n for n in st.get("constraint_notes", []) if n.startswith("dropped")]
+	if dropped:
+		say("constraints: %d statements were not applied, listed above and in `fpgaflow report`" % len(dropped))
+	code, sentence = final_status(st)
+	if code == OK and fingerprint and fingerprint == build_key():
+		verified.remember(O, fingerprint, st)
+	say("result: " + sentence)
+	return code
+
+
+def need_built(d, O):
+	if not os.path.isfile(os.path.join(O, CHECK_INPUT[d.flow])):
+		say("no bitstream in %s: build first" % O)
+		return False
+	return True
+
+
+def state_of(a, rows):
+	d, D, O, cfg = locate(a, rows)
+	return d, D, O, cfg, load_state(O) if os.path.isdir(O) else {}
+
+
+def exit_of(step):
+	return {"pass": OK, "fail": FAILED}.get(step["state"], NOT_RUN)
+
+
+def cmd_check(a, rows):
+	d, D, O, cfg, st = state_of(a, rows)
+	r = do_check(d, D, O, cfg, st, a.bitstream, sim=getattr(a, "sim", None))
+	show_check(r, d)
+	if os.path.isdir(O) and not a.bitstream:
+		save_state(O, st)
+	if r["state"] == "pass":
+		say("the formal check is separate: fpgaflow formal")
+	return exit_of(r)
+
+
+def cmd_formal(a, rows):
+	d, D, O, cfg, st = state_of(a, rows)
+	r = do_formal(d, D, O, cfg, st)
+	show_formal(r)
+	if os.path.isdir(O):
+		save_state(O, st)
+	return exit_of(r)
+
+
+def cmd_timing(a, rows):
+	d, D, O, cfg, st = state_of(a, rows)
+	r = do_timing(d, D, O, cfg, st)
+	show_timing(r)
+	if os.path.isfile(os.path.join(O, "timing.txt")):
+		say("full report: %s" % os.path.join(O, "timing.txt"))
+	if os.path.isdir(O):
+		save_state(O, st)
+	return {"met": OK, "no target": OK, "no clock": OK, "missed": FAILED}.get(r["state"], NOT_RUN)
+
+
+def sim_libs(d, cfg, W):
+	# (-I and -D options, library files) of the family's cell models for iverilog, as in the check scripts
+	e = env_sh()
+	y = shutil.which(yosys_for(d.flow)) or yosys_for(d.flow)
+	share = os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(y))), "share", "yosys")
+	if d.flow == "ice40":
+		cells = os.path.join(W, "cells_sim.v")
+		with open(cells, "w") as f:
+			r = subprocess.run(["python3", os.path.join(ROOT, "scripts", "sim_cells.py"), os.path.join(share, "ice40", "cells_sim.v")], stdout=f, stderr=subprocess.DEVNULL)
+		if r.returncode != 0:
+			die(NOT_RUN, "sim: scripts/sim_cells.py failed")
+		return [], [cells]
+	if d.flow == "ecp5":
+		return ["-I" + os.path.join(share, "ecp5")], [os.path.join(share, "ecp5", "cells_sim.v")]
+	yf = cfg.get("YFAM") or ("xo2" if d.flow == "machxo2" else "lifcl")
+	lib = os.path.join(share, "lattice", "cells_sim_%s.v" % yf)
+	return ["-I" + os.path.join(share, "lattice"), "-DNO_INCLUDES"], [lib] if os.path.isfile(lib) else []
+
+
+def gate_files(d, O):
+	# the decompiled bitstream, as left by the functional check, and the models it runs on; None if the family has none
+	g = os.path.join(O, "check", "gate")
+	if d.flow == "ice40":
+		need = [os.path.join(g, "gate.v")]
+		lib = []
+	elif d.flow == "ecp5":
+		need = [os.path.join(g, "gate_raw.v"), os.path.join(g, "gate.v")]
+		lib = [os.path.join(ROOT, "lib", "ecp5", x) for x in ("trellis_slice_sim.v", "ebr_sim.v", "dsp_sim.v")]
+	elif d.flow == "machxo2":
+		need = [os.path.join(g, "gate_raw.v"), os.path.join(g, "gate.v")]
+		lib = [os.path.join(ROOT, "tools", x) for x in ("machxo_slice_sim.v", "machxo_ebr_sim.v")]
+	else:
+		need = [os.path.join(g, "gate_raw.v"), os.path.join(g, "gate.v")]
+		lib = [os.path.join(ROOT, "tools", x) for x in ("nexus_slice_sim.v", "nexus_ebr_sim.v", "nexus_dsp_sim.v")]
+		if d.check == "no":
+			return None
+	return need, lib
+
+
+def cmd_sim(a, rows):
+	d, D, O, cfg, st = state_of(a, rows)
+	W = os.path.join(O, "sim")
+	os.makedirs(W, exist_ok=True)
+	if not shutil.which("iverilog") or not shutil.which("vvp"):
+		die(REFUSED, "sim: iverilog and vvp are needed")
+	opts, libs = sim_libs(d, cfg, W)
+	tb = os.path.abspath(a.tb) if a.tb else None
+	if tb and not os.path.isfile(tb):
+		die(REFUSED, "sim: no testbench %s" % a.tb)
+	if not tb:
+		if not cfg.get("CLK"):
+			say("sim: no testbench given and no clock port for a generated one: NOT RUN")
+			return NOT_RUN
+		_, ports = read_ports(d.flow, D, cfg["SRCS"].split(), cfg["TOP"], W)
+		tb = os.path.join(W, "tb_generated.v")
+		with open(tb, "w") as f:
+			r = subprocess.run(["python3", os.path.join(ROOT, "scripts", "gen_tb.py"), os.path.join(W, "ports.json"), cfg["TOP"], cfg["CLK"]], stdout=f, env=dict(os.environ, CHECK_RST=cfg.get("CHECK_RST", ""), CHECK_IGNORE=cfg.get("CHECK_IGNORE", "")))
+		if r.returncode != 0:
+			say("sim: the generated testbench failed: NOT RUN")
+			return NOT_RUN
+		say("sim: no testbench given: generated pseudo-random stimulus. It has no expected values, so this only shows that the design simulates; the comparison is `fpgaflow check`")
+	kinds = ["post"] if a.post else (["rtl", "post"] if a.both else ["rtl"])
+	code = OK
+	for k in kinds:
+		work = os.path.join(W, k)
+		os.makedirs(work, exist_ok=True)
+		if k == "rtl":
+			files = [os.path.join(D, s) for s in cfg["SRCS"].split()]
+		else:
+			gf = gate_files(d, O)
+			if gf is None:
+				say("sim post: NOT RUN: %s has no decompiler for its bitstream, so there is no post-build netlist" % d.family)
+				code = max(code, NOT_RUN)
+				continue
+			need, extra = gf
+			if not all(os.path.isfile(x) for x in need):
+				say("sim post: the decompiled netlist is not there: running the functional check first")
+				r = do_check(d, D, O, cfg, st)
+				show_check(r, d)
+				save_state(O, st)
+				if not all(os.path.isfile(x) for x in need):
+					say("sim post: NOT RUN: no decompiled netlist")
+					code = max(code, NOT_RUN)
+					continue
+			files = need + extra
+		exe = os.path.join(work, "sim.vvp")
+		extra_vcd = []
+		vcd_out = None
+		if getattr(a, "vcd", None):
+			vbase = os.path.abspath(a.vcd)
+			if len(kinds) > 1 and k == "post":
+				root_v, ext_v = os.path.splitext(vbase)
+				vcd_out = root_v + "_post" + (ext_v or ".vcd")
+			else:
+				vcd_out = vbase
+			os.makedirs(os.path.dirname(vcd_out) or ".", exist_ok=True)
+			dumper = os.path.join(work, "__vcd_dump.v")
+			esc = vcd_out.replace("\\", "\\\\").replace('"', '\\"')
+			with open(dumper, "w", newline="\n") as df:
+				df.write('module __fpgaflow_vcd_dump;\n  initial begin\n    $dumpfile("%s");\n    $dumpvars(0);\n  end\nendmodule\n' % esc)
+			extra_vcd = [dumper]
+		rc, out = run_script(["iverilog", "-g2012", "-I" + os.path.join(ROOT, "lib", "fw"), "-I" + D] + opts + ["-o", exe] + files + ["-l" + x for x in libs] + [tb] + extra_vcd, os.path.join(work, "iverilog.log"))
+		if rc != 0:
+			say("sim %s: FAIL: does not compile: %s" % (k, " / ".join(out.strip().splitlines()[:3])))
+			code = max(code, FAILED)
+			continue
+		old = os.getcwd()
+		try:
+			os.chdir(work)
+			rc, out = run_script(["vvp", "-n", exe], os.path.join(work, "sim.log"), timeout=a.timeout)
+		finally:
+			os.chdir(old)
+		bad = re.search(r"(?im)^.*\b(FAIL|FAILED|FATAL|ERROR)\b.*$", out)
+		if rc is None:
+			say("sim %s: FAIL: no $finish within %d s" % (k, a.timeout))
+			code = max(code, FAILED)
+		elif rc != 0 or bad:
+			say("sim %s: FAIL: %s" % (k, (bad.group(0) if bad else "vvp exit %d" % rc)[:300]))
+			code = max(code, FAILED)
+		else:
+			say("sim %s: finished, no failure reported (log %s)%s" % (k, os.path.join(work, "sim.log"), "; zero-delay simulation of the decompiled bitstream, no timing" if k == "post" else ""))
+			if vcd_out and os.path.isfile(vcd_out):
+				say("sim %s: vcd %s (%d bytes)" % (k, vcd_out, os.path.getsize(vcd_out)))
+	return code
+
+
+def programmers(flow, bit, flash):
+	# (tool, argv) that fits the family. Printed, never run
+	out = []
+	b = shlex.quote(bit)
+	if flow == "ice40":
+		out.append(("iceprog", "iceprog %s" % b if flash else "iceprog -S %s" % b))
+	if flow in ("ecp5", "nexus"):
+		out.append(("ecpprog", "ecpprog %s" % b if flash else "ecpprog -S %s" % b))
+	if flow == "ecp5":
+		out.append(("ecpdap", "ecpdap flash write %s" % b if flash else "ecpdap program %s" % b))
+	out.append(("openFPGALoader", "openFPGALoader -b <your board> %s%s" % ("-f " if flash else "", b)))
+	return out
+
+
+def cmd_program(a, rows):
+	# prints a command; this function must never start a process that touches hardware
+	bit = None
+	flash = a.flash
+	if os.path.isfile(a.target):
+		if not a.device:
+			die(REFUSED, "program: a bitstream file needs --device")
+		d, _ = find_device(rows, a.device)
+		bit, st = os.path.abspath(a.target), {}
+	else:
+		d, D, O, cfg, st = state_of(a, rows)
+		if d.flow == "machxo2" and flash:
+			bit = os.path.join(O, "design.jed")
+			if not os.path.isfile(bit):
+				die(REFUSED, "program: no flash file %s (build first, or this die has no flash layout in tools/machxo_jed.py)" % bit)
+		else:
+			bit = os.path.join(O, BITSTREAM[d.flow])
+			if not os.path.isfile(bit):
+				die(REFUSED, "program: no bitstream %s: build first" % bit)
+	refuse_if_blocked(d)
+	code = OK
+	ck, fo = st.get("check", {}).get("state"), st.get("formal", {}).get("state")
+	if st:
+		# the checks in flow.json hold for the file they were run on: hash it again, as report does
+		rec = st.get("bitstream")
+		if rec and os.path.isfile(rec) and st.get("sha256"):
+			h = hashlib.sha256(open(rec, "rb").read()).hexdigest()
+			if h != st["sha256"]:
+				say("WARNING: %s CHANGED since the build (sha256 %s, flow.json has %s): its check and formal check do not apply" % (rec, h, st["sha256"]))
+				ck = fo = "not run"
+		elif rec:
+			say("WARNING: the bitstream flow.json names (%s) is gone: its check and formal check do not apply" % rec)
+			ck = fo = "not run"
+	if not st:
+		say("WARNING: no record of a check for this file")
+		code = NOT_RUN
+	elif not (ck == "pass" and fo == "pass"):
+		say("WARNING: this bitstream has not passed check and formal check (check: %s, formal: %s)" % (ck or "not run", fo or "not run"))
+		code = FAILED if "fail" in (ck, fo) else NOT_RUN
+	cmds = programmers(d.flow, bit, flash)
+	inst = [(t, c) for t, c in cmds if shutil.which(t)]
+	if a.flow_tool:
+		inst = [(t, c) for t, c in inst if t == a.flow_tool]
+		if not inst:
+			say("%s is not installed or does not fit %s" % (a.flow_tool, d.family))
+	if inst:
+		say("Command%s for %s (%s), NOT run: this tool never starts a programmer. Untested here: no hardware was used." % ("s" if len(inst) > 1 else "", d.device, "flash" if flash else "SRAM"))
+		for _, c in inst:
+			say("  " + c)
+	else:
+		say("No programmer for %s is installed. Not run. They would be:" % d.family)
+		for t, c in cmds:
+			say("  " + c)
+		code = max(code, NOT_RUN)
+	return code
+
+
+def cmd_report(a, rows):
+	d, D, O, cfg, st = state_of(a, rows)
+	if not st:
+		say("no record in %s (flow.json): this directory was not built with fpgaflow" % O)
+		return NOT_RUN
+	say("design: %s, top %s" % (D, cfg["TOP"]))
+	say("device: %s (%s), part %s, package %s; status in the table: %s" % (d.device, d.family, st.get("part"), st.get("package"), d.status))
+	bit = st.get("bitstream")
+	say("bitstream: %s" % (bit or "none"))
+	if bit and os.path.isfile(bit):
+		h = hashlib.sha256(open(bit, "rb").read()).hexdigest()
+		say("  sha256 %s%s" % (h, "" if h == st.get("sha256") else "  CHANGED since the build"))
+		if h != st.get("sha256"):
+			st["check"] = {"state": "not run", "why": "bitstream changed since"}
+			st["formal"] = {"state": "not run", "why": "bitstream changed since"}
+	sm = os.path.join(O, "summary.txt")
+	if os.path.isfile(sm):
+		say("seeds: %s" % open(sm).read().strip())
+	lg = os.path.join(O, "best.log")
+	if os.path.isfile(lg):
+		last, cur = [], None
+		for l in open(lg, errors="replace"):
+			if "Device utilisation" in l:
+				cur = []
+				last = cur
+			elif cur is not None:
+				if re.match(r"Info:\s+\S+:\s+\d+/", l):
+					cur.append(l.split("Info:", 1)[1].strip())
+				elif l.strip() != "Info:":
+					cur = None
+		used = [u for u in last if not re.search(r":\s+0/", u)]
+		if used:
+			say("used: " + "; ".join(re.sub(r"\s+", " ", u) for u in used))
+	if "timing" in st:
+		show_timing(st["timing"])
+	else:
+		say("timing: NOT RUN")
+	show_check(st.get("check", {"state": "not run", "why": "not run"}), d)
+	show_formal(st.get("formal", {"state": "not run", "why": "not run"}))
+	for n in st.get("constraint_notes", []):
+		say("constraints: " + n)
+	code, sentence = final_status(st)
+	say("result: " + sentence)
+	return code
+
+
+def cmd_constraints(a, rows):
+	# read, check and translate constraint files, without a build
+	c = cons.Constraints()
+	for f in a.files:
+		cons.read(f, c)
+	ports = None
+	pinset, pk = None, a.package
+	d = None
+	if a.device:
+		d, rest = find_device(rows, a.device)
+		refuse_if_blocked(d)
+		if a.package:
+			pk = a.package
+			if d.flow == "ice40":
+				pk = pk.lower()
+			else:
+				pk = pk.upper()
+			if pk not in d.package_list:
+				c.err(a.device, "no package %s; packages in the database: %s" % (a.package, d.packages))
+			else:
+				pinset = pin_set(d, pk)
+				if pinset is None:
+					c.info(a.device, "the pin database is not here: pins are not verified")
+		else:
+			c.info(a.device, "no --package: pins are not verified")
+	if a.design:
+		cfg = read_cfg(a.design)
+		dd = d or device_of_cfg(rows, cfg)
+		_, ports = read_ports(dd.flow, os.path.abspath(a.design), cfg["SRCS"].split(), cfg["TOP"], os.path.join(os.path.abspath(a.design), ".fpgaflow"))
+	cons.validate(c, ports, pinset, pk, allow_unconstrained=ports is None)
+	fmt = a.to or (cons.FLOW_FORMAT[d.flow] if d and d.flow in cons.FLOW_FORMAT else None)
+	text = None
+	if fmt and not c.errors():
+		text = cons.write(c, fmt, d.flow if d else None)
+	print_notes(c)
+	if c.errors():
+		say("%d errors" % len(c.errors()))
+		return REFUSED
+	say("%d pins, %d clocks, %d statements not applied" % (len(c.pins), len(c.clocks), len(c.dropped())))
+	if text is not None:
+		if a.out:
+			with open(a.out, "w", newline="\n") as f:
+				f.write(text)
+			say("written: %s" % a.out)
+		else:
+			sys.stdout.write(text)
+	if a.strict and c.dropped():
+		return FAILED
+	return OK
+
+
+def cmd_doctor(a, rows):
+	# fast environment check: installed binaries per family, databases, simulator, and RAM
+	e = env_sh()
+	say("fpgaflow doctor: %s" % ROOT)
+	any_miss = False
+	for fam, tools in FLOW_TOOLS.items():
+		miss = tool_missing(fam, need_sim=False)
+		status = "OK" if not miss else "MISSING: " + ", ".join(miss)
+		if miss:
+			any_miss = True
+		say("  %-10s %s" % (fam, status))
+	for sim in ("iverilog", "vvp", "verilator", "ghdl"):
+		p = shutil.which(sim)
+		say("  %-10s %s" % (sim, p or "not installed"))
+	for sim in ("iverilog", "vvp"):	# the check simulates with them: required
+		if not shutil.which(e.get(sim, sim)):
+			any_miss = True
+	for db in ("TRELLIS", "OXIDE"):
+		p = e.get(db, "")
+		ok = bool(p and os.path.isdir(p))
+		any_miss = any_miss or not ok
+		say("  %-10s %s (%s)" % (db, p or "-", "ok" if ok else "missing"))
+	if any_miss:
+		say("doctor: something required is missing (see above; docs/install.md, scripts/install_deps.sh)")
+		return FAILED
+	say("doctor: everything required was found")
+	return OK
+
+
+def cmd_test(a, rows):
+	return subprocess.call(["bash", os.path.join(ROOT, "tests", "run_all.sh"), a.mode])
+
+
+def cmd_gui(a, rows):
+	candidates = [
+		os.path.join(ROOT, "gui", "target", "release", "fpgaflow-studio.exe"),
+		os.path.join(ROOT, "gui", "target", "release", "fpgaflow-studio"),
+	]
+	if sys.platform != "win32" and not os.path.exists("/proc/sys/fs/binfmt_misc/WSLInterop"):
+		candidates.reverse()
+	for exe in candidates:
+		if os.path.isfile(exe):
+			return subprocess.call([exe])
+	die(REFUSED, "GUI binary not built yet; run: cargo build --release --manifest-path %s" % os.path.join(ROOT, "gui", "Cargo.toml"))
+
+
+def main(argv=None):
+	ap = argparse.ArgumentParser(prog="fpgaflow", description="Lattice FPGA flow: Verilog and a pin file to a bitstream, a timing figure and a check result.",
+		epilog="Exit status: 0 all ran and passed; 1 a check failed or the clock target was missed; 2 refused (nothing done); 3 a check or timing did not run; 4 the build failed.")
+	sub = ap.add_subparsers(dest="cmd", required=True)
+	p = sub.add_parser("devices", help="every Lattice family and device, with its real status")
+	p.add_argument("--family"); p.add_argument("--device"); p.add_argument("--status"); p.add_argument("--long", action="store_true")
+	p.set_defaults(fn=cmd_devices)
+	p = sub.add_parser("doctor", help="check installed tools, databases and simulators")
+	p.set_defaults(fn=cmd_doctor)
+
+	def design_opts(p):
+		p.add_argument("--device"); p.add_argument("--package"); p.add_argument("--constraints", action="append", metavar="FILE", help="PCF, LPF, PDC or SDC; may be repeated")
+		p.add_argument("--top"); p.add_argument("--clock", help="clock port, when it cannot be told from the constraints or the name")
+		p.add_argument("--freq", type=float, help="clock target in MHz, when the constraints have none")
+		p.add_argument("--speed", help="speed grade"); p.add_argument("--auto-pins", action="store_true", help="choose pins automatically: a trial build, no board")
+		p.add_argument("--allow-unconstrained", action="store_true", help="allow ports without pin constraints (trial timing/area build)")
+		p.add_argument("--strict-constraints", action="store_true", help="refuse if any constraint cannot be applied")
+
+	p = sub.add_parser("new", help="make a design directory from Verilog and constraints")
+	p.add_argument("dir"); p.add_argument("files", nargs="+", metavar="FILE"); design_opts(p); p.set_defaults(fn=cmd_new)
+	p = sub.add_parser("build", help="bitstream, timing figure, check and formal check")
+	p.add_argument("target", nargs="+", metavar="DIR_OR_FILES"); design_opts(p); p.add_argument("--seeds", type=int, help="place-and-route seeds in parallel (default: iCE40 8, others 4; overrides --effort)")
+	p.add_argument("--effort", choices=["fast", "default", "high"], default="default", help="seed preset: fast (4/2), default (8/4), high (16/8)")
+	p.add_argument("--route-top", type=int, help="two-stage PnR: place all seeds, route only the top K by placement fmax (faster)")
+	p.add_argument("--jobs", "-j", type=int, help="max concurrent nextpnr jobs (default: RAM/core-aware cap)")
+	p.add_argument("--sim", choices=["auto", "verilator", "iverilog"], help="functional check simulator (auto uses compiled replay for eligible synchronous logic, Verilator on large supported netlists)")
+	p.add_argument("--allow-overcap", action="store_true", help="warn instead of failing if an aliased smaller part exceeds its LUT limit")
+	p.add_argument("--rebuild", action="store_true", help="rerun all requested stages, including synthesis")
+	p.add_argument("--out", "-o", help="build directory (default: <design>/build, or ./build for files)")
+	p.add_argument("--no-check", action="store_true", help="skip check and formal check: says so and exits 3"); p.add_argument("--no-formal", action="store_true", help="skip the formal check: says so and exits 3")
+	p.set_defaults(fn=cmd_build)
+
+	def target(p):
+		p.add_argument("target", metavar="DIR", help="design directory or build directory"); p.add_argument("--build", help="build directory (default <design>/build)")
+
+	p = sub.add_parser("check", help="functional check of a built bitstream"); target(p); p.add_argument("--bitstream", help="check this file instead of the build's"); p.add_argument("--sim", choices=["auto", "verilator", "iverilog"], help="functional check simulator"); p.set_defaults(fn=cmd_check)
+	p = sub.add_parser("formal", help="formal check of a build"); target(p); p.set_defaults(fn=cmd_formal)
+	p = sub.add_parser("timing", help="timing figure of a build, and its source"); target(p); p.set_defaults(fn=cmd_timing)
+	p = sub.add_parser("sim", help="simulation with iverilog: RTL (default), --post the decompiled bitstream, --both"); target(p)
+	p.add_argument("--tb", help="your testbench: a line with FAIL, FAILED, FATAL or ERROR, or a non-zero exit, is a failure")
+	p.add_argument("--post", action="store_true"); p.add_argument("--both", action="store_true"); p.add_argument("--vcd", metavar="FILE", help="dump VCD waveform to FILE"); p.add_argument("--timeout", type=int, default=600); p.set_defaults(fn=cmd_sim)
+	p = sub.add_parser("program", help="print the command for an installed programmer. Never runs it"); target(p); p.add_argument("--device", help="with a bitstream file"); p.add_argument("--flash", action="store_true", help="flash instead of SRAM")
+	p.add_argument("--tool", dest="flow_tool", choices=["iceprog", "ecpprog", "openFPGALoader", "ecpdap"]); p.set_defaults(fn=cmd_program)
+	p = sub.add_parser("report", help="summary of a build; exit status as the build's"); target(p); p.set_defaults(fn=cmd_report)
+	p = sub.add_parser("constraints", help="read, check and translate constraint files"); p.add_argument("files", nargs="+"); p.add_argument("--device"); p.add_argument("--package"); p.add_argument("--design", help="design directory, to check port names")
+	p.add_argument("--to", choices=cons.FORMATS); p.add_argument("--out", "-o"); p.add_argument("--strict", action="store_true", help="exit 1 if a statement cannot be applied"); p.set_defaults(fn=cmd_constraints)
+	p = sub.add_parser("test", help="run the tests (tests/run_all.sh)"); p.add_argument("mode", nargs="?", choices=["quick", "full"], default="quick"); p.set_defaults(fn=cmd_test)
+	p = sub.add_parser("gui", help="launch the native standalone Rust desktop IDE (Windows, macOS, Linux)")
+	p.set_defaults(fn=cmd_gui)
+	a = ap.parse_args(argv)
+	rows = read_table()
+	return a.fn(a, rows)
+
+
+if __name__ == "__main__":
+	sys.exit(main())

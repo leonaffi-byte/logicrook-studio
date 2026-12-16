@@ -1,0 +1,61 @@
+Limit Python memory while generating large Series-7 chip databases
+
+Only connected nodes with more than one wire feed the exporter. Do
+not materialize singleton nodes just to discard them. Release the
+input graph as nodes are exported in their original order.
+
+diff --git a/himbaechel/uarch/xilinx/gen/xilinx_device.py b/himbaechel/uarch/xilinx/gen/xilinx_device.py
+--- a/himbaechel/uarch/xilinx/gen/xilinx_device.py
++++ b/himbaechel/uarch/xilinx/gen/xilinx_device.py
+@@ -113,6 +113,7 @@
+         return self.data.capacitance
+ 
+ class Wire:
++    __slots__ = ("tile", "index", "data")
+     def __init__(self, tile, index):
+         self.tile = tile
+         self.index = index
+@@ -314,6 +315,7 @@
+         return prefix, int(xy_m.group(1)), int(xy_m.group(2))
+ 
+ class Node:
++    __slots__ = ("tile", "index", "wires")
+     def __init__(self, tile, wires=[]):
+         self.tile = tile
+         self.index = tile.node_autoidx
+diff --git a/himbaechel/uarch/xilinx/gen/xilinx_gen.py b/himbaechel/uarch/xilinx/gen/xilinx_gen.py
+--- a/himbaechel/uarch/xilinx/gen/xilinx_gen.py
++++ b/himbaechel/uarch/xilinx/gen/xilinx_gen.py
+@@ -640,7 +640,6 @@
+                 variants=[ch.strs.id(v) for v in site.available_variants()]
+             ))
+     # Import nodes
+-    seen_nodes = set()
+     tt_used_wires = {}
+     print("Processing nodes...")
+     for row in range(d.height):
+@@ -648,9 +647,11 @@
+         for col in range(d.width):
+             t = d.tiles_by_xy[col, row]
+             for w in t.wires():
+-                n = w.node()
+-                uid = n.unique_index()
+-                if uid in seen_nodes:
++                # All tile connections are finalized. A missing entry is a
++                # singleton wire or a node already exported. Neither emits
++                # anything. Keep tile and wire order for the first visit.
++                n = t.wire_to_node.get(w.index)
++                if n is None:
+                     continue
+                 if len(n.wires) > 1:
+                     node_wires = []
+@@ -680,7 +681,8 @@
+                             ch.timing.set_node_class("DEFAULT", timing_class, delay=TimingValue(0), cap=TimingValue(node_cap), res=TimingValue(node_res))
+                             seen_node_timings.add(timing_class)
+                     del node_wires
+-                seen_nodes.add(uid)
++                for member in n.wires:
++                    member.tile.wire_to_node.pop(member.index, None)
+     timings_root = xraydb_root
+     if "kintex7" in xraydb_root: # TODO: missing
+         timings_root = xraydb_root.replace("kintex7", "artix7")

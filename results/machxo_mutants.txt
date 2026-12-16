@@ -1,0 +1,116 @@
+# design kind place outcome ...   caught 60, escaped 27, n/a 6, pack fail 6, not planted 0 (the first run with its faulty planter replaced for crc8 clkmux, lsr and uart cemux, lsr; uart clkmux and the rv32i cemux, clkmux, lsr, regset, sd are new)
+ebrw_xo2 base 0 CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL)
+ebrw_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/ebrw_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/ebrw_xo2/mi
+crc8_xo2 base 0 CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL)
+crc8_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/crc8_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/crc8_xo2/mi
+acc8_xo2 base 0 CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL)
+acc8_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/acc8_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/acc8_xo2/mi
+uart_xo2 base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/uart_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/uart_xo2/mi
+rv32i_xo2 base 0 CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/rv32i_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/rv32i_xo2/
+crc8_xo2 base 0 CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL)
+crc8_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/crc8_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/crc8_xo2/mi
+uart_xo2 base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/uart_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/uart_xo2/mi
+rv32i_xo2 base 0 CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_build/rv32i_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_build/rv32i_xo2/
+ebrw_xo2 ebr_width 0 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL)
+ebrw_xo2 ebr_width 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL)
+ebrw_xo2 ebr_init 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo2 ebr_width 2 CAUGHT CHECK FAIL: first difference at cycle 5: RTL 5 111001001, bitstream 5 111111001
+ebrw_xo2 ebr_init 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo2 ebr_init 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 001001100, bitstream 2 100011001
+ebrw_xo2 ebr_clk 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL)
+ebrw_xo2 ebr_clk 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 111100001, bitstream 13 101001101
+ebrw_xo2 ebr_wm 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL)
+ebrw_xo2 ebr_wm 1 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL)
+ebrw_xo2 ebr_clk 2 ESCAPED CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL)
+ebrw_xo2 ebr_wm 0 CAUGHT CHECK FAIL: first difference at cycle 7: RTL 7 101010011, bitstream 7 010110111
+crc8_xo2 sd 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 lut 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 sd 0 CAUGHT CHECK FAIL: first difference at cycle 16: RTL 16 10001110 11111110, bitstream 16 10001110 11111111
+crc8_xo2 lut 2 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 sd 2 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000001
+crc8_xo2 cemux 0 n/a mutate_machxo.py: nothing to mutate for cemux
+crc8_xo2 cemux 1 n/a mutate_machxo.py: nothing to mutate for cemux
+crc8_xo2 cemux 2 n/a mutate_machxo.py: nothing to mutate for cemux
+crc8_xo2 lut 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 regset 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 regset 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 regset 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 arc 0 PACKFAIL   what():  sink A4 has no driver named E1_H01W0000
+crc8_xo2 arc 1 PACKFAIL   what():  sink A2 has no driver named HF7E0001
+crc8_xo2 arc 2 PACKFAIL   what():  sink A2 has no driver named H00R0300
+acc8_xo2 lut 0 CAUGHT CHECK FAIL: first difference at cycle 54: RTL 54 11000000 00100001, bitstream 54 11000000 00100000
+acc8_xo2 arc 0 PACKFAIL   what():  sink A3 has no driver named H00L0100
+acc8_xo2 ccu2 2 CAUGHT CHECK FAIL: first difference at cycle 102: RTL 102 00111111 11011101, bitstream 102 00111111 11011110
+acc8_xo2 lut 2 CAUGHT CHECK FAIL: first difference at cycle 131: RTL 131 00011111 00001000, bitstream 131 00011111 00000111
+acc8_xo2 ccu2 1 CAUGHT CHECK FAIL: first difference at cycle 30: RTL 30 01010101 01101100, bitstream 30 01010101 01101101
+acc8_xo2 ccu2 0 CAUGHT CHECK FAIL: first difference at cycle 30: RTL 30 01010101 01101100, bitstream 30 01010101 01101101
+acc8_xo2 lut 1 CAUGHT CHECK FAIL: first difference at cycle 63: RTL 63 11100001 01001011, bitstream 63 11100001 01001100
+acc8_xo2 arc 1 CAUGHT CHECK FAIL: first difference at cycle 23: RTL 23 10011001 11000101, bitstream 23 10011001 11000100
+acc8_xo2 arc 2 CAUGHT CHECK FAIL: first difference at cycle 23: RTL 23 10011001 11000101, bitstream 23 10011001 11100001
+uart_xo2 sd 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 sd 0 CAUGHT CHECK FAIL: first difference at cycle 341: RTL 341 0x1x 0xxx, bitstream 341 1111 0111
+uart_xo2 sd 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 lut 0 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 1111 0000, bitstream 13 1111 1000
+uart_xo2 lut 1 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 1111 0000, bitstream 13 1111 1000
+uart_xo2 lut 2 CAUGHT CHECK FAIL: first difference at cycle 13: RTL 13 1111 0000, bitstream 13 1111 1000
+uart_xo2 regset 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 regset 0 CAUGHT CHECK FAIL: first difference at cycle 27: RTL 27 1111 0000, bitstream 27 0111 0000
+uart_xo2 regset 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 arc 0 PACKFAIL   what():  sink A0 has no driver named V02S0601
+uart_xo2 ebr_init 0 n/a mutate_machxo.py: nothing to mutate for ebr_init
+uart_xo2 ebr_init 1 n/a mutate_machxo.py: nothing to mutate for ebr_init
+uart_xo2 ebr_init 2 n/a mutate_machxo.py: nothing to mutate for ebr_init
+uart_xo2 arc 2 PACKFAIL   what():  sink A0 has no driver named V00T0000
+uart_xo2 arc 1 CAUGHT CHECK FAIL: first difference at cycle 341: RTL 341 0x1x 0xxx, bitstream 341 1111 0000
+uart_xo2 ebr_wm 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 ebr_wm 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 ebr_wm 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+rv32i_xo2 lut 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 dpram 0 CAUGHT CHECK FAIL: first difference at cycle 3195: RTL 3195 0, bitstream 3195 1
+rv32i_xo2 dpram 2 CAUGHT CHECK FAIL: first difference at cycle 3271: RTL 3271 0, bitstream 3271 1
+rv32i_xo2 dpram 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 lut 2 CAUGHT CHECK FAIL: first difference at cycle 3195: RTL 3195 0, bitstream 3195 1
+rv32i_xo2 lut 0 CAUGHT CHECK FAIL: first difference at cycle 2000: RTL 2000 0, bitstream 2000 1
+rv32i_xo2 ccu2 0 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 ccu2 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 ccu2 2 CAUGHT CHECK FAIL: first difference at cycle 2000: RTL 2000 0, bitstream 2000 1
+rv32i_xo2 arc 0 CAUGHT CHECK FAIL: first difference at cycle 4592: RTL 4592 0, bitstream 4592 1
+rv32i_xo2 arc 2 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 arc 1 CAUGHT CHECK FAIL: first difference at cycle 2000: RTL 2000 0, bitstream 2000 1
+rv32i_xo2 ebr_init 0 CAUGHT CHECK FAIL: first difference at cycle 2873: RTL 2873 0, bitstream 2873 1
+rv32i_xo2 ebr_init 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 ebr_init 2 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+crc8_xo2 clkmux 0 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 00000000 00000000, bitstream 12 00000000 00000001
+crc8_xo2 clkmux 1 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 00000000 00000000, bitstream 12 00000000 00000001
+crc8_xo2 clkmux 2 CAUGHT CHECK FAIL: first difference at cycle 12: RTL 12 00000000 00000000, bitstream 12 00000000 00000001
+crc8_xo2 lsr 0 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 lsr 1 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+crc8_xo2 lsr 2 CAUGHT CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00000000 00000001
+uart_xo2 cemux 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 cemux 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 cemux 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 clkmux 0 CAUGHT CHECK FAIL: first difference at cycle 518: RTL 518 111x 0xxx, bitstream 518 0111 0000
+uart_xo2 clkmux 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 clkmux 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 lsr 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 lsr 1 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+uart_xo2 lsr 2 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL)
+rv32i_xo2 cemux 0 CAUGHT CHECK FAIL: first difference at cycle 2000: RTL 2000 0, bitstream 2000 1
+rv32i_xo2 cemux 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 clkmux 0 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 cemux 2 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 clkmux 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 clkmux 2 CAUGHT CHECK FAIL: first difference at cycle 3198: RTL 3198 0, bitstream 3198 1
+rv32i_xo2 lsr 0 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 lsr 1 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 lsr 2 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 regset 0 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 regset 1 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 regset 2 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_xo2 sd 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 sd 0 CAUGHT CHECK FAIL: first difference at cycle 2000: RTL 2000 0, bitstream 2000 1
+rv32i_xo2 sd 2 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0

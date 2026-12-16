@@ -1,0 +1,87 @@
+Report full- and half-cycle setup delays and worst same-edge register hold slack
+only during the post-route comparison on untimed Gowin parts.
+
+diff --git a/common/kernel/timing.h b/common/kernel/timing.h
+--- a/common/kernel/timing.h
++++ b/common/kernel/timing.h
+@@ -97,6 +97,16 @@
+     dict<std::pair<IdString, IdString>, delay_t> get_clock_delays() const { return clock_delays; }
+ 
+     TimingResult &get_timing_result() { return result; }
++
++    // Optional single-clock diagnostics, collected after a complete analysis.
++    struct ClockChecks
++    {
++        delay_t full = std::numeric_limits<delay_t>::lowest();
++        delay_t half = std::numeric_limits<delay_t>::lowest();
++        delay_t hold = std::numeric_limits<delay_t>::max();
++        CellPortKey hold_endpoint;
++    };
++    ClockChecks get_clock_checks(IdString clock);
+ 
+     // Enable analysis of clock skew between FFs.
+     bool with_clock_skew = false;
+diff --git a/common/kernel/timing.cc b/common/kernel/timing.cc
+--- a/common/kernel/timing.cc
++++ b/common/kernel/timing.cc
+@@ -1075,6 +1075,41 @@
+     return report;
+ }
+ 
++TimingAnalyser::ClockChecks TimingAnalyser::get_clock_checks(IdString clock)
++{
++    ClockChecks checks;
++    const auto delays = max_delay_by_domain_pairs();
++    for (int i = 0; i < int(domain_pairs.size()); ++i) {
++        const auto &key = domain_pairs.at(i).key;
++        const auto &launch = domains.at(key.launch);
++        const auto &capture = domains.at(key.capture);
++        if (launch.key.clock != clock || capture.key.clock != clock || !delays.count(i))
++            continue;
++        // Match the full- and half-cycle cases used to compute clock_fmax.
++        auto &worst = (launch.key.edge == capture.key.edge) ? checks.full : checks.half;
++        worst = std::max(worst, delays.at(i));
++
++        // Same-edge register checks only. Use the signed per-domain slack
++        // already computed by the timer, including clock skew and hold time.
++        if (setup_only || key.launch != key.capture)
++            continue;
++        for (const auto &ep : capture.endpoints) {
++            const auto &port = ports.at(ep.first);
++            if (!port.domain_pairs.count(i))
++                continue;
++            int clocks = 0;
++            if (ctx->getPortTimingClass(cell_info(ep.first), ep.first.port, clocks) != TMG_REGISTER_INPUT)
++                continue;
++            const auto slack = port.domain_pairs.at(i).hold_slack;
++            if (slack < checks.hold) {
++                checks.hold = slack;
++                checks.hold_endpoint = ep.first;
++            }
++        }
++    }
++    return checks;
++}
++
+ void TimingAnalyser::build_crit_path_reports()
+ {
+     auto &clock_reports = result.clock_paths;
+diff --git a/common/kernel/command.cc b/common/kernel/command.cc
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -757,6 +757,15 @@
+                 }
+                 return value.empty() ? std::string("-") : value;
+             };
++            const auto checks = analysis.get_clock_checks(clock.first);
++            auto delay = [&](delay_t value, delay_t absent) {
++                return value == absent ? std::string("-") : std::to_string(ctx->getDelayNS(value));
++            };
++            log_info("Unverified Gowin checks %s %s %s %s %s %s\n", model.c_str(),
++                     delay(checks.full, std::numeric_limits<delay_t>::lowest()).c_str(),
++                     delay(checks.half, std::numeric_limits<delay_t>::lowest()).c_str(),
++                     delay(checks.hold, std::numeric_limits<delay_t>::max()).c_str(),
++                     encode(checks.hold_endpoint.cell).c_str(), encode(checks.hold_endpoint.port).c_str());
+             log_info("Unverified Gowin path %s %u %s\n", model.c_str(), unsigned(path.segments.size()),
+                      encode(clock.first).c_str());
+             for (const auto &seg : path.segments) {

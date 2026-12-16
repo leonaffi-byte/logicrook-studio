@@ -1,0 +1,20 @@
+nexus: a large RAM's ASYNC_RESET_RELEASE (the primitive's name, the one Yosys' LRAM mapping sets) reached no bitstream bit: write_lram read ASYNC_RST_RELEASE, the name of the
+bitstream setting, so an LRAM with an asynchronous reset was built with a synchronous reset release. Found while adding the setting to the formal check, which
+reports it on designs/cov_lram_lifcl (ASYNC_RESET_RELEASE: netlist ASYNC, bitstream SYNC).
+
+--- a/nexus/fasm.cc
++++ b/nexus/fasm.cc
+@@ -1010,7 +1010,12 @@
+         push_bel(bel);
+         if (is_lifcl_17)
+             write_bit("MODE.LRAM_CORE");
+-        write_enum(cell, "ASYNC_RST_RELEASE", "SYNC");
++        // The primitive (and Yosys' LRAM mapping) names this ASYNC_RESET_RELEASE; the bitstream setting is ASYNC_RST_RELEASE
++        auto rst_rel = cell->params.find(ctx->id("ASYNC_RESET_RELEASE"));
++        if (rst_rel != cell->params.end() && !cell->params.count(ctx->id("ASYNC_RST_RELEASE")))
++            write_bit(stringf("ASYNC_RST_RELEASE.%s", rst_rel->second.as_string().c_str()));
++        else
++            write_enum(cell, "ASYNC_RST_RELEASE", "SYNC");
+         write_enum(cell, "EBR_SP_EN", "DISABLE");
+         write_enum(cell, "ECC_BYTE_SEL", "BYTE_EN");
+         write_enum(cell, "GSR", "DISABLED");

@@ -1,0 +1,175 @@
+--- a/libtrellis/src/BitDatabase.cpp
++++ b/libtrellis/src/BitDatabase.cpp
+@@ -418,17 +418,17 @@
+ #endif
+     TileConfig cfg;
+     BitSet coverage;
+-    for (auto mux : muxes) {
++    for (const auto &mux : muxes) {
+         auto sink = mux.second.get_driver(tile, coverage);
+         if (sink && mux.second.arcs.at(*sink).bits.bits.size() > 0)
+             cfg.carcs.push_back(ConfigArc{mux.first, *sink});
+     }
+-    for (auto cw : words) {
++    for (const auto &cw : words) {
+         auto val = cw.second.get_value(tile, coverage);
+         if (val)
+             cfg.cwords.push_back(ConfigWord{cw.first, *val});
+     }
+-    for (auto ce : enums) {
++    for (const auto &ce : enums) {
+         auto val = ce.second.get_value(tile, coverage);
+         if (val)
+             cfg.cenums.push_back(ConfigEnum{ce.first, *val});
+@@ -602,12 +602,24 @@
+     int row, col;
+     tie(row, col) = tile.get_row_col();
+     Location loc(col, row);
++    // Within this tile each database wire maps to a single routing ID.
++    // Preserve lookup order, including IDs for out-of-range edge wires.
++    unordered_map<string, RoutingId> local;
++    local.reserve(muxes.size() + fixed_conns.size());
++    auto resolve = [&](const string &name) {
++        auto it = local.find(name);
++        if (it != local.end())
++            return it->second;
++        auto id = graph.globalise_net(row, col, name);
++        local.emplace(name, id);
++        return id;
++    };
+     for (const auto &mux : muxes) {
+-        RoutingId sink = graph.globalise_net(row, col, mux.second.sink);
++        RoutingId sink = resolve(mux.second.sink);
+         if (sink == RoutingId())
+             continue;
+         for (const auto &arc : mux.second.arcs) {
+-            RoutingId src = graph.globalise_net(row, col, arc.second.source);
++            RoutingId src = resolve(arc.second.source);
+             if (src == RoutingId())
+                 continue;
+             RoutingArc rarc;
+@@ -622,10 +634,10 @@
+ 
+     for (const auto &fcs : fixed_conns) {
+         for (const auto &fc : fcs.second) {
+-            RoutingId sink = graph.globalise_net(row, col, fc.sink);
++            RoutingId sink = resolve(fc.sink);
+             if (sink == RoutingId())
+                 continue;
+-            RoutingId src = graph.globalise_net(row, col, fc.source);
++            RoutingId src = resolve(fc.source);
+             if (src == RoutingId())
+                 continue;
+             RoutingArc rarc;
+--- a/libtrellis/src/RoutingGraph.cpp
++++ b/libtrellis/src/RoutingGraph.cpp
+@@ -147,7 +147,7 @@
+         id.loc.y = int16_t(row);
+         // Local net, process prefix
+         smatch m;
+-        if (regex_match(stripped_name, m, e)) {
++        if (stripped_name.find('_') != string::npos && regex_match(stripped_name, m, e)) {
+             for (int i = 1; i < int(m.size()) - 1; i++) {
+                 string g = m.str(i);
+                 if (g.empty()) continue;
+@@ -211,7 +211,7 @@
+       id.loc.y = int16_t(row);
+       // Local net, process prefix
+       smatch m;
+-      if (regex_match(stripped_name, m, e)) {
++      if (stripped_name.find('_') != string::npos && regex_match(stripped_name, m, e)) {
+           for (int i = 1; i < int(m.size()) - 1; i++) {
+               string g = m.str(i);
+               if (g.empty()) continue;
+@@ -300,21 +300,19 @@
+     RoutingId arcId;
+     arcId.loc = loc;
+     arcId.id = arc.id;
+-    add_wire(arc.source);
+-    add_wire(arc.sink);
++    // A map insertion does not invalidate references to existing wires.
++    auto &src = tiles[arc.source.loc].wires[arc.source.id];
++    auto &dst = tiles[arc.sink.loc].wires[arc.sink.id];
++    src.id = arc.source.id;
++    dst.id = arc.sink.id;
+     tiles[loc].arcs[arc.id] = arc;
+-    tiles[arc.sink.loc].wires.at(arc.sink.id).uphill.push_back(arcId);
+-    tiles[arc.source.loc].wires.at(arc.source.id).downhill.push_back(arcId);
++    dst.uphill.push_back(arcId);
++    src.downhill.push_back(arcId);
+ }
+ 
+ void RoutingGraph::add_wire(RoutingId wire)
+ {
+-    RoutingTileLoc &tile = tiles[wire.loc];
+-    if (tile.wires.find(wire.id) == tile.wires.end()) {
+-        RoutingWire rw;
+-        rw.id = wire.id;
+-        tiles[wire.loc].wires[rw.id] = rw;
+-    }
++    tiles[wire.loc].wires[wire.id].id = wire.id;
+ }
+ 
+ void RoutingGraph::add_bel(RoutingBel &bel)
+--- a/libtrellis/src/PyTrellis.cpp
++++ b/libtrellis/src/PyTrellis.cpp
+@@ -446,6 +446,20 @@
+     py::bind_map<map<ident_t, RoutingBel>>(m, "RoutingBelMap");
+ 
+     class_<RoutingTileLoc>(m, "RoutingTileLoc")
++            .def("bel_wires", [](const RoutingTileLoc &tile, ident_t bel) {
++                // Same order and ID test as ecp_vlog's fixed connection pass.
++                vector<int> ids;
++                auto has_bel = [bel](const vector<BelPin> &pins) {
++                    for (const auto &p : pins)
++                        if (p.first.id == bel)
++                            return true;
++                    return false;
++                };
++                for (const auto &w : tile.wires)
++                    if (has_bel(w.second.belsUphill) || has_bel(w.second.belsDownhill))
++                        ids.push_back(w.first);
++                return ids;
++            })
+             .def_readwrite("loc", &RoutingTileLoc::loc)
+             .def_readwrite("wires", &RoutingTileLoc::wires)
+             .def_readwrite("arcs", &RoutingTileLoc::arcs)
+@@ -460,6 +474,14 @@
+             .def_readonly("max_col", &RoutingGraph::max_col)
+             .def("ident", &RoutingGraph::ident)
+             .def("to_str", &RoutingGraph::to_str)
++            .def("fixed_routes", [](const RoutingGraph &graph, const RoutingWire &wire) {
++                vector<RoutingId> ids;
++                for (const auto *arcs : {&wire.uphill, &wire.downhill})
++                    for (const auto &arc : *arcs)
++                        if (graph.to_str(arc.id).find("=>") != string::npos)
++                            ids.push_back(arc);
++                return ids;
++            })
+             .def("id_at_loc", &RoutingGraph::id_at_loc)
+             .def_readwrite("tiles", &RoutingGraph::tiles)
+             .def("globalise_net", &RoutingGraph::globalise_net)
+--- a/tools/ecp_vlog.py
++++ b/tools/ecp_vlog.py
+@@ -363,7 +363,9 @@
+         for bel in rwire.belsDownhill:
+             add_edge(arc_graph, node, bel_to_node(bel))
+             bel_func(wire_to_node(bel[0]))
+-        for routes in [rwire.uphill, rwire.downhill]:
++        routes_by_direction = ([rgraph.fixed_routes(rwire)] if hasattr(rgraph, "fixed_routes")
++                               else [rwire.uphill, rwire.downhill])
++        for routes in routes_by_direction:
+             for rarcrid in routes:
+                 rarcname = rgraph.to_str(rarcrid.id)
+                 if "=>" in rarcname:
+@@ -423,7 +425,9 @@
+     # arcs.
+     for node in bels_todo:
+         rtile = rgraph.tiles[node.loc]
+-        for _, rwire in rtile.wires.items():
++        wire_ids = rtile.bel_wires(node.id.id) if hasattr(rtile, "bel_wires") else rtile.wires
++        for wid in wire_ids:
++            rwire = rtile.wires[wid]
+             wireident = Ident.from_id(rgraph, rwire.id)
+             wirenode = Node(x=node.x, y=node.y, id=wireident)
+             for bel in rwire.belsUphill:

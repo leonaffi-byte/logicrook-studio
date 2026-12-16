@@ -1,0 +1,66 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -606,15 +606,14 @@
+     // LLC1 and LLC2 by their place (the lower left corner, where the other dies have the tile named VREF3).
+     int get_tile_type_bank(const std::string &t)
+     {
+-        if (t == "PIC_T_DUMMY_VIQ")
++        if (t == "PIC_T_DUMMY_VIQ" || t == "PIC_T_DUMMY_VIQ_256")
+             return 0;
+-        if (t == "CIB_EBR2_END0" || t == "CIB_EBR2_END1" || t == "CIB_EBR2_END1_10K")
++        if (t == "CIB_EBR2_END0" || t == "CIB_EBR2_END1" || t == "CIB_EBR2_END1_10K" || t == "URC0VREF" || t == "CIB_EBR2_640_END")
+             return 1;
+-        if (t == "PIC_B_DUMMY_VREF" || t == "PIC_B_DUMMY_VIQ_VREF")
++        if (t == "PIC_B_DUMMY_VREF" || t == "PIC_B_DUMMY_VIQ_VREF" || t == "B_DUMMY_ENDR_VREF2")
+             return 2;
+-        if (t == "PIC_L1_VREF3")	// LCMXO2-640: no bank bits in the database
+-            return -1;
+-        if (t == "LLC1" || t == "LLC2" || t.find("VREF3") != std::string::npos)
++        // LCMXO2-256: the left bank's settings in PIC_L0_VREF3 and the tile below it, PIC_L0_DUMMY_256 (the vendor flow sets both)
++        if (t == "LLC1" || t == "LLC2" || t.find("VREF3") != std::string::npos || t == "PIC_L0_DUMMY_256")
+             return 3;
+         if (t.find("VREF4") != std::string::npos)
+             return 4;
+@@ -892,11 +891,26 @@
+         return t;
+     }
+ 
++    // The tile with the DCC/DCM modes: two rows above the DCCs; on LCMXO2-256/640 (DCCs in CENTER1, row 3) the top row
++    std::string dcc_mode_tile(BelId bel, const std::set<std::string> &types)
++    {
++        for (int dy : {2, 3}) {
++            int row = bel.location.y - dy;
++            if (row < 0)
++                break;
++            auto &tileloc = ctx->chip_info->tile_info[row * ctx->chip_info->width + bel.location.x];
++            for (auto &tn : tileloc.tile_names)
++                if (types.count(ctx->chip_info->tiletype_names[tn.type_idx].get()))
++                    return tn.name.get();
++        }
++        return ctx->get_tile_by_type_loc(bel.location.y - 2, bel.location.x, types); // none: asserts
++    }
++
+     void write_dcm(CellInfo *ci)
+     {
+-        static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
++        static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9", "CENTER_T_CIB_256"};
+         std::string belname = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
+-        cc.tiles[ctx->get_tile_by_type_loc(ci->bel.location.y - 2, ci->bel.location.x, dcc)].add_enum(belname + ".MODE",
++        cc.tiles[dcc_mode_tile(ci->bel, dcc)].add_enum(belname + ".MODE",
+                                                                                                      "DCMA");
+     }
+ 
+@@ -1134,11 +1148,11 @@
+ 
+     void write_dcc(CellInfo *ci)
+     {
+-        static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9"};
++        static const std::set<std::string> dcc = {"CENTERB", "CENTER4", "CENTER9", "CENTER_T_CIB_256"};
+         const NetInfo *cen = ci->getPort(id_CE);
+         if (cen != nullptr) {
+             std::string belname = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
+-            std::string dcc_tile = ctx->get_tile_by_type_loc(ci->bel.location.y - 2, ci->bel.location.x, dcc);
++            std::string dcc_tile = dcc_mode_tile(ci->bel, dcc);
+             cc.tiles[dcc_tile].add_enum(belname + ".MODE", "DCCA");
+         }
+     }

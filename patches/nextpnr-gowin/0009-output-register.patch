@@ -1,0 +1,25 @@
+Select the registered timing variant after the DSP ports have been packed.
+
+diff --git a/himbaechel/uarch/gowin/gowin.cc b/himbaechel/uarch/gowin/gowin.cc
+--- a/himbaechel/uarch/gowin/gowin.cc
++++ b/himbaechel/uarch/gowin/gowin.cc
+@@ -299,6 +299,19 @@
+         }
+     }
+     gowin_pack(ctx);
++    // The registered product has setup/hold and clock-to-Q arcs instead
++    // of the combinational A/B-to-DOUT arcs. Never query an untimed part.
++    if (ctx->speed_grade) {
++        IdString out_reg = ctx->id("OUT_REG");
++        for (auto &entry : ctx->cells) {
++            CellInfo *ci = entry.second.get();
++            if (ci->type != id_MULT18X18 || !ci->params.count(out_reg) || !ci->params.at(out_reg).as_int64())
++                continue;
++            ci->timing_index = ctx->get_cell_timing_idx(ctx->id("MULT18X18_OUTREG"));
++            if (ci->timing_index == -1)
++                log_error("MULT18X18 OUT_REG requires the FPGAFlow multiplier delay database.\n");
++        }
++    }
+ }
+ 
+ // One DSP macro, in a rough approximation, consists of 5 large operating

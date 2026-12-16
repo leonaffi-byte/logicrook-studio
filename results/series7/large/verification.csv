@@ -1,0 +1,6 @@
+case,part,mhz,lut,ff,carry,dsp,bram,sites,frames,bitstream,readback,simulation,formal,verdict,fasm
+multi_rv,xc7a35tcpg236-1,169.434,1563,471,66,0,0,1147,match,match,match,pass,pass,Verified,f580e08a42b4613e0f8a0bcedaf8b2bdf09d4653a723c73a31050d808ed19d84
+aes,xc7a35tcpg236-1,83.773,3909,2994,4,0,0,3364,match,match,match,pass,pass,Verified,1c907e9bbe7e6dab774cfdb6a4f2d1e73f4ee1e9ca49782a7c77efa03ee95af2
+jpeg_idct,xc7k70tfbg484-1,125.691,4991,2349,462,33,8,2901,match,match,match,pass,pass,Verified,201acee14ddd256855a2ea2b62f6944f0a9fdaf67b7adaa147e9376e3d7f0455
+pythondata-cpu-vexriscv,xc7k70tfbg484-1,123.977,3285,1591,129,4,9,2400,match,match,match,fail,not run,Failed,04f608461f884a8349f6e180c53b79f472921ab4c76a316ce1e228d409f8a859
+sha512,xc7a35tcpg236-1,58.761,5860,3674,208,0,0,4729,match,match,match,pass,pass,Verified,b5f6f7756b6512f4750b6a5ac6c326569f98abee0710509b4479768f7d5d875c

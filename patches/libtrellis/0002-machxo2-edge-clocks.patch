@@ -1,0 +1,111 @@
+--- a/libtrellis/src/Chip.cpp
++++ b/libtrellis/src/Chip.cpp
+@@ -417,14 +417,14 @@
+             for (int i = 0; i < 2; i++) {
+                 MachXO2Bels::add_ioclk_bel(*rg, "CLKDIVC", "T", x, y+1, i);
+                 MachXO2Bels::add_ioclk_bel(*rg, "DLLDELC", "T", x, y, i);
+-                MachXO2Bels::add_ioclk_bel(*rg, "ECLKSYNCA", "T", x, y, i);
++                MachXO2Bels::add_ioclk_bel(*rg, "ECLKSYNCA", "T", x, y+1, i); // its wires (and CLKDIVC) are one row in
+               
+             }
+         if (tile->info.type == "PIC_B_DUMMY_VIQ" || tile->info.type == "PIC_B_DUMMY_VIQ_VREF")
+             for (int i = 0; i < 2; i++) {
+                 MachXO2Bels::add_ioclk_bel(*rg, "CLKDIVC", "B", x, y-1, i);
+                 MachXO2Bels::add_ioclk_bel(*rg, "DLLDELC", "B", x, y, i);
+-                MachXO2Bels::add_ioclk_bel(*rg, "ECLKSYNCA", "B", x, y, i);
++                MachXO2Bels::add_ioclk_bel(*rg, "ECLKSYNCA", "B", x, y-1, i); // its wires (and CLKDIVC) are one row in
+                 MachXO2Bels::add_ioclk_bel(*rg, "CLKFBBUF", "B", x, y-1, i);
+             }
+         if (tile->info.type == "DQSDLL_R")
+--- a/libtrellis/src/RoutingGraph.cpp
++++ b/libtrellis/src/RoutingGraph.cpp
+@@ -571,6 +571,12 @@
+     // Oscillator output
+     static const std::regex osc_clk(R"(G_J?OSC_.*)", std::regex::optimize);
+ 
++    // Edge clocks (ECLKSYNC outputs along the top and bottom), divider outputs into the center mux, the ECLKBRIDGECS cells and
++    // their inputs: one net each, as the database's fixed connections and muxes name them from the edge and center tiles
++    static const std::regex edge_clk(R"(G_[TB]ECLK\d)", std::regex::optimize);
++    static const std::regex eclk_div_out(R"(G_J?[TB]CDIV(X\d|1\d))", std::regex::optimize);
++    static const std::regex eclk_bridge(R"(G_J?((CLK\d_\d|SEL\d|ECSOUT\d)_ECLKBRIDGECS|EBRG\dCLK\d|ECLKCIB[TB]\d|[LR]PLLCLK\d))", std::regex::optimize);
++
+     // Soft Error Detection Clock *
+     // static const std::regex sed_clk(R"(G_J?SEDCLKOUT)", std::regex::optimize);
+ 
+@@ -590,7 +596,10 @@
+     if(regex_match(db_name, match, global_entry) ||
+         regex_match(db_name, match, center_mux_glb_out) ||
+         regex_match(db_name, match, cib_out_to_glb) ||
+-        regex_match(db_name, match, dcm_sig)) {
++        regex_match(db_name, match, dcm_sig) ||
++        regex_match(db_name, match, edge_clk) ||
++        regex_match(db_name, match, eclk_div_out) ||
++        regex_match(db_name, match, eclk_bridge)) {
+         return GlobalType::CENTER;
+     } else if(regex_match(db_name, match, global_left_right)) {
+         return GlobalType::SPINE_LEFT_RIGHT;
+--- a/libtrellis/src/Bels.cpp
++++ b/libtrellis/src/Bels.cpp
+@@ -858,8 +858,8 @@
+ 
+         if (side=='T' && (z % 2 == 0)) { // A and C
+             int to = (z==0) ? 8 : 4;
+-            for (int i = 0; i < to; i++)
+-                add_input(fmt("TDX" << i));
++            for (int i = 0; i < to; i++) // pin TDX<i>, wire as the database names it (JTXD<i><pad>_TIOLOGIC)
++                graph.add_bel_input(bel, graph.ident(fmt("TDX" << i)), x, y, graph.ident(fmt("JTXD" << i << l << "_" << prefix << "IOLOGIC")));
+         }
+ 
+         if (side=='B' && (z % 2 == 0)) { // A and C
+@@ -897,8 +897,8 @@
+                 add_output(fmt("RXD" << i));
+         }
+         if (side=='B' && z==0) { // A
+-            for (int i = 0; i < 8; i++)
+-                add_output(fmt("RXDA" << i));
++            for (int i = 0; i < 8; i++) // wire as the database names it: JRXDA<i>_BIOLOGIC, no pad letter
++                graph.add_bel_output(bel, graph.ident(fmt("RXDA" << i)), x, y, graph.ident(fmt("JRXDA" << i << "_" << prefix << "IOLOGIC")));
+         }
+ 
+         graph.add_bel(bel);
+@@ -1284,10 +1284,11 @@
+             postfix = std::to_string(i) + "_ECLKBRIDGECS";
+             bel.name = graph.ident("ECLKBRIDGECS" + std::to_string(i));
+             bel.z = 10 + i;
+-            add_input("CLK0");
+-            add_input("CLK1");
+-            add_input("SEL");
+-            add_output("ECSOUT");
++            // wires as the database names them (global, in the center tile): G_CLK0_<i>_ECLKBRIDGECS, G_JSEL<i>_..., G_JECSOUT<i>_...
++            graph.add_bel_input(bel, graph.ident("CLK0"), x, y, graph.ident(fmt("G_CLK0_" << i << "_ECLKBRIDGECS")));
++            graph.add_bel_input(bel, graph.ident("CLK1"), x, y, graph.ident(fmt("G_CLK1_" << i << "_ECLKBRIDGECS")));
++            graph.add_bel_input(bel, graph.ident("SEL"), x, y, graph.ident(fmt("G_JSEL" << i << "_ECLKBRIDGECS")));
++            graph.add_bel_output(bel, graph.ident("ECSOUT"), x, y, graph.ident(fmt("G_JECSOUT" << i << "_ECLKBRIDGECS")));
+         } else if (name == "DLLDELC") {
+             postfix = std::to_string(i) + "_DLLDEL";
+             bel.name = graph.ident(side + "DLLDEL" + std::to_string(i));
+--- a/libtrellis/src/BitDatabase.cpp
++++ b/libtrellis/src/BitDatabase.cpp
+@@ -340,8 +340,20 @@
+ #ifndef NO_THREADS
+     boost::shared_lock_guard<boost::shared_mutex> guard(db_mutex);
+ #endif
+-    for (auto arc : cfg.carcs)
+-        muxes.at(arc.sink).set_driver(tile, arc.source);
++    // A mux the database keys with a die prefix ("1200_S5_JECLKBRG0", MachXO2 center tiles): the configuration names it without
++    for (auto arc : cfg.carcs) {
++        string sink = arc.sink;
++        if (!muxes.count(sink))
++            for (auto &m : muxes) {
++                const string &k = m.first;
++                size_t u = k.find('_');
++                if (u != string::npos && u > 0 && isdigit(k[0]) && k.compare(u + 1, string::npos, sink) == 0) {
++                    sink = k;
++                    break;
++                }
++            }
++        muxes.at(sink).set_driver(tile, arc.source);
++    }
+     set<string> found_words, found_enums;
+     // Make sure "base" enums like IO type are applied first, other settings may overlay onto them later
+     const string base_prefix = "BASE_";

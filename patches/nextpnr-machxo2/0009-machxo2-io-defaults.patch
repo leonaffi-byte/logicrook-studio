@@ -1,0 +1,90 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -216,7 +216,7 @@
+                 "PIC_L0",        "PIC_L1",        "PIC_L2",       "PIC_L3",       "PIC_LS0",           "PIC_L0_VREF3",
+                 "PIC_L0_VREF4",  "PIC_L0_VREF5",  "PIC_L1_VREF3", "PIC_L1_VREF4", "PIC_L1_VREF5",      "PIC_L2_VREF4",
+                 "PIC_L2_VREF5",  "PIC_L3_VREF4",  "PIC_L3_VREF5", "LLC0PIC",      "LLC0PIC_I3C_VREF3", "LLC1PIC",
+-                "LLC0PIC_VREF3", "LLC3PIC_VREF3", "ULC3PIC",      "PIC_L0_I3C"};
++                "LLC0PIC_VREF3", "LLC3PIC_VREF3", "ULC3PIC",      "PIC_L0_I3C",        "PIC_L1_I3C"};
+         static const std::set<std::string> pio_r = {"PIC_R0",      "PIC_R1",   "PIC_RS0",  "PIC_R0_256", "PIC_R1_640",
+                                                     "PIC_RS0_256", "LRC1PIC1", "LRC1PIC2", "URC1PIC"};
+ 
+@@ -426,6 +426,12 @@
+         std::string pic_tile = get_pic_tile(bel);
+         cc.tiles[pic_tile].add_enum(pio + ".BASE_TYPE", dir + "_" + iotype);
+         bool is_opendrain = false;
++        // Ratioed input standards (LVCMOSxxRyy): not in nextpnr's IO type list; the base type is written by name
++        std::string rsfx = iotype.size() > 4 ? iotype.substr(iotype.size() - 3) : "";
++        bool ratioed = rsfx == "R33" || rsfx == "R25";
++        if (ratioed)
++            log_warning("IO '%s': ratioed input %s: the vendor flow also loads the bank's VREF1 (BANK.VREF, VREF pad); not "
++                        "written here, unverified on a part\n", ci->name.c_str(ctx), iotype.c_str());
+ 
+         if (ci->attrs.count(id_OPENDRAIN)) {
+             if (opendrain_capable(io_type, dir)) {
+@@ -447,9 +453,17 @@
+         if (!is_opendrain) {
+             if (ci->attrs.count(id_CLAMP))
+                 cc.tiles[pic_tile].add_enum(pio + ".CLAMP", str_or_default(ci->attrs, id_CLAMP, "OFF"));
++            else if (dir != "OUTPUT" && (ratioed || (io_type != IOType::TYPE_UNKNOWN && !is_differential(io_type)))) {
++                // The vendor flow's default for single-ended inputs (ratioed ones included) and bidirectional pads: the input
++                // clamp on; none on differential inputs. MachXO2's bottom tile names it PCI (CLAMP OFF|PCI); every other pad
++                // tile, MachXO3/3D's bottom tile included, has CLAMP OFF|ON.
++                bool xo2 = std::string(ctx->chip_info->device_name.get()).rfind("LCMXO2", 0) == 0;
++                bool bottom = pic_tile.substr(pic_tile.find(':') + 1) == "PIC_B0";
++                cc.tiles[pic_tile].add_enum(pio + ".CLAMP", (xo2 && bottom) ? "PCI" : "ON");
++            }
+             if (ci->attrs.count(id_PULLMODE) || dir == "INPUT")
+                 cc.tiles[pic_tile].add_enum(pio + ".PULLMODE", str_or_default(ci->attrs, id_PULLMODE,
+-                                                                              is_lvcmos(io_type) ? "DOWN" : "NONE"));
++                                                                              (is_lvcmos(io_type) || ratioed) ? "DOWN" : "NONE"));
+         }
+ 
+         if (ci->attrs.count(id_DRIVE) && !is_differential(io_type) && dir != "INPUT") {
+@@ -496,12 +510,15 @@
+         return -1;
+     }
+ 
+-    // VCCIO of a bank from its outputs and referenced inputs (the rule of nextpnr-ecp5), differential and referenced
+-    // input settings, LVDS output on the top bank. A bank with inputs only keeps VCCIO NONE, as in the fuzzer's own case.
++    // VCCIO of a bank from its outputs, referenced inputs and single-ended inputs with an explicit IO_TYPE, as the vendor flow
++    // sets it: an input-only bank gets its VCCIO from its inputs, and an input whose standard needs another VCCIO than its
++    // bank's is an error. Ratioed inputs (LVCMOSxxRyy) need the suffix voltage. Inputs without IO_TYPE do not set it (the
++    // vendor flow takes LVCMOS25 for them, nextpnr LVCMOS33). Differential and referenced input settings, LVDS output on the
++    // top bank.
+     void write_banks()
+     {
+         dict<int, IOVoltage> vcc;
+-        pool<int> diff, vref, lvdso;
++        pool<int> diff, vref, lvdso, driven;
+         for (auto &cell : ctx->cells) {
+             CellInfo *ci = cell.second.get();
+             if (ci->bel == BelId() || ci->type != id_TRELLIS_IO)
+@@ -512,8 +529,14 @@
+             std::string dir = str_or_default(ci->params, id_DIR, "INPUT");
+             std::string iotype = str_or_default(ci->attrs, id_IO_TYPE, "LVCMOS33");
+             IOType type = ioType_from_str(iotype);
+-            if (dir != "INPUT" || is_referenced(type)) {
+-                IOVoltage v = get_vccio(type);
++            std::string sfx = iotype.size() > 4 ? iotype.substr(iotype.size() - 3) : "";
++            bool ratioed = sfx == "R33" || sfx == "R25";
++            bool typed_input = dir == "INPUT" && ci->attrs.count(id_IO_TYPE) &&
++                               (ratioed || (type != IOType::TYPE_UNKNOWN && !is_differential(type)));
++            if (dir != "INPUT" || is_referenced(type) || typed_input) {
++                IOVoltage v = !ratioed ? get_vccio(type) : sfx == "R33" ? IOVoltage::VCC_3V3 : IOVoltage::VCC_2V5;
++                if (dir != "INPUT" || is_referenced(type))
++                    driven.insert(bank);
+                 if (vcc.count(bank) && vcc.at(bank) != v)
+                     log_error("Error processing '%s': incompatible IO voltages %s and %s on bank %d.\n", ci->name.c_str(ctx),
+                               iovoltage_to_str(vcc.at(bank)).c_str(), iovoltage_to_str(v).c_str(), bank);
+@@ -536,7 +559,9 @@
+                     continue;
+                 found.insert(bank);
+                 std::string tile = tn.name.get();
+-                if (vcc.count(bank)) {
++                bool xo3d = std::string(ctx->chip_info->device_name.get()).rfind("LCMXO3D", 0) == 0;
++                if (vcc.count(bank) && !(xo3d && !driven.count(bank) &&
++                                         (vcc.at(bank) == IOVoltage::VCC_3V3 || vcc.at(bank) == IOVoltage::VCC_2V5))) {
+                     std::string v = iovoltage_to_str(vcc.at(bank));
+                     v[1] = '.'; // 3V3 -> 3.3
+                     cc.tiles[tile].add_enum("BANK.VCCIO", v);

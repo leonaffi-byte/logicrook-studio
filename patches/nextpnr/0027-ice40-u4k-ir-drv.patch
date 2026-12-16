@@ -1,0 +1,135 @@
+--- a/ice40/arch.cc
++++ b/ice40/arch.cc
+@@ -1194,8 +1194,8 @@
+         return TMG_ENDPOINT;
+     } else if (cell->type == id_IO_I3C) {
+         return TMG_ENDPOINT;
+-    } else if (cell->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV)) {
+-        if (port.in(id_IRLED, id_IRLED1, id_IRLED2, id_BARCODE))
++    } else if (cell->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV, id_SB_IR_DRV)) {
++        if (port.in(id_IRLED, id_IRLED1, id_IRLED2, id_BARCODE, id_IRPU))
+             return TMG_IGNORE;
+         return TMG_ENDPOINT;
+     } else if (cell->type.in(id_SB_I2C_FIFO, id_SB_IR_IP)) {
+--- a/ice40/bitstream.cc
++++ b/ice40/bitstream.cc
+@@ -706,6 +706,10 @@
+             if (ctx->args.type == ArchArgs::UL1K)
+                 set_ec_cbit(config, ctx, get_ec_config(ctx->chip_info, cell.second->bel), "LED_DRV_CUR_EN", true,
+                             "IpConfig.");
++        } else if (cell.second->type == id_SB_IR_DRV) {
++            // iCE5LP IR driver (LED_DRV_CUR_EN comes with SB_LED_DRV_CUR)
++            configure_extra_cell(config, ctx, cell.second.get(), {{"IR_CURRENT", 10}}, true, std::string("IpConfig."));
++            set_ec_cbit(config, ctx, get_ec_config(ctx->chip_info, cell.second->bel), "IR_DRV_EN", true, "IpConfig.");
+         } else if (cell.second->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV)) {
+             // UL1K IR and barcode drivers, encoded as in iCEcube2 builds
+             const auto &ec = get_ec_config(ctx->chip_info, cell.second->bel);
+--- a/ice40/cells.cc
++++ b/ice40/cells.cc
+@@ -316,6 +316,13 @@
+         new_cell->addInput(id_IRLEDEN);
+         new_cell->addInput(id_IRPWM);
+         new_cell->addOutput(id_IRLED);
++    } else if (type == id_SB_IR_DRV) {
++        // iCE5LP IR driver (Project Combine's database, checked against iCEcube2)
++        new_cell->params[id_IR_CURRENT] = std::string("0b0000000000");
++        new_cell->addInput(id_IRPU);
++        new_cell->addInput(id_IRLEDEN);
++        new_cell->addInput(id_IRPWM);
++        new_cell->addOutput(id_IRLED);
+     } else if (type == id_SB_IR500_DRV) {
+         new_cell->params[id_CURRENT_MODE] = std::string("0b0");
+         new_cell->params[id_IR500_CURRENT] = std::string("0b000000000000");
+--- a/ice40/cells.h
++++ b/ice40/cells.h
+@@ -76,7 +76,7 @@
+ // UL1K IR and barcode LED drivers (open-drain pads like SB_RGBA_DRV)
+ inline bool is_sb_ir_drv(const BaseCtx * /*ctx*/, const CellInfo *cell)
+ {
+-    return cell->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV);
++    return cell->type.in(id_SB_IR400_DRV, id_SB_IR500_DRV, id_SB_BARCODE_DRV, id_SB_IR_DRV);
+ }
+ 
+ inline bool is_sb_ledda_ip(const BaseCtx * /*ctx*/, const CellInfo *cell) { return cell->type == id_SB_LEDDA_IP; }
+--- a/ice40/chipdb.py
++++ b/ice40/chipdb.py
+@@ -88,6 +88,7 @@
+ constids["RGB_DRV"] = constids["SB_RGB_DRV"]
+ constids["I2C_FIFO"] = constids["SB_I2C_FIFO"]
+ constids["IR400_DRV"] = constids["SB_IR400_DRV"]
++constids["IR_DRV"] = constids["SB_IR_DRV"]
+ constids["IR500_DRV"] = constids["SB_IR500_DRV"]
+ constids["BARCODE_DRV"] = constids["SB_BARCODE_DRV"]
+ constids["IR_IP"] = constids["SB_IR_IP"]
+--- a/ice40/constids.inc
++++ b/ice40/constids.inc
+@@ -637,6 +637,9 @@
+ X(noglobal)
+ X(no_promote_ce)
+ X(SB_IR400_DRV)
++X(SB_IR_DRV)
++X(IR_CURRENT)
++X(IRPU)
+ X(SB_IR500_DRV)
+ X(SB_BARCODE_DRV)
+ X(SB_I2C_FIFO)
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -1240,8 +1240,8 @@
+ 
+             NetInfo *ledpu_net = ci->ports.at(id_LEDPU).net;
+             for (auto &user : ledpu_net->users) {
+-                if (!is_sb_rgb_drv(ctx, user.cell)) {
+-                    log_error("SB_LED_DRV_CUR LEDPU port can only be connected to SB_RGB_DRV!\n");
++                if (!is_sb_rgb_drv(ctx, user.cell) && user.cell->type != id_SB_IR_DRV) {
++                    log_error("SB_LED_DRV_CUR LEDPU port can only be connected to SB_RGB_DRV or SB_IR_DRV!\n");
+                 } else {
+                     user.cell->ledInfo.ledCurConnected = true;
+                     user.cell->ports.at(user.port).net = nullptr;
+@@ -1375,8 +1375,36 @@
+             ci->ports.erase(id_RGB1);
+             ci->ports.erase(id_RGB2);
+         } else if (is_sb_ir_drv(ctx, ci)) {
+-            // UL1K IR/barcode drivers: like SB_RGBA_DRV, the pads are fixed
++            // UL1K IR/barcode drivers, iCE5LP IR driver: like SB_RGBA_DRV, the pads are fixed
+             cell_place_unique(ctx, ci);
++            if (ci->type == id_SB_IR_DRV) {
++                // the iCE5LP's: current reference from SB_LED_DRV_CUR, as SB_RGB_DRV; no half-current mode
++                if (!ci->ledInfo.ledCurConnected)
++                    log_error("Port IRPU of SB_IR_DRV '%s' should be driven by port LEDPU of SB_LED_DRV_CUR\n",
++                              ctx->nameOf(ci));
++                ci->ports.erase(id_IRPU);
++                std::string mode = str_or_default(ci->params, id_CURRENT_MODE, "0b0");
++                if (mode != "0b0" && mode != "0")
++                    log_error("SB_IR_DRV '%s': CURRENT_MODE %s, the iCE5LP has no half-current mode\n", ctx->nameOf(ci),
++                              mode.c_str());
++                // its pad (21, 21, 0) must be bonded: not in SG48 (iCEcube2 refuses too, E2803)
++                BelId pad = ctx->getBelByLocation(Loc(21, 21, 0));
++                bool bonded = false;
++                for (const auto &pp : ctx->package_info->pins)
++                    bonded |= pp.bel_index == pad.index;
++                if (!bonded)
++                    log_error("SB_IR_DRV '%s': its pad (21, 21, 0) is not bonded in package '%s'\n", ctx->nameOf(ci),
++                              ctx->args.package.c_str());
++                // IR_CURRENT: a thermometer code of 10 bits, as iCEcube2 takes (it refuses 0b1010101010 and 0b0101010101)
++                std::string cur = str_or_default(ci->params, id_IR_CURRENT, "0b0000000000");
++                std::string bits = cur.size() == 12 && cur.compare(0, 2, "0b") == 0 ? cur.substr(2) : "";
++                size_t first_one = bits.find('1');
++                if (bits.empty() || bits.find_first_not_of("01") != std::string::npos ||
++                    (first_one != std::string::npos && bits.find('0', first_one) != std::string::npos))
++                    log_error("SB_IR_DRV '%s': IR_CURRENT \"%s\" is not a 10-bit thermometer code (0b0000000000, "
++                              "0b0000000001, 0b0000000011, ... 0b1111111111)\n",
++                              ctx->nameOf(ci), cur.c_str());
++            }
+             for (IdString p : {id_IRLED, id_IRLED1, id_IRLED2, id_BARCODE}) {
+                 if (!ci->ports.count(p))
+                     continue;
+@@ -1928,7 +1956,7 @@
+             for (int i = 0; i < 10; i++)
+                 if (ci->getPort(ctx->id("TRIM" + std::to_string(i))) != nullptr)
+                     log_error("SB_HFOSC '%s': TRIM inputs are not supported on the UL1K\n", ctx->nameOf(ci));
+-        } else if (ci->type.in(id_SB_I2C, id_SB_SPI, id_SB_RGB_DRV, id_SB_LED_DRV_CUR)) {
++        } else if (ci->type.in(id_SB_I2C, id_SB_SPI, id_SB_RGB_DRV, id_SB_LED_DRV_CUR, id_SB_IR_DRV)) {
+             // not on this die (the UL1K I2C is SB_I2C_FIFO)
+             log_error("%s '%s' is not supported on the UL1K\n", ci->type.c_str(ctx), ctx->nameOf(ci));
+         }

@@ -1,0 +1,34 @@
+# kept vox_ul1k bitstreams, scripts/equiv.sh with the tristate correction, 2026-11-01 19:42 UTC
+absorb_s1-4 NOT RUN: files gone
+absorb_s5-8 NOT RUN: files gone
+base_s1-4 NOT RUN: files gone
+base_s5-8 NOT RUN: files gone
+c2_6_s1-4 NOT RUN: files gone
+c2_6_s5-8 NOT RUN: files gone
+c2_8_s1-4 NOT RUN: files gone
+c2_8_s5-8 NOT RUN: files gone
+casc_s1-4 NOT RUN: files gone
+casc_s5-8 NOT RUN: files gone
+final2_s1-4 EQUIV PASS (595 proven; 1263 of 2456 gate nets named)
+final2_s5-8 EQUIV PASS (595 proven; 1263 of 2456 gate nets named)
+final3_s1-4 EQUIV PASS (594 proven; 1262 of 2450 gate nets named)
+final3_s5-8 EQUIV PASS (594 proven; 1262 of 2450 gate nets named)
+final_s1-4 EQUIV PASS (595 proven; 1263 of 2456 gate nets named)
+final_s5-8 EQUIV PASS (595 proven; 1263 of 2456 gate nets named)
+fix_s1-4 NOT RUN: files gone
+fix_s5-8 NOT RUN: files gone
+n16_s1-16 EQUIV PASS (594 proven; 1262 of 2450 gate nets named)
+n16_s17-32 EQUIV PASS (594 proven; 1262 of 2450 gate nets named)
+perm_s1-4 NOT RUN: files gone
+perm_s5-8 NOT RUN: files gone
+pf_s1-4 NOT RUN: files gone
+pf_s5-8 NOT RUN: files gone
+w4_s1-16 EQUIV PASS (594 proven; 1262 of 2450 gate nets named)
+w4_s17-32 EQUIV PASS (594 proven; 1262 of 2450 gate nets named)
+y033abc9_s1-4 NOT RUN: files gone
+y033abc9_s5-8 NOT RUN: files gone
+y070_s1-4 NOT RUN: files gone
+y070_s5-8 NOT RUN: files gone
+y070dff_s1-4 NOT RUN: files gone
+y070dff_s5-8 NOT RUN: files gone
+END

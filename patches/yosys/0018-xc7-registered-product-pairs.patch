@@ -1,0 +1,272 @@
+Fold exclusive registered product pairs in DSP48E1 cascades
+
+Requires the FPGAFlow scratchpad flag during multiplier-only inference.
+Move both product registers to the same output boundary at PREG. Correct
+negative products before the sum. Preserve clock, enable and synchronous reset.
+
+diff --git a/techlibs/xilinx/xilinx_dsp.cc b/techlibs/xilinx/xilinx_dsp.cc
+--- a/techlibs/xilinx/xilinx_dsp.cc
++++ b/techlibs/xilinx/xilinx_dsp.cc
+@@ -29,6 +29,243 @@
+ #include "techlibs/xilinx/xilinx_dsp48a_pm.h"
+ #include "techlibs/xilinx/xilinx_dsp_CREG_pm.h"
+ #include "techlibs/xilinx/xilinx_dsp_cascade_pm.h"
++
++// Fold two registered products into a two-slice DSP48E1 cascade. The
++// sum register uses the same clock, enable and reset as both RTL products.
++// Only the inferred, otherwise unconfigured, xc7_dsp_map.v cell is eligible.
++struct Xc7ProductPairs {
++	Module *module;
++	SigMap sigmap;
++	dict<SigBit, int> refs;
++	dict<SigBit, Cell *> dsps, registers, sums;
++	pool<Cell *> used;
++	struct Product {
++		Cell *dsp, *reg;
++		SigSpec a, b;
++	};
++	struct Pair {
++		Product first, second;
++		Cell *inner, *outer;
++		SigSpec base;
++	};
++	std::vector<Pair> pairs;
++
++	explicit Xc7ProductPairs(Module *m) : module(m), sigmap(m) {}
++
++	SigSpec port(Cell *c, IdString name) { return sigmap(c->getPort(name)); }
++
++	static bool plain(Cell *c)
++	{
++		return !c->has_keep_attr() && !c->has_attribute(ID(LOC)) && !c->has_attribute(ID(BEL)) &&
++		       !c->has_attribute(ID(DONT_TOUCH)) && !c->has_attribute(ID(dont_touch));
++	}
++
++	static bool multiplier(Cell *d)
++	{
++		if (!plain(d) || GetSize(d->connections()) != 13 || GetSize(d->parameters) != 19)
++			return false;
++		for (auto param : {ID(ACASCREG), ID(ADREG), ID(ALUMODEREG), ID(AREG), ID(BCASCREG), ID(BREG),
++		                   ID(CARRYINREG), ID(CARRYINSELREG), ID(CREG), ID(DREG), ID(INMODEREG),
++		                   ID(MREG), ID(OPMODEREG), ID(PREG)})
++			if (!d->hasParam(param) || !d->getParam(param).is_fully_zero())
++				return false;
++		for (auto param : {ID(A_INPUT), ID(B_INPUT), ID(USE_MULT), ID(USE_SIMD), ID(USE_DPORT)})
++			if (!d->hasParam(param))
++				return false;
++		if (d->getParam(ID(A_INPUT)).decode_string() != "DIRECT" ||
++		    d->getParam(ID(B_INPUT)).decode_string() != "DIRECT" ||
++		    d->getParam(ID(USE_MULT)).decode_string() != "MULTIPLY" ||
++		    d->getParam(ID(USE_SIMD)).decode_string() != "ONE48" ||
++		    d->getParam(ID(USE_DPORT)).decode_string() != "FALSE")
++			return false;
++		for (auto input : {ID::C, ID::D, ID(CARRYIN), ID(INMODE), ID(ALUMODE), ID(CARRYINSEL),
++		                   ID(ACIN), ID(BCIN), ID(PCIN)})
++			if (!d->hasPort(input) || !d->getPort(input).is_fully_zero())
++				return false;
++		return d->hasPort(ID::P) && GetSize(d->getPort(ID::P)) == 48 &&
++		       d->hasPort(ID::A) && GetSize(d->getPort(ID::A)) == 30 &&
++		       d->hasPort(ID::B) && GetSize(d->getPort(ID::B)) == 18 &&
++		       d->hasPort(ID(OPMODE)) && d->getPort(ID(OPMODE)) == SigSpec(5, 7);
++	}
++
++	// Count every bit occurrence, including drivers, module ports and
++	// protected aliases. Reject partial taps and unexpected fanout.
++	void index()
++	{
++		for (auto w : module->wires())
++			if (w->port_id || w->has_attribute(ID::init) || w->get_bool_attribute(ID::keep) ||
++			    w->has_attribute(ID(DONT_TOUCH)) || w->has_attribute(ID(dont_touch)))
++				for (auto b : sigmap(w))
++					refs[b] += 4;
++		for (auto c : module->cells()) {
++			for (auto &conn : c->connections())
++				for (auto b : sigmap(conn.second))
++					if (b.wire)
++						refs[b]++;
++			if (c->type == ID(DSP48E1) && multiplier(c))
++				dsps[port(c, ID::P)[0]] = c;
++			if (c->type.in(ID($sdff), ID($sdffe)) && plain(c) &&
++			    c->getParam(ID::CLK_POLARITY).as_bool() && c->getParam(ID::SRST_POLARITY).as_bool() &&
++			    c->getParam(ID::SRST_VALUE).is_fully_zero() &&
++			    (c->type == ID($sdff) || c->getParam(ID::EN_POLARITY).as_bool()))
++				registers[port(c, ID::Q)[0]] = c;
++			if (c->type == ID($add) && plain(c))
++				sums[port(c, ID::Y)[0]] = c;
++		}
++	}
++
++	bool single(const SigSpec &s)
++	{
++		for (auto bit : s)
++			if (!bit.wire || refs.at(bit) != 2)
++				return false;
++		return true;
++	}
++
++	static SigSpec trim(SigSpec v)
++	{
++		int n = GetSize(v);
++		while (n > 1 && v[n-1] == v[n-2])
++			n--;
++		return v.extract(0, n);
++	}
++
++	bool product(SigSpec q, Product &result)
++	{
++		const int width = GetSize(q);
++		if (width < 8 || width > 47 || !registers.count(q[0]) || !single(q))
++			return false;
++		Cell *f = registers.at(q[0]);
++		if (used.count(f) || port(f, ID::Q) != q)
++			return false;
++		auto input = port(f, ID::D);
++		if (!dsps.count(input[0]))
++			return false;
++		Cell *d = dsps.at(input[0]);
++		SigSpec p = port(d, ID::P);
++		if (used.count(d) || p.extract(0, width) != input || !single(input))
++			return false;
++		for (auto bit : p.extract_end(width))
++			if (!bit.wire || refs.at(bit) != 1)
++				return false;
++		auto a = trim(port(d, ID::A).extract(0, 25));
++		auto b = trim(port(d, ID::B));
++		// A truncated product can have a different sign from the full result.
++		if (GetSize(a) + GetSize(b) > width)
++			return false;
++		result = {d, f, a, b};
++		return true;
++	}
++
++	static bool adder(Cell *c)
++	{
++		return c->type == ID($add) && plain(c) && GetSize(c->getPort(ID::Y)) <= 48 &&
++		       !c->getParam(ID::A_SIGNED).as_bool() && !c->getParam(ID::B_SIGNED).as_bool();
++	}
++
++	bool match(Cell *outer, IdString side)
++	{
++		Product x, y;
++		if (!product(port(outer, side), y))
++			return false;
++		auto arg = port(outer, side == ID::A ? ID::B : ID::A);
++		Cell *inner = nullptr;
++		SigSpec base;
++		if (!product(arg, x)) {
++			if (arg.empty() || !sums.count(arg[0]) || !single(arg))
++				return false;
++			inner = sums.at(arg[0]);
++			if (used.count(inner) || inner == outer || !adder(inner) || port(inner, ID::Y) != arg ||
++			    GetSize(arg) != GetSize(outer->getPort(ID::Y)))
++				return false;
++			if (product(port(inner, ID::B), x))
++				base = inner->getPort(ID::A);
++			else if (product(port(inner, ID::A), x))
++				base = inner->getPort(ID::B);
++			else
++				return false;
++		}
++		if (x.reg == y.reg || x.dsp == y.dsp || x.reg->type != y.reg->type ||
++		    GetSize(x.reg->getPort(ID::Q)) != GetSize(y.reg->getPort(ID::Q)) ||
++		    port(x.reg, ID::CLK) != port(y.reg, ID::CLK) || port(x.reg, ID::SRST) != port(y.reg, ID::SRST) ||
++		    (x.reg->hasPort(ID::EN) && port(x.reg, ID::EN) != port(y.reg, ID::EN)))
++			return false;
++		pairs.push_back({x, y, inner, outer, base});
++		for (auto c : {x.reg, y.reg, x.dsp, y.dsp, inner, outer})
++			if (c)
++				used.insert(c);
++		return true;
++	}
++
++	SigSpec negative(const Product &p)
++	{
++		// A zero operand must never contribute a negative correction.
++		auto nz_a = module->ReduceOr(NEW_ID, p.a);
++		auto nz_b = module->ReduceOr(NEW_ID, p.b);
++		auto sign = module->Xor(NEW_ID, p.a[GetSize(p.a)-1], p.b[GetSize(p.b)-1]);
++		return module->And(NEW_ID, sign, module->And(NEW_ID, nz_a, nz_b));
++	}
++
++	void pack(const Pair &pair)
++	{
++		auto x = pair.first.dsp, y = pair.second.dsp, f = pair.first.reg;
++		const int width = GetSize(f->getPort(ID::Q));
++		auto out = pair.outer->getPort(ID::Y);
++		const int bits = GetSize(out);
++		auto clk = f->getPort(ID::CLK), reset = f->getPort(ID::SRST);
++		SigSpec enable = f->hasPort(ID::EN) ? f->getPort(ID::EN) : SigSpec(State::S1);
++		// Move the common product register boundary to the sum. The
++		// dedicated cascade and bias are combinational before PREG.
++		x->setPort(ID::CLK, clk);
++		y->setPort(ID::CLK, clk);
++		y->setPort(ID(RSTP), reset);
++		y->setPort(ID(CEP), enable);
++		y->setParam(ID(PREG), 1);
++		if (bits > width) {
++			// For a signed product m that fits W bits its unsigned W-bit
++			// representation is m + (m < 0)*2^W. Sum both corrections
++			// using the first DSP's C input, before the common output register.
++			auto a = negative(pair.first), b = negative(pair.second);
++			SigSpec bias(State::S0, width);
++			bias.append(module->Xor(NEW_ID, a, b));
++			if (bits > width + 1)
++				bias.append(module->And(NEW_ID, a, b));
++			bias.extend_u0(48, false);
++			x->setPort(ID::C, bias);
++			x->setPort(ID(OPMODE), SigSpec(0x35, 7));
++		}
++		auto cascade = module->addWire(NEW_ID, 48);
++		x->setPort(ID(PCOUT), cascade);
++		y->setPort(ID(PCIN), cascade);
++		y->setPort(ID(OPMODE), SigSpec(0x15, 7));
++		auto merged = pair.inner ? SigSpec(module->addWire(NEW_ID, bits)) : out;
++		if (pair.inner) {
++			pair.outer->setPort(ID::A, pair.base);
++			pair.outer->setPort(ID::B, merged);
++			pair.outer->fixup_parameters();
++			module->remove(pair.inner);
++		} else {
++			module->remove(pair.outer);
++		}
++		if (bits < 48)
++			merged.append(module->addWire(NEW_ID, 48-bits));
++		y->setPort(ID::P, merged);
++		module->remove(pair.first.reg);
++		module->remove(pair.second.reg);
++	}
++
++	void run()
++	{
++		index();
++		for (auto c : module->cells())
++			if (adder(c) && !used.count(c) && !match(c, ID::B))
++				match(c, ID::A);
++		for (const auto &pair : pairs)
++			pack(pair);
++		if (!pairs.empty())
++			log("FPGAFlow: combined %d registered product pairs in DSP48E1 cascades.\n", GetSize(pairs));
++	}
++};
+ 
+ static Cell* addDsp(Module *module) {
+ 	Cell *cell = module->addCell(NEW_ID, ID(DSP48E1));
+@@ -799,8 +1036,17 @@
+ 
+ 		for (auto module : design->selected_modules()) {
+ 
+-			if (design->scratchpad_get_bool("xilinx_dsp.multonly"))
++			if (design->scratchpad_get_bool("xilinx_dsp.multonly")) {
++				if (family == "xc7" && design->scratchpad_get_bool("fpgaflow.xc7.product_pairs") &&
++				    design->selected_whole_module(module)) {
++					int count = 0;
++					for (auto c : module->cells())
++						count += c->type == ID(DSP48E1);
++					if (count >= 2)
++						Xc7ProductPairs(module).run();
++				}
+ 				continue;
++			}
+ 
+ 			// Experimental feature: pack $add/$sub cells with
+ 			//   (* use_dsp48="simd" *) into DSP48E1's using its

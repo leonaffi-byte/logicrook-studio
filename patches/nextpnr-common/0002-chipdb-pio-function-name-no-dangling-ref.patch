@@ -1,0 +1,28 @@
+diff --git a/ecp5/trellis_import.py b/ecp5/trellis_import.py
+--- a/ecp5/trellis_import.py
++++ b/ecp5/trellis_import.py
+@@ -598,7 +598,9 @@ def write_database(dev_name, chip, ddrg, endianness):
+         if func is not None and func != "WRITEN":
+             bba.s(func, "function_name")
+         else:
+-            bba.r(None, "function_name")
++            # an empty string, not "ref None": that label is never defined, so the reference points one byte
++            # before the database (unmapped on Windows) and reading the name crashes
++            bba.s("", "function_name")
+         bba.u16(bank, "bank")
+         bba.u16(dqs, "dqsgroup")
+ 
+diff --git a/machxo2/facade_import.py b/machxo2/facade_import.py
+--- a/machxo2/facade_import.py
++++ b/machxo2/facade_import.py
+@@ -517,7 +517,9 @@ def write_database(family, dev_name, chip, rg, endianness):
+         if func is not None and func != "WRITEN":
+             bba.s(func, "function_name")
+         else:
+-            bba.r(None, "function_name")
++            # an empty string, not "ref None": that label is never defined, so the reference points one byte
++            # before the database (unmapped on Windows) and reading the name crashes
++            bba.s("", "function_name")
+         # TODO: io_grouping? And DQS.
+         bba.u16(bank, "bank")
+         bba.u16(dqs, "dqsgroup")

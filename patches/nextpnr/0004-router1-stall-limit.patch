@@ -1,0 +1,46 @@
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+index 310ab7de..84c96856 100644
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -1203,6 +1203,7 @@ NEXTPNR_NAMESPACE_BEGIN
+ Router1Cfg::Router1Cfg(Context *ctx)
+ {
+     maxIterCnt = ctx->setting<int>("router1/maxIterCnt", 200);
++    stallLimit = ctx->setting<int>("router1/stallLimit", 0);
+     cleanupReroute = ctx->setting<bool>("router1/cleanupReroute", true);
+     fullCleanupReroute = ctx->setting<bool>("router1/fullCleanupReroute", true);
+     useEstimate = ctx->setting<bool>("router1/useEstimate", true);
+@@ -1243,7 +1244,21 @@ bool router1(Context *ctx, const Router1Cfg &cfg)
+         log_info("   IterCnt |  w/ripup   wo/ripup |  w/r  wo/r |      arcs| batch(sec) total(sec)|\n");
+ 
+         auto prev_time = rstart;
++        // Arcs that need the same wires can rip each other up forever: give up when the number of arcs left has not
++        // reached a new low for `stall` iterations
++        const int stall = cfg.stallLimit > 0 ? cfg.stallLimit : std::max(10000, int(router.arc_queue.size()) / 2);
++        size_t min_left = router.arc_queue.size();
++        int min_iter = 0;
+         while (!router.arc_queue.empty()) {
++            if (router.arc_queue.size() < min_left) {
++                min_left = router.arc_queue.size();
++                min_iter = iter_cnt;
++            }
++            if (iter_cnt - min_iter >= stall) {
++                log_warning("Router1 gave up after %d iterations with %d arcs left (arcs ripping each other up).\n",
++                            iter_cnt, int(router.arc_queue.size()));
++                return false;
++            }
+             if (++iter_cnt % 1000 == 0) {
+                 auto curr_time = std::chrono::high_resolution_clock::now();
+                 log_info("%10d | %8d %10d | %4d %5d | %9d| %10.02f %10.02f|\n", iter_cnt, router.arcs_with_ripup,
+diff --git a/common/route/router1.h b/common/route/router1.h
+index a7ec5bad..4e273604 100644
+--- a/common/route/router1.h
++++ b/common/route/router1.h
+@@ -29,6 +29,7 @@ struct Router1Cfg
+     Router1Cfg(Context *ctx);
+ 
+     int maxIterCnt;
++    int stallLimit; // give up after this many iterations without fewer arcs left (0: max(10000, arcs / 2))
+     bool cleanupReroute;
+     bool fullCleanupReroute;
+     bool useEstimate;

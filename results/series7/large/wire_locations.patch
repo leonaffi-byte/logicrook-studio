@@ -1,0 +1,268 @@
+OpenXC7 nextpnr source excerpts in this experimental patch:
+Copyright (C) 2019, 2023 gatecat <gatecat@ds0.me>
+Copyright (C) 2018-2020 Claire Xenia Wolf <claire@yosyshq.com>
+Copyright (C) 2018-2020 gatecat <gatecat@ds0.me>
+Copyright (C) 2018-2020 Dan Gisselquist <dan@symbioticeda.com>
+Copyright (C) 2018-2020 Serge Bazanski <q3k@q3k.org>
+Copyright (C) 2018-2020 Miodrag Milanovic <micko@yosyshq.com>
+Copyright (C) 2018-2020 Eddie Hung <eddieh@ece.ubc.ca>
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+Memoize 7-series wire endpoint geometry within a Router2 worker.
+Keep separate directional tags and the current delay matrix. Recheck
+the full wire ID on every hit. No congestion, queue or timing data is
+reused across searches.
+
+diff --git a/common/route/router2.h b/common/route/router2.h
+--- a/common/route/router2.h
++++ b/common/route/router2.h
+@@ -85,6 +85,11 @@
+     // Print additional performance profiling information
+     bool perf_profile = false;
+ 
++    // A worker owns its estimator. It can remember static device geometry
++    // without sharing mutable data across searches or routing runs.
++    using Estimator = std::function<delay_t(WireId, WireId)>;
++    std::function<Estimator()> make_estimator;
++
+     std::string heatmap;
+     std::function<float(Context *ctx, WireId wire, PipId pip, float crit_weight)> get_base_cost = default_base_cost;
+ };
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -1207,15 +1207,6 @@
+     check_user_bels();
+ }
+ 
+-void XilinxImpl::configureRouter2(Router2Cfg &cfg)
+-{
+-    // Routing configuration proven on xc7 by nextpnr-xilinx
+-    cfg.bb_margin_x = 4;
+-    cfg.bb_margin_y = 4;
+-    cfg.backwards_max_iter = 200;
+-    cfg.perf_profile = true;
+-}
+-
+ void XilinxImpl::configurePlacerHeap(PlacerHeapCfg &cfg)
+ {
+     cfg.hpwl_scale_x = 2;
+@@ -2413,43 +2404,56 @@
+     }
+ }
+ 
+-delay_t XilinxImpl::estimateDelay(WireId src, WireId dst) const
+-{
+-    int sx, sy, dx, dy;
+-    tile_xy(ctx->chip_info, src.tile, sx, sy);
+-    tile_xy(ctx->chip_info, dst.tile, dx, dy);
+-    auto src_type = ctx->getWireType(src);
+-    auto fnd_src = source_locs.find(src);
+-    if (fnd_src != source_locs.end()) {
+-        sx = fnd_src->second.x;
+-        sy = fnd_src->second.y;
+-    } else {
+-        if (src_type.in(id_DOUBLE, id_BENTQUAD, id_HQUAD, id_VQUAD)) {
+-            for (auto pip : ctx->getPipsDownhill(src)) {
+-                tile_xy(ctx->chip_info, pip.tile, sx, sy);
++namespace {
++// The location depends on direction. For a long wire with no location
++// override the first downhill or uphill pip defines the relevant end.
++struct DelayEndpoint
++{
++    WireId wire;
++    int x = 0, y = 0;
++    IdString type;
++    bool fixed = false;
++};
++
++template <bool Source>
++DelayEndpoint locate_endpoint(Context *ctx, const XilinxImpl &arch, WireId wire)
++{
++    DelayEndpoint p;
++    p.wire = wire;
++    tile_xy(ctx->chip_info, wire.tile, p.x, p.y);
++    const auto &locs = Source ? arch.source_locs : arch.sink_locs;
++    auto it = locs.find(wire);
++    p.fixed = it != locs.end();
++    if (Source || !p.fixed)
++        p.type = ctx->getWireType(wire);
++    if (p.fixed) {
++        p.x = it->second.x;
++        p.y = it->second.y;
++    } else if (p.type.in(id_DOUBLE, id_BENTQUAD, id_HQUAD, id_VQUAD)) {
++        if constexpr (Source) {
++            for (auto pip : ctx->getPipsDownhill(wire)) {
++                tile_xy(ctx->chip_info, pip.tile, p.x, p.y);
+                 break;
+             }
+-        }
+-    }
+-    auto fnd_snk = sink_locs.find(dst);
+-    if (fnd_snk != sink_locs.end()) {
+-        dx = fnd_snk->second.x;
+-        dy = fnd_snk->second.y;
+-    } else {
+-        auto dst_type = ctx->getWireType(dst);
+-        if (dst_type.in(id_DOUBLE, id_BENTQUAD, id_HQUAD, id_VQUAD)) {
+-            for (auto pip : ctx->getPipsUphill(dst)) {
+-                tile_xy(ctx->chip_info, pip.tile, dx, dy);
++        } else {
++            for (auto pip : ctx->getPipsUphill(wire)) {
++                tile_xy(ctx->chip_info, pip.tile, p.x, p.y);
+                 break;
+             }
+         }
+     }
+-
++    return p;
++}
++
++delay_t estimate_between(const XilinxImpl &arch, const DelayEndpoint &src, const DelayEndpoint &dst)
++{
++    int sx = src.x, sy = src.y, dx = dst.x, dy = dst.y;
++    auto src_type = src.type;
+     // A measured offset, when we have one, in place of the tuned formula: it
+     // knows that a diagonal is one hop and that one tile and two tiles cost
+     // the same hop, neither of which a separable linear formula can express.
+     delay_t base;
+-    delay_t measured = delay_matrix_lookup(dx - sx, dy - sy);
++    delay_t measured = arch.delay_matrix_lookup(dx - sx, dy - sy);
+     bool have_measured_delay = measured >= 0;
+     if (have_measured_delay) {
+         base = measured; // in or out of window -- extrapolated when out
+@@ -2460,7 +2464,7 @@
+                20 * std::max(dist_y - 6, 0) + 300;
+         base = (base * 3) / 2; // xc7
+     }
+-    if (fnd_snk != sink_locs.end())
++    if (dst.fixed)
+         base += 1000;
+     bool same_tile = dx == sx && dy == sy;
+     if (src_type == id_NODE_PINFEED && same_tile)
+@@ -2470,6 +2474,44 @@
+     if (src_type == id_NODE_CLE_OUTPUT)
+         base -= 80;
+     return base;
++}
++
++// Maps are fixed before Router2 starts. Cache locations only, never
++// the cost of entering a wire or the load on a pip.
++struct WorkerLocations
++{
++    static constexpr unsigned slots = 4096;
++    DelayEndpoint sources[slots], sinks[slots];
++
++    template <bool Source>
++    const DelayEndpoint &get(Context *ctx, const XilinxImpl &arch, WireId w)
++    {
++        unsigned slot = (unsigned(w.tile) * 1543u + unsigned(w.index)) & (slots - 1);
++        auto &p = Source ? sources[slot] : sinks[slot];
++        if (p.wire != w || w == WireId())
++            p = locate_endpoint<Source>(ctx, arch, w);
++        return p;
++    }
++};
++} // namespace
++
++void XilinxImpl::configureRouter2(Router2Cfg &cfg)
++{
++    cfg.make_estimator = [this]() {
++        return [this, cache = std::make_shared<WorkerLocations>()](WireId src, WireId dst) {
++            return estimate_between(*this, cache->get<true>(ctx, *this, src), cache->get<false>(ctx, *this, dst));
++        };
++    };
++    // Routing configuration proven on xc7 by nextpnr-xilinx
++    cfg.bb_margin_x = 4;
++    cfg.bb_margin_y = 4;
++    cfg.backwards_max_iter = 200;
++    cfg.perf_profile = true;
++}
++
++delay_t XilinxImpl::estimateDelay(WireId src, WireId dst) const
++{
++    return estimate_between(*this, locate_endpoint<true>(ctx, *this, src), locate_endpoint<false>(ctx, *this, dst));
+ }
+ 
+ delay_t XilinxImpl::predictDelay(BelId src_bel, IdString src_pin, BelId dst_bel, IdString dst_pin) const
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -625,6 +625,7 @@
+ 
+         std::vector<std::pair<store_index<PortRef>, size_t>> route_arcs;
+ 
++        Router2Cfg::Estimator estimate;
+         WireQueue fwd_queue, bwd_queue;
+         // Special case where one net has multiple logical arcs to the same physical sink
+         pool<WireId> processed_sinks;
+@@ -815,10 +816,11 @@
+                               base_cost * resource_hist_cost * resource_present_cost / (1 + crit_weight));
+     }
+ 
+-    float get_togo_cost(const PerWireData &wd, WireId src_sink, bool bwd, float crit_weight, int source_uses)
++    float get_togo_cost(ThreadContext &t, const PerWireData &wd, WireId src_sink, bool bwd, float crit_weight, int source_uses)
+     {
+         // FIXME: timing/wirelength balance?
+-        delay_t est_delay = ctx->estimateDelay(bwd ? src_sink : wd.w, bwd ? wd.w : src_sink);
++        WireId src = bwd ? src_sink : wd.w, dst = bwd ? wd.w : src_sink;
++        delay_t est_delay = t.estimate ? t.estimate(src, dst) : ctx->estimateDelay(src, dst);
+         return (ctx->getDelayNS(est_delay) / (1 + source_uses * crit_weight)) + cfg.ipin_cost_adder;
+     }
+ 
+@@ -1164,6 +1166,8 @@
+     {
+         // Do some initial lookups and checks
+         auto arc_start = std::chrono::high_resolution_clock::now();
++        if (!t.estimate && cfg.make_estimator)
++            t.estimate = cfg.make_estimator();
+         auto &nd = nets[net->udata];
+         auto &ad = nd.arcs.at(i.idx()).at(phys_pin);
+         auto &usr = net->users.at(i);
+@@ -1216,7 +1220,7 @@
+                 int wire_idx = wire_to_idx.at(wire);
+                 const auto prior = nd.wires.find(wire);
+                 const int uses = prior == nd.wires.end() ? 0 : prior->second.second;
+-                base_score.togo_cost = get_togo_cost(flat_wires.at(wire_idx), dst_wire, false, crit_weight, uses);
++                base_score.togo_cost = get_togo_cost(t, flat_wires.at(wire_idx), dst_wire, false, crit_weight, uses);
+                 t.fwd_queue.push(QueuedWire(wire_idx, base_score));
+                 set_visited_fwd(t, wire_idx, PipId(), 0.0);
+             };
+@@ -1250,7 +1254,7 @@
+                 int wire_idx = wire_to_idx.at(wire);
+                 const auto prior = nd.wires.find(wire);
+                 const int uses = prior == nd.wires.end() ? 0 : prior->second.second;
+-                base_score.togo_cost = get_togo_cost(flat_wires.at(wire_idx), src_wire, true, crit_weight, uses);
++                base_score.togo_cost = get_togo_cost(t, flat_wires.at(wire_idx), src_wire, true, crit_weight, uses);
+                 t.bwd_queue.push(QueuedWire(wire_idx, base_score));
+                 set_visited_bwd(t, wire_idx, PipId(), 0.0);
+             };
+@@ -1331,7 +1335,7 @@
+                         next_score.cost = curr.score.cost +
+                                           score_wire_for_arc(net, nwd, dh, crit_weight, base, present, uses);
+                         next_score.togo_cost =
+-                                cfg.estimate_weight * get_togo_cost(nwd, dst_wire, false, crit_weight, uses);
++                                cfg.estimate_weight * get_togo_cost(t, nwd, dst_wire, false, crit_weight, uses);
+                         set_visited_fwd(t, next_idx, dh, next_score.delay);
+                         t.fwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                     }
+@@ -1405,7 +1409,7 @@
+                         next_score.cost = curr.score.cost +
+                                           score_wire_for_arc(net, nwd, uh, crit_weight, base, present, uses);
+                         next_score.togo_cost =
+-                                const_mode ? 0.0f : cfg.estimate_weight * get_togo_cost(nwd, src_wire, true, crit_weight, uses);
++                                const_mode ? 0.0f : cfg.estimate_weight * get_togo_cost(t, nwd, src_wire, true, crit_weight, uses);
+                         set_visited_bwd(t, next_idx, uh, next_score.delay);
+                         t.bwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                     }

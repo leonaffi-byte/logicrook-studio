@@ -1,0 +1,324 @@
+diff --git a/icetime/icetime.cc b/icetime/icetime.cc
+--- a/icetime/icetime.cc
++++ b/icetime/icetime.cc
+@@ -23,6 +23,7 @@
+ #include <stdlib.h>
+ #include <unistd.h>
+ #include <assert.h>
++#include <limits.h>
+ #include <string.h>
+ #include <stdarg.h>
+ 
+@@ -106,7 +107,6 @@
+ 	}
+ };
+ 
+-std::set<net_segment_t> segments;
+ std::map<int, std::set<net_segment_t>> net_to_segments;
+ std::map<std::tuple<int, int, std::string>, int> x_y_name_net;
+ std::map<std::tuple<int, int, int>, net_segment_t> x_y_net_segment;
+@@ -333,9 +333,47 @@
+ 	}
+ }
+ 
++// The generated chip database uses unsigned decimal numbers in the hot
++// .net, .buffer and .routing sections. Avoid formatted I/O for each bit.
++static void chipdb_error()
++{
++	fprintf(stderr, "Invalid chip database entry.\n");
++	exit(1);
++}
++
++static void skip_space(char *&p)
++{
++	while (*p == ' ' || *p == '\t' || *p == '\r')
++		++p;
++}
++
++// Match a complete token, including when the database uses tabs.
++static bool take_word(char *&p, const char *word)
++{
++	size_t size = strlen(word);
++	if (strncmp(p, word, size) || (p[size] != ' ' && p[size] != '\t'))
++		return false;
++	p += size;
++	return true;
++}
++
++static int chipdb_number(char *&p)
++{
++	skip_space(p);
++	if (*p < '0' || *p > '9')
++		chipdb_error();
++	int n = 0;
++	do {
++		int digit = *p++ - '0';
++		if (n > (INT_MAX - digit) / 10)
++			chipdb_error();
++		n = n * 10 + digit;
++	} while (*p >= '0' && *p <= '9');
++	return n;
++}
++
+ void read_chipdb()
+ {
+-	char buffer[1024];
+ 	std::string filepath = chipdbfile;
+ 
+ 	if (filepath.empty())
+@@ -345,7 +383,7 @@
+ 		exit(1);
+ 	}
+ 
+-	FILE *fdb = fopen(filepath.c_str(), "r");
++	FILE *fdb = fopen(filepath.c_str(), "rb");
+ 	if (fdb == nullptr) {
+ 		perror("Can't open chipdb file");
+ 		exit(1);
+@@ -361,45 +399,110 @@
+ 	std::vector<std::vector<int>> gbufpin;
+ 	std::set<std::string> extrabitfunc;
+ 
+-	while (fgets(buffer, 1024, fdb))
+-	{
+-		if (buffer[0] == '#')
++	// Keep row addresses stable. Defer building segment indices until we
++	// know which nets are actually connected by this configuration.
++	std::vector<char> data;
++	if (fseek(fdb, 0, SEEK_END) == 0) {
++		long length = ftell(fdb);
++		rewind(fdb);
++		if (length > 0)
++			data.reserve(size_t(length) + 1);
++	}
++	char chunk[65536];
++	while (size_t count = fread(chunk, 1, sizeof(chunk), fdb))
++		data.insert(data.end(), chunk, chunk + count);
++	if (ferror(fdb)) {
++		perror("Can't read chipdb file");
++		exit(1);
++	}
++	fclose(fdb);
++	data.push_back('\0');
++
++	enum { OTHER, NET, BUFFER, ROUTING } section = OTHER;
++	std::vector<std::pair<int, char *>> net_rows;
++	char *next = data.data(), *end = data.data() + data.size() - 1;
++	while (next < end)
++	{
++		char *line = next;
++		char *newline = static_cast<char *>(memchr(next, '\n', end - next));
++		if (newline) {
++			*newline = '\0';
++			next = newline + 1;
++		} else {
++			next = end;
++		}
++		skip_space(line);
++		if (!*line || *line == '#')
+ 			continue;
+ 
+-		const char *tok = strtok(buffer, " \t\r\n");
++		if (*line != '.' && section != OTHER) {
++			if (section == NET) {
++				net_rows.emplace_back(current_net, line);
++				continue;
++			}
++
++			// Only the row with the programmed switch pattern is active.
++			if (!take_word(line, thiscfg.c_str()))
++				continue;
++			int other_net = chipdb_number(line);
++			if (section == BUFFER) {
++				net_rbuffers[current_net].insert(other_net);
++				net_buffers[other_net].insert(current_net);
++			} else {
++				net_routing[current_net].insert(other_net);
++				net_routing[other_net].insert(current_net);
++			}
++			connection_pos[std::pair<int, int>(current_net, other_net)] =
++					connection_pos[std::pair<int, int>(other_net, current_net)] =
++					std::pair<int, int>(tile_x, tile_y);
++			used_nets.insert(current_net);
++			used_nets.insert(other_net);
++			continue;
++		}
++
++		if (*line == '.') {
++			section = OTHER;
++			if (take_word(line, ".net")) {
++				section = NET;
++				current_net = chipdb_number(line);
++				continue;
++			}
++			if (take_word(line, ".buffer"))
++				section = BUFFER;
++			else if (take_word(line, ".routing"))
++				section = ROUTING;
++			if (section != OTHER) {
++				tile_x = chipdb_number(line);
++				tile_y = chipdb_number(line);
++				current_net = chipdb_number(line);
++				thiscfg.clear();
++				skip_space(line);
++				while (*line) {
++					if (*line++ != 'B')
++						chipdb_error();
++					int row = chipdb_number(line);
++					if (*line++ != '[')
++						chipdb_error();
++					int col = chipdb_number(line);
++					if (*line++ != ']')
++						chipdb_error();
++					thiscfg.push_back(get_config_bit(tile_x, tile_y, row, col) ? '1' : '0');
++					skip_space(line);
++				}
++				continue;
++			}
++		}
++
++		const char *tok = strtok(line, " \t\r\n");
+ 		if (tok == nullptr)
+ 			continue;
+-
+ 		if (tok[0] == '.')
+ 		{
+ 			mode = tok;
+-
+ 			if (mode == ".pins")
+ 			{
+ 				if (strtok(nullptr, " \t\r\n") != selected_package)
+ 					mode = "";
+-				continue;
+-			}
+-
+-			if (mode == ".net")
+-			{
+-				current_net = atoi(strtok(nullptr, " \t\r\n"));
+-				continue;
+-			}
+-
+-			if (mode == ".buffer" || mode == ".routing")
+-			{
+-				tile_x = atoi(strtok(nullptr, " \t\r\n"));
+-				tile_y = atoi(strtok(nullptr, " \t\r\n"));
+-				current_net = atoi(strtok(nullptr, " \t\r\n"));
+-
+-				thiscfg = "";
+-				while ((tok = strtok(nullptr, " \t\r\n")) != nullptr) {
+-					int bit_row, bit_col, rc;
+-					rc = sscanf(tok, "B%d[%d]", &bit_row, &bit_col);
+-					assert(rc == 2);
+-					thiscfg.push_back(get_config_bit(tile_x, tile_y, bit_row, bit_col) ? '1' : '0');
+-				}
+ 				continue;
+ 			}
+ 
+@@ -428,38 +531,6 @@
+ 			int pos_z = atoi(strtok(nullptr, " \t\r\n"));
+ 			std::tuple<int, int, int> key(pos_x, pos_y, pos_z);
+ 			pin_pos[key] = tok;
+-		}
+-
+-		if (mode == ".net") {
+-			int tile_x = atoi(tok);
+-			int tile_y = atoi(strtok(nullptr, " \t\r\n"));
+-			std::string segment_name = strtok(nullptr, " \t\r\n");
+-			net_segment_t seg(tile_x, tile_y, current_net, segment_name);
+-			std::tuple<int, int, std::string> x_y_name(tile_x, tile_y, segment_name);
+-			net_to_segments[current_net].insert(seg);
+-			segments.insert(seg);
+-		}
+-
+-		if (mode == ".buffer" && !strcmp(tok, thiscfg.c_str())) {
+-			int other_net = atoi(strtok(nullptr, " \t\r\n"));
+-			net_rbuffers[current_net].insert(other_net);
+-			net_buffers[other_net].insert(current_net);
+-			connection_pos[std::pair<int, int>(current_net, other_net)] =
+-					connection_pos[std::pair<int, int>(other_net, current_net)] =
+-					std::pair<int, int>(tile_x, tile_y);
+-			used_nets.insert(current_net);
+-			used_nets.insert(other_net);
+-		}
+-
+-		if (mode == ".routing" && !strcmp(tok, thiscfg.c_str())) {
+-			int other_net = atoi(strtok(nullptr, " \t\r\n"));
+-			net_routing[current_net].insert(other_net);
+-			net_routing[other_net].insert(current_net);
+-			connection_pos[std::pair<int, int>(current_net, other_net)] =
+-					connection_pos[std::pair<int, int>(other_net, current_net)] =
+-					std::pair<int, int>(tile_x, tile_y);
+-			used_nets.insert(current_net);
+-			used_nets.insert(other_net);
+ 		}
+ 
+ 		if (mode == ".gbufin" || mode == ".gbufpin") {
+@@ -527,40 +598,35 @@
+ 		}
+ 	}
+ 
+-	fclose(fdb);
+-
+-	// purge unused nets from memory
+-	int max_net = net_to_segments.rbegin()->first;
+-	for (int net = 0; net <= max_net; net++)
+-	{
+-		if (used_nets.count(net))
++	// Every switch endpoint was added to used_nets when its active row
++	// was decoded. Unconnected nets never need either ordered index.
++	int last_net = -1;
++	bool active = false;
++	for (auto &entry : net_rows) {
++		if (entry.first != last_net) {
++			last_net = entry.first;
++			active = used_nets.count(last_net) != 0;
++		}
++		if (!active)
+ 			continue;
+-
+-		for (auto seg : net_to_segments[net])
+-			segments.erase(seg);
+-		net_to_segments.erase(net);
+-
+-		for (auto other : net_buffers[net])
+-			net_rbuffers[other].erase(net);
+-		net_buffers.erase(net);
+-
+-		for (auto other : net_rbuffers[net])
+-			net_buffers[other].erase(net);
+-		net_rbuffers.erase(net);
+-
+-		for (auto other : net_routing[net])
+-			net_routing[other].erase(net);
+-		net_routing.erase(net);
+-	}
+-
+-	// create index
+-	for (auto seg : segments) {
+-		std::tuple<int, int, int> key(seg.x, seg.y, seg.net);
+-		x_y_net_segment[key] = seg;
+-	}
+-	for (auto seg : segments) {
+-		std::tuple<int, int, std::string> key(seg.x, seg.y, seg.name);
+-		x_y_name_net[key] = seg.net;
++		char *p = entry.second;
++		int x = chipdb_number(p);
++		int y = chipdb_number(p);
++		skip_space(p);
++		if (!*p)
++			chipdb_error();
++		p[strcspn(p, " \t\r")] = '\0';
++		net_to_segments[last_net].emplace(x, y, last_net, p);
++	}
++	std::vector<std::pair<int, char *>>().swap(net_rows);
++	std::vector<char>().swap(data);
++
++	// Each net is already sorted by (x, y, name), preserving the choice
++	// of segment if a net has multiple names in the same tile.
++	for (const auto &net : net_to_segments)
++	for (const auto &seg : net.second) {
++		x_y_net_segment[std::make_tuple(seg.x, seg.y, seg.net)] = seg;
++		x_y_name_net[std::make_tuple(seg.x, seg.y, seg.name)] = seg.net;
+ 	}
+ 
+ 	for (auto &it : gbufin)

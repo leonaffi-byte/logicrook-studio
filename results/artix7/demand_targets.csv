@@ -1,0 +1,6 @@
+design,fresh_s,goal_s,further_speedup,sites,goal_sites,lut_entries,ideal_pairing_floor,min_entries_to_remove,mhz,goal_mhz,fixed_path_ns,routed_ns,routing_budget_ns,time_pass,area_pass,frequency_pass,path_lut_arcs,path_carry4_arcs,longest_wire_ns,longest_wire_net
+counter,3.5022,1.12914,3.1017,24,16,43,22,11,402.253,699.056,0.7,1.786,0.7305,False,False,False,2,0,0.722,$frontend$114
+crc8,2.9334,1.41041,2.0798,420,218,496,248,60,403.063,720.72,0.7,1.781,0.6875,False,False,False,2,0,1.385,crc[7][4]
+acc8,2.9637,2.06461,1.4355,436,256,717,359,205,305.81,621.504,1.536,1.734,0.073,False,False,False,2,2,1.317,acc[1][17]
+fir,2.3866,2.03414,1.1733,299,151,422,211,120,215.239,418.148,2.383,2.263,0.0085,False,False,False,4,8,0.516,$techmap18463$auto$abc_ops_reintegrate.cc:694:reintegrate$18412.A[1]
+multi_rv,8.4133,3.85929,2.18,1122,577,1512,756,358,170.765,335.008,2.538,3.318,0.447,False,False,False,4,8,0.861,g[0].t.cpu.latched_store

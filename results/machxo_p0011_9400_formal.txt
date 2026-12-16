@@ -1,0 +1,1 @@
+multi_rv2_xo3 10528.61 s 2908424 kB EQUIV PASS (8590 proven; gate nets 35813, named 8591, ambiguous 0; 2122 flip-flops, 256 RAM bits, 8 EBR, 0 other hard cells, 0 IO registers, 0 latches, 0 pads with an enable or a mux) 

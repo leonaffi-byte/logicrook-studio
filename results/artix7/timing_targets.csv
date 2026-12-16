@@ -1,0 +1,10 @@
+design,target_mhz,mode,mapping,sites,mhz,status,selected,verdict,xdc_sha256
+crc8,330,balanced,Standard,425,352.98,Met target,True,Verified,2d313be477da600d32173b3f1093758f364338ade4634e87f21058ca28f9caea
+crc8,330,balanced,Uniform LUT cost,418,290.02,Missed target,False,,2d313be477da600d32173b3f1093758f364338ade4634e87f21058ca28f9caea
+counter,360,automatic,Standard,32,349.53,Missed target,False,,90b61e1f178a9e6d266a004d0033572931a05a49db0f3771b6bb1cfcc59c49ad
+counter,360,automatic,Uniform LUT cost,32,349.53,Missed target,False,,90b61e1f178a9e6d266a004d0033572931a05a49db0f3771b6bb1cfcc59c49ad
+counter,360,automatic,Register-aware,34,366.17,Met target,True,Verified,90b61e1f178a9e6d266a004d0033572931a05a49db0f3771b6bb1cfcc59c49ad
+fir,200,minimum-area,Standard,305,191.46,Missed target,False,,99144c63247ac5a0120d91fc32671d0e824abfda87d0a159fc91273035aa34bf
+fir,200,minimum-area,Uniform LUT cost,363,190.19,Missed target,False,,99144c63247ac5a0120d91fc32671d0e824abfda87d0a159fc91273035aa34bf
+fir,200,minimum-area,Register-aware,346,177.97,Missed target,False,,99144c63247ac5a0120d91fc32671d0e824abfda87d0a159fc91273035aa34bf
+fir,200,minimum-area,Prefer 5-input LUTs,307,204.08,Met target,True,Verified,99144c63247ac5a0120d91fc32671d0e824abfda87d0a159fc91273035aa34bf

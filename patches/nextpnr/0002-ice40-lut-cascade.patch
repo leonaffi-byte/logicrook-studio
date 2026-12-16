@@ -1,0 +1,316 @@
+diff --git a/ice40/arch.cc b/ice40/arch.cc
+index ee097687..3b1d97f7 100644
+--- a/ice40/arch.cc
++++ b/ice40/arch.cc
+@@ -771,17 +771,31 @@ bool Arch::place()
+         if (tiles)
+             throw;
+     }
+-    if (!placed && !tiles) {
+-        log_info("Placement failed; placing again with the logic cells packed into tiles (--pack-tiles).\n");
+-        // the SA placer places cells one by one, ignoring the tile clusters
+-        if (placer == "sa")
+-            placer = "heap";
++    auto unplace = [&]() {
+         for (auto &cell : cells) {
+             if (cell.second->bel != BelId())
+                 unbindBel(cell.second->bel);
+             if (!user_bels.count(cell.first))
+                 cell.second->attrs.erase(id_BEL);
+         }
++    };
++    if (!placed && !tiles) {
++        // LUT cascade chains tie cells to slots of one tile; without them the placers have more freedom
++        unplace();
++        if (dissolve_cascades(getCtx())) {
++            log_info("Placement failed; placing again without the LUT cascades.\n");
++            try {
++                placed = run_placer();
++            } catch (log_execution_error_exception) {
++            }
++        }
++    }
++    if (!placed && !tiles) {
++        log_info("Placement failed; placing again with the logic cells packed into tiles (--pack-tiles).\n");
++        // the SA placer places cells one by one, ignoring the tile clusters
++        if (placer == "sa")
++            placer = "heap";
++        unplace();
+         packing = pack_tiles(getCtx());
+         tiles = placed = run_placer();
+     }
+diff --git a/ice40/chains.cc b/ice40/chains.cc
+index acf88b3b..49bcc6de 100644
+--- a/ice40/chains.cc
++++ b/ice40/chains.cc
+@@ -31,6 +31,7 @@
+ #include "design_utils.h"
+ #include "log.h"
+ #include "place_common.h"
++#include "timing.h"
+ #include "util.h"
+ 
+ NEXTPNR_NAMESPACE_BEGIN
+@@ -329,6 +330,206 @@ void constrain_chains(Context *ctx)
+     ChainConstrainer(ctx).constrain_chains();
+ }
+ 
++// LUT cascade: a LUT feeds input I2 of the logic cell above it through the dedicated lutff_N/lout -> lutff_N+1/in_2
++// wire instead of the fabric (no local and input mux, and ltout is faster than lcout). Timing is estimated before
++// placement (every fabric arc costs `est`, carry arcs nothing); the LUT-to-LUT arcs with criticality >= `min_crit` are
++// taken, most critical first. A driver with other users keeps them on O and feeds the chosen user on LO (both carry
++// the LUT output). Each logic cell has one LO and one cascade input, so the arcs form chains, cut at 8 cells (one tile
++// column); the flip-flops of a chain share the tile's control set.
++void constrain_cascades(Context *ctx, float min_crit, delay_t est)
++{
++    static const IdString in[4] = {id_I0, id_I1, id_I2, id_I3};
++    auto free_lc = [&](const CellInfo *ci) {
++        return is_lc(ctx, ci) && ci->cluster == ClusterId() && !ci->attrs.count(id_BEL) &&
++               !bool_or_default(ci->params, id_CARRY_ENABLE) && !ci->getPort(id_CIN) && !ci->getPort(id_COUT);
++    };
++    TimingAnalyser tmg(ctx);
++    tmg.setup_only = true;
++    tmg.setup();
++    for (auto &net : ctx->nets) {
++        NetInfo *ni = net.second.get();
++        if (ni->driver.cell == nullptr)
++            continue;
++        delay_t d = ni->driver.port == id_COUT ? 0 : est;
++        for (auto &usr : ni->users)
++            tmg.set_route_delay(CellPortKey(usr), DelayPair(d));
++    }
++    tmg.run(false);
++    struct Arc
++    {
++        float crit;
++        CellInfo *a, *c;
++        int p;
++    };
++    std::vector<Arc> arcs;
++    for (auto &cell : ctx->cells) {
++        CellInfo *c = cell.second.get();
++        if (!free_lc(c))
++            continue;
++        for (int i = 0; i < 4; i++) {
++            NetInfo *n = c->getPort(in[i]);
++            if (n == nullptr || n->driver.cell == nullptr || n->driver.port != id_O || n->driver.cell == c)
++                continue;
++            CellInfo *a = n->driver.cell;
++            if (!free_lc(a) || bool_or_default(a->params, id_DFF_ENABLE) || a->getPort(id_LO))
++                continue;
++            float crit = tmg.get_criticality(CellPortKey(c->name, in[i]));
++            if (crit >= min_crit)
++                arcs.push_back({crit, a, c, i});
++        }
++    }
++    std::stable_sort(arcs.begin(), arcs.end(), [](const Arc &x, const Arc &y) { return x.crit > y.crit; });
++    dict<IdString, CellInfo *> next, prev;
++    auto chain_len = [&](CellInfo *ci) { // ci is a head or a tail; walks to the other end
++        int n = 1;
++        for (CellInfo *x = ci; next.count(x->name); x = next.at(x->name))
++            n++;
++        for (CellInfo *x = ci; prev.count(x->name); x = prev.at(x->name))
++            n++;
++        return n;
++    };
++    auto head_of = [&](CellInfo *ci) {
++        while (prev.count(ci->name))
++            ci = prev.at(ci->name);
++        return ci;
++    };
++    typedef std::tuple<const NetInfo *, const NetInfo *, const NetInfo *, bool> CtrlSet;
++    auto ctrl_of = [&](CellInfo *x, CtrlSet &cs) {
++        for (x = head_of(x);; x = next.at(x->name)) {
++            if (bool_or_default(x->params, id_DFF_ENABLE)) {
++                CtrlSet s(x->getPort(id_CLK), x->getPort(id_CEN), x->getPort(id_SR),
++                          bool_or_default(x->params, id_NEG_CLK));
++                if (std::get<0>(cs) == nullptr)
++                    cs = s;
++                else if (cs != s)
++                    return false;
++            }
++            if (!next.count(x->name))
++                return true;
++        }
++    };
++    std::vector<Arc> taken;
++    for (auto &arc : arcs) {
++        if (next.count(arc.a->name) || prev.count(arc.c->name) || head_of(arc.a) == arc.c)
++            continue;
++        if (chain_len(arc.a) + chain_len(arc.c) > 8)
++            continue;
++        CtrlSet cs(nullptr, nullptr, nullptr, false);
++        if (!ctrl_of(arc.a, cs) || !ctrl_of(arc.c, cs))
++            continue;
++        next[arc.a->name] = arc.c;
++        prev[arc.c->name] = arc.a;
++        taken.push_back(arc);
++    }
++    int split = 0;
++    for (auto &arc : taken) {
++        CellInfo *a = arc.a, *c = arc.c;
++        NetInfo *o = a->getPort(id_O);
++        int p = arc.p;
++        // the input's position may have changed when an earlier cascade moved its net onto I2 of this cell
++        for (int i = 0; i < 4; i++)
++            if (c->getPort(in[i]) == o)
++                p = i;
++        if (p != 2) { // swap inputs p and I2, permuting LUT_INIT to match
++            NetInfo *other = c->getPort(id_I2);
++            int init = int_or_default(c->params, id_LUT_INIT, 0), perm = 0;
++            for (int idx = 0; idx < 16; idx++) {
++                int bp = (idx >> p) & 1, b2 = (idx >> 2) & 1;
++                int j = (idx & ~((1 << p) | 4)) | (b2 << p) | (bp << 2);
++                if ((init >> idx) & 1)
++                    perm |= 1 << j;
++            }
++            c->disconnectPort(in[p]);
++            if (other)
++                c->disconnectPort(id_I2);
++            c->connectPort(id_I2, o);
++            if (other)
++                c->connectPort(in[p], other);
++            c->params[id_LUT_INIT] = Property(perm, 16);
++        }
++        if (o->users.entries() == 1) {
++            a->disconnectPort(id_O);
++            a->connectPort(id_LO, o);
++        } else {
++            c->disconnectPort(id_I2);
++            NetInfo *lo = ctx->createNet(ctx->idf("%s$cascade", a->name.c_str(ctx)));
++            a->connectPort(id_LO, lo);
++            c->connectPort(id_I2, lo);
++            split++;
++        }
++    }
++    int chains = 0;
++    for (auto &cell : ctx->cells) {
++        CellInfo *h = cell.second.get();
++        if (!next.count(h->name) || prev.count(h->name))
++            continue;
++        h->cluster = h->name;
++        h->constr_abs_z = false;
++        h->constr_z = 0;
++        int z = 1;
++        for (CellInfo *x = next.at(h->name);; x = next.at(x->name), z++) {
++            x->cluster = h->name;
++            x->constr_x = x->constr_y = 0;
++            x->constr_z = z;
++            x->constr_abs_z = false;
++            h->constr_children.push_back(x);
++            if (!next.count(x->name))
++                break;
++        }
++        chains++;
++    }
++    log_info("    %4d LUT cascades (%d with a fanout split) in %d chains, criticality >= %.2f.\n", int(taken.size()),
++             split, chains, min_crit);
++}
++
++bool dissolve_cascades(Context *ctx)
++{
++    int links = 0;
++    std::vector<IdString> lo_nets;
++    for (auto &cell : ctx->cells) {
++        CellInfo *a = cell.second.get();
++        NetInfo *lo = is_lc(ctx, a) ? a->getPort(id_LO) : nullptr;
++        if (lo == nullptr)
++            continue;
++        NetInfo *o = a->getPort(id_O);
++        a->disconnectPort(id_LO);
++        if (o == nullptr) {
++            a->connectPort(id_O, lo);
++        } else { // fanout split: the user goes back onto the driver's O net
++            std::vector<PortRef> usrs(lo->users.begin(), lo->users.end());
++            for (auto &usr : usrs) {
++                usr.cell->disconnectPort(usr.port);
++                usr.cell->connectPort(usr.port, o);
++            }
++            lo_nets.push_back(lo->name);
++        }
++        links++;
++    }
++    for (auto n : lo_nets)
++        ctx->nets.erase(n);
++    if (links == 0)
++        return false;
++    // cascade chains are the clusters with a relative z (carry chains are absolute)
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (!is_lc(ctx, ci) || ci->cluster == ClusterId())
++            continue;
++        CellInfo *root = ctx->cells.at(ci->cluster).get();
++        if (root->constr_abs_z)
++            continue;
++        ci->cluster = ClusterId();
++        ci->constr_x = ci->constr_y = ci->constr_z = 0;
++    }
++    for (auto &cell : ctx->cells) {
++        CellInfo *ci = cell.second.get();
++        if (is_lc(ctx, ci) && ci->cluster == ClusterId())
++            ci->constr_children.clear();
++    }
++    ctx->assignArchInfo();
++    log_info("Dissolved %d LUT cascades.\n", links);
++    return true;
++}
++
+ // Tile packing: group the logic cells into clusters of one tile each, every cluster with one control set (clock,
+ // enable, set/reset, clock polarity) and at most 32 local inputs, chosen by shared nets. Free slots of carry chain
+ // tiles are filled the same way. The placers then move legal tiles; placing cells one by one, they can fail to find a
+diff --git a/ice40/chains.h b/ice40/chains.h
+index bcccbe60..f2f77aaa 100644
+--- a/ice40/chains.h
++++ b/ice40/chains.h
+@@ -23,6 +23,11 @@ NEXTPNR_NAMESPACE_BEGIN
+ 
+ // This finds chains, inserts LCs to legalise them as needed, and sets relative constraints as appropriate
+ void constrain_chains(Context *ctx);
++// Joins timing-critical LUT-to-LUT connections (criticality >= min_crit, every fabric arc estimated at `est`) into
++// LUT cascade chains (lutff_N/lout -> lutff_N+1/in_2) of up to 8 cells
++void constrain_cascades(Context *ctx, float min_crit, delay_t est);
++// Undoes the LUT cascades (LO back to O, chains unclustered); returns false if there were none
++bool dissolve_cascades(Context *ctx);
+ 
+ // Groups the logic cells into tile-sized clusters, each legal on its own (one control set, local input limit)
+ struct TilePacking
+diff --git a/ice40/main.cc b/ice40/main.cc
+index 546dd1ef..3a3bc588 100644
+--- a/ice40/main.cc
++++ b/ice40/main.cc
+@@ -86,6 +86,9 @@ po::options_description Ice40CommandHandler::getArchOptions()
+     specific.add_options()("pack-tiles", "pack logic cells into tile-sized clusters before placement (for designs near "
+                                          "full utilisation)");
+     specific.add_options()("no-carry-absorb", "don't move a carry output that feeds one LUT onto that LUT's I3 input");
++    specific.add_options()("lut-cascade", "feed timing-critical LUT-to-LUT connections through the LUT cascade wires");
++    specific.add_options()("lut-cascade-crit", po::value<float>(),
++                           "minimum criticality (0-1) of a connection for the LUT cascade (default 0.6)");
+     specific.add_options()("pcf-allow-unconstrained", "don't require PCF to constrain all IO");
+ 
+     return specific;
+@@ -284,6 +287,10 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         ctx->settings[id_pack_tiles] = Property::State::S1;
+     if (vm.count("no-carry-absorb"))
+         ctx->settings[ctx->id("no_carry_absorb")] = Property::State::S1;
++    if (vm.count("lut-cascade"))
++        ctx->settings[ctx->id("lut_cascade")] = Property::State::S1;
++    if (vm.count("lut-cascade-crit"))
++        ctx->settings[ctx->id("lut_cascade_crit")] = std::to_string(vm["lut-cascade-crit"].as<float>());
+     if (vm.count("pcf-allow-unconstrained"))
+         ctx->settings[id_pcf_allow_unconstrained] = Property::State::S1;
+     return ctx;
+diff --git a/ice40/pack.cc b/ice40/pack.cc
+index 5e575633..60569fdf 100644
+--- a/ice40/pack.cc
++++ b/ice40/pack.cc
+@@ -1909,6 +1909,10 @@ bool Arch::pack()
+         copy_gb_constraints(ctx);
+         ctx->assignArchInfo();
+         constrain_chains(ctx);
++        if (bool_or_default(ctx->settings, ctx->id("lut_cascade"))) {
++            ctx->assignArchInfo();
++            constrain_cascades(ctx, ctx->setting<float>("lut_cascade_crit", 0.6f), ctx->getDelayFromNS(2.5));
++        }
+         ctx->fixupHierarchy();
+         ctx->assignArchInfo();
+         ctx->settings[id_pack] = 1;

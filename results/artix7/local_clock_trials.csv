@@ -1,0 +1,19 @@
+target_mhz,seeds,selected,cells,mapping,mhz,status
+370,1,False,420,Standard,403.06,Met target
+370,1,False,431,Uniform LUT cost,383.88,Met target
+370,1,False,429,Register-aware,332.12,Missed target
+370,1,False,423,Prefer 5-input LUTs,386.55,Met target
+370,1,True,377,Standard + dual LUTs,373.83,Met target
+370,1,False,316,Standard + shared XOR + dual LUTs,369.14,Missed target
+390,1,True,420,Standard,403.06,Met target
+390,1,False,431,Uniform LUT cost,383.88,Missed target
+390,1,False,429,Register-aware,332.12,Missed target
+390,1,False,423,Prefer 5-input LUTs,386.55,Missed target
+390,1,False,377,Standard + dual LUTs,373.83,Missed target
+390,1,False,316,Standard + shared XOR + dual LUTs,369.14,Missed target
+50,2,False,420,Standard,403.06,Met target
+50,2,False,431,Uniform LUT cost,383.88,Met target
+50,2,False,429,Register-aware,332.12,Met target
+50,2,False,423,Prefer 5-input LUTs,386.55,Met target
+50,2,False,377,Standard + dual LUTs,377.79,Met target
+50,2,True,316,Standard + shared XOR + dual LUTs,369.14,Met target

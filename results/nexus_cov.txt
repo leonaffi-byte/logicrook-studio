@@ -1,0 +1,22 @@
+cov_carry_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=396.35 median=396.35 worst=396.35 | CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL)
+cov_dccgate_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=604.23 median=604.23 worst=604.23 | CHECK FAIL: CIB_R28C0:LMID: DCC_L0.DCCEN: a clock gate with a live enable is not modelled (driven by R15C0_JPADDI_SEIO33_CORE_IOA)
+cov_ebrbe_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=387.00 median=387.00 worst=387.00 | CHECK PASS (20001 cycles, 19161 output changes, 89.0 % of output bits known in RTL)
+cov_ebrdp_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=76.95 median=76.95 worst=76.95 | CHECK PASS (20001 cycles, 14286 output changes, 95.3 % of output bits known in RTL)
+cov_ebroutreg_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=426.80 median=426.80 worst=426.80 | CHECK FAIL: R10C5 EBR1: output register USED has no model
+cov_ebrrst_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=351.99 median=351.99 worst=351.99 | CHECK PASS (20001 cycles, 19614 output changes, 94.9 % of output bits known in RTL)
+cov_ebrx18_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=388.50 median=388.50 worst=388.50 | CHECK PASS (20001 cycles, 19862 output changes, 100.0 % of output bits known in RTL)
+cov_ebrx1_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=432.90 median=432.90 worst=432.90 | CHECK PASS (20001 cycles, 18995 output changes, 42.7 % of output bits known in RTL)
+cov_ebrx2_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=439.56 median=439.56 worst=439.56 | CHECK PASS (20001 cycles, 18987 output changes, 63.0 % of output bits known in RTL)
+cov_ebrx36_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=364.30 median=364.30 worst=364.30 | CHECK FAIL: R10C2 EBR0: WIDTH_A reads ('X32', 'X36')
+cov_ebrx4_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=350.39 median=350.39 worst=350.39 | CHECK PASS (20001 cycles, 19161 output changes, 80.1 % of output bits known in RTL)
+cov_ebrx9_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=345.90 median=345.90 worst=345.90 | CHECK PASS (20001 cycles, 19997 output changes, 100.0 % of output bits known in RTL)
+cov_ffmix_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=588.93 median=588.93 worst=588.93 | CHECK PASS (20001 cycles, 19998 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=519.48 median=519.48 worst=519.48 | CHECK FAIL: first difference at cycle 2: RTL 2 0001010101010010, bitstream 2 0001010101011101
+cov_mulcomb_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=269.76 median=269.76 worst=269.76 | CHECK PASS (20001 cycles, 19991 output changes, 100.0 % of output bits known in RTL)
+cov_mulinreg_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=269.76 median=269.76 worst=269.76 | CHECK FAIL: first difference at cycle 8: RTL 8 0000110110110101, bitstream 8 1101001110110101
+cov_mulout_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=819.67 median=819.67 worst=819.67 | CHECK PASS (20001 cycles, 19977 output changes, 100.0 % of output bits known in RTL)
+cov_mulsgn_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=249.00 median=249.00 worst=249.00 | CHECK PASS (20001 cycles, 19943 output changes, 100.0 % of output bits known in RTL)
+cov_mulshared_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=249.75 median=249.75 worst=249.75 | CHECK PASS (20001 cycles, 19997 output changes, 100.0 % of output bits known in RTL)
+cov_mulsquare_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=269.76 median=269.76 worst=269.76 | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_tristate_lifcl LIFCL-40-9BG400C BUILD FAILED: cov.v:2: ERROR: syntax error, unexpected ')'
+cov_widefn_lifcl LIFCL-40-9BG400C | SUMMARY n=1 best=633.31 median=633.31 worst=633.31 | CHECK PASS (20001 cycles, 19775 output changes, 100.0 % of output bits known in RTL)

@@ -1,0 +1,7 @@
+cov_ebrdp_lifcl base | EQUIV PASS (73 proven; 26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets)
+cov_ebrdp_lifcl ccu2.0 ESCAPED | EQUIV PASS (73 proven; 26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets); R9C3__PLC.SLICEA.CCU2.INJECT.NO;# planted: R9C3__PLC.SLICEA.CCU2.INJECT.NO;
+cov_ebrdp_lifcl ebr_reset.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: u: RESET_A: netlist SYNC, bitstream ASYNC
+cov_ebrdp_lifcl ebr_reset.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: u: RESET_A: netlist SYNC, bitstream ASYNC
+cov_ebrdp_lifcl lut1.0 ESCAPED | EQUIV PASS (73 proven; 26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets); R9C4__PLC.SLICEB.K0.INIT[15:0] = 16'b1010101011110000;R9C4__PLC.SLICEB.K0.INIT[15:0] = 16'b1011101011110000;
+cov_ebrdp_lifcl lut1.1 ESCAPED | EQUIV PASS (73 proven; 26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets); R9C4__PLC.SLICEA.K0.INIT[15:0] = 16'b1010101011110000;R9C4__PLC.SLICEA.K0.INIT[15:0] = 16'b1010101011010000;
+cov_ebrdp_lifcl lut1.2 ESCAPED | EQUIV PASS (73 proven; 26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets); R9C3__PLC.SLICED.K0.INIT[15:0] = 16'b1100110011110000;R9C3__PLC.SLICED.K0.INIT[15:0] = 16'b1000110011110000;

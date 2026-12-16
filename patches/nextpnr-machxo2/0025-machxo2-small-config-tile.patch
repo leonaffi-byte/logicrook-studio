@@ -1,0 +1,51 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -1039,6 +1039,13 @@
+         return {"", 0};
+     }
+ 
++    // the config tile: CFG0, on the LCMXO2-256/640 CFG0_ENDL (the same settings there, trellis-db 0007)
++    std::string cfg0_tile()
++    {
++        std::string d = ctx->chip_info->device_name.get();
++        return ctx->get_tile_by_type((d.rfind("LCMXO2-256", 0) == 0 || d.rfind("LCMXO2-640", 0) == 0) ? "CFG0_ENDL" : "CFG0");
++    }
++
+     bool tile_has_enum(const std::string &tile, const std::string &name)
+     {
+         auto t = cc.tiles.find(tile);
+@@ -1544,19 +1551,19 @@
+             } else if (ci->type == id_EHXPLLJ) {
+                 write_pll(ci);
+             } else if (ci->type == id_GSR) {
+-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("GSR.GSRMODE",
++                cc.tiles[cfg0_tile()].add_enum("GSR.GSRMODE",
+                                                                  str_or_default(ci->params, id_MODE, "ACTIVE_LOW"));
+-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("GSR.SYNCMODE",
++                cc.tiles[cfg0_tile()].add_enum("GSR.SYNCMODE",
+                                                                  str_or_default(ci->params, id_SYNCMODE, "ASYNC"));
+             } else if (ci->type == id_JTAGF) {
+-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("JTAG.ER1",
++                cc.tiles[cfg0_tile()].add_enum("JTAG.ER1",
+                                                                  str_or_default(ci->params, id_ER1, "ENABLED"));
+-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("JTAG.ER2",
++                cc.tiles[cfg0_tile()].add_enum("JTAG.ER2",
+                                                                  str_or_default(ci->params, id_ER2, "ENABLED"));
+             } else if (ci->type == id_TSALL) {
+-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("TSALL.MODE",
++                cc.tiles[cfg0_tile()].add_enum("TSALL.MODE",
+                                                                  str_or_default(ci->params, id_MODE, "TSALL"));
+-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("TSALL.TSALL",
++                cc.tiles[cfg0_tile()].add_enum("TSALL.TSALL",
+                                                                  str_or_default(ci->params, id_TSALL, "TSALL"));
+             } else if (ci->type == id_START) {
+                 cc.tiles[ctx->get_tile_by_type("CIB_CFG0")].add_enum(
+@@ -1610,7 +1617,7 @@
+             key = key.substr(prefix.length());
+             std::string value = setting.second.as_string();
+             if (key == "BACKGROUND_RECONFIG" || key == "ENABLE_TRANSFR" || key == "SDM_PORT") {
+-                cc.tiles[ctx->get_tile_by_type("CFG0")].add_enum("SYSCONFIG." + key, value);
++                cc.tiles[cfg0_tile()].add_enum("SYSCONFIG." + key, value);
+             } else if (key == "I2C_PORT" || key == "MASTER_SPI_PORT" || key == "SLAVE_SPI_PORT") {
+                 cc.tiles[ctx->get_tile_by_type("CFG1")].add_enum("SYSCONFIG." + key, value);
+             } else {

@@ -1,0 +1,4 @@
+template,part,package,rtl,post_route,formal,target_mhz,seed1_mhz,seed2_mhz,seed3_mhz,ff,bytes,sha256
+blinky,CCGM1A1,FBGA324,pass,pass,pass,10,179.18,171.29,181.23,27,3854,499fc2c58cc2869fa18f934abe8aac93084fdfb819c09c293041ba9ed05873a5
+counter,CCGM1A1,FBGA324,pass,pass,pass,10,175.59,168.58,163.27,32,6123,6fca8a77367fbd4f834d7d2da936ff1de3ef574b720e1943f3b8190aeef870ae
+pwm,CCGM1A1,FBGA324,pass,pass,pass,10,99.34,94.51,85.28,35,8296,c5f0cd1e54a8dc7afa9cbca364532a72f78405c56c1b1df4bbdc9e1ca8a0d785

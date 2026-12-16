@@ -1,0 +1,4 @@
+cov_dot_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=1108.65 median=1044.93 worst=682.59 | CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE4: the accumulator is not modelled
+cov_dotsgn_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=1039.50 median=958.59 worst=892.06 | CHECK FAIL: CIB_R20C14:DSP_L_0: ACC54_0.ACCUMODE.MODE4: the accumulator is not modelled
+cov_mac_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=1154.73 median=1152.08 worst=1149.43 | CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7: the accumulator is not modelled
+cov_macsub_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=1243.78 median=1179.25 worst=1154.73 | CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7: the accumulator is not modelled

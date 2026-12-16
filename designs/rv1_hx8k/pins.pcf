@@ -1,0 +1,4 @@
+set_io clk G1
+set_io resetn J3
+set_io din[0] K3
+set_io dout[0] N4

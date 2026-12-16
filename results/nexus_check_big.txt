@@ -1,0 +1,6 @@
+multi_rv2_lfd2nx LFD2NX-40-9BG256C | SUMMARY n=4 best=173.19 median=167.22 worst=160.33 | CHECK PASS (48001 cycles, 69 output changes, 100.0 % of output bits known in RTL)
+multi_rv2_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=182.95 median=163.91 worst=161.39 | CHECK PASS (48001 cycles, 69 output changes, 100.0 % of output bits known in RTL)
+rv1_lfd2nx LFD2NX-40-9BG256C | SUMMARY n=4 best=184.43 median=177.45 worst=167.50 | CHECK PASS (48001 cycles, 42 output changes, 100.0 % of output bits known in RTL)
+rv1_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=184.33 median=174.81 worst=171.20 | CHECK PASS (48001 cycles, 42 output changes, 100.0 % of output bits known in RTL)
+rv32i_lfd2nx LFD2NX-40-9BG256C | SUMMARY n=4 best=190.69 median=190.22 worst=186.36 | CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)
+rv32i_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=179.05 median=174.60 worst=167.03 | CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL)

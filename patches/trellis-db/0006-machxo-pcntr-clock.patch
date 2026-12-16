@@ -1,0 +1,39 @@
+diff --git a/MachXO2/tiledata/CIB_CFG0/bits.db b/MachXO2/tiledata/CIB_CFG0/bits.db
+index 52acf63..01a2a13 100644
+--- a/MachXO2/tiledata/CIB_CFG0/bits.db
++++ b/MachXO2/tiledata/CIB_CFG0/bits.db
+@@ -2855,7 +2855,7 @@ STARTCLK -
+ 
+ .fixed_conn CFGWAKE_PCNTR CFGWAKE_EFB
+ 
+-.fixed_conn CLK_PCNTR PCNTRCLK
++.fixed_conn CLK_PCNTR E3_JCLK1
+ 
+ .fixed_conn E1_H01W0000 E1_WESTKEEP
+ 
+diff --git a/MachXO3/tiledata/CIB_CFG0/bits.db b/MachXO3/tiledata/CIB_CFG0/bits.db
+index 33f6abd..139f464 100644
+--- a/MachXO3/tiledata/CIB_CFG0/bits.db
++++ b/MachXO3/tiledata/CIB_CFG0/bits.db
+@@ -2925,7 +2925,7 @@ STARTCLK -
+ 
+ .fixed_conn CFGWAKE_PCNTR CFGWAKE_EFB
+ 
+-.fixed_conn CLK_PCNTR PCNTRCLK
++.fixed_conn CLK_PCNTR E3_JCLK1
+ 
+ .fixed_conn E1_H01W0000 E1_WESTKEEP
+ 
+diff --git a/MachXO3D/tiledata/CIB_CFG0/bits.db b/MachXO3D/tiledata/CIB_CFG0/bits.db
+index cdba1fa..44f485a 100644
+--- a/MachXO3D/tiledata/CIB_CFG0/bits.db
++++ b/MachXO3D/tiledata/CIB_CFG0/bits.db
+@@ -2803,7 +2803,7 @@ STARTCLK -
+ 
+ .fixed_conn CFGWAKE_PCNTR CFGWAKE_EFB
+ 
+-.fixed_conn CLK_PCNTR PCNTRCLK
++.fixed_conn CLK_PCNTR E3_JCLK1
+ 
+ .fixed_conn E1_H01W0000 E1_WESTKEEP
+ 

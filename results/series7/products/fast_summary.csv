@@ -1,0 +1,5 @@
+family,part,top,stock_s,native_s,speedup,stock_mhz,native_mhz,stock_sites,native_sites,stock_ff,native_ff,stock_dsp,native_dsp,timing_comparable
+spartan7,xc7s50csga324-1,fir,8.01706,2.01071,3.9872,206.058,153.846,305,212,243,267,8,8,False
+kintex7,xc7k70tfbg484-1,fir,8.50794,1.82368,4.6652,229.358,174.734,303,213,243,267,8,8,False
+zynq7,xc7z020clg400-1,fir,8.82255,2.0206,4.3663,199.481,154.871,314,215,243,267,8,8,False
+artix7,xc7a35tcpg236-1,fir,8.03717,1.78653,4.4988,203.417,150.648,316,212,243,267,8,8,False

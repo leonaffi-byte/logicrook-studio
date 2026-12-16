@@ -1,0 +1,2 @@
+cov_mul9_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=248.32 median=247.07 worst=241.90 | CHECK FAIL: DSP R20C2 MULT18_1: MULT18X18 is DISABLED: only the settings nextpnr writes for MULT18X18 are modelled
+cov_mul9reg_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=352.98 median=352.98 worst=352.98 | CHECK FAIL: DSP R20C2 MULT18_3: MULT18X18 is DISABLED: only the settings nextpnr writes for MULT18X18 are modelled

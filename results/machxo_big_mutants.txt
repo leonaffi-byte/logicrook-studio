@@ -1,0 +1,19 @@
+# design kind place outcome ...   caught 3, escaped 3, n/a 3, pack fail 3, not planted 0, error 0
+xp_uart_xo7000 base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+xp_uart_xo7000 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_big/xp_uart_xo7000/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_big/xp_uart_x
+xp_uart_xo7000 lut 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 7424: RTL 7424 x111 0xxx, bitstream 7424 0110 0110
+xp_uart_xo7000 sd 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+xp_uart_xo7000 ebr_init 0 n/a mutate_machxo.py: nothing to mutate for ebr_init
+xp_uart_xo7000 arc 0 PACKFAIL   what():  sink A0 has no driver named Q2
+xp_uart_xo6900 base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+xp_uart_xo6900 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_big/xp_uart_xo6900/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_big/xp_uart_x
+xp_uart_xo6900 lut 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 7424: RTL 7424 x111 0xxx, bitstream 7424 0110 0110
+xp_uart_xo6900 sd 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+xp_uart_xo6900 ebr_init 0 n/a mutate_machxo.py: nothing to mutate for ebr_init
+xp_uart_xo6900 arc 0 PACKFAIL   what():  sink A0 has no driver named Q2
+xp_uart_xo9400 base 0 CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i
+xp_uart_xo9400 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_big/xp_uart_xo9400/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_big/xp_uart_x
+xp_uart_xo9400 sd 0 CAUGHT CHECK FAIL: first difference at cycle 717: RTL 717 111x 0xxx, bitstream 717 1101 0010
+xp_uart_xo9400 arc 0 PACKFAIL   what():  sink A2 has no driver named N1_V01S0100
+xp_uart_xo9400 ebr_init 0 n/a mutate_machxo.py: nothing to mutate for ebr_init
+xp_uart_xo9400 lut 0 ESCAPED CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known i

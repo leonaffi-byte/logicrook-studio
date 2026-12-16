@@ -1,0 +1,12 @@
+diff --git a/ecp5/pio.cc b/ecp5/pio.cc
+index 8c0adf97..13ae0072 100644
+--- a/ecp5/pio.cc
++++ b/ecp5/pio.cc
+@@ -100,6 +100,7 @@ IOVoltage get_vccio(IOType type)
+     case IOType::MLVDS25:
+     case IOType::MLVDS25E:
+     case IOType::BLVDS25:
++    case IOType::BLVDS25E:
+         return IOVoltage::VCC_2V5;
+     case IOType::LVCMOS18:
+     case IOType::LVCMOS18D:

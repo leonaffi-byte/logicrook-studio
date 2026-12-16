@@ -1,0 +1,57 @@
+# design kind place outcome ...   caught 36, escaped 18, n/a 0, not planted 0, pack fail 0, error 0
+cov_lram_lifcl base 0 CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_init 2 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_02[5119:0] = 5120'h00b4ff0fcf0016c7961e007;IP_LRAM_CORE_R18C86.INITVAL_02[5119:0] = 5120'h00b4ff0fcf0016c7961e007; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_init 1 CAUGHT trace CHECK FAIL: first difference at cycle 67: RTL 67 1001011011010100, bitstream 67 1001011011010101
+cov_lram_lifcl lram_init 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 0000000000000001
+cov_lram_lifcl lram_init 5 CAUGHT trace CHECK FAIL: first difference at cycle 617: RTL 617 1001011111100011, bitstream 617 1001011111100010
+cov_lram_lifcl lram_init 4 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_04[5119:0] = 5120'h00ec78c0cf004e41471e00b;IP_LRAM_CORE_R18C86.INITVAL_04[5119:0] = 5120'h00ec78c0cf004e41471e00b; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_init 3 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_03[5119:0] = 5120'h00d0bbe84f0032846e9e009;IP_LRAM_CORE_R18C86.INITVAL_03[5119:0] = 5120'h00d0bbe84f0032846e9e009; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_init 7 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_07[5119:0] = 5120'h003faf4a4f00a177d09e000;IP_LRAM_CORE_R18C86.INITVAL_07[5119:0] = 5120'h003faf4a4f00a177d09e000; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_init 8 CAUGHT trace CHECK FAIL: first difference at cycle 1192: RTL 1192 0101000100111001, bitstream 1192 0101000100111000
+cov_lram_lifcl lram_init 6 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_06[5119:0] = 5120'h0023f271cf0085baf81e00e;IP_LRAM_CORE_R18C86.INITVAL_06[5119:0] = 5120'h0023f271cf0085baf81e00e; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_ctl 2 CAUGHT trace CHECK FAIL: first difference at cycle 38: RTL 38 0010001001011010, bitstream 38 0000000100001001
+cov_lram_lifcl lram_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_ctl 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.RESETMODE.ASYNC;R18C86_LRAM0.LRAM0.RESETMODE.SYNC; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_ctl 5 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 0111101101010110
+cov_lram_lifcl lram_ctl 4 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.RSTAMUX.INV;R18C86_LRAM0.LRAM0.RSTAMUX.RSTA; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_ctl 3 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 0111101101010110, bitstream 3 0000000000000000
+cov_lram_lifcl lram_ctl 8 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.RESETMODE.ASYNC;R18C86_LRAM0.LRAM0.RESETMODE.SYNC; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_ctl 6 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 0111101101010110, bitstream 3 0000000000000000
+cov_lram_lifcl lram_ctl 7 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC; | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl lram_fix 0 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: EBR_SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 1 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 2 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: GSR is ENABLED: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 3 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 4 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 5 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 6 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 7 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix 8 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl base 0 CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_init 1 CAUGHT trace CHECK FAIL: first difference at cycle 67: RTL 67 0000000000000000, bitstream 67 0000000000000001
+cov_lram2_lifcl lram_init 2 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_02[5119:0] = 5120'h00000000000000000000000;IP_LRAM_CORE_R18C86.INITVAL_02[5119:0] = 5120'h00000000000000000000000; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_init 0 CAUGHT trace CHECK FAIL: first difference at cycle 26: RTL 26 0000000000000000, bitstream 26 0000000000000001
+cov_lram2_lifcl lram_init 5 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_05[5119:0] = 5120'h00000000000000000000000;IP_LRAM_CORE_R18C86.INITVAL_05[5119:0] = 5120'h00000000000000000000000; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_init 3 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_03[5119:0] = 5120'h00000000000000000000000;IP_LRAM_CORE_R18C86.INITVAL_03[5119:0] = 5120'h00000000000000000000000; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_init 4 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_04[5119:0] = 5120'h00000000000000000000000;IP_LRAM_CORE_R18C86.INITVAL_04[5119:0] = 5120'h00000000000000000000000; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_init 6 CAUGHT trace CHECK FAIL: first difference at cycle 866: RTL 866 0000000000000000, bitstream 866 0000000000000001
+cov_lram2_lifcl lram_init 8 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_08[5119:0] = 5120'h00000000000000000000000;IP_LRAM_CORE_R18C86.INITVAL_08[5119:0] = 5120'h00000000000000000000000; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_init 7 ESCAPED netlist=same trace=same cycles_differ=0 | IP_LRAM_CORE_R18C86.INITVAL_07[5119:0] = 5120'h00000000000000000000000;IP_LRAM_CORE_R18C86.INITVAL_07[5119:0] = 5120'h00000000000000000000000; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_ctl 2 CAUGHT trace CHECK FAIL: first difference at cycle 69: RTL 69 0111010001101011, bitstream 69 0000000000000000
+cov_lram2_lifcl lram_ctl 1 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0110000111001001, bitstream 1011 0000000000000000
+cov_lram2_lifcl lram_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_ctl 5 CAUGHT trace CHECK FAIL: first difference at cycle 68: RTL 68 0000000000000000, bitstream 68 0111010001101011
+cov_lram2_lifcl lram_ctl 4 CAUGHT trace CHECK FAIL: first difference at cycle 69: RTL 69 0111010001101011, bitstream 69 0000000000000000
+cov_lram2_lifcl lram_ctl 3 CAUGHT trace CHECK FAIL: first difference at cycle 285: RTL 285 0011000110001100, bitstream 285 0000000000000000
+cov_lram2_lifcl lram_ctl 8 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0110000111001001, bitstream 1011 0000000000000000
+cov_lram2_lifcl lram_ctl 6 CAUGHT trace CHECK FAIL: first difference at cycle 285: RTL 285 0011000110001100, bitstream 285 0000000000000000
+cov_lram2_lifcl lram_ctl 7 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC; | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram2_lifcl lram_fix 0 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: EBR_SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 1 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 2 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: GSR is ENABLED: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 3 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 4 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 5 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 6 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 7 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix 8 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: only the settings nextpnr writes are modelled

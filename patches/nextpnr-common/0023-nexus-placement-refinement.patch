@@ -1,0 +1,56 @@
+Refresh Nexus placement costs more often on intermediate starts
+
+Apply after common patch 0022 at nextpnr 9691ce8c. On medium Nexus
+designs, shorten the sweeps between timing updates on selected two-round
+trials. Retain the wide and cold searches, block RAM refinement and deeper
+critical reroutes. The number of seeds and timing checks are unchanged.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -325,6 +325,36 @@
+                      hot_sweeps, warm_sweeps, cold_sweeps, int(ctx->cells.size()), int(tiles));
+         }
+ #endif
++#elif defined(ARCH_NEXUS)
++        int hot_sweeps = 15, warm_sweeps = 15, cold_sweeps = 15;
++        const int rounds = ctx->setting<int>("router1/critRounds", 0);
++        // Focus the intermediate temperature range on timing. Leave the
++        // cold and wide starts available as independent control placements.
++        if (refine && cfg.timing_driven && rounds == 2 && cfg.refineTemp > 0.0001f &&
++            cfg.refineTemp <= 0.0008f && ctx->cells.size() >= 512 && ctx->cells.size() < 2048) {
++            bool carry = false, multiply = false, memory = false;
++            for (const auto &entry : ctx->cells) {
++                const CellInfo *cell = entry.second.get();
++                if (cell->type == id_OXIDE_COMB)
++                    carry |= cell->lutInfo.is_carry;
++                multiply |= cell->type == id_MULT18_CORE;
++                memory |= cell->type.in(id_OXIDE_EBR, id_LRAM_CORE, id_RAMW);
++            }
++            // Moving a carry chain can relocate many cells in one step.
++            // Update criticalities more frequently there. Keep longer
++            // searches for RAM sites and for wide starts on other nets.
++            const bool chain = carry && !multiply;
++            if (!memory && (chain || cfg.refineTemp <= 0.0004f)) {
++                hot_sweeps = multiply ? 2 : (chain ? 3 : 4);
++                warm_sweeps = (multiply || carry) ? 4 : 6;
++                cold_sweeps = chain ? 6 : 8;
++                if (!multiply)
++                    crit_exp = 10;
++                lambda = multiply ? 0.6f : 0.65f;
++                log_info("Nexus refinement: %d, %d, %d sweeps, criticality exponent %.0f, timing weight %.2f.\n",
++                         hot_sweeps, warm_sweeps, cold_sweeps, double(crit_exp), double(lambda));
++            }
++        }
+ #elif defined(ARCH_ICE40)
+         const int sweeps = ice40_sweeps(refine);
+ #endif
+@@ -371,7 +401,7 @@
+                          "%.0f, wirelen = %.0f\n",
+                          iter, temp, double(curr_timing_cost), double(curr_wirelen_cost));
+ 
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
+             const int sweeps = temp > 0.0001f ? hot_sweeps : (temp < 0.000005f ? cold_sweeps : warm_sweeps);
+ #elif !defined(ARCH_ICE40)
+             constexpr int sweeps = 15;

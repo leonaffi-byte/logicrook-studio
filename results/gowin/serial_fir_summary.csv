@@ -1,0 +1,2 @@
+family,die,part,top,stock_s,native_s,speedup,stock_mhz,native_mhz,stock_lut4,native_lut4,stock_dff,native_dff,stock_alu,native_alu,stock_dsp,native_dsp,identical_image
+gw5a,GW5A-25A,GW5A-EV25PG256CC2/I1,fir,229.08168,4.43584,51.6433,89.421,174.186,15219,949,523,523,324,68,0,8,False

@@ -1,0 +1,9 @@
+part,restored_outputs,checked_pads,simulation,formal,reference_match,readback,bit_without_timestamp_sha256
+xc7s75fgga484-1,150,152,pass,pass,True,True,15c35d77a4538704b60a577c4c104de6d7ee9cdb900f55fc9aed24b4f774a0f6
+xc7s75fgga676-1,150,152,pass,pass,True,True,e03cc9bda92edea06a8d8719e9b8975bc9f02693ebb4a484b3bd368637016c0e
+xc7s100fgga484-1,150,152,pass,pass,True,True,a3da1c12190f6868392c634d3cc2067b3e18c6a8b8b5ca5c67a95fd0bba61300
+xc7s100fgga676-1,150,152,pass,pass,True,True,9092dd037e562329fffc360cbebddfce1163bb5f75b4d6e162667627946c9035
+xc7z035ffg900-1,12,14,pass,pass,True,True,815a9b2e257f9d0b0619f025d3530ac89236f1924e9c7448db20cb49659d265e
+xc7z035ffv900-1,12,14,pass,pass,True,True,abd0a6183df41a4ae6260c96a9850abf3248fde333f2993d42423cb92031a57c
+xc7z045ffg900-1,12,14,pass,pass,True,True,f7aa82eec41ab204ce0731857e99193ae725e43567c5c0bab8b2d49ac4349364
+xc7z045ffv900-1,12,14,pass,pass,True,True,f1fc25a01299b0c5cb2553e18fb7f4b513cddc62fab85a2fe3876fcdf5d2ecc2

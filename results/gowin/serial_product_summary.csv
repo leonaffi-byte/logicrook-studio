@@ -1,0 +1,4 @@
+family,die,part,top,stock_s,native_s,speedup,stock_mhz,native_mhz,stock_lut4,native_lut4,stock_dff,native_dff,stock_alu,native_alu,stock_dsp,native_dsp,identical_image
+gw5a,GW5A-25A,GW5A-EV25PG256CC2/I1,mulshared,14.84565,1.63841,9.061,111.52,207.512,1709,68,68,68,24,0,0,1,False
+gw5a,GW5A-25A,GW5A-EV25PG256CC2/I1,dot,16.47778,2.38852,6.8987,94.76,126.662,1936,202,90,90,18,18,0,4,False
+gw5a,GW5A-25A,GW5A-EV25PG256CC2/I1,mac,15.34353,1.77319,8.6531,112.385,153.139,1707,33,68,68,36,36,0,1,False

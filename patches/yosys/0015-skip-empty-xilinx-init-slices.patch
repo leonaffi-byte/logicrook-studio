@@ -1,0 +1,33 @@
+Skip fully out-of-range Xilinx RAM initialization slices in Yosys 0.70
+
+The mapper elaborates both block RAM templates even when no memories
+survive synthesis. Each data slice spans 32 nine-bit lanes, each parity
+slice spans 256. Return X if even the first requested bit is out of range.
+Keep the original loops for every partial or populated slice.
+
+Regression: tests/yosys/compare_xc7_init.py
+
+diff --git a/techlibs/xilinx/brams_defs.vh b/techlibs/xilinx/brams_defs.vh
+--- a/techlibs/xilinx/brams_defs.vh
++++ b/techlibs/xilinx/brams_defs.vh
+@@ -549,13 +549,18 @@
+ function [255:0] slice_init;
+ 	input integer idx;
+ 	integer i;
+-	for (i = 0; i < 32; i = i + 1)
++	// Avoid the loop when this whole slice lies beyond the default INIT.
++	if (idx * 288 >= $bits(INIT))
++		slice_init = {256{1'bx}};
++	else for (i = 0; i < 32; i = i + 1)
+ 		slice_init[i*8+:8] = INIT[(idx * 32 + i)*9+:8];
+ endfunction
+ 
+ function [255:0] slice_initp;
+ 	input integer idx;
+ 	integer i;
+-	for (i = 0; i < 256; i = i + 1)
++	if (idx * 2304 + 8 >= $bits(INIT))
++		slice_initp = {256{1'bx}};
++	else for (i = 0; i < 256; i = i + 1)
+ 		slice_initp[i] = INIT[(idx * 256 + i)*9+8];
+ endfunction

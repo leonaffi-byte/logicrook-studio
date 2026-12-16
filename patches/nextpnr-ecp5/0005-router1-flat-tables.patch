@@ -1,0 +1,301 @@
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+index 0dfd2c6..44b2962 100644
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -98,17 +98,166 @@ struct QueuedWire
+     };
+ };
+ 
++
++// Reusable A* priority queue: keeps heap vector capacity across arcs (zero per-arc malloc/free).
++struct WireQueue : std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater>
++{
++    void clear() { c.clear(); }
++};
++
++// A* state of one arc, keyed by wire. Dense flat arrays across all four Lattice architectures
++// (iCE40, ECP5, MachXO2, Nexus) with a hot/cold SoA split: best_score + stamp stay compact in L2/L3 cache,
++// cold QueuedWire backtrack data is only touched on relaxations and final path walk (same results, faster).
++#if defined(ARCH_ICE40) || defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
++#define ROUTER1_FLAT_TABLES
++#endif
++struct WireIndexer
++{
++#if defined(ARCH_ICE40)
++    int num_wires = 0;
++    void init(const Context *ctx) { num_wires = ctx->chip_info->wire_data.ssize(); }
++    inline int idx(WireId w) const { return w.index; }
++#elif defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++    const Context *ctx = nullptr;
++    int num_wires = 0;
++    void init(const Context *c) { ctx = c; num_wires = int(c->wire_fanout.size()); }
++    inline int idx(WireId w) const { return int(ctx->get_wire_vecidx(w)); }
++#elif defined(ARCH_NEXUS)
++    std::vector<int> tile_base;
++    int num_wires = 0;
++    void init(const Context *ctx)
++    {
++        tile_base.resize(ctx->tileStatus.size());
++        int total = 0;
++        for (size_t t = 0; t < ctx->tileStatus.size(); t++) {
++            tile_base[t] = total;
++            total += int(ctx->tileStatus[t].boundwires.size());
++        }
++        num_wires = total;
++    }
++    inline int idx(WireId w) const { return tile_base[w.tile] + w.index; }
++#else
++    int num_wires = 0;
++    void init(const Context *) {}
++#endif
++};
++
++struct VisitedWires
++{
++#ifdef ROUTER1_FLAT_TABLES
++    const WireIndexer *wi = nullptr;
++    std::vector<delay_t> score;
++    std::vector<uint32_t> stamp;
++    std::vector<QueuedWire> data;
++    uint32_t gen = 0;
++    void reset(const WireIndexer *indexer)
++    {
++        wi = indexer;
++        int n = wi->num_wires;
++        if (int(stamp.size()) < n) {
++            score.resize(n);
++            stamp.resize(n, 0);
++            data.resize(n);
++        }
++        if (++gen == 0) {
++            std::fill(stamp.begin(), stamp.end(), 0);
++            gen = 1;
++        }
++    }
++    inline bool better_or_unvisited(WireId w, delay_t next_score, delay_t eps) const
++    {
++        int i = wi->idx(w);
++        if (stamp[i] != gen)
++            return true;
++        delay_t old_score = score[i];
++        NPNR_ASSERT(old_score >= 0);
++        return next_score + eps < old_score;
++    }
++    inline QueuedWire *find(WireId w)
++    {
++        int i = wi->idx(w);
++        return stamp[i] == gen ? &data[i] : nullptr;
++    }
++    inline void set(WireId w, const QueuedWire &q)
++    {
++        int i = wi->idx(w);
++        score[i] = q.delay + q.penalty;
++        stamp[i] = gen;
++        data[i] = q;
++    }
++#else
++    dict<WireId, QueuedWire> data;
++    void reset(const WireIndexer *) { data.clear(); }
++    inline bool better_or_unvisited(WireId w, delay_t next_score, delay_t eps) const
++    {
++        auto it = data.find(w);
++        if (it == data.end())
++            return true;
++        delay_t old_score = it->second.delay + it->second.penalty;
++        NPNR_ASSERT(old_score >= 0);
++        return next_score + eps < old_score;
++    }
++    inline QueuedWire *find(WireId w)
++    {
++        auto it = data.find(w);
++        return it == data.end() ? nullptr : &it->second;
++    }
++    inline void set(WireId w, const QueuedWire &q) { data[w] = q; }
++#endif
++};
++
++// The pips the routed net already uses, by wire (the reuse bonus checks every pip the search expands)
++struct NetPips
++{
++#ifdef ROUTER1_FLAT_TABLES
++    const WireIndexer *wi = nullptr;
++    std::vector<PipId> pip;
++    std::vector<uint32_t> stamp;
++    uint32_t gen = 0;
++    void reset(const NetInfo *net, const WireIndexer *indexer)
++    {
++        wi = indexer;
++        int n = wi->num_wires;
++        if (int(stamp.size()) < n) {
++            pip.resize(n);
++            stamp.resize(n, 0);
++        }
++        if (++gen == 0) {
++            std::fill(stamp.begin(), stamp.end(), 0);
++            gen = 1;
++        }
++        for (auto &w : net->wires) {
++            int i = wi->idx(w.first);
++            pip[i] = w.second.pip;
++            stamp[i] = gen;
++        }
++    }
++    inline bool uses(WireId w, PipId p) const
++    {
++        int i = wi->idx(w);
++        return stamp[i] == gen && pip[i] == p;
++    }
++#else
++    const NetInfo *net = nullptr;
++    void reset(const NetInfo *n, const WireIndexer *) { net = n; }
++    inline bool uses(WireId w, PipId p) const { return net->wires.count(w) && net->wires.at(w).pip == p; }
++#endif
++};
+ struct Router1
+ {
+     Context *ctx;
+     const Router1Cfg &cfg;
+ 
++    WireIndexer wire_indexer;
++    VisitedWires visited;
++    NetPips net_pips;
++
+     std::priority_queue<arc_entry, std::vector<arc_entry>, arc_entry::Less> arc_queue;
+     dict<WireId, pool<arc_key>> wire_to_arcs;
+     dict<arc_key, pool<WireId>> arc_to_wires;
+     pool<arc_key> queued_arcs;
+ 
+-    std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater> queue;
++    WireQueue queue;
+ 
+     dict<WireId, int> wireScores;
+     dict<NetInfo *, int, hash_ptr_ops> netScores;
+@@ -125,6 +274,7 @@ struct Router1
+ 
+     Router1(Context *ctx, const Router1Cfg &cfg) : ctx(ctx), cfg(cfg), tmg(ctx)
+     {
++        wire_indexer.init(ctx);
+         timing_driven = ctx->setting<bool>("timing_driven");
+         tmg.setup_only = false;
+         tmg.with_clock_skew = true;
+@@ -648,11 +798,9 @@ struct Router1
+ 
+         // reset wire queue
+ 
+-        if (!queue.empty()) {
+-            std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater> new_queue;
+-            queue.swap(new_queue);
+-        }
+-        dict<WireId, QueuedWire> visited;
++        queue.clear();
++        visited.reset(&wire_indexer);
++        net_pips.reset(net_info, &wire_indexer);
+ 
+         // A* main loop
+ 
+@@ -675,7 +823,7 @@ struct Router1
+             qw.randtag = ctx->rng();
+ 
+             queue.push(qw);
+-            visited[qw.wire] = qw;
++            visited.set(qw.wire, qw);
+         }
+ 
+         while (visitCnt++ < maxVisitCnt && !queue.empty()) {
+@@ -694,7 +842,7 @@ struct Router1
+                 WireId conflictWireWire = WireId(), conflictPipWire = WireId();
+                 NetInfo *conflictWireNet = nullptr, *conflictPipNet = nullptr;
+ 
+-                if (net_info->wires.count(next_wire) && net_info->wires.at(next_wire).pip == pip) {
++                if (net_pips.uses(next_wire, pip)) {
+                     next_bonus += cfg.reuseBonus * (1.0 - crit);
+                 } else {
+                     if (!ctx->checkWireAvail(next_wire)) {
+@@ -796,25 +944,8 @@ struct Router1
+                 if ((best_score >= 0) && (next_score - next_bonus - cfg.estimatePrecision > best_score))
+                     continue;
+ 
+-                auto old_visited_it = visited.find(next_wire);
+-                if (old_visited_it != visited.end()) {
+-                    delay_t old_delay = old_visited_it->second.delay;
+-                    delay_t old_score = old_delay + old_visited_it->second.penalty;
+-                    NPNR_ASSERT(old_score >= 0);
+-
+-                    if (next_score + ctx->getDelayEpsilon() >= old_score)
+-                        continue;
+-
+-#if 0
+-                    if (ctx->debug)
+-                        log("Found better route to %s. Old vs new delay estimate: %.3f (%.3f) %.3f (%.3f)\n",
+-                            ctx->nameOfWire(next_wire),
+-                            ctx->getDelayNS(old_score),
+-                            ctx->getDelayNS(old_visited_it->second.delay),
+-                            ctx->getDelayNS(next_score),
+-                            ctx->getDelayNS(next_delay));
+-#endif
+-                }
++                if (!visited.better_or_unvisited(next_wire, next_score, ctx->getDelayEpsilon()))
++                    continue;
+ 
+                 QueuedWire next_qw;
+                 next_qw.wire = next_wire;
+@@ -832,16 +963,7 @@ struct Router1
+                 }
+                 next_qw.randtag = ctx->rng();
+ 
+-#if 0
+-                if (ctx->debug)
+-                    log("%s -> %s: %.3f (%.3f)\n",
+-                        ctx->nameOfWire(qw.wire),
+-                        ctx->nameOfWire(next_wire),
+-                        ctx->getDelayNS(next_score),
+-                        ctx->getDelayNS(next_delay));
+-#endif
+-
+-                visited[next_qw.wire] = next_qw;
++                visited.set(next_qw.wire, next_qw);
+                 queue.push(next_qw);
+ 
+                 if (next_wire == dst_wire) {
+@@ -854,16 +976,16 @@ struct Router1
+         if (ctx->debug)
+             log("  total number of visited nodes: %d\n", visitCnt);
+ 
+-        if (visited.count(dst_wire) == 0) {
++        if (!visited.find(dst_wire)) {
+             if (ctx->debug)
+                 log("  no route found for this arc\n");
+             return false;
+         }
+ 
+         if (ctx->debug) {
+-            log("  final route delay:   %8.2f\n", ctx->getDelayNS(visited[dst_wire].delay));
+-            log("  final route penalty: %8.2f\n", ctx->getDelayNS(visited[dst_wire].penalty));
+-            log("  final route bonus:   %8.2f\n", ctx->getDelayNS(visited[dst_wire].bonus));
++            log("  final route delay:   %8.2f\n", ctx->getDelayNS(visited.find(dst_wire)->delay));
++            log("  final route penalty: %8.2f\n", ctx->getDelayNS(visited.find(dst_wire)->penalty));
++            log("  final route bonus:   %8.2f\n", ctx->getDelayNS(visited.find(dst_wire)->bonus));
+         }
+ 
+         // bind resulting route (and maybe unroute other nets)
+@@ -874,7 +996,7 @@ struct Router1
+         delay_t accumulated_path_delay = 0;
+         delay_t last_path_delay_delta = 0;
+         while (1) {
+-            auto pip = visited[cursor].pip;
++            auto pip = visited.find(cursor)->pip;
+ 
+             if (ctx->debug) {
+                 delay_t path_delay_delta = ctx->estimateDelay(cursor, dst_wire) - accumulated_path_delay;
+@@ -979,10 +1101,7 @@ struct Router1
+ 
+         // reset wire queue
+ 
+-        if (!queue.empty()) {
+-            std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater> new_queue;
+-            queue.swap(new_queue);
+-        }
++        queue.clear();
+         dict<WireId, QueuedWire> visited;
+ 
+         // A* main loop

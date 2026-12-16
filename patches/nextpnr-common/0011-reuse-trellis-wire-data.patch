@@ -1,0 +1,244 @@
+Reuse wire coordinates and binding data in the Trellis router
+
+Applies after 0010 at nextpnr 9691ce8c. Cache the dense destination
+index and physical source location for delay estimates alongside the
+downhill edges. Keep direct pip order, fanout, placement restrictions
+and the current net binding live. On ECP5 and MachXO2 the sole driving
+pip and its strength are recorded on the destination. When this pip
+is in use the net penalty already subsumes the wire penalty.
+
+Pack the two signed priority fields into one sortable key without
+changing the order of equal-priority wires or the random sequence.
+
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -21,6 +21,7 @@
+ #include <climits>
+ #include <cmath>
+ #include <functional>
++#include <cstdint>
+ #include <mutex>
+ #include <queue>
+ 
+@@ -96,6 +97,19 @@
+ struct FrontierEntry
+ {
+     WireId wire;
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++    delay_t delay, penalty, bonus;
++    uint64_t key;
++
++    // Both fields are signed 32-bit integers. Flip each sign bit to
++    // retain exactly the signed lexicographic order, including ties.
++    static uint64_t sort_key(delay_t priority, int randtag)
++    {
++        static_assert(sizeof(delay_t) == 4 && sizeof(int) == 4);
++        return ((uint64_t(uint32_t(priority)) << 32) | uint32_t(randtag)) ^ 0x8000000080000000ULL;
++    }
++    bool operator>(const FrontierEntry &rhs) const noexcept { return key > rhs.key; }
++#else
+     delay_t delay, penalty, bonus, priority;
+     int randtag;
+ 
+@@ -103,6 +117,7 @@
+     {
+         return priority == rhs.priority ? randtag > rhs.randtag : priority > rhs.priority;
+     }
++#endif
+ };
+ 
+ struct WireQueue : std::priority_queue<FrontierEntry, std::vector<FrontierEntry>, std::greater<FrontierEntry>>
+@@ -112,7 +127,11 @@
+     {
+         delay_t cost = q.delay + q.penalty + q.togo;
+         NPNR_ASSERT(cost >= 0);
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++        emplace(FrontierEntry{q.wire, q.delay, q.penalty, q.bonus, FrontierEntry::sort_key(cost - q.bonus, q.randtag)});
++#else
+         emplace(FrontierEntry{q.wire, q.delay, q.penalty, q.bonus, cost - q.bonus, q.randtag});
++#endif
+     }
+ };
+ 
+@@ -168,14 +187,16 @@
+             slot.resize(wi->num_wires, UINT_MAX);
+         data.clear();
+     }
+-    inline const QueuedWire *find(WireId w) const
+-    {
+-        unsigned i = slot[wi->idx(w)];
++    inline const QueuedWire *find(WireId w) const { return find(w, wi->idx(w)); }
++    inline const QueuedWire *find(WireId w, int index) const
++    {
++        unsigned i = slot[index];
+         return i < data.size() && data[i].wire == w ? &data[i] : nullptr;
+     }
+-    inline void set(const QueuedWire &q)
+-    {
+-        unsigned &i = slot[wi->idx(q.wire)];
++    inline void set(const QueuedWire &q) { set(q, wi->idx(q.wire)); }
++    inline void set(const QueuedWire &q, int index)
++    {
++        unsigned &i = slot[index];
+         if (i < data.size() && data[i].wire == q.wire) {
+             data[i] = q;
+         } else {
+@@ -186,7 +207,11 @@
+ 
+     inline bool better_or_unvisited(WireId w, delay_t next_score, delay_t eps) const
+     {
+-        const QueuedWire *prev = find(w);
++        return better_or_unvisited(w, next_score, eps, wi->idx(w));
++    }
++    inline bool better_or_unvisited(WireId w, delay_t next_score, delay_t eps, int index) const
++    {
++        const QueuedWire *prev = find(w, index);
+         if (prev == nullptr)
+             return true;
+         delay_t old_score = prev->delay + prev->penalty;
+@@ -233,6 +258,7 @@
+         if (val[i]++ == 0)
+             changed.push_back(i);
+     }
++    inline int get(int index) const { return val.empty() ? 0 : val[index]; }
+     inline int get(WireId w) const { return val.empty() ? 0 : val[wi->idx(w)]; }
+     void clear()
+     {
+@@ -271,6 +297,8 @@
+         int switch_index;
+ #elif !defined(ARCH_NEXUS)
+         delay_t increment;
++        int index;
++        TrellisDelay::Point location;
+ #endif
+         bool blocked;
+     };
+@@ -321,7 +349,8 @@
+                 edges.push_back({pip, dst, ctx->getPipDelay(pip).maxDelay(), blocked});
+ #else
+                 auto timing = TrellisDelay::downhill(ctx, pip);
+-                edges.push_back({pip, dst, timing.first, timing.second, ctx->is_pip_blocked(pip)});
++                edges.push_back({pip, dst, timing.first, timing.second, wire_indexer.idx(dst),
++                                 TrellisDelay::location(ctx, dst), ctx->is_pip_blocked(pip)});
+ #endif
+             }
+             line.last = unsigned(edges.size());
+@@ -941,7 +970,41 @@
+ 
+ #if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+             const int fanout = ctx->wire_fanout[ctx->get_wire_vecidx(qw.wire)];
+-#endif
++            for (const Edge &edge : downhill(qw.wire)) {
++                PipId pip = edge.pip;
++                WireId next_wire = edge.dst;
++                delay_t next_delay = qw.delay + (edge.base + fanout * edge.increment);
++                delay_t next_penalty = qw.penalty;
++                delay_t next_bonus = qw.bonus;
++                // On Trellis, bindPip records the sole driving pip and its strength on
++                // the destination. A pip conflict charges the entire owning net,
++                // superseding the wire penalty. Other pips only conflict on the wire.
++                NetInfo *owner = ctx->wire2net.at(edge.index);
++                if (owner == nullptr) {
++                    if (edge.blocked)
++                        continue;
++                } else {
++                    const auto &binding = owner->wires.at(next_wire);
++                    const bool pip_taken = binding.pip == pip;
++                    if (pip_taken && owner == net_info) {
++                        next_bonus += reuse_bonus;
++                    } else {
++                        if (!ripup || binding.strength > STRENGTH_STRONG || (edge.blocked && !pip_taken))
++                            continue;
++                        delay_t penalty_delta = 0;
++                        if (pip_taken) {
++                            auto scores_it = netScores.find(owner);
++                            if (scores_it != netScores.end())
++                                penalty_delta += scores_it->second * cfg.netRipupPenalty;
++                            penalty_delta += cfg.netRipupPenalty;
++                            penalty_delta += owner->wires.size() * cfg.wireRipupPenalty;
++                        } else {
++                            penalty_delta = (wireScores.get(edge.index) + 1) * cfg.wireRipupPenalty;
++                        }
++                        next_penalty += penalty_delta * ripup_scale;
++                    }
++                }
++#else
+ #ifdef ROUTER1_FLAT_TABLES
+             for (const Edge &edge : downhill(qw.wire)) {
+                 PipId pip = edge.pip;
+@@ -969,9 +1032,7 @@
+                 if (!reused && !ripup && (wire_taken || !available()))
+                     continue;
+ 
+-#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+-                delay_t next_delay = qw.delay + (edge.base + fanout * edge.increment);
+-#elif defined(ROUTER1_FLAT_TABLES)
++#if defined(ROUTER1_FLAT_TABLES)
+                 delay_t next_delay = qw.delay + edge.base;
+ #else
+                 delay_t next_delay = qw.delay + ctx->getPipDelay(pip).maxDelay() + fast_wire_delay(next_wire);
+@@ -1065,6 +1126,7 @@
+                     }
+                     next_penalty += penalty_delta * ripup_scale;
+                 }
++#endif
+ 
+                 delay_t next_score = next_delay + next_penalty;
+                 NPNR_ASSERT(next_score >= 0);
+@@ -1072,7 +1134,11 @@
+                 if ((best_score >= 0) && (next_score - next_bonus - cfg.estimatePrecision > best_score))
+                     continue;
+ 
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++                if (!visited.better_or_unvisited(next_wire, next_score, delay_eps, edge.index))
++#else
+                 if (!visited.better_or_unvisited(next_wire, next_score, delay_eps))
++#endif
+                     continue;
+ 
+                 QueuedWire next_qw;
+@@ -1082,7 +1148,11 @@
+                 next_qw.penalty = next_penalty;
+                 next_qw.bonus = next_bonus;
+                 if (cfg.useEstimate) {
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++                    next_qw.togo = target->estimate(ctx, next_wire, &edge.location);
++#else
+                     next_qw.togo = estimate(next_wire);
++#endif
+                     delay_t this_est = next_qw.delay + next_qw.togo;
+                     if (this_est / 2 - cfg.estimatePrecision > best_est)
+                         continue;
+@@ -1091,7 +1161,11 @@
+                 }
+                 next_qw.randtag = ctx->rng();
+ 
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++                visited.set(next_qw, edge.index);
++#else
+                 visited.set(next_qw);
++#endif
+                 queue.push(next_qw);
+ 
+                 if (next_wire == dst_wire) {
+diff --git a/common/route/trellis_delay.h b/common/route/trellis_delay.h
+--- a/common/route/trellis_delay.h
++++ b/common/route/trellis_delay.h
+@@ -113,13 +113,14 @@
+         }
+     }
+ 
+-    delay_t estimate(const Arch *arch, WireId src) const
++    delay_t estimate(const Arch *arch, WireId src, const TrellisDelay::Point *cached_location = nullptr) const
+     {
+         // Retain uphill order if several pips have the same source.
+         for (int i = 0; i < count; ++i)
+             if (sources[i] == src)
+                 return delays[i];
+-        return TrellisDelay::distance(arch, TrellisDelay::location(arch, src), dst);
++        auto location = cached_location ? *cached_location : TrellisDelay::location(arch, src);
++        return TrellisDelay::distance(arch, location, dst);
+     }
+ };
+ 

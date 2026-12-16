@@ -1,0 +1,137 @@
+"""Add the offline guide, examples, component inventory and notices to a staged build."""
+import argparse
+import csv
+import hashlib
+import json
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from urllib.parse import unquote
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def copy(source, destination):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+
+
+def include_handbook(stage):
+    guide = ROOT / "docs/guide"
+    # These are relative links from the offline reader. Its images, example
+    # designs, results and related sources must remain usable without Git.
+    html = (guide / "index.html").read_text(encoding="utf-8")
+    paths = {guide / "index.html", ROOT / "README.md", ROOT / "docs/roadmap.md"}
+    for href in re.findall(r'(?:src|href)="([^"#]+)', html):
+        if re.match(r"^(https?:|mailto:|data:)", href):
+            continue
+        p = (guide / unquote(href)).resolve()
+        if not p.is_relative_to(ROOT) or not p.exists():
+            raise ValueError(f"Invalid offline link {href}")
+        if p.is_file():
+            paths.add(p)
+        elif p.is_dir():
+            paths.update(item for item in p.iterdir() if item.is_file() and not item.name.startswith("."))
+    # Only public source files may be copied, even when a directory link
+    # resolves to an example with local build products.
+    listed = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
+    public = set(listed)
+    for p in paths:
+        relative = p.relative_to(ROOT)
+        if relative.as_posix() not in public:
+            raise ValueError(f"Handbook needs a tracked input {relative}")
+        copy(p, stage / "handbook" / relative)
+    (stage / "Guide.html").write_text(
+        '<!doctype html><meta charset="utf-8"><title>LogicRook handbook</title>'
+        '<meta http-equiv="refresh" content="0;url=handbook/docs/guide/index.html">'
+        '<a href="handbook/docs/guide/index.html">Open the LogicRook handbook</a>\n',
+        encoding="utf-8")
+
+
+def rust_notices(stage, metadata):
+    directory = stage / "licenses/rust"
+    directory.mkdir(parents=True, exist_ok=True)
+    with (ROOT / "licenses/rust.csv").open(encoding="utf-8", newline="") as f:
+        inventory = {(r["crate"], r["version"]): r for r in csv.DictReader(f)}
+    index = []
+    for pkg in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
+        if pkg["source"] is None:
+            continue
+        name, version = pkg["name"], pkg["version"]
+        folder = Path(pkg["manifest_path"]).parent
+        if not folder.is_dir():
+            raise ValueError(f"Missing crate source {name}")
+        texts = []
+        for p in sorted(folder.iterdir()):
+            if p.is_file() and re.match(r"(?i)^(licen[sc]e|copying|copyright|notice|unlicense)", p.name):
+                texts.append(p)
+        if name == "epaint_default_fonts":
+            texts.extend(sorted((folder / "fonts").glob("*.txt")))
+        if pkg["license_file"]:
+            explicit = folder / pkg["license_file"]
+            if explicit not in texts:
+                texts.append(explicit)
+        row = inventory[name, version]
+        if row["supplement"]:
+            texts.append(ROOT / "licenses" / row["supplement"])
+        if not texts:
+            print(f"Review license declaration and notice for {name} {version} before distribution")
+        docs = []
+        for path in texts:
+            data = path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            (directory / (digest + ".txt")).write_bytes(data)
+            docs.append(dict(file=path.name, sha256=digest))
+        index.append(dict(name=name, version=version, license=pkg["license"],
+                          source=f"https://crates.io/crates/{name}/{version}", texts=docs))
+    (directory / "inventory.json").write_text(json.dumps(index, indent=2) + "\n", encoding="utf-8")
+    # Some packages omit a standalone license file. Include the declared
+    # license and canonical source URL even when no text file was packaged.
+    lines = ["Rust crates for this target. Each hash names a license or notice file in this folder.", ""]
+    for row in index:
+        lines.append(f"{row['name']} {row['version']}   {row['license']}   {row['source']}")
+        lines.extend(f"  {item['file']}   {item['sha256']}.txt" for item in row["texts"])
+    (directory / "README.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Recorded {len(index)} Rust dependencies")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--stage", type=Path, required=True)
+    parser.add_argument("--src", type=Path, help="Pinned backend source checkouts")
+    parser.add_argument("--metadata", type=Path, help="Previously generated Cargo metadata for this target")
+    parser.add_argument("--target", help="Rust target triple. Defaults to rustc host.")
+    args = parser.parse_args()
+    stage = args.stage.resolve(strict=True)
+    if stage == ROOT or (stage / ".git").exists():
+        parser.error("Use a separate release staging directory")
+    for name in ("LICENSE", "THIRD_PARTY_LICENSES.md", "RELEASE.md"):
+        copy(ROOT / name, stage / name)
+    for p in (ROOT / "gui/assets/fonts").glob("*-OFL.txt"):
+        copy(p, stage / "licenses" / p.name)
+    copy(ROOT / "designs/vox_ul1k/LICENSE", stage / "licenses/VoxLink-MIT.txt")
+    for p in (ROOT / "licenses").rglob("*"):
+        if p.is_file() and p.suffix in {".csv", ".txt", ".md"}:
+            copy(p, stage / "licenses/source" / p.relative_to(ROOT / "licenses"))
+    include_handbook(stage)
+    if args.metadata:
+        metadata = json.loads(args.metadata.read_bytes())
+    else:
+        host = subprocess.check_output(["rustc", "-vV"], text=True)
+        target = args.target or re.search(r"(?m)^host: (.+)$", host)[1]
+        metadata = json.loads(subprocess.check_output([
+            "cargo", "metadata", "--locked", "--format-version=1", "--filter-platform", target],
+            cwd=ROOT / "gui"))
+    rust_notices(stage, metadata)
+    if args.src:
+        for name in ("yosys-nexus", "icestorm", "prjtrellis", "prjoxide", "nextpnr-ice40"):
+            copy(args.src / name / "COPYING", stage / "licenses" / (name + ".txt"))
+        copy(args.src / "yosys-nexus/abc/copyright.txt", stage / "licenses/abc.txt")
+        for name in ("prjtrellis", "prjoxide"):
+            for item in (args.src / name / "database").glob("COPYING*"):
+                copy(item, stage / "licenses" / (name + "-database-" + item.name + ".txt"))
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,1 @@
+rv32i_lifcl base | EQUIV PASS (1920 proven; 453 flip-flops, 4 EBR, 0 multipliers, 128 LUT RAM bits, 1921 named nets)

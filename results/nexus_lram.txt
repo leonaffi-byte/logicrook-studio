@@ -1,0 +1,2 @@
+cov_lram2_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=96.31 median=96.21 worst=95.05 | CHECK PASS (20001 cycles, 10360 output changes, 100.0 % of output bits known in RTL)
+cov_lram_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=100.43 median=97.56 worst=97.13 | CHECK PASS (20001 cycles, 19916 output changes, 100.0 % of output bits known in RTL)

@@ -1,0 +1,50 @@
+cov_ebrsp_lifcl base | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_ce.0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_ce.1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_clk.0 CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs.0 CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs.1 CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_init.0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_mode.0 CAUGHT | EQUIV FAIL: STATIC FAIL cells with no model here: ['SP16K']
+cov_ebrsp_lifcl ebr_outreg.0 CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset.0 CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_we.0 CAUGHT | EQUIV FAIL: STATIC FAIL cells with no model here: ['SP16K']
+cov_ebrsp_lifcl ebr_we.1 CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthr.0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthw.0 CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_lrampdp_lifcl base | EQUIV PASS (123 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets)
+cov_lrampdp_lifcl lram_ctl.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: ASYNC_RESET_RELEASE: netlist SYNC, bitstream ASYNC
+cov_lrampdp_lifcl lram_ctl.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: RESETMODE: netlist SYNC, bitstream ASYNC
+cov_lrampdp_lifcl lram_ctl.2 ESCAPED | EQUIV PASS (123 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets); R18C86_LRAM0.LRAM0.RSTAMUX.INV;R18C86_LRAM0.LRAM0.RSTAMUX.RSTA;
+cov_lrampdp_lifcl lram_ctl.3 CAUGHT | EQUIV FAIL: Found 124 $equiv cells in equiv:   Of those cells 123 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets)
+cov_lrampdp_lifcl lram_ctl.4 CAUGHT | EQUIV FAIL: Found 124 $equiv cells in equiv:   Of those cells 123 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets)
+cov_lrampdp_lifcl lram_ctl.5 CAUGHT | EQUIV FAIL: Found 123 $equiv cells in equiv:   Of those cells 122 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets)
+cov_lrampdp_lifcl lram_ctl.6 CAUGHT | EQUIV FAIL: Found 124 $equiv cells in equiv:   Of those cells 123 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 122 named nets)
+cov_lrampdp_lifcl lram_fix.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: single port (EBR_SP_EN): netlist DISABLE, bitstream ENABLE
+cov_lrampdp_lifcl lram_fix.1 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix.2 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: GSR is ENABLED: not modelled (only DISABLED, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix.3 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix.4 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix.5 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix.6 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix.7 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: SP_EN is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix.8 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: not modelled (only RESET_AB_DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_init.0 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl base | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets)
+cov_lramsp_lifcl lram_ctl.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: ASYNC_RESET_RELEASE: netlist SYNC, bitstream ASYNC
+cov_lramsp_lifcl lram_ctl.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m: RESETMODE: netlist ASYNC, bitstream SYNC
+cov_lramsp_lifcl lram_ctl.2 ESCAPED | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets); R18C86_LRAM0.LRAM0.RSTBMUX.INV;R18C86_LRAM0.LRAM0.RSTBMUX.RSTB;
+cov_lramsp_lifcl lram_ctl.3 ESCAPED | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets); R18C86_LRAM0.LRAM0.WEBMUX.INV;R18C86_LRAM0.LRAM0.WEBMUX.WEB;
+cov_lramsp_lifcl lram_ctl.4 CAUGHT | EQUIV FAIL: Found 121 $equiv cells in equiv:   Of those cells 106 are proven and 15 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets)
+cov_lramsp_lifcl lram_ctl.5 CAUGHT | EQUIV FAIL: Found 120 $equiv cells in equiv:   Of those cells 105 are proven and 15 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets)
+cov_lramsp_lifcl lram_ctl.6 CAUGHT | EQUIV FAIL: Found 121 $equiv cells in equiv:   Of those cells 106 are proven and 15 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets)
+cov_lramsp_lifcl lram_fix.0 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.1 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: GSR is ENABLED: not modelled (only DISABLED, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.2 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.3 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.4 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.5 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.6 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: SP_EN is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.7 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: not modelled (only RESET_AB_DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix.8 CAUGHT | EQUIV FAIL: refused: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_init.0 n/a mutate_nexus.py: nothing to mutate for lram_init

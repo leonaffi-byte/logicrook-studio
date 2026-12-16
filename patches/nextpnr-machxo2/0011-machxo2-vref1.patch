@@ -1,0 +1,224 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -29,6 +29,7 @@
+ #include "config.h"
+ #include "log.h"
+ #include "pio.h"
++#include "vref1_table.h"
+ #include "util.h"
+ 
+ #define fmt_str(x) (static_cast<const std::ostringstream &>(std::ostringstream() << x).str())
+@@ -429,9 +430,11 @@
+         // Ratioed input standards (LVCMOSxxRyy): not in nextpnr's IO type list; the base type is written by name
+         std::string rsfx = iotype.size() > 4 ? iotype.substr(iotype.size() - 3) : "";
+         bool ratioed = rsfx == "R33" || rsfx == "R25";
+-        if (ratioed)
+-            log_warning("IO '%s': ratioed input %s: the vendor flow also loads the bank's VREF1 (BANK.VREF, VREF pad); not "
+-                        "written here, unverified on a part\n", ci->name.c_str(ctx), iotype.c_str());
++        // (their bank's VREF1: write_banks)
++        if (is_referenced(io_type) && std::string(ctx->chip_info->device_name.get()).rfind("LCMXO2", 0) != 0)
++            log_error("IO '%s': %s is not available on MachXO3/MachXO3D (no SSTL or HSTL there; the vendor flow refuses "
++                      "them); use LVCMOS, or a ratioed input type such as LVCMOS25R33\n",
++                      ci->name.c_str(ctx), iotype.c_str());
+ 
+         if (ci->attrs.count(id_OPENDRAIN)) {
+             if (opendrain_capable(io_type, dir)) {
+@@ -464,9 +467,10 @@
+         if (!is_opendrain) {
+             if (ci->attrs.count(id_CLAMP))
+                 cc.tiles[pic_tile].add_enum(pio + ".CLAMP", str_or_default(ci->attrs, id_CLAMP, "OFF"));
+-            else if (dir != "OUTPUT" && (ratioed || (io_type != IOType::TYPE_UNKNOWN && !is_differential(io_type)))) {
++            else if (dir != "OUTPUT" && (ratioed || (io_type != IOType::TYPE_UNKNOWN && !is_differential(io_type) &&
++                                                     !is_referenced(io_type)))) {
+                 // The vendor flow's default for single-ended inputs (ratioed ones included) and bidirectional pads: the input
+-                // clamp on; none on differential inputs. MachXO2's bottom tile names it PCI (CLAMP OFF|PCI); every other pad
++                // clamp on; none on differential and referenced (SSTL, HSTL) inputs. MachXO2's bottom tile names it PCI (CLAMP OFF|PCI); every other pad
+                 // tile, MachXO3/3D's bottom tile included, has CLAMP OFF|ON.
+                 bool xo2 = std::string(ctx->chip_info->device_name.get()).rfind("LCMXO2", 0) == 0;
+                 bool bottom = pic_tile.substr(pic_tile.find(':') + 1) == "PIC_B0";
+@@ -554,10 +558,53 @@
+     // bank's is an error. Ratioed inputs (LVCMOSxxRyy) need the suffix voltage. Inputs without IO_TYPE do not set it (the
+     // vendor flow takes LVCMOS25 for them, nextpnr LVCMOS33). Differential and referenced input settings, LVDS output on the
+     // top bank.
++    // A bank with ratioed or single-ended referenced inputs: one VREF1 pad set up, the first pad of the vendor flow's order for
++    // that bank (vref1_table.h, from probes with the earlier pads of the order taken) that the package bonds and the design
++    // leaves free.
++    void write_vref1_pad(int bank)
++    {
++        std::string die = ctx->chip_info->device_name.get();
++        auto od = vref1_order.find(die);
++        if (od == vref1_order.end() || !od->second.count(bank)) {
++            log_warning("bank %d: inputs that need VREF1, but its pads are not known on %s: not set up\n", bank, die.c_str());
++            return;
++        }
++        std::string tried;
++        for (auto &pad : od->second.at(bank)) {
++            tried += (tried.empty() ? "" : ", ") + pad;
++            // the package pin on that pad; none (not bonded in this package): the next pad of the order
++            for (auto &pp : ctx->package_info->pin_data) {
++                BelId bel;
++                bel.location = pp.abs_loc;
++                bel.index = pp.bel_index;
++                std::string tile = get_pic_tile(bel), name = ctx->tile_info(bel)->bel_data[bel.index].name.get();
++                if (tile.substr(0, tile.find(':')) + name.back() != pad)
++                    continue;
++                if (ctx->getBoundBelCell(bel) != nullptr)
++                    break; // taken by the design: the next pad of the order
++                auto bits = vref1_bits.find(std::make_pair(tile.substr(tile.find(':') + 1), name.back()));
++                if (bits == vref1_bits.end()) {
++                    log_warning("bank %d: VREF1 pad %s: its bits are not known (tile %s), not set up\n", bank, pad.c_str(),
++                                tile.c_str());
++                    return;
++                }
++                for (auto &fb : bits->second)
++                    cc.tiles[tile].add_unknown(fb.first, fb.second);
++                // one of the four is HYSTERESIS LARGE; as a raw bit the database's default (SMALL) would clear it again
++                cc.tiles[tile].add_enum(name + ".HYSTERESIS", "LARGE");
++                log_info("bank %d: VREF1 on pad %s (%s)\n", bank, pad.c_str(), pp.name.get());
++                return;
++            }
++        }
++        log_error("bank %d: ratioed or referenced inputs need a free VREF1 pad; the design uses or the package lacks every "
++                  "pad the vendor flow takes there (%s)\n", bank, tried.c_str());
++    }
++
+     void write_banks()
+     {
+         dict<int, IOVoltage> vcc;
+         pool<int> diff, vref, lvdso, driven;
++        std::set<int> vref1_pad;
+         for (auto &cell : ctx->cells) {
+             CellInfo *ci = cell.second.get();
+             if (ci->bel == BelId() || ci->type != id_TRELLIS_IO)
+@@ -585,6 +632,13 @@
+                 diff.insert(bank);
+             if (dir != "OUTPUT" && is_referenced(type))
+                 vref.insert(bank);
++            // Ratioed and single-ended referenced inputs: the vendor flow turns on the bank's VREF1 and DIFF_REF and sets up a
++            // VREF1 pad
++            if (dir == "INPUT" && (ratioed || (is_referenced(type) && !is_differential(type)))) {
++                vref.insert(bank);
++                diff.insert(bank);
++                vref1_pad.insert(bank);
++            }
+             if (dir != "INPUT" && type == IOType::LVDS)
+                 lvdso.insert(bank);
+         }
+@@ -598,7 +652,14 @@
+             for (auto &tn : ctx->chip_info->tile_info[i].tile_names) {
+                 std::string type = ctx->chip_info->tiletype_names[tn.type_idx].get();
+                 int bank = get_tile_type_bank(type);
+-                // In the database this tile has no bank settings on this die
++                // In the database this tile has no bank settings on this die. LCMXO3-2100's bank 4 tile: VREF and DIFF_REF as
++                // raw bits (their place in this tile type on MachXO2, and where the vendor flow sets them on this die)
++                if (bank == 4 && ctx->chip_info->device_name.get() == std::string("LCMXO3-2100")) {
++                    if (vref.count(bank))
++                        cc.tiles[tn.name.get()].add_unknown(27, 0);
++                    if (diff.count(bank))
++                        cc.tiles[tn.name.get()].add_unknown(26, 3);
++                }
+                 if (bank < 0 || (bank == 4 && ctx->chip_info->device_name.get() == std::string("LCMXO3-2100")))
+                     continue;
+                 found.insert(bank);
+@@ -624,6 +685,8 @@
+                 if (lvdso.count(bank) && bank == 0)
+                     cc.tiles[tile].add_enum("BANK.LVDSO", "ON");
+             }
++        for (int bank : vref1_pad)
++            write_vref1_pad(bank);
+         for (auto &b : vcc)
+             if (!found.count(b.first))
+                 log_warning("bank %d: no bank settings in the database for this die, its VCCIO is not written\n", b.first);
+--- /dev/null
++++ b/machxo2/vref1_table.h
+@@ -0,0 +1,90 @@
++// generated from vendor-flow probe designs: per die and bank the order in which VREF1 pads are taken, and the bits of a VREF1 pad
++#pragma once
++#include <map>
++#include <string>
++#include <utility>
++#include <vector>
++NEXTPNR_NAMESPACE_BEGIN
++static const std::map<std::string, std::map<int, std::vector<std::string>>> vref1_order = {
++    {"LCMXO2-1200", {{0, {"PT9A", "PT9B", "PT9C", "PT9D"}}, {1, {"PR10D", "PR10C", "PR10B", "PR10A", "PR9D"}}, {2, {"PB4A", "PB4B", "PB4C", "PB4D", "PB6A"}}, {3, {"PL10D", "PL10C", "PL10B", "PL10A"}}}},
++    {"LCMXO2-2000", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR14D", "PR14C", "PR14B", "PR14A"}}, {2, {"PB3A", "PB3B", "PB3C", "PB3D"}}, {3, {"PL14D", "PL14C", "PL14B", "PL14A"}}, {4, {"PL10D", "PL10C", "PL10B", "PL10A"}}, {5, {"PL5D", "PL5C", "PL5B", "PL5A"}}}},
++    {"LCMXO2-256", {{0, {"PT8A", "PT8B", "PT8C", "PT9A"}}, {1, {"PR6D", "PR6C", "PR6B", "PR6A", "PR5D"}}, {2, {"PB2A", "PB2B", "PB2C", "PB2D"}}, {3, {"PL6B", "PL6A", "PL5D", "PL5C"}}}},
++    {"LCMXO2-4000", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR20D", "PR20C", "PR19B", "PR19A"}}, {2, {"PB3A", "PB3B", "PB3C", "PB3D"}}, {3, {"PL20D", "PL20C", "PL20B", "PL20A"}}, {4, {"PL14D", "PL14C", "PL14B", "PL14A"}}, {5, {"PL8D", "PL8C", "PL8B", "PL8A"}}}},
++    {"LCMXO2-640", {{0, {"PT6A", "PT6B", "PT6C", "PT6D"}}, {1, {"PR7D", "PR7C", "PR7B", "PR7A", "PR6D"}}, {2, {"PB4A", "PB4B", "PB4C", "PB4D", "PB6A"}}, {3, {"PL7D", "PL7C", "PL7B", "PL7A"}}}},
++    {"LCMXO2-7000", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR25D", "PR25C", "PR24B", "PR24A"}}, {2, {"PB4A", "PB4B", "PB4C", "PB4D"}}, {3, {"PL25D", "PL25C", "PL25B", "PL25A"}}, {4, {"PL17B", "PL17A", "PL16D", "PL16C"}}, {5, {"PL9D", "PL9C", "PL9B", "PL9A"}}}},
++    {"LCMXO3-1300", {{0, {"PT9A", "PT9B", "PT9C", "PT10A"}}, {1, {"PR10D", "PR10C", "PR10B", "PR10A"}}, {2, {"PB4A", "PB4B", "PB4C", "PB4D", "PB6A"}}, {3, {"PL10D", "PL10C", "PL10A", "PL9B"}}}},
++    {"LCMXO3-2100", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR14D", "PR14C", "PR14B", "PR14A"}}, {2, {"PB3A", "PB3B", "PB3C", "PB3D"}}, {3, {"PL14D", "PL14C", "PL14B", "PL14A"}}, {4, {"PL10D", "PL10C", "PL10B", "PL10A"}}, {5, {"PL5D", "PL5C", "PL5B", "PL5A"}}}},
++    {"LCMXO3-4300", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR20D", "PR20C", "PR19B", "PR19A"}}, {2, {"PB3A", "PB3B", "PB3C", "PB3D"}}, {3, {"PL20D", "PL20C", "PL20B", "PL20A"}}, {4, {"PL14D", "PL14C", "PL14B", "PL14A"}}, {5, {"PL8D", "PL8C", "PL8B", "PL8A"}}}},
++    {"LCMXO3-6900", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR25D", "PR25C", "PR24B", "PR24A"}}, {2, {"PB4A", "PB4B", "PB4C", "PB4D"}}, {3, {"PL25D", "PL25C", "PL25B", "PL25A"}}, {4, {"PL17B", "PL17A", "PL16D", "PL16C"}}, {5, {"PL9D", "PL9C", "PL9B", "PL9A"}}}},
++    {"LCMXO3-9400", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR30D", "PR30C", "PR29B", "PR29A"}}, {2, {"PB5A", "PB5B", "PB5C", "PB5D"}}, {3, {"PL30D", "PL30C", "PL30B", "PL30A"}}, {4, {"PL19B", "PL19A", "PL18D", "PL18C"}}, {5, {"PL12D", "PL12C", "PL12B", "PL12A"}}}},
++    {"LCMXO3D-4300", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR20D", "PR20C", "PR19B", "PR19A"}}, {2, {"PB3A", "PB3B", "PB3C", "PB3D"}}, {3, {"PL20D", "PL20C", "PL20B", "PL20A"}}, {4, {"PL14D", "PL14C", "PL14B", "PL14A"}}, {5, {"PL8D", "PL8C", "PL8B", "PL8A"}}}},
++    {"LCMXO3D-9400", {{0, {"PT9A", "PT9B", "PT9C", "PT10A", "PT10B"}}, {1, {"PR30D", "PR30C", "PR29B", "PR29A"}}, {2, {"PB5A", "PB5B", "PB5C", "PB5D"}}, {3, {"PL30D", "PL30C", "PL30B", "PL30A"}}, {4, {"PL19B", "PL19A", "PL18D", "PL18C"}}, {5, {"PL12D", "PL12C", "PL12B", "PL12A"}}}},
++};
++static const std::map<std::pair<std::string, char>, std::vector<std::pair<int, int>>> vref1_bits = {
++    {{"LLC0PIC_I3C_VREF3", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"LLC0PIC_I3C_VREF3", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"LLC0PIC_I3C_VREF3", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"LLC0PIC_I3C_VREF3", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"LLC0PIC_VREF3", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"LLC0PIC_VREF3", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"LLC0PIC_VREF3", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"LLC0PIC_VREF3", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"LLC3PIC_VREF3", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"LLC3PIC_VREF3", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"LLC3PIC_VREF3", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"LLC3PIC_VREF3", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"LRC1PIC2", 'A'}, {{3, 58}, {4, 58}, {12, 58}, {17, 58}}},
++    {{"LRC1PIC2", 'B'}, {{3, 57}, {4, 57}, {12, 57}, {17, 57}}},
++    {{"LRC1PIC2", 'C'}, {{3, 56}, {4, 56}, {12, 56}, {17, 56}}},
++    {{"LRC1PIC2", 'D'}, {{3, 55}, {4, 55}, {12, 55}, {17, 55}}},
++    {{"PIC_B0", 'A'}, {{4, 6}, {4, 8}, {4, 24}, {4, 34}}},
++    {{"PIC_B0", 'B'}, {{5, 6}, {5, 8}, {5, 24}, {5, 34}}},
++    {{"PIC_B0", 'C'}, {{4, 7}, {4, 9}, {4, 25}, {4, 35}}},
++    {{"PIC_B0", 'D'}, {{5, 7}, {5, 9}, {5, 25}, {5, 35}}},
++    {{"PIC_L0", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L0", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L0", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L0", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_L0_VREF4", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L0_VREF4", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L0_VREF4", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L0_VREF4", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_L1", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L1", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L1", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L1", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_L1_I3C", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L1_I3C", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L1_I3C", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L1_I3C", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_L1_VREF4", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L1_VREF4", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L1_VREF4", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L1_VREF4", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_L2", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L2", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L2", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L2", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_L3", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L3", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L3", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L3", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_L3_VREF4", 'A'}, {{3, 0}, {4, 0}, {12, 0}, {17, 0}}},
++    {{"PIC_L3_VREF4", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_L3_VREF4", 'C'}, {{3, 2}, {4, 2}, {12, 2}, {17, 2}}},
++    {{"PIC_L3_VREF4", 'D'}, {{3, 3}, {4, 3}, {12, 3}, {17, 3}}},
++    {{"PIC_LS0", 'B'}, {{3, 1}, {4, 1}, {12, 1}, {17, 1}}},
++    {{"PIC_R0", 'A'}, {{3, 58}, {4, 58}, {12, 58}, {17, 58}}},
++    {{"PIC_R0", 'B'}, {{3, 57}, {4, 57}, {12, 57}, {17, 57}}},
++    {{"PIC_R0", 'C'}, {{3, 56}, {4, 56}, {12, 56}, {17, 56}}},
++    {{"PIC_R0", 'D'}, {{3, 55}, {4, 55}, {12, 55}, {17, 55}}},
++    {{"PIC_R1", 'A'}, {{3, 58}, {4, 58}, {12, 58}, {17, 58}}},
++    {{"PIC_R1", 'B'}, {{3, 57}, {4, 57}, {12, 57}, {17, 57}}},
++    {{"PIC_R1", 'C'}, {{3, 56}, {4, 56}, {12, 56}, {17, 56}}},
++    {{"PIC_R1", 'D'}, {{3, 55}, {4, 55}, {12, 55}, {17, 55}}},
++    {{"PIC_T0", 'A'}, {{1, 6}, {1, 8}, {1, 24}, {1, 34}}},
++    {{"PIC_T0", 'B'}, {{0, 6}, {0, 8}, {0, 24}, {0, 34}}},
++    {{"PIC_T0", 'C'}, {{1, 7}, {1, 9}, {1, 25}, {1, 35}}},
++    {{"PIC_T0", 'D'}, {{0, 7}, {0, 9}, {0, 25}, {0, 35}}},
++};
++NEXTPNR_NAMESPACE_END

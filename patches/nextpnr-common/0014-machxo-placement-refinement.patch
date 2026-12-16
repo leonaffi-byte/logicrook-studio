@@ -1,0 +1,71 @@
+Adapt MachXO refinement to placement density
+
+Applies after 0013 at nextpnr 9691ce8c. For large carry-chain designs
+with at least three packed cells per grid tile, refresh the timing costs
+more frequently during local refinement. Retain the longer broad search
+unless the device has at least four cells per tile. In that case favor
+shorter wires during the broad search to reduce routing congestion.
+Keep initial placement, legalisation, routing and seed counts unchanged.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -266,7 +266,7 @@
+             diameter = 3;
+             log_info("Running simulated annealing placer for refinement.\n");
+         }
+-#ifdef ARCH_ECP5
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+         // With many packed cells even one sweep attempts thousands of moves.
+         // Refresh criticalities more often during the broad initial search and
+         // spend the larger sweep budget when the placement is settling.
+@@ -277,6 +277,7 @@
+         auto is_carry = [](const CellInfo *root) {
+             return root->type == id_TRELLIS_COMB && (root->combInfo.flags & ArchCellInfo::COMB_CARRY);
+         };
++#ifdef ARCH_ECP5
+         if (refine && cfg.timing_driven && rounds >= 2 && cfg.refineTemp <= 0.005f && ctx->cells.size() >= 2048 &&
+             std::any_of(chain_basis.begin(), chain_basis.end(), is_carry)) {
+             if (rounds >= 4) {
+@@ -295,6 +296,32 @@
+             log_info("ECP5 refinement: %d, %d, %d sweeps per temperature for %d packed cells.\n",
+                      hot_sweeps, warm_sweeps, cold_sweeps, int(ctx->cells.size()));
+         }
++#else
++        // A hot start can scatter cells across a nearly full device.
++        // Weight wire length more heavily there to limit routing congestion.
++        // Cooler starts explore locally and benefit from more final sweeps.
++        const size_t tiles = size_t(ctx->getGridDimX()) * ctx->getGridDimY();
++        const bool dense = ctx->cells.size() >= 4 * tiles;
++        const bool hot = cfg.refineTemp > 0.0001f;
++        if (refine && cfg.timing_driven && rounds >= 2 && cfg.refineTemp > 0 && cfg.refineTemp <= 0.0002f &&
++            ctx->cells.size() >= 4096 && tiles > 0 && ctx->cells.size() >= 3 * tiles && (!hot || dense) &&
++            std::any_of(chain_basis.begin(), chain_basis.end(), is_carry)) {
++            if (hot) {
++                hot_sweeps = 2;
++                warm_sweeps = 5;
++                cold_sweeps = 8;
++                lambda = 0.4f;
++                crit_exp = 6;
++            } else {
++                warm_sweeps = dense ? 7 : 5;
++                cold_sweeps = dense ? 12 : 10;
++                if (dense)
++                    crit_exp = 10;
++            }
++            log_info("MachXO refinement: %d, %d, %d sweeps per temperature for %d packed cells on %d tiles.\n",
++                     hot_sweeps, warm_sweeps, cold_sweeps, int(ctx->cells.size()), int(tiles));
++        }
++#endif
+ #endif
+         auto saplace_start = std::chrono::high_resolution_clock::now();
+ 
+@@ -339,7 +366,7 @@
+                          "%.0f, wirelen = %.0f\n",
+                          iter, temp, double(curr_timing_cost), double(curr_wirelen_cost));
+ 
+-#ifdef ARCH_ECP5
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+             const int sweeps = temp > 0.0001f ? hot_sweeps : (temp < 0.000005f ? cold_sweeps : warm_sweeps);
+ #else
+             constexpr int sweeps = 15;

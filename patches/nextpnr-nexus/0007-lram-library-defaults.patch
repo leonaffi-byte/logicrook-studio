@@ -1,0 +1,17 @@
+nexus: a large RAM's ECC_BYTE_SEL and GSR left out of the netlist were written as BYTE_EN and DISABLED, while the primitive's defaults (Yosys' cells_bb_nexus.v,
+SP512K, PDPSC512K, DPSC512K) are ECC_EN and ENABLED: a large RAM instantiated without them was built other than it was declared. Yosys' LRAM mapping sets both.
+
+--- a/nexus/fasm.cc
++++ b/nexus/fasm.cc
+@@ -1025,8 +1025,9 @@
+         else
+             write_enum(cell, "ASYNC_RST_RELEASE", "SYNC");
+         write_enum(cell, "EBR_SP_EN", "DISABLE");
+-        write_enum(cell, "ECC_BYTE_SEL", "BYTE_EN");
+-        write_enum(cell, "GSR", "DISABLED");
++        // Left out of the netlist, these take the primitive's defaults (Yosys' cells_bb_nexus.v: ECC_EN, ENABLED); Yosys' LRAM mapping sets both
++        write_enum(cell, "ECC_BYTE_SEL", "ECC_EN");
++        write_enum(cell, "GSR", "ENABLED");
+         write_enum(cell, "OUT_REGMODE_A", "NO_REG");
+         write_enum(cell, "OUT_REGMODE_B", "NO_REG");
+         write_enum(cell, "RESETMODE", "SYNC");

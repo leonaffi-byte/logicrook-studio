@@ -1,0 +1,283 @@
+Index active placement arcs and share the Trellis delay model
+
+Applies after 0016 at nextpnr 9691ce8c. Build ordered per-cell slices
+of active arcs when the timing weights change. Score each moved arc
+once as before, reading the current placement of both cells.
+
+Keep ECP5 and MachXO placement delay predictions in one helper. Only
+local LUT inputs need the z coordinates. Routing delays have different
+coefficients and continue to use the existing routing model.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -45,6 +45,9 @@
+ #include "place_common.h"
+ #include "timing.h"
+ #include "util.h"
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++#include "trellis_delay.h"
++#endif
+ 
+ NEXTPNR_NAMESPACE_BEGIN
+ 
+@@ -999,6 +1002,69 @@
+         return delay * std::pow(crit, crit_exp);
+     }
+ 
++    // The connectivity and the timing weights are fixed between timing
++    // updates. Group the active arcs by cell in the original port and
++    // sink order. Keep both ends so either endpoint may initiate a move.
++    struct MoveArc
++    {
++        size_t index;
++        const NetInfo *net;
++        PortRef sink;
++    };
++    std::vector<MoveArc> move_arcs;
++    std::vector<size_t> move_offsets;
++
++    void index_timing()
++    {
++        move_arcs.clear();
++        move_offsets.resize(cell_port_offset.size());
++        if (!cfg.timing_driven)
++            return;
++        for (size_t i = 0; i + 1 < cell_port_offset.size(); ++i) {
++            move_offsets[i] = move_arcs.size();
++            for (size_t pi = cell_port_offset[i]; pi < cell_port_offset[i + 1]; ++pi) {
++                const CellFastPort &fp = cell_fast_ports[pi];
++                const size_t n = fp.net_id;
++                if (!net_tmg_active[n])
++                    continue;
++                NetInfo *net = net_by_udata[n];
++                auto add = [&](size_t k, const PortRef &sink) {
++                    const size_t idx = net_arc_offset[n] + k;
++                    if (flat_arc_weight[idx] != 0.0)
++                        move_arcs.push_back({idx, net, sink});
++                };
++                if (fp.port_type == 1) {
++                    for (auto u : net->users.enumerate())
++                        add(u.index.idx(), u.value);
++                } else if (fp.port_type == 2) {
++                    add(fp.user_idx.idx(), net->users.at(fp.user_idx));
++                }
++            }
++        }
++        move_offsets.back() = move_arcs.size();
++    }
++
++    delay_t predict_move(const MoveArc &arc)
++    {
++#if defined(ARCH_ICE40) || defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
++        // These devices use the default one-to-one cell pin mapping.
++        const auto &driver = arc.net->driver;
++        const BelId src = driver.cell->bel, dst = arc.sink.cell->bel;
++        if (src == BelId() || dst == BelId() || driver.port == IdString() || arc.sink.port == IdString())
++            return 0;
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++        // Dedicated paths use architecture-specific pin rules before geometry.
++        if (arc.sink.port.in(id_FCI, id_FXA, id_FXB, id_DI))
++            return ctx->predictDelay(src, driver.port, dst, arc.sink.port);
++        return TrellisDelay::placement(ctx, src, driver.port, dst, arc.sink.port);
++#else
++        return ctx->predictDelay(src, driver.port, dst, arc.sink.port);
++#endif
++#else
++        return ctx->predictArcDelay(arc.net, arc.sink);
++#endif
++    }
++
+     // Set up the cost maps
+     void setup_costs()
+     {
+@@ -1034,6 +1100,7 @@
+                 }
+             }
+         }
++        index_timing();
+     }
+ 
+     // Get the total wiring cost for the design
+@@ -1113,10 +1180,19 @@
+ 
+     } moveChange;
+ 
++    auto wirelength_position(BelId bel) const
++    {
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++        return bel.location;
++#else
++        return ctx->getBelLocation(bel);
++#endif
++    }
++
+     void add_move_cell(MoveChangeData &mc, CellInfo *cell, BelId old_bel)
+     {
+-        Loc curr_loc = ctx->getBelLocation(cell->bel);
+-        Loc old_loc = ctx->getBelLocation(old_bel);
++        auto curr_loc = wirelength_position(cell->bel);
++        auto old_loc = wirelength_position(old_bel);
+         const bool moved_x = (curr_loc.x != old_loc.x);
+         const bool moved_y = (curr_loc.y != old_loc.y);
+         const size_t p_beg = cell_port_offset[cell->udata];
+@@ -1135,7 +1211,7 @@
+             if (pair.sink != nullptr) {
+                 if ((moved_x || moved_y) && mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE) {
+                     const CellInfo *other = (cell == pair.driver) ? pair.sink : pair.driver;
+-                    Loc loc = ctx->getBelLocation(other->bel);
++                    auto loc = wirelength_position(other->bel);
+                     // No extremum counts are needed for a two-pin net. The
+                     // full bounds are rebuilt at the next timing update.
+                     wirelen_t cost = wirelen_t(cfg.hpwl_scale_x * std::abs(curr_loc.x - loc.x) +
+@@ -1252,27 +1328,20 @@
+                     }
+                 }
+             }
+-
+-            if (net_tmg_active[nid]) {
+-                const size_t base = net_arc_offset[nid];
+-                if (fp.port_type == 1) {
+-                    NetInfo *pn = net_by_udata[nid];
+-                    for (auto usr : pn->users.enumerate()) {
+-                        const size_t fidx = base + usr.index.idx();
+-                        if (flat_arc_weight[fidx] != 0.0 && flat_arc_stamp[fidx] != stamp) {
+-                            flat_arc_stamp[fidx] = stamp;
+-                            score_arc(mc, fidx, pn, usr.value);
+-                        }
+-                    }
+-                } else if (fp.port_type == 2) {
+-                    const size_t fidx = base + fp.user_idx.idx();
+-                    if (flat_arc_weight[fidx] != 0.0 && flat_arc_stamp[fidx] != stamp) {
+-                        flat_arc_stamp[fidx] = stamp;
+-                        NetInfo *pn = net_by_udata[nid];
+-                        score_arc(mc, fidx, pn, pn->users.at(fp.user_idx));
+-                    }
+-                }
+-            }
++        }
++
++        // Score after binding all moved cells. An arc shared by two moved
++        // endpoints contributes only once, at its first encounter.
++        const size_t end = move_offsets[cell->udata + 1];
++        for (size_t i = move_offsets[cell->udata]; i < end; ++i) {
++            const auto &arc = move_arcs[i];
++            const auto idx = arc.index;
++            if (flat_arc_stamp[idx] == stamp)
++                continue;
++            flat_arc_stamp[idx] = stamp;
++            const double cost = ctx->getDelayNS(predict_move(arc)) * flat_arc_weight[idx];
++            mc.new_arc_costs.emplace_back(idx, cost);
++            mc.timing_delta += cost - flat_arc_tcost[idx];
+         }
+     }
+ 
+@@ -1293,15 +1362,6 @@
+         for (const auto &bc : md.bounds_changed_nets_y)
+             if (md.already_bounds_changed_x[bc] == MoveChangeData::NO_CHANGE)
+                 md.wirelen_delta += md.new_net_bounds[bc].hpwl(cfg) - net_bounds[bc].hpwl(cfg);
+-    }
+-
+-    // All moved cells are bound before scoring. Evaluate every active arc
+-    // in encounter order, once per move, keeping the old costs until commit.
+-    void score_arc(MoveChangeData &md, size_t idx, NetInfo *net, const PortRef &sink)
+-    {
+-        const double cost = ctx->getDelayNS(ctx->predictArcDelay(net, sink)) * flat_arc_weight[idx];
+-        md.new_arc_costs.emplace_back(idx, cost);
+-        md.timing_delta += cost - flat_arc_tcost[idx];
+     }
+ 
+     void commit_cost_changes(MoveChangeData &md)
+diff --git a/common/route/trellis_delay.h b/common/route/trellis_delay.h
+--- a/common/route/trellis_delay.h
++++ b/common/route/trellis_delay.h
+@@ -83,6 +83,33 @@
+         return scale * (6 + dx + dy + std::min(dx, 5) + std::min(dy, 5));
+     }
+ 
++    // Placement uses the same geometry on both families, with different
++    // speed grades and local connections. Only local LUT inputs need z.
++    static delay_t placement(const Arch *arch, BelId src, IdString src_pin, BelId dst, IdString dst_pin)
++    {
++        int dx = std::abs(src.location.x - dst.location.x);
++        int dy = std::abs(src.location.y - dst.location.y);
++        if (dx == 0 && dy == 0 && dst_pin.in(id_A, id_B, id_C, id_D)) {
++            if (src_pin == id_Q) {
++                int lut = arch->getBelLocation(dst).z >> Arch::lc_idx_shift;
++                int ff = arch->getBelLocation(src).z >> Arch::lc_idx_shift;
++                if (lut == ff)
++                    return 0;
++            }
++            if (src_pin == id_F) {
++                int lut = arch->getBelLocation(src).z >> Arch::lc_idx_shift;
++                if (lut != 1 && lut != 6)
++                    return 0;
++            }
++        }
++#ifdef ARCH_ECP5
++        int scale = 80 - 9 * arch->args.speed, base = 6;
++#else
++        int scale = 250 - 22 * arch->device_speed, base = 3;
++#endif
++        return scale * (base + dx + dy + std::min(dx, 5) + std::min(dy, 5));
++    }
++
+     // The coefficients stay fixed. Apply the source wire's current
+     // fanout when expanding it, just as in Arch::getPipDelay.
+     static std::pair<delay_t, delay_t> downhill(const Arch *arch, PipId pip)
+diff --git a/ecp5/arch.cc b/ecp5/arch.cc
+--- a/ecp5/arch.cc
++++ b/ecp5/arch.cc
+@@ -510,23 +510,3 @@
+         return 0;
+-    auto driver_loc = getBelLocation(src_bel);
+-    auto sink_loc = getBelLocation(dst_bel);
+-    // Encourage use of direct interconnect
+-    //   exact LUT input doesn't matter as they can be permuted by the router...
+-    if (driver_loc.x == sink_loc.x && driver_loc.y == sink_loc.y) {
+-        if (dst_pin.in(id_A, id_B, id_C, id_D) && src_pin == id_Q) {
+-            int lut = (sink_loc.z >> lc_idx_shift), ff = (driver_loc.z >> lc_idx_shift);
+-            if (lut == ff)
+-                return 0;
+-        }
+-        if (dst_pin.in(id_A, id_B, id_C, id_D) && src_pin == id_F) {
+-            int l0 = (driver_loc.z >> lc_idx_shift);
+-            if (l0 != 1 && l0 != 6)
+-                return 0;
+-        }
+-    }
+-
+-    int dx = abs(driver_loc.x - sink_loc.x), dy = abs(driver_loc.y - sink_loc.y);
+-
+-    return (80 - 9 * args.speed) *
+-           (6 + std::max(dx - 5, 0) + std::max(dy - 5, 0) + 2 * (std::min(dx, 5) + std::min(dy, 5)));
++    return TrellisDelay::placement(this, src_bel, src_pin, dst_bel, dst_pin);
+ }
+diff --git a/machxo2/arch.cc b/machxo2/arch.cc
+--- a/machxo2/arch.cc
++++ b/machxo2/arch.cc
+@@ -426,23 +426,3 @@
+         return 0;
+-    auto driver_loc = getBelLocation(src_bel);
+-    auto sink_loc = getBelLocation(dst_bel);
+-    // Encourage use of direct interconnect
+-    //   exact LUT input doesn't matter as they can be permuted by the router...
+-    if (driver_loc.x == sink_loc.x && driver_loc.y == sink_loc.y) {
+-        if (dst_pin.in(id_A, id_B, id_C, id_D) && src_pin == id_Q) {
+-            int lut = (sink_loc.z >> lc_idx_shift), ff = (driver_loc.z >> lc_idx_shift);
+-            if (lut == ff)
+-                return 0;
+-        }
+-        if (dst_pin.in(id_A, id_B, id_C, id_D) && src_pin == id_F) {
+-            int l0 = (driver_loc.z >> lc_idx_shift);
+-            if (l0 != 1 && l0 != 6)
+-                return 0;
+-        }
+-    }
+-
+-    int dx = abs(driver_loc.x - sink_loc.x), dy = abs(driver_loc.y - sink_loc.y);
+-
+-    return (250 - 22 * device_speed) *
+-           (3 + std::max(dx - 5, 0) + std::max(dy - 5, 0) + 2 * (std::min(dx, 5) + std::min(dy, 5)));
++    return TrellisDelay::placement(this, src_bel, src_pin, dst_bel, dst_pin);
+ }

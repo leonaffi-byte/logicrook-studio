@@ -1,0 +1,6 @@
+set_io i3c0 23
+set_io i3c1 25
+set_io rst 35
+set_io sin 42
+set_io q 43
+set_io clk 44

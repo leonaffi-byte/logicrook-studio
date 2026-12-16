@@ -1,0 +1,226 @@
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -86,6 +86,7 @@
+             fast_bels.addCellType(cell_type);
+         }
+ 
++        moved_index.assign(ctx->cells.size(), -1);
+         net_bounds.resize(ctx->nets.size());
+         net_arc_tcost.resize(ctx->nets.size());
+         net_arc_weight.resize(ctx->nets.size());
+@@ -258,6 +259,9 @@
+         int n_no_progress = 0;
+         temp = refine ? 1e-7 : cfg.startTemp;
+ 
++        const bool fast = refine && ctx->setting<bool>("xilinx/fastRefine", false);
++        const int moves_per_cell = fast ? 7 : 15;
++
+         // Main simulated annealing loop
+         for (int iter = 1;; iter++) {
+             n_move = n_accept = 0;
+@@ -268,7 +272,7 @@
+                          "%.0f, wirelen = %.0f\n",
+                          iter, temp, double(curr_timing_cost), double(curr_wirelen_cost));
+ 
+-            for (int m = 0; m < 15; ++m) {
++            for (int m = 0; m < moves_per_cell; ++m) {
+                 // Loop through all automatically placed cells
+                 for (auto cell : autoplaced) {
+                     // Find another random Bel for this cell
+@@ -316,7 +320,7 @@
+             else
+                 n_no_progress++;
+ 
+-            if (temp <= 1e-7 && n_no_progress >= (refine ? 1 : 5)) {
++            if ((fast && iter >= 18) || (temp <= 1e-7 && n_no_progress >= (refine ? 1 : 5))) {
+                 log_info("  at iteration #%d: temp = %f, timing cost = "
+                          "%.0f, wirelen = %.0f \n",
+                          iter, temp, double(curr_timing_cost), double(curr_wirelen_cost));
+@@ -588,32 +592,51 @@
+         return oldBel;
+     }
+ 
++    // Use the packed Himbaechel cell indices. As in dict, overwriting
++    // an existing entry leaves its insertion position unchanged. Cost updates
++    // and rollback must visit cells in reverse insertion order.
++    std::vector<int> moved_index;
++    std::vector<std::pair<CellInfo *, BelId>> moved_cells, dest_bels;
++    std::vector<std::pair<ClusterId, BelId>> displaced_clusters;
++
++    void record_move(CellInfo *cell)
++    {
++        int &index = moved_index[cell->flat_index];
++        if (index == -1) {
++            index = int(moved_cells.size());
++            moved_cells.emplace_back(cell, cell->bel);
++        } else {
++            moved_cells[index].second = cell->bel;
++        }
++    }
++
+     // Attempt to swap a chain with a non-chain
+     bool try_swap_chain(CellInfo *cell, BelId newBase)
+     {
+-        std::vector<std::pair<CellInfo *, Loc>> cell_rel;
+-        dict<IdString, BelId> moved_cells;
++        for (const auto &move : moved_cells)
++            moved_index[move.first->flat_index] = -1;
++        moved_cells.clear();
+         double delta = 0;
+         int orig_share_cost = total_net_share;
+         moveChange.reset(this);
+ #if CHAIN_DEBUG
+         log_info("finding cells for chain swap %s\n", cell->name.c_str(ctx));
+ #endif
+-        std::queue<std::pair<ClusterId, BelId>> displaced_clusters;
+-        displaced_clusters.emplace(cell->cluster, newBase);
+-        while (!displaced_clusters.empty()) {
+-            std::vector<std::pair<CellInfo *, BelId>> dest_bels;
+-            auto cursor = displaced_clusters.front();
++        displaced_clusters.clear();
++        displaced_clusters.emplace_back(cell->cluster, newBase);
++        for (size_t i = 0; i < displaced_clusters.size(); ++i) {
++            dest_bels.clear();
++            // Copy before growing the queue of displaced clusters.
++            auto cursor = displaced_clusters[i];
+ #if CHAIN_DEBUG
+             log_info("%d Cluster %s\n", __LINE__, cursor.first.c_str(ctx));
+ #endif
+-            displaced_clusters.pop();
+             if (!ctx->getClusterPlacement(cursor.first, cursor.second, dest_bels))
+                 goto swap_fail;
+             for (const auto &db : dest_bels) {
+                 // Ensure the cluster is ripped up
+                 if (db.first->bel != BelId()) {
+-                    moved_cells[db.first->name] = db.first->bel;
++                    record_move(db.first);
+ #if CHAIN_DEBUG
+                     log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(db.first->bel));
+ #endif
+@@ -622,13 +645,14 @@
+             }
+             for (const auto &db : dest_bels) {
+                 CellInfo *bound = ctx->getBoundBelCell(db.second);
+-                BelId old_bel = moved_cells.at(db.first->name);
++                NPNR_ASSERT(moved_index[db.first->flat_index] >= 0);
++                BelId old_bel = moved_cells[moved_index[db.first->flat_index]].second;
+                 if (!ctx->checkBelAvail(old_bel) && bound != nullptr) {
+                     // Simple swap no longer possible
+                     goto swap_fail;
+                 }
+                 if (bound != nullptr) {
+-                    if (moved_cells.count(bound->name)) {
++                    if (moved_index[bound->flat_index] != -1) {
+                         // Don't move a cell multiple times in the same go
+                         goto swap_fail;
+                     } else if (bound->belStrength > STRENGTH_STRONG) {
+@@ -649,16 +673,16 @@
+                         if (new_root == BelId())
+                             goto swap_fail;
+                         for (auto cluster_cell : cluster2cell.at(bound->cluster)) {
+-                            moved_cells[cluster_cell->name] = cluster_cell->bel;
++                            record_move(cluster_cell);
+ #if CHAIN_DEBUG
+                             log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(cluster_cell->bel));
+ #endif
+                             ctx->unbindBel(cluster_cell->bel);
+                         }
+-                        displaced_clusters.emplace(bound->cluster, new_root);
++                        displaced_clusters.emplace_back(bound->cluster, new_root);
+                     } else {
+                         // Just a single cell to move
+-                        moved_cells[bound->name] = bound->bel;
++                        record_move(bound);
+ #if CHAIN_DEBUG
+                         log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(bound->bel));
+                         log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(old_bel), ctx->nameOf(bound));
+@@ -677,14 +701,16 @@
+             }
+         }
+ 
+-        for (const auto &mm : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(mm.first).get();
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+             if (cfg.netShareWeight > 0)
+-                update_nets_by_tile(cell, ctx->getBelLocation(mm.second), ctx->getBelLocation(cell->bel));
++                update_nets_by_tile(cell, ctx->getBelLocation(it->second), ctx->getBelLocation(cell->bel));
+             if (!ctx->isBelLocationValid(cell->bel) || !cell->testRegion(cell->bel))
+                 goto swap_fail;
+-            add_move_cell(moveChange, cell, mm.second);
+-        }
++        }
++        // Rejected clusters need no wirelength or timing bookkeeping.
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it)
++            add_move_cell(moveChange, it->first, it->second);
+ #if CHAIN_DEBUG
+         log_info("legal chain swap %s\n", cell->name.c_str(ctx));
+ #endif
+@@ -711,8 +737,8 @@
+ #if CHAIN_DEBUG
+         log_info("Swap failed\n");
+ #endif
+-        for (auto cell_pair : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(cell_pair.first).get();
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+             if (cell->bel != BelId()) {
+ #if CHAIN_DEBUG
+                 log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(cell->bel));
+@@ -720,12 +746,12 @@
+                 ctx->unbindBel(cell->bel);
+             }
+         }
+-        for (auto cell_pair : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(cell_pair.first).get();
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+ #if CHAIN_DEBUG
+-            log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(cell_pair.second), cell->name.c_str(ctx));
+-#endif
+-            ctx->bindBel(cell_pair.second, cell, STRENGTH_WEAK);
++            log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(it->second), cell->name.c_str(ctx));
++#endif
++            ctx->bindBel(it->second, cell, STRENGTH_WEAK);
+         }
+         return false;
+     }
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -78,6 +78,8 @@
+     specific.add_options()("xdc", po::value<std::string>(), "name of constraints file");
+     specific.add_options()("placement", po::value<std::string>(),
+                            "placement dump (JSON: cell -> tile/site/bel/type) for external LVS");
++    specific.add_options()("fast-build", po::value<int>()->default_value(0),
++                           "reduce HeAP refinement for large packed designs (1 enables)");
+     specific.add_options()("delay-matrix", po::value<std::string>(),
+                            "interconnect delay model: on by default (measured per tile offset); 'off' uses the "
+                            "tuned formula; a path caches the table there; 'build' rebuilds it fresh (the default)");
+@@ -1227,6 +1229,25 @@
+     const bool beta_is_generic_default = beta_text == std::to_string(0.9);
+     if (beta_is_generic_default)
+         cfg.beta = 0.5;
++    // Opt in after packing. Small netlists keep the original search.
++    const auto &opts = ctx->args.options;
++    const size_t packed = ctx->cells.size();
++    const bool fast = opts.count("fast-build") && opts.at("fast-build").as<int>() == 1 && packed >= 4096;
++    ctx->settings[ctx->id("xilinx/fastRefine")] = fast;
++    if (fast) {
++        // For very large netlists keep the default HeAP anchors. Stronger
++        // anchors can leave too many competing paths for Router2 to resolve.
++        if (packed >= 8192) {
++            cfg.alpha = 0.1f;
++            cfg.criticalityExponent = 2;
++        }
++        auto mult = ctx->id("router2/currCongWeightMult");
++        if (ctx->settings.count(ctx->id("router2/alt-weights")) && !ctx->settings.count(mult))
++            ctx->settings[mult] = std::to_string(0.3f);
++        log_info("Fast build: %llu packed cells, HeAP alpha %.2f, exponent %.0f, reduced refinement.\n",
++                 static_cast<unsigned long long>(packed), double(cfg.alpha),
++                 double(cfg.criticalityExponent));
++    }
+     cfg.placeAllAtOnce = true;
+     cfg.get_cell_legalisation_weight = [this](Context *, CellInfo *ci) {
+         if (ci->type != id_SLICE_LUTX)

@@ -1,0 +1,3 @@
+cov_lramsp_lifcl base | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets)
+cov_lramsp_lifcl lram_ctl.2 ESCAPED | EQUIV PASS (120 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 119 named nets); R18C86_LRAM0.LRAM0.RSTBMUX.INV;R18C86_LRAM0.LRAM0.RSTBMUX.RSTB;
+cov_lramsp_lifcl lram_ctl.3 CAUGHT | EQUIV FAIL: refused: LRAM R18C86: single port, but port B's write enable is 1'b1, not tied low: not modelled

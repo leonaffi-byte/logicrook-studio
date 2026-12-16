@@ -1,0 +1,38 @@
+ebrw_xo2 LCMXO2-2000HC-6TG100C TRELLIS_COMB:102/2112,4% DP8KC:7/8,87% | SUMMARY n=4 best=115.43 median=105.70 worst=102.09 | CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits known in RTL))
+ebrw_xo2 config against old build: 2 lines other than BANK
+ebrw_xo3 LCMXO3LF-2100E-6MG121C TRELLIS_COMB:102/2112,4% DP8KC:7/8,87% | SUMMARY n=4 best=110.16 median=108.71 worst=93.61 | CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits known in RTL))
+ebrw_xo3 config against old build: 2 lines other than BANK
+ebrw_xo3d LCMXO3D-4300HC-6BG256C TRELLIS_COMB:102/4320,2% DP8KC:7/10,70% | SUMMARY n=4 best=102.16 median=101.17 worst=98.42 | CHECK PASS (20001 cycles, 19965 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19956 output changes, 100.0 % of output bits known in RTL))
+ebrw_xo3d config against old build: 4 lines other than BANK
+crc8_xo2 LCMXO2-2000HC-6BG256C TRELLIS_COMB:636/2112,30% DP8KC:0/8,0% | SUMMARY n=4 best=154.27 median=145.94 worst=136.67 | CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19951 output changes, 100.0 % of output bits known in RTL))
+crc8_xo2 config against old build: 4 lines other than BANK
+acc8_xo2 LCMXO2-2000HC-6BG256C TRELLIS_COMB:1032/2112,48% DP8KC:0/8,0% | SUMMARY n=4 best=121.05 median=118.20 worst=114.61 | CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits known in RTL))
+acc8_xo2 config against old build: 4 lines other than BANK
+acc8_xo3 LCMXO3LF-2100C-6BG256C TRELLIS_COMB:1032/2112,48% DP8KC:0/8,0% | SUMMARY n=4 best=120.93 median=118.37 worst=111.51 | CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits known in RTL))
+acc8_xo3 config against old build: 4 lines other than BANK
+acc8_xo3d LCMXO3D-4300HC-6BG256C TRELLIS_COMB:1032/4320,23% DP8KC:0/10,0% | SUMMARY n=4 best=117.84 median=114.23 worst=110.62 | CHECK PASS (20001 cycles, 19989 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19950 output changes, 100.0 % of output bits known in RTL))
+acc8_xo3d config against old build: 4 lines other than BANK
+uart_xo2 LCMXO2-1200HC-6TG144C TRELLIS_COMB:687/1280,53% DP8KC:4/7,57% | SUMMARY n=4 best=115.34 median=113.03 worst=111.05 | CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known in RTL))
+uart_xo2 config against old build: 0 lines other than BANK
+uart_xo3 LCMXO3LF-1300E-6MG121C TRELLIS_COMB:687/1280,53% DP8KC:4/7,57% | SUMMARY n=4 best=116.88 median=112.48 worst=106.11 | CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known in RTL))
+uart_xo3 config against old build: 6 lines other than BANK
+uart_xo3d LCMXO3D-4300HC-6BG256C TRELLIS_COMB:687/4320,15% DP8KC:4/10,40% | SUMMARY n=4 best=109.08 median=106.90 worst=101.07 | CHECK PASS (20001 cycles, 766 output changes, 44.4 % of output bits known in RTL; reset pulses: 20001 cycles, 1166 output changes, 81.7 % of output bits known in RTL))
+uart_xo3d config against old build: 2 lines other than BANK
+rv32i_xo2 LCMXO2-4000HC-6BG256C TRELLIS_COMB:1579/4320,36% DP8KC:4/10,40% | SUMMARY n=4 best=80.36 median=73.90 worst=73.32 | CHECK FAIL: 48001 RTL lines, 20345 bitstream lines
+rv32i_xo2 config against old build: 2 lines other than BANK
+rv32i_xo3 LCMXO3LF-4300C-6BG256C TRELLIS_COMB:1579/4320,36% DP8KC:4/10,40% | SUMMARY n=4 best=80.35 median=73.73 worst=69.76 | CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 22 output changes, 100.0 % of output bits known in RTL))
+rv32i_xo3 config against old build: 2 lines other than BANK
+rv32i_xo3d LCMXO3D-9400HC-6BG256C TRELLIS_COMB:1579/9400,16% DP8KC:4/48,8% | SUMMARY n=4 best=80.83 median=77.68 worst=75.93 | CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 22 output changes, 100.0 % of output bits known in RTL))
+rv32i_xo3d config against old build: 2 lines other than BANK
+rv1_xo2 LCMXO2-7000HC-6BG256C TRELLIS_COMB:3174/6864,46% DP8KC:4/26,15% | SUMMARY n=4 best=72.52 median=72.19 worst=68.62 | CHECK FAIL: reset pulses: the outputs change only 0 times (stimulus not reaching the logic?)
+rv1_xo2 config against old build: 2 lines other than BANK
+rv1_xo3 LCMXO3LF-6900C-6BG256C TRELLIS_COMB:3174/6864,46% DP8KC:4/26,15% | SUMMARY n=4 best=75.21 median=72.84 worst=71.28 | CHECK FAIL: reset pulses: the outputs change only 0 times (stimulus not reaching the logic?)
+rv1_xo3 config against old build: 2 lines other than BANK
+fir_xo2 LCMXO2-7000HC-6BG256C TRELLIS_COMB:6673/6864,97% DP8KC:0/26,0% | SUMMARY n=4 best=60.93 median=60.60 worst=57.66 | CHECK PASS (20001 cycles, 19987 output changes, 100.0 % of output bits known in RTL; reset pulses: 20001 cycles, 19911 output changes, 100.0 % of output bits known in RTL))
+fir_xo2 config against old build: 4 lines other than BANK
+multi_rv2_xo3 LCMXO3LF-9400C-6BG256C TRELLIS_COMB:6331/9400,67% DP8KC:8/48,16% | SUMMARY n=4 best=70.49 median=66.15 worst=64.20 | CHECK FAIL: reset pulses: the outputs change only 0 times (stimulus not reaching the logic?)
+multi_rv2_xo3 config against old build: 2 lines other than BANK
+rv1_xo2 check rerun, reset pulses every 6000 cycles: CHECK PASS (48001 cycles, 42 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 32 output changes, 100.0 % of output bits known in RTL))
+rv1_xo3 check rerun, reset pulses every 6000 cycles: CHECK PASS (48001 cycles, 42 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 32 output changes, 100.0 % of output bits known in RTL))
+multi_rv2_xo3 check rerun, reset pulses every 6000 cycles: CHECK PASS (48001 cycles, 69 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 51 output changes, 100.0 % of output bits known in RTL))
+rv32i_xo2 check rerun after a pkill of another stream at 23:51:10 truncated the first run: CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 22 output changes, 100.0 % of output bits known in RTL))

@@ -1,0 +1,112 @@
+diff --git a/ice40/arch.cc b/ice40/arch.cc
+index 46b420d4..9e912f2f 100644
+--- a/ice40/arch.cc
++++ b/ice40/arch.cc
+@@ -130,6 +130,13 @@ Arch::Arch(ArchArgs args) : args(args)
+ 
+     bel_carry.resize(chip_info->bel_data.size());
+     bel_to_cell.resize(chip_info->bel_data.size());
++    tile_bel_range.assign(chip_info->width * chip_info->height, std::make_pair(-1, -1));
++    for (int i = 0; i < chip_info->bel_data.ssize(); i++) {
++        int tidx = chip_info->bel_data[i].y * chip_info->width + chip_info->bel_data[i].x;
++        if (tile_bel_range[tidx].first == -1)
++            tile_bel_range[tidx].first = i;
++        tile_bel_range[tidx].second = i + 1;
++    }
+     wire_to_net.resize(chip_info->wire_data.size());
+     pip_to_net.resize(chip_info->pip_data.size());
+     switches_locked.resize(chip_info->num_switches);
+@@ -252,23 +259,15 @@ BelId Arch::getBelByLocation(Loc loc) const
+ 
+ BelRange Arch::getBelsByTile(int x, int y) const
+ {
+-    // In iCE40 chipdb bels at the same tile are consecutive and dense z ordinates
+-    // are used
+     BelRange br;
+-
+-    for (int i = 0; i < 4; i++) {
+-        br.b.cursor = Arch::getBelByLocation(Loc(x, y, i)).index;
+-        if (br.b.cursor != -1)
+-            break;
+-    }
+-    br.e.cursor = br.b.cursor;
+-
+-    if (br.e.cursor != -1) {
+-        while (br.e.cursor < chip_info->bel_data.ssize() && chip_info->bel_data[br.e.cursor].x == x &&
+-               chip_info->bel_data[br.e.cursor].y == y)
+-            br.e.cursor++;
++    if (x >= 0 && x < chip_info->width && y >= 0 && y < chip_info->height) {
++        const auto &r = tile_bel_range[y * chip_info->width + x];
++        br.b.cursor = r.first;
++        br.e.cursor = r.second;
++    } else {
++        br.b.cursor = -1;
++        br.e.cursor = -1;
+     }
+-
+     return br;
+ }
+ 
+diff --git a/ice40/arch.h b/ice40/arch.h
+index c5ab690b..7f7ff369 100644
+--- a/ice40/arch.h
++++ b/ice40/arch.h
+@@ -409,6 +409,7 @@ struct Arch : BaseArch<ArchRanges>
+ 
+     std::vector<bool> bel_carry;
+     std::vector<CellInfo *> bel_to_cell;
++    std::vector<std::pair<int, int>> tile_bel_range;
+     std::vector<NetInfo *> wire_to_net;
+     std::vector<NetInfo *> pip_to_net;
+     std::vector<WireId> switches_locked;
+diff --git a/ice40/arch_place.cc b/ice40/arch_place.cc
+index 04df8119..9cbdfb2d 100644
+--- a/ice40/arch_place.cc
++++ b/ice40/arch_place.cc
+@@ -85,15 +85,38 @@ static inline bool _io_pintype_need_clk_en(unsigned pin_type)
+ bool Arch::isBelLocationValid(BelId bel, bool explain_invalid) const
+ {
+     if (getBelType(bel) == id_ICESTORM_LC) {
+-        std::array<const CellInfo *, 8> bel_cells;
+-        size_t num_cells = 0;
+-        Loc bel_loc = getBelLocation(bel);
+-        for (auto bel_other : getBelsByTile(bel_loc.x, bel_loc.y)) {
+-            CellInfo *ci_other = getBoundBelCell(bel_other);
+-            if (ci_other != nullptr)
+-                bel_cells[num_cells++] = ci_other;
++        const auto &bd = chip_info->bel_data[bel.index];
++        const auto &r = tile_bel_range[bd.y * chip_info->width + bd.x];
++        bool dffs_exist = false, dffs_neg = false;
++        const NetInfo *cen = nullptr, *clk = nullptr, *sr = nullptr;
++        int locals_count = 0;
++        for (int idx = r.first; idx < r.second; ++idx) {
++            const CellInfo *cell = bel_to_cell[idx];
++            if (cell == nullptr)
++                continue;
++            NPNR_ASSERT(cell->type == id_ICESTORM_LC);
++            if (cell->lcInfo.dffEnable) {
++                if (!dffs_exist) {
++                    dffs_exist = true;
++                    cen = cell->lcInfo.cen;
++                    clk = cell->lcInfo.clk;
++                    sr = cell->lcInfo.sr;
++                    if (cen != nullptr && !cen->is_global)
++                        locals_count++;
++                    if (clk != nullptr && !clk->is_global)
++                        locals_count++;
++                    if (sr != nullptr && !sr->is_global)
++                        locals_count++;
++                    dffs_neg = cell->lcInfo.negClk;
++                } else {
++                    if (cen != cell->lcInfo.cen || clk != cell->lcInfo.clk || sr != cell->lcInfo.sr ||
++                        dffs_neg != cell->lcInfo.negClk)
++                        return false;
++                }
++            }
++            locals_count += cell->lcInfo.inputCount;
+         }
+-        return logic_cells_compatible(bel_cells.data(), num_cells);
++        return locals_count <= 32;
+     } else {
+         const CellInfo *cell = getBoundBelCell(bel);
+         if (cell == nullptr)

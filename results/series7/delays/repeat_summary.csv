@@ -1,0 +1,3 @@
+part,top,objective,cache,mhz,sites,image,previous_elapsed_s,previous_pnr_s,previous_measure_s,previous_route_s,fresh_elapsed_s,fresh_pnr_s,fresh_measure_s,fresh_route_s
+xc7z020clg400-1,crc8,fast-build,installed,372.995,316,0aabcc388c5020ad3ba48cd6cc521434223314fc2f622da7793dd17a9167e4df,2.245165,1.432724,0.35,0.26,1.91941,1.115212,0.0,0.26
+xc7z020clg400-1,acc8,fast-build,installed,329.381,436,3cf059427899060f6c29eba0f4a8fe8e67db69fa8ab763661b28edeb3dca42f8,2.264558,1.438551,0.38,0.22,1.894032,1.083788,0.0,0.21

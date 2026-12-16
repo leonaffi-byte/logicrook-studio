@@ -1,0 +1,601 @@
+diff --git a/icefuzz/timings_lm4k.txt b/icefuzz/timings_lm4k.txt
+new file mode 100644
+index 0000000..8bf5a37
+--- /dev/null
++++ b/icefuzz/timings_lm4k.txt
+@@ -0,0 +1,531 @@
++CELL CascadeBuf
++IOPATH  I  O  103.252:180.527:278.135  127.835:223.509:344.358
++
++CELL CascadeMux
++IOPATH  I  O  0:0:0  0:0:0
++
++CELL CEMux
++IOPATH  I  O  260.588:455.615:701.960  181.920:318.071:490.048
++
++CELL ClkMux
++IOPATH  I  O  329.422:575.966:887.384  344.172:601.755:927.118
++
++CELL gio2CtrlBuf
++IOPATH  I  O  0:0:0  0:0:0
++
++CELL Glb2LocalMux
++IOPATH  I  O  216.337:378.246:582.760  196.670:343.860:529.781
++
++CELL GlobalMux
++IOPATH  I  O  93.418:163.334:251.646  103.252:180.527:278.135
++
++CELL ICE_CARRY_IN_MUX
++IOPATH  carryinitin  carryinitout  206.503:361.053:556.271  167.169:292.281:450.314
++
++CELL ICE_GB
++IOPATH  USERSIGNALTOGLOBALBUFFER  GLOBALBUFFEROUTPUT  590.010:1031.581:1589.344  295.005:515.790:794.672
++
++CELL InMux
++IOPATH  I  O  245.837:429.825:662.227  186.836:326.667:503.292
++
++CELL INV
++IOPATH  I  O  0:0:0  0:0:0
++
++CELL IO_PAD
++IOPATH  DIN  PACKAGEPIN  2291.500:2291.500:2291.500  2353.200:2353.200:2353.200
++IOPATH  OE  PACKAGEPIN  2890.000:2890.000:2890.000  2700.000:2700.000:2700.000
++IOPATH  OE  PACKAGEPIN  2890.000:2890.000:2890.000  2700.000:2700.000:2700.000
++IOPATH  OE  PACKAGEPIN  2291.500:2291.500:2291.500  2353.200:2353.200:2353.200
++IOPATH  PACKAGEPIN  DOUT  830.000:830.000:830.000  1100.000:1100.000:1100.000
++
++CELL IoInMux
++IOPATH  I  O  245.837:429.825:662.227  186.836:326.667:503.292
++
++CELL IoSpan4Mux
++IOPATH  I  O  231.087:404.036:622.493  275.338:481.404:741.694
++
++CELL LocalMux
++IOPATH  I  O  408.090:713.510:1099.297  285.171:498.597:768.183
++
++CELL LogicCell40
++HOLD  negedge:ce  posedge:clk  0.000:0.000:0.000
++HOLD  negedge:in0  posedge:clk  0.000:0.000:0.000
++HOLD  negedge:in1  posedge:clk  0.000:0.000:0.000
++HOLD  negedge:in2  posedge:clk  0.000:0.000:0.000
++HOLD  negedge:in3  posedge:clk  0.000:0.000:0.000
++HOLD  negedge:sr  posedge:clk  -191.753:-335.264:-516.537
++HOLD  posedge:ce  posedge:clk  0.000:0.000:0.000
++HOLD  posedge:in0  posedge:clk  0.000:0.000:0.000
++HOLD  posedge:in1  posedge:clk  0.000:0.000:0.000
++HOLD  posedge:in2  posedge:clk  0.000:0.000:0.000
++HOLD  posedge:in3  posedge:clk  0.000:0.000:0.000
++HOLD  posedge:sr  posedge:clk  -177.003:-309.474:-476.803
++RECOVERY  negedge:sr  posedge:clk  157.336:275.088:423.825
++RECOVERY  posedge:sr  posedge:clk  0.000:0.000:0.000
++REMOVAL  negedge:sr  posedge:clk  0.000:0.000:0.000
++REMOVAL  posedge:sr  posedge:clk  0.000:0.000:0.000
++SETUP  negedge:ce  posedge:clk  0.000:0.000:0.000
++SETUP  negedge:in0  posedge:clk  393.340:687.720:1059.563
++SETUP  negedge:in1  posedge:clk  373.673:653.334:1006.585
++SETUP  negedge:in2  posedge:clk  319.589:558.773:860.895
++SETUP  negedge:in3  posedge:clk  216.337:378.246:582.760
++SETUP  negedge:sr  posedge:clk  142.586:249.299:384.092
++SETUP  posedge:ce  posedge:clk  0.000:0.000:0.000
++SETUP  posedge:in0  posedge:clk  457.258:799.475:1231.742
++SETUP  posedge:in1  posedge:clk  393.340:687.720:1059.563
++SETUP  posedge:in2  posedge:clk  363.839:636.141:980.096
++SETUP  posedge:in3  posedge:clk  270.421:472.808:728.450
++SETUP  posedge:sr  posedge:clk  196.670:343.860:529.781
++IOPATH  carryin  carryout  103.252:180.527:278.135  103.252:180.527:278.135
++IOPATH  in0  lcout  462.174:808.071:1244.986  476.925:833.861:1284.720
++IOPATH  in0  ltout  314.672:550.176:847.650  334.339:584.562:900.628
++IOPATH  in1  carryout  250.754:438.422:675.471  245.837:429.825:662.227
++IOPATH  in1  lcout  437.591:765.089:1178.764  457.258:799.475:1231.742
++IOPATH  in1  ltout  275.338:481.404:741.694  329.422:575.966:887.384
++IOPATH  in2  carryout  226.170:395.439:609.249  132.752:232.106:357.602
++IOPATH  in2  lcout  437.591:765.089:1178.764  447.424:782.282:1205.253
++IOPATH  in2  ltout  260.588:455.615:701.960  290.088:507.194:781.428
++IOPATH  in3  lcout  319.589:558.773:860.895  324.505:567.369:874.139
++IOPATH  in3  ltout  216.337:378.246:582.760  226.170:395.439:609.249
++IOPATH  posedge:clk  lcout  516.259:902.633:1390.676  516.259:902.633:1390.676
++IOPATH  sr  lcout  0.000:0.000:0.000  590.010:1031.581:1589.344
++IOPATH  sr  lcout  420.038:734.399:1131.481  0.000:0.000:0.000
++
++CELL Odrv4
++IOPATH  I  O  221.254:386.843:596.004  240.921:421.229:648.982
++
++CELL Odrv12
++IOPATH  I  O  398.257:696.317:1072.807  457.258:799.475:1231.742
++
++CELL PLL40
++IOPATH  PLLIN  PLLOUTCORE  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBAL  *:*:*  *:*:*
++
++CELL PLL40_2
++IOPATH  PLLIN  PLLOUTCOREA  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTCOREB  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALA  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALB  *:*:*  *:*:*
++
++CELL PLL40_2F
++IOPATH  PLLIN  PLLOUTCOREA  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTCOREB  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALA  *:*:*  *:*:*
++IOPATH  PLLIN  PLLOUTGLOBALB  *:*:*  *:*:*
++
++CELL PRE_IO
++HOLD  negedge:CLOCKENABLE  posedge:INPUTCLK  0.000:0.000:0.000
++HOLD  negedge:CLOCKENABLE  posedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  negedge:DOUT0  posedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  negedge:DOUT1  negedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  negedge:OUTPUTENABLE  posedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  negedge:PADIN  negedge:INPUTCLK  0.000:0.000:0.000
++HOLD  negedge:PADIN  posedge:INPUTCLK  0.000:0.000:0.000
++HOLD  posedge:CLOCKENABLE  posedge:INPUTCLK  0.000:0.000:0.000
++HOLD  posedge:CLOCKENABLE  posedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  posedge:DOUT0  posedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  posedge:DOUT1  negedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  posedge:OUTPUTENABLE  posedge:OUTPUTCLK  0.000:0.000:0.000
++HOLD  posedge:PADIN  negedge:INPUTCLK  0.000:0.000:0.000
++HOLD  posedge:PADIN  posedge:INPUTCLK  0.000:0.000:0.000
++SETUP  negedge:CLOCKENABLE  posedge:INPUTCLK  69.375:121.297:186.880
++SETUP  negedge:CLOCKENABLE  posedge:OUTPUTCLK  69.375:121.297:186.880
++SETUP  negedge:DOUT0  posedge:OUTPUTCLK  69.375:121.297:186.880
++SETUP  negedge:DOUT1  negedge:OUTPUTCLK  69.375:121.297:186.880
++SETUP  negedge:OUTPUTENABLE  posedge:OUTPUTCLK  69.375:121.297:186.880
++SETUP  negedge:PADIN  negedge:INPUTCLK  1546.858:2704.547:4166.864
++SETUP  negedge:PADIN  posedge:INPUTCLK  1546.858:2704.547:4166.864
++SETUP  posedge:CLOCKENABLE  posedge:INPUTCLK  75.325:131.698:202.906
++SETUP  posedge:CLOCKENABLE  posedge:OUTPUTCLK  75.325:131.698:202.906
++SETUP  posedge:DOUT0  posedge:OUTPUTCLK  75.325:131.698:202.906
++SETUP  posedge:DOUT1  negedge:OUTPUTCLK  75.325:131.698:202.906
++SETUP  posedge:OUTPUTENABLE  posedge:OUTPUTCLK  75.325:131.698:202.906
++SETUP  posedge:PADIN  negedge:INPUTCLK  1552.808:2714.948:4182.890
++SETUP  posedge:PADIN  posedge:INPUTCLK  1552.808:2714.948:4182.890
++IOPATH  DOUT0  PADOUT  280.255:490.001:754.939  285.171:498.597:768.183
++IOPATH  LATCHINPUTVALUE  DIN0  242.052:423.206:652.029  261.473:457.162:704.344
++IOPATH  negedge:INPUTCLK  DIN1  109.988:192.304:296.280  132.162:231.074:356.013
++IOPATH  negedge:OUTPUTCLK  PADOUT  109.988:192.304:296.280  132.162:231.074:356.013
++IOPATH  OUTPUTENABLE  PADOEN  169.284:295.978:456.009  198.292:346.697:534.152
++IOPATH  PADIN  DIN0  181.920:318.071:490.048  181.920:318.071:490.048
++IOPATH  posedge:INPUTCLK  DIN0  109.988:192.304:296.280  132.162:231.074:356.013
++IOPATH  posedge:OUTPUTCLK  PADOEN  109.988:192.304:296.280  132.162:231.074:356.013
++IOPATH  posedge:OUTPUTCLK  PADOUT  109.988:192.304:296.280  132.162:231.074:356.013
++
++CELL PRE_IO_GBUF
++IOPATH  PADSIGNALTOGLOBALBUFFER  GLOBALBUFFEROUTPUT  1622.527:2836.847:4370.697  1106.268:1934.214:2980.021
++
++CELL SB_PLL40_2F_CORE
++IOPATH  REFERENCECLK  PLLOUTCOREA  *:*:*  *:*:*
++IOPATH  REFERENCECLK  PLLOUTCOREB  *:*:*  *:*:*
++IOPATH  REFERENCECLK  PLLOUTGLOBALA  *:*:*  *:*:*
++IOPATH  REFERENCECLK  PLLOUTGLOBALB  *:*:*  *:*:*
++
++CELL SB_PLL40_CORE
++IOPATH  REFERENCECLK  PLLOUTCORE  *:*:*  *:*:*
++IOPATH  REFERENCECLK  PLLOUTGLOBAL  *:*:*  *:*:*
++
++CELL SB_RAM40_4K
++HOLD  negedge:MASK[0]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[1]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[2]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[3]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[4]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[5]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[6]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[7]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[8]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[9]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[10]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[11]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[12]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[13]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[14]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:MASK[15]  posedge:WCLK  0.000:0.000:0.000
++HOLD  negedge:RADDR[0]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[1]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[2]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[3]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[4]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[5]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[6]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[7]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[8]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[9]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RADDR[10]  posedge:RCLK  39.334:68.772:105.956
++HOLD  negedge:RCLKE  posedge:RCLK  36.876:64.474:99.334
++HOLD  negedge:RE  posedge:RCLK  59.001:103.158:158.934
++HOLD  negedge:WADDR[0]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[1]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[2]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[3]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[4]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[5]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[6]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[7]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[8]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[9]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WADDR[10]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WCLKE  posedge:WCLK  19.175:33.526:51.654
++HOLD  negedge:WDATA[0]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[1]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[2]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[3]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[4]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[5]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[6]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[7]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[8]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[9]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[10]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[11]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[12]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[13]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[14]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WDATA[15]  posedge:WCLK  24.584:42.983:66.223
++HOLD  negedge:WE  posedge:WCLK  34.417:60.176:92.712
++HOLD  posedge:MASK[0]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[1]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[2]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[3]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[4]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[5]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[6]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[7]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[8]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[9]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[10]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[11]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[12]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[13]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[14]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:MASK[15]  posedge:WCLK  0.000:0.000:0.000
++HOLD  posedge:RADDR[0]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[1]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[2]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[3]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[4]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[5]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[6]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[7]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[8]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[9]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RADDR[10]  posedge:RCLK  39.334:68.772:105.956
++HOLD  posedge:RCLKE  posedge:RCLK  36.876:64.474:99.334
++HOLD  posedge:RE  posedge:RCLK  59.001:103.158:158.934
++HOLD  posedge:WADDR[0]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[1]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[2]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[3]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[4]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[5]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[6]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[7]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[8]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[9]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WADDR[10]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WCLKE  posedge:WCLK  19.175:33.526:51.654
++HOLD  posedge:WDATA[0]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[1]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[2]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[3]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[4]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[5]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[6]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[7]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[8]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[9]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[10]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[11]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[12]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[13]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[14]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WDATA[15]  posedge:WCLK  24.584:42.983:66.223
++HOLD  posedge:WE  posedge:WCLK  34.417:60.176:92.712
++SETUP  negedge:MASK[0]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[1]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[2]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[3]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[4]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[5]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[6]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[7]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[8]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[9]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[10]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[11]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[12]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[13]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[14]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:MASK[15]  posedge:WCLK  191.753:335.264:516.537
++SETUP  negedge:RADDR[0]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[1]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[2]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[3]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[4]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[5]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[6]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[7]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[8]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[9]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RADDR[10]  posedge:RCLK  142.586:249.299:384.092
++SETUP  negedge:RCLKE  posedge:RCLK  186.836:326.667:503.292
++SETUP  negedge:RE  posedge:RCLK  68.834:120.351:185.424
++SETUP  negedge:WADDR[0]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[1]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[2]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[3]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[4]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[5]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[6]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[7]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[8]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[9]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WADDR[10]  posedge:WCLK  157.336:275.088:423.825
++SETUP  negedge:WCLKE  posedge:WCLK  186.836:326.667:503.292
++SETUP  negedge:WDATA[0]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[1]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[2]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[3]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[4]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[5]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[6]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[7]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[8]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[9]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[10]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[11]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[12]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[13]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[14]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WDATA[15]  posedge:WCLK  113.085:197.720:304.624
++SETUP  negedge:WE  posedge:WCLK  93.418:163.334:251.646
++SETUP  posedge:MASK[0]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[1]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[2]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[3]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[4]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[5]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[6]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[7]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[8]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[9]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[10]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[11]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[12]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[13]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[14]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:MASK[15]  posedge:WCLK  191.753:335.264:516.537
++SETUP  posedge:RADDR[0]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[1]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[2]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[3]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[4]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[5]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[6]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[7]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[8]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[9]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RADDR[10]  posedge:RCLK  142.586:249.299:384.092
++SETUP  posedge:RCLKE  posedge:RCLK  186.836:326.667:503.292
++SETUP  posedge:RE  posedge:RCLK  68.834:120.351:185.424
++SETUP  posedge:WADDR[0]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[1]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[2]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[3]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[4]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[5]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[6]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[7]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[8]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[9]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WADDR[10]  posedge:WCLK  157.336:275.088:423.825
++SETUP  posedge:WCLKE  posedge:WCLK  186.836:326.667:503.292
++SETUP  posedge:WDATA[0]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[1]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[2]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[3]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[4]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[5]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[6]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[7]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[8]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[9]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[10]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[11]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[12]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[13]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[14]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WDATA[15]  posedge:WCLK  113.085:197.720:304.624
++SETUP  posedge:WE  posedge:WCLK  93.418:163.334:251.646
++IOPATH  posedge:RCLK  RDATA[0]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[1]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[2]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[3]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[4]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[5]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[6]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[7]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[8]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[9]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[10]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[11]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[12]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[13]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[14]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++IOPATH  posedge:RCLK  RDATA[15]  1003.017:1753.687:2701.885  1003.017:1753.687:2701.885
++
++CELL Sp12to4
++IOPATH  I  O  221.254:386.843:596.004  314.672:550.176:847.650
++
++CELL Span4Mux_h0
++IOPATH  I  O  93.418:163.334:251.646  88.501:154.737:238.402
++
++CELL Span4Mux_h1
++IOPATH  I  O  113.085:197.720:304.624  108.168:189.123:291.380
++
++CELL Span4Mux_h2
++IOPATH  I  O  127.835:223.509:344.358  127.835:223.509:344.358
++
++CELL Span4Mux_h3
++IOPATH  I  O  147.502:257.895:397.336  147.502:257.895:397.336
++
++CELL Span4Mux_h4
++IOPATH  I  O  191.753:335.264:516.537  201.587:352.457:543.026
++
++CELL Span4Mux_v0
++IOPATH  I  O  127.835:223.509:344.358  127.835:223.509:344.358
++
++CELL Span4Mux_v1
++IOPATH  I  O  127.835:223.509:344.358  127.835:223.509:344.358
++
++CELL Span4Mux_v2
++IOPATH  I  O  162.253:283.685:437.070  167.169:292.281:450.314
++
++CELL Span4Mux_v3
++IOPATH  I  O  201.587:352.457:543.026  216.337:378.246:582.760
++
++CELL Span4Mux_v4
++IOPATH  I  O  221.254:386.843:596.004  240.921:421.229:648.982
++
++CELL Span12Mux_h0
++IOPATH  I  O  113.085:197.720:304.624  122.919:214.913:331.113
++
++CELL Span12Mux_h1
++IOPATH  I  O  108.168:189.123:291.380  113.085:197.720:304.624
++
++CELL Span12Mux_h2
++IOPATH  I  O  127.835:223.509:344.358  142.586:249.299:384.092
++
++CELL Span12Mux_h3
++IOPATH  I  O  137.669:240.702:370.847  152.419:266.492:410.581
++
++CELL Span12Mux_h4
++IOPATH  I  O  157.336:275.088:423.825  181.920:318.071:490.048
++
++CELL Span12Mux_h5
++IOPATH  I  O  186.836:326.667:503.292  216.337:378.246:582.760
++
++CELL Span12Mux_h6
++IOPATH  I  O  206.503:361.053:556.271  240.921:421.229:648.982
++
++CELL Span12Mux_h7
++IOPATH  I  O  231.087:404.036:622.493  275.338:481.404:741.694
++
++CELL Span12Mux_h8
++IOPATH  I  O  280.255:490.001:754.939  324.505:567.369:874.139
++
++CELL Span12Mux_h9
++IOPATH  I  O  319.589:558.773:860.895  363.839:636.141:980.096
++
++CELL Span12Mux_h10
++IOPATH  I  O  349.089:610.352:940.362  398.257:696.317:1072.807
++
++CELL Span12Mux_h11
++IOPATH  I  O  383.506:670.527:1033.074  442.507:773.685:1192.008
++
++CELL Span12Mux_h12
++IOPATH  I  O  398.257:696.317:1072.807  457.258:799.475:1231.742
++
++CELL Span12Mux_v0
++IOPATH  I  O  73.751:128.948:198.668  73.751:128.948:198.668
++
++CELL Span12Mux_v1
++IOPATH  I  O  73.751:128.948:198.668  78.668:137.544:211.913
++
++CELL Span12Mux_v2
++IOPATH  I  O  103.252:180.527:278.135  113.085:197.720:304.624
++
++CELL Span12Mux_v3
++IOPATH  I  O  113.085:197.720:304.624  122.919:214.913:331.113
++
++CELL Span12Mux_v4
++IOPATH  I  O  137.669:240.702:370.847  152.419:266.492:410.581
++
++CELL Span12Mux_v5
++IOPATH  I  O  172.086:300.878:463.559  196.670:343.860:529.781
++
++CELL Span12Mux_v6
++IOPATH  I  O  191.753:335.264:516.537  216.337:378.246:582.760
++
++CELL Span12Mux_v7
++IOPATH  I  O  206.503:361.053:556.271  236.004:412.632:635.738
++
++CELL Span12Mux_v8
++IOPATH  I  O  265.504:464.211:715.205  295.005:515.790:794.672
++
++CELL Span12Mux_v9
++IOPATH  I  O  280.255:490.001:754.939  309.755:541.580:834.406
++
++CELL Span12Mux_v10
++IOPATH  I  O  290.088:507.194:781.428  324.505:567.369:874.139
++
++CELL Span12Mux_v11
++IOPATH  I  O  299.922:524.387:807.917  339.256:593.159:913.873
++
++CELL Span12Mux_v12
++IOPATH  I  O  363.839:636.141:980.096  398.257:696.317:1072.807
++
++CELL SRMux
++IOPATH  I  O  236.004:412.632:635.738  196.670:343.860:529.781
++
+diff --git a/icetime/Makefile b/icetime/Makefile
+index 4a1d6b5..e6803b7 100644
+--- a/icetime/Makefile
++++ b/icetime/Makefile
+@@ -8,7 +8,7 @@ endif
+ 
+ all: $(PROGRAM_PREFIX)icetime$(EXE)
+ 
+-CHIPS=lp384 lp1k lp8k hx1k hx8k up5k u4k ul1k
++CHIPS=lp384 lp1k lp8k hx1k hx8k up5k u4k ul1k lm4k
+ 
+ ifeq ($(EXE),.js)
+ $(PROGRAM_PREFIX)icetime$(EXE): | share/$(CHIPDB_SUBDIR)/chipdb-384.txt share/$(CHIPDB_SUBDIR)/chipdb-1k.txt share/$(CHIPDB_SUBDIR)/chipdb-8k.txt share/$(CHIPDB_SUBDIR)/chipdb-5k.txt
+diff --git a/icetime/icetime.cc b/icetime/icetime.cc
+index faf2444..c09ada5 100644
+--- a/icetime/icetime.cc
++++ b/icetime/icetime.cc
+@@ -766,6 +766,7 @@ double get_delay_hx8k(std::string cell_type, std::string in_port, std::string ou
+ double get_delay_up5k(std::string cell_type, std::string in_port, std::string out_port);
+ double get_delay_u4k(std::string cell_type, std::string in_port, std::string out_port);
+ double get_delay_ul1k(std::string cell_type, std::string in_port, std::string out_port);
++double get_delay_lm4k(std::string cell_type, std::string in_port, std::string out_port);
+ 
+ double get_delay(std::string cell_type, std::string in_port, std::string out_port)
+ {
+@@ -795,6 +796,9 @@ double get_delay(std::string cell_type, std::string in_port, std::string out_por
+ 
+ 	if (device_type == "ul1k" || device_type == "ul640")
+ 		return get_delay_ul1k(cell_type, in_port, out_port);
++
++	if (device_type == "lm4k" || device_type == "lm2k" || device_type == "lm1k")
++		return get_delay_lm4k(cell_type, in_port, out_port);
+ 	fprintf(stderr, "No built-in timing database for '%s' devices!\n", device_type.c_str());
+ 	exit(1);
+ }
+@@ -2268,7 +2272,7 @@ void help(const char *cmd)
+ 	printf("    -j <output_file>\n");
+ 	printf("        write timing report in json format to the file\n");
+ 	printf("\n");
+-	printf("    -d lp384|lp1k|hx1k|lp4k|hx4k|lp8k|hx8k|up3k|up5k|u1k|u2k|u4k\n");
++	printf("    -d lp384|lp1k|hx1k|lp4k|hx4k|lp8k|hx8k|up3k|up5k|u1k|u2k|u4k|ul1k|ul640|lm1k|lm2k|lm4k\n");
+ 	printf("        select the device type (default = lp variant)\n");
+ 	printf("\n");
+ 	printf("    -C <chipdb-file>\n");
+@@ -2410,7 +2414,7 @@ int main(int argc, char **argv)
+ 	if (device_type.empty()) {
+ 		if(config_device == "5k")
+ 			device_type = "up" + config_device;
+-		else if(config_device == "ul1k")
++		else if(config_device == "ul1k" || config_device == "lm4k")
+ 			device_type = config_device;
+ 		else
+ 			device_type = "lp" + config_device;
+@@ -2442,6 +2446,10 @@ int main(int argc, char **argv)
+ 	if (device_type == "ul1k" || device_type == "ul640") {
+ 		if (config_device != "ul1k")
+ 			goto device_chip_mismatch;
++	} else
++	if (device_type == "lm4k" || device_type == "lm2k" || device_type == "lm1k") {
++		if (config_device != "lm4k")
++			goto device_chip_mismatch;
+ 	} else {
+ 		fprintf(stderr, "Error: Invalid device type '%s'.\n", device_type.c_str());
+ 		exit(1);

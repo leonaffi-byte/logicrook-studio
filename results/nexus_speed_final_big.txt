@@ -1,0 +1,15 @@
+rv32i_lifcl base: best 179.05 (seed 4) median 174.60 n=4 ratio 1.000
+rv32i_lifcl c1: best 213.54 (seed 3) median 204.83 n=4 ratio 1.193
+rv32i_lfd2nx base: best 190.69 (seed 3) median 190.22 n=4 ratio 1.000
+rv32i_lfd2nx c1: best 225.48 (seed 2) median 213.16 n=4 ratio 1.182
+rv1_lifcl base: best 184.33 (seed 4) median 174.81 n=4 ratio 1.000
+rv1_lifcl c1: best 199.56 (seed 2) median 196.65 n=4 ratio 1.083
+rv1_lfd2nx base: best 184.43 (seed 3) median 177.45 n=4 ratio 1.000
+rv1_lfd2nx c1: best 206.57 (seed 4) median 204.04 n=4 ratio 1.120
+multi_rv2_lifcl base: best 182.95 (seed 4) median 163.91 n=4 ratio 1.000
+multi_rv2_lifcl c1: best 199.68 (seed 1) median 195.44 n=4 ratio 1.091
+multi_rv2_lfd2nx base: best 173.19 (seed 2) median 167.22 n=4 ratio 1.000
+multi_rv2_lfd2nx c1: best 197.39 (seed 4) median 194.38 n=4 ratio 1.140
+
+geomean base: 1.000 min 1.000 max 1.000 over 6
+geomean c1: 1.134 min 1.083 max 1.193 over 6

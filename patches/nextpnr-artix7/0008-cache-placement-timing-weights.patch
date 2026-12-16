@@ -1,0 +1,126 @@
+Reuse Artix-7 arc weights until the next timing update
+
+The Xilinx backend sets port timing classes before placement. Recompute
+criticality weights in setup_costs after each timing update, while still
+predicting placement-dependent delays for each weighted arc. Defer net
+bookkeeping until after site checks. Keep the annealing schedule and
+random draws unchanged.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -88,6 +88,7 @@
+ 
+         net_bounds.resize(ctx->nets.size());
+         net_arc_tcost.resize(ctx->nets.size());
++        net_arc_weight.resize(ctx->nets.size());
+         old_udata.reserve(ctx->nets.size());
+         net_by_udata.reserve(ctx->nets.size());
+         decltype(NetInfo::udata) n = 0;
+@@ -511,12 +512,6 @@
+                         update_nets_by_tile(other_cell, ctx->getBelLocation(newBel), ctx->getBelLocation(oldBel));
+         }
+ 
+-        add_move_cell(moveChange, cell, oldBel);
+-
+-        if (other_cell != nullptr) {
+-            add_move_cell(moveChange, other_cell, newBel);
+-        }
+-
+         // Always check both the new and old locations; as in some cases of dedicated routing ripping up a cell can deny
+         // use of a dedicated path and thus make a site illegal
+         if (!ctx->isBelLocationValid(newBel) || !ctx->isBelLocationValid(oldBel)) {
+@@ -525,6 +520,11 @@
+                 ctx->unbindBel(oldBel);
+             goto swap_fail;
+         }
++
++        // Rejected moves need no incremental net or timing bookkeeping.
++        add_move_cell(moveChange, cell, oldBel);
++        if (other_cell != nullptr)
++            add_move_cell(moveChange, other_cell, newBel);
+ 
+         // Recalculate metrics for all nets touched by the perturbation
+         compute_cost_changes(moveChange);
+@@ -679,12 +679,11 @@
+ 
+         for (const auto &mm : moved_cells) {
+             CellInfo *cell = ctx->cells.at(mm.first).get();
+-            add_move_cell(moveChange, cell, moved_cells.at(cell->name));
+             if (cfg.netShareWeight > 0)
+-                update_nets_by_tile(cell, ctx->getBelLocation(moved_cells.at(cell->name)),
+-                                    ctx->getBelLocation(cell->bel));
++                update_nets_by_tile(cell, ctx->getBelLocation(mm.second), ctx->getBelLocation(cell->bel));
+             if (!ctx->isBelLocationValid(cell->bel) || !cell->testRegion(cell->bel))
+                 goto swap_fail;
++            add_move_cell(moveChange, cell, mm.second);
+         }
+ #if CHAIN_DEBUG
+         log_info("legal chain swap %s\n", cell->name.c_str(ctx));
+@@ -834,18 +833,14 @@
+         return bb;
+     }
+ 
+-    // Get the timing cost for an arc of a net
+-    inline double get_timing_cost(NetInfo *net, const PortRef &user)
+-    {
+-        int cc;
+-        if (net->driver.cell == nullptr)
++    // Xilinx port classes and arc criticalities are fixed between timing
++    // updates. Placement changes the predicted delay, so evaluate it on
++    // every move with a nonzero weight.
++    inline double arc_cost(NetInfo *net, const PortRef &user, float weight)
++    {
++        if (weight == 0)
+             return 0;
+-        if (ctx->getPortTimingClass(net->driver.cell, net->driver.port, cc) == TMG_IGNORE)
+-            return 0;
+-
+-        float crit = tmg.get_criticality(CellPortKey(user));
+-        double delay = ctx->getDelayNS(ctx->predictArcDelay(net, user));
+-        return delay * std::pow(crit, crit_exp);
++        return double(ctx->getDelayNS(ctx->predictArcDelay(net, user))) * weight;
+     }
+ 
+     // Set up the cost maps
+@@ -856,9 +851,18 @@
+             if (ignore_net(ni))
+                 continue;
+             net_bounds[ni->udata] = get_net_bounds(ni);
+-            if (cfg.timing_driven && int(ni->users.entries()) < cfg.timingFanoutThresh)
+-                for (auto usr : ni->users.enumerate())
+-                    net_arc_tcost[ni->udata][usr.index.idx()] = get_timing_cost(ni, usr.value);
++            if (cfg.timing_driven && ni->users.entries() != 0 &&
++                int(ni->users.entries()) < cfg.timingFanoutThresh) {
++                auto &weights = net_arc_weight[ni->udata];
++                weights.resize(ni->users.capacity());
++                int cc;
++                bool timed = ctx->getPortTimingClass(ni->driver.cell, ni->driver.port, cc) != TMG_IGNORE;
++                for (auto usr : ni->users.enumerate()) {
++                    float weight = timed ? std::pow(tmg.get_criticality(CellPortKey(usr.value)), crit_exp) : 0.0f;
++                    weights[usr.index.idx()] = weight;
++                    net_arc_tcost[ni->udata][usr.index.idx()] = arc_cost(ni, usr.value, weight);
++                }
++            }
+         }
+     }
+ 
+@@ -1116,8 +1120,8 @@
+         if (cfg.timing_driven) {
+             for (const auto &tc : md.changed_arcs) {
+                 double old_cost = net_arc_tcost.at(tc.first).at(tc.second.idx());
+-                double new_cost =
+-                        get_timing_cost(net_by_udata.at(tc.first), net_by_udata.at(tc.first)->users.at(tc.second));
++                NetInfo *net = net_by_udata.at(tc.first);
++                double new_cost = arc_cost(net, net->users.at(tc.second), net_arc_weight[tc.first].at(tc.second.idx()));
+                 md.new_arc_costs.emplace_back(std::make_pair(tc, new_cost));
+                 md.timing_delta += (new_cost - old_cost);
+                 md.already_changed_arcs[tc.first][tc.second.idx()] = false;
+@@ -1202,6 +1206,7 @@
+     std::vector<BoundingBox> net_bounds;
+     // Map net arcs to their timing cost (criticality * delay ns)
+     std::vector<std::vector<double>> net_arc_tcost;
++    std::vector<std::vector<float>> net_arc_weight;
+ 
+     // Fast lookup for cell to clusters
+     dict<ClusterId, std::vector<CellInfo *>> cluster2cell;

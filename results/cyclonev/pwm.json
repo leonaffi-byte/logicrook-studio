@@ -1,0 +1,8 @@
+{
+  "board": "de10standard",
+  "clocks": 262656,
+  "observed_transitions": 1540,
+  "comparison": "pass",
+  "image_sha256": "12ea3aa2608650d1b798a37aac8ffbef6b7d55e646c757e46551156677211547",
+  "model_sha256": "3637910d115bcc0e00de294887bb5c06504d1fefdb4798fe737d9f72a88600c4"
+}

@@ -1,0 +1,108 @@
+acc8_lfd2nx base | EQUIV PASS (1282 proven; 288 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1304 named nets)
+acc8_lifcl arc CAUGHT | EQUIV FAIL: Found 1281 $equiv cells in equiv:   Of those cells 1278 are proven and 3 are unproven.  (288 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1304 named nets)
+acc8_lifcl base | EQUIV PASS (1282 proven; 288 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1304 named nets)
+acc8_lifcl lut CAUGHT | EQUIV FAIL: Found 1282 $equiv cells in equiv:   Of those cells 1269 are proven and 13 are unproven.  (288 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1304 named nets)
+cov_carry_lifcl base | EQUIV PASS (159 proven; 48 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 171 named nets)
+cov_carry_lifcl ccu2 ESCAPED | EQUIV PASS (159 proven; 48 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 171 named nets); R5C6__PLC.SLICEA.CCU2.INJECT.NO;# planted: R5C6__PLC.SLICEA.CCU2.INJECT.NO;
+cov_carry_lifcl ccu2.1 CAUGHT | EQUIV FAIL: Found 159 $equiv cells in equiv:   Of those cells 137 are proven and 22 are unproven.  (48 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 171 named nets)
+cov_carry_lifcl lut CAUGHT | EQUIV FAIL: Found 159 $equiv cells in equiv:   Of those cells 158 are proven and 1 are unproven.  (48 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 171 named nets)
+cov_dccgate_lifcl base REFUSED as it must | EQUIV FAIL: refused: CIB_R28C0:LMID: DCC_L0.DCCEN: a clock gate with a live enable is not modelled (driven by R15C0_JPADDI_SEIO33_CORE_IOA)
+cov_ebrbe_lifcl base | EQUIV PASS (76 proven; 25 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 76 named nets)
+cov_ebrdp_lifcl base | EQUIV PASS (73 proven; 26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets)
+cov_ebrdp_lifcl ebr_ce CAUGHT | EQUIV FAIL: Found 74 $equiv cells in equiv:   Of those cells 73 are proven and 1 are unproven.  (26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets)
+cov_ebrdp_lifcl ebr_clk CAUGHT | EQUIV FAIL: Found 74 $equiv cells in equiv:   Of those cells 73 are proven and 1 are unproven.  (26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 72 named nets)
+cov_ebroutreg_lifcl base REFUSED as it must | EQUIV FAIL: refused: R10C5 EBR1: output register USED has no model
+cov_ebrrst_lifcl base | EQUIV PASS (64 proven; 25 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 63 named nets)
+cov_ebrrst_lifcl ebr_reset CAUGHT | EQUIV FAIL: STATIC FAIL 2 differences, first: m.0.0: RESET_A: netlist SYNC, bitstream ASYNC
+cov_ebrx18_lifcl base | EQUIV PASS (74 proven; 25 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 73 named nets)
+cov_ebrx1_lifcl base | EQUIV PASS (65 proven; 29 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 64 named nets)
+cov_ebrx2_lifcl base | EQUIV PASS (63 proven; 28 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 62 named nets)
+cov_ebrx36_lifcl base | EQUIV PASS (106 proven; 25 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 105 named nets)
+cov_ebrx4_lifcl base | EQUIV PASS (63 proven; 27 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 62 named nets)
+cov_ebrx9_lifcl base | EQUIV PASS (65 proven; 26 flip-flops, 1 EBR, 0 multipliers, 0 LUT RAM bits, 64 named nets)
+cov_ebrx9_lifcl ebr_cs CAUGHT | EQUIV FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: []
+cov_ebrx9_lifcl ebr_init CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: EBR m.0.0: 1 words differ in the start contents
+cov_ebrx9_lifcl ebr_we NOTPLANTED
+cov_ebrx9_lifcl ebr_widthw CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m.0.0: WIDTH_A: netlist X9, bitstream X18
+cov_ffmix_lifcl arc CAUGHT | EQUIV FAIL: Found 37 $equiv cells in equiv:   Of those cells 36 are proven and 1 are unproven.  (32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets)
+cov_ffmix_lifcl base | EQUIV PASS (37 proven; 32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets)
+cov_ffmix_lifcl clkmux CAUGHT | EQUIV FAIL: Found 38 $equiv cells in equiv:   Of those cells 2 are proven and 36 are unproven.  (32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets)
+cov_ffmix_lifcl lsrmux CAUGHT | EQUIV FAIL: Found 37 $equiv cells in equiv:   Of those cells 36 are proven and 1 are unproven.  (32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets)
+cov_ffmix_lifcl lut CAUGHT | EQUIV FAIL: Found 37 $equiv cells in equiv:   Of those cells 2 are proven and 35 are unproven.  (32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets)
+cov_ffmix_lifcl lut1.0 ESCAPED | EQUIV PASS (37 proven; 32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets); R6C2__PLC.SLICEA.K0.INIT[15:0] = 16'b1100001100111100;R6C2__PLC.SLICEA.K0.INIT[15:0] = 16'b1101001100111100;
+cov_ffmix_lifcl lut1.1 ESCAPED | EQUIV PASS (37 proven; 32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets); R4C2__PLC.SLICEA.K0.INIT[15:0] = 16'b0000111111110000;R4C2__PLC.SLICEA.K0.INIT[15:0] = 16'b0000111111010000;
+cov_ffmix_lifcl regset CAUGHT | EQUIV FAIL: Found 37 $equiv cells in equiv:   Of those cells 35 are proven and 2 are unproven.  (32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets)
+cov_ffmix_lifcl srmode CAUGHT | EQUIV FAIL: Found 37 $equiv cells in equiv:   Of those cells 35 are proven and 2 are unproven.  (32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 45 named nets)
+cov_lutram_lifcl base | EQUIV PASS (53 proven; 20 flip-flops, 0 EBR, 0 multipliers, 8 LUT RAM bits, 59 named nets)
+cov_lutram_lifcl ccu2.0 ESCAPED | EQUIV PASS (53 proven; 20 flip-flops, 0 EBR, 0 multipliers, 8 LUT RAM bits, 59 named nets); R8C45__PLC.SLICEA.CCU2.INJECT.NO;# planted: R8C45__PLC.SLICEA.CCU2.INJECT.NO;
+cov_lutram_lifcl lut CAUGHT | EQUIV FAIL: Found 53 $equiv cells in equiv:   Of those cells 49 are proven and 4 are unproven.  (20 flip-flops, 0 EBR, 0 multipliers, 8 LUT RAM bits, 59 named nets)
+cov_lutram_lifcl lut1.0 ESCAPED | EQUIV PASS (53 proven; 20 flip-flops, 0 EBR, 0 multipliers, 8 LUT RAM bits, 59 named nets); R8C45__PLC.SLICEC.K0.INIT[15:0] = 16'b1100110011110000;R8C45__PLC.SLICEC.K0.INIT[15:0] = 16'b1101110011110000;
+cov_lutram_lifcl lut1.1 ESCAPED | EQUIV PASS (53 proven; 20 flip-flops, 0 EBR, 0 multipliers, 8 LUT RAM bits, 59 named nets); R8C45__PLC.SLICEB.K0.INIT[15:0] = 16'b1001011011110000;R8C45__PLC.SLICEB.K0.INIT[15:0] = 16'b1001011011010000;
+cov_lutram_lifcl ramk CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LUT RAM m.0.0.2: start contents differ at word 15
+cov_lutram_lifcl ramk.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LUT RAM m.0.0.0: start contents differ at word 13
+cov_mul36_lifcl base | EQUIV FAIL: STATIC FAIL cells with no model here: ['MULT36X36']
+cov_mulcomb_lifcl arcdsp n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mulcomb_lifcl base | EQUIV PASS (31 proven; 0 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 30 named nets)
+cov_mulinreg_lifcl base | EQUIV PASS (47 proven; 16 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 46 named nets)
+cov_mulinreg_lifcl dsp_cemux n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mulinreg_lifcl dsp_clk CAUGHT | EQUIV FAIL: Found 48 $equiv cells in equiv:   Of those cells 47 are proven and 1 are unproven.  (16 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 46 named nets)
+cov_mulinreg_lifcl dsp_in CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT18X18_Z: REGAH: netlist REGISTER, bitstream BYPASS
+cov_mulinreg_lifcl dsp_out CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT18X18_Z: REGO0: netlist REGISTER, bitstream BYPASS
+cov_mulinreg_lifcl dsp_rstmux CAUGHT | EQUIV FAIL: Found 48 $equiv cells in equiv:   Of those cells 47 are proven and 1 are unproven.  (16 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 46 named nets)
+cov_mulout_lifcl base | EQUIV PASS (48 proven; 16 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 47 named nets)
+cov_mulsgn_lifcl base | EQUIV PASS (87 proven; 27 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 90 named nets)
+cov_mulsgn_lifcl dsp_reset CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p_MULT18X18_Z: RESETAH: netlist SYNC, bitstream ASYNC
+cov_mulshared_lifcl base | EQUIV PASS (103 proven; 52 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 102 named nets)
+cov_mulsquare_lifcl base | EQUIV PASS (44 proven; 16 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 43 named nets)
+cov_tristate_lifcl base REFUSED as it must | EQUIV FAIL: refused: tristate pads, their output enable is not modelled: tio (BIDIR_LVCMOS33)
+cov_widefn_lifcl base | EQUIV PASS (97 proven; 32 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 109 named nets)
+crc8_lfd2nx base | EQUIV PASS (1076 proven; 400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+crc8_lifcl arc CAUGHT | EQUIV FAIL: Found 1076 $equiv cells in equiv:   Of those cells 1075 are proven and 1 are unproven.  (400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+crc8_lifcl base | EQUIV PASS (1076 proven; 400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+crc8_lifcl lut CAUGHT | EQUIV FAIL: Found 1076 $equiv cells in equiv:   Of those cells 1075 are proven and 1 are unproven.  (400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+crc8_lifcl sd CAUGHT | EQUIV FAIL: Found 1075 $equiv cells in equiv:   Of those cells 1057 are proven and 18 are unproven.  (400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+crc8_lifcl srmode.0 CAUGHT | EQUIV FAIL: Found 1076 $equiv cells in equiv:   Of those cells 1067 are proven and 9 are unproven.  (400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+crc8_lifcl srmode.1 CAUGHT | EQUIV FAIL: Found 1076 $equiv cells in equiv:   Of those cells 1074 are proven and 2 are unproven.  (400 flip-flops, 0 EBR, 0 multipliers, 0 LUT RAM bits, 1088 named nets)
+fir_lfd2nx base | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+fir_lifcl arc CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: flip-flop x[3]_FD1P3IX_Q_8: nothing like it in the bitstream
+fir_lifcl base | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+fir_lifcl ccu2.0 ESCAPED | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets); R5C22__PLC.SLICEA.CCU2.INJECT.NO;# planted: R5C22__PLC.SLICEA.CCU2.INJECT.NO;
+fir_lifcl dsp_in CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p[10]_MULT18X18_Z: REGAH: netlist BYPASS, bitstream REGISTER
+fir_lifcl dsp_reset.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: p[10]_MULT18X18_Z: RESETO0: netlist SYNC, bitstream ASYNC
+fir_lifcl dsp_reset.1 ESCAPED | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets); R19C28_MULT9_H1.MULT9_H1.RESET.SYNC;R19C28_MULT9_H1.MULT9_H1.RESET.ASYNC;
+fir_lifcl dsp_reset.2 ESCAPED | EQUIV PASS (985 proven; 255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets); R19C28_PREADD9_H1.PREADD9_H1.RESET.SYNC;R19C28_PREADD9_H1.PREADD9_H1.RESET.ASYNC;
+fir_lifcl lut CAUGHT | EQUIV FAIL: Found 985 $equiv cells in equiv:   Of those cells 950 are proven and 35 are unproven.  (255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+fir_lifcl srmode.0 CAUGHT | EQUIV FAIL: Found 985 $equiv cells in equiv:   Of those cells 981 are proven and 4 are unproven.  (255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+fir_lifcl srmode.1 CAUGHT | EQUIV FAIL: Found 985 $equiv cells in equiv:   Of those cells 981 are proven and 4 are unproven.  (255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+fir_lifcl srmode.2 CAUGHT | EQUIV FAIL: Found 985 $equiv cells in equiv:   Of those cells 982 are proven and 3 are unproven.  (255 flip-flops, 0 EBR, 8 multipliers, 0 LUT RAM bits, 996 named nets)
+multi_rv2_lfd2nx base | UNFINISHED after 1500 s
+multi_rv2_lifcl base | UNFINISHED after 1500 s
+rv1_lfd2nx base | UNFINISHED after 1500 s
+rv1_lifcl base | UNFINISHED after 1500 s
+rv32i_lfd2nx base | UNFINISHED after 1500 s
+rv32i_lifcl arc CAUGHT | EQUIV FAIL: STATIC FAIL 8 differences, first: flip-flop g[0].t.cpu.dbg_mem_addr_FD1P3IX_Q_10: nothing like it in the bitstream
+rv32i_lifcl base | UNFINISHED after 1500 s
+rv32i_lifcl lut OTHER | UNFINISHED after 1500 s
+uart_lfd2nx base | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl arc CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: flip-flop l[2]_FD1P3IX_Q_3: nothing like it in the bitstream
+uart_lifcl base | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl ccu2.0 ESCAPED | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets); R11C10__PLC.SLICEA.CCU2.INJECT.NO;# planted: R11C10__PLC.SLICEA.CCU2.INJECT.NO;
+uart_lifcl cemux.1 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 1002 are proven and 8 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl clkmux.2 CAUGHT | EQUIV FAIL: Found 1012 $equiv cells in equiv:   Of those cells 171 are proven and 841 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl ebr_clk.0 CAUGHT | EQUIV FAIL: Found 1011 $equiv cells in equiv:   Of those cells 171 are proven and 840 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl ebr_clk.2 CAUGHT | EQUIV FAIL: Found 1011 $equiv cells in equiv:   Of those cells 171 are proven and 840 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl ebr_cs CAUGHT | EQUIV FAIL: EBR CIB_R11C9:EBR_7: its mode cannot be told: []
+uart_lifcl ebr_init n/a mutate_nexus.py: nothing to mutate for ebr_init
+uart_lifcl ebr_reset.0 CAUGHT | EQUIV FAIL: STATIC FAIL 2 differences, first: ch[3].u.mem.0.0: RESET_A: netlist ASYNC, bitstream SYNC
+uart_lifcl ebr_reset.1 CAUGHT | EQUIV FAIL: STATIC FAIL 2 differences, first: ch[2].u.mem.0.0: RESET_A: netlist ASYNC, bitstream SYNC
+uart_lifcl ebr_reset.2 CAUGHT | EQUIV FAIL: STATIC FAIL 2 differences, first: ch[1].u.mem.0.0: RESET_A: netlist ASYNC, bitstream SYNC
+uart_lifcl lsrmux.2 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 1007 are proven and 3 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl lut CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 995 are proven and 15 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl lut1.0 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 996 are proven and 14 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl lut1.1 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 997 are proven and 13 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl lut1.2 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 1009 are proven and 1 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl srmode.0 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 1006 are proven and 4 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl srmode.1 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 1002 are proven and 8 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl srmode.2 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 1006 are proven and 4 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl17 base | EQUIV PASS (1010 proven; 392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)
+uart_lifcl17 srmode.0 CAUGHT | EQUIV FAIL: Found 1010 $equiv cells in equiv:   Of those cells 1006 are proven and 4 are unproven.  (392 flip-flops, 4 EBR, 0 multipliers, 0 LUT RAM bits, 1016 named nets)

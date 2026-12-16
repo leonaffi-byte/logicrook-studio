@@ -1,0 +1,3 @@
+cov_dcs_lifcl base | EQUIV PASS (68 proven; 36 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 1 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 76 named nets)
+cov_dcsdef_lifcl base | EQUIV PASS (76 proven; 32 flip-flops, 0 EBR, 0 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 1 clock switches, 0 PLLs, 0 oscillators, 0 pads with an enable, 84 named nets)
+cov_ebrsp_lifcl base REFUSED as it must | EQUIV FAIL: refused: EBR CIB_R11C3:EBR_1: its mode cannot be told (['DP16K_MODE', 'PDP16K_MODE']): not modelled

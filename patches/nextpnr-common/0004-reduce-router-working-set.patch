@@ -1,0 +1,369 @@
+Keep router1 search records proportional to the wires visited
+
+Applies to nextpnr 9691ce8c after the four architecture patch sets.
+
+Keep one flat index per search table. Clear records between arcs and
+validate reverse mappings before following any reused index. Allocate
+the rip-up scores on demand and reset just the changed counters.
+Only iCE40 has nonzero wire delays among these four architectures.
+
+Keep the same priority and random tie breaker in the queue. Store the
+path costs with each candidate, including alternatives to the same wire.
+Skip duplicate availability checks when rip-up is disabled.
+
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -18,7 +18,9 @@
+  */
+ 
+ #include <chrono>
++#include <climits>
+ #include <cmath>
++#include <functional>
+ #include <mutex>
+ #include <queue>
+ 
+@@ -82,32 +84,35 @@
+ 
+     delay_t delay = 0, penalty = 0, bonus = 0, togo = 0;
+     int randtag = 0;
+-
+-    struct Greater
+-    {
+-        bool operator()(const QueuedWire &lhs, const QueuedWire &rhs) const noexcept
+-        {
+-            delay_t l = lhs.delay + lhs.penalty + lhs.togo;
+-            delay_t r = rhs.delay + rhs.penalty + rhs.togo;
+-            NPNR_ASSERT(l >= 0);
+-            NPNR_ASSERT(r >= 0);
+-            l -= lhs.bonus;
+-            r -= rhs.bonus;
+-            return l == r ? lhs.randtag > rhs.randtag : l > r;
+-        }
+-    };
+ };
+ 
+-
+-// Reusable A* priority queue: keeps heap vector capacity across arcs (zero per-arc malloc/free).
+-struct WireQueue : std::priority_queue<QueuedWire, std::vector<QueuedWire>, QueuedWire::Greater>
++// The search frontier only needs the running costs, wire and sort key.
++// The predecessor pip lives in the visited table. Keep independent costs
++// for multiple queued paths to the same wire.
++struct FrontierEntry
++{
++    WireId wire;
++    delay_t delay, penalty, bonus, priority;
++    int randtag;
++
++    bool operator>(const FrontierEntry &rhs) const noexcept
++    {
++        return priority == rhs.priority ? randtag > rhs.randtag : priority > rhs.priority;
++    }
++};
++
++struct WireQueue : std::priority_queue<FrontierEntry, std::vector<FrontierEntry>, std::greater<FrontierEntry>>
+ {
+     void clear() { c.clear(); }
++    void push(const QueuedWire &q)
++    {
++        delay_t cost = q.delay + q.penalty + q.togo;
++        NPNR_ASSERT(cost >= 0);
++        emplace(FrontierEntry{q.wire, q.delay, q.penalty, q.bonus, cost - q.bonus, q.randtag});
++    }
+ };
+ 
+-// A* state of one arc, keyed by wire. Dense flat arrays across all four Lattice architectures
+-// (iCE40, ECP5, MachXO2, Nexus) with a hot/cold SoA split: best_score + stamp stay compact in L2/L3 cache,
+-// cold QueuedWire backtrack data is only touched on relaxations and final path walk (same results, faster).
++// Flat lookup by physical wire on architectures with a dense index.
+ #if defined(ARCH_ICE40) || defined(ARCH_ECP5) || defined(ARCH_MACHXO2) || defined(ARCH_NEXUS)
+ #define ROUTER1_FLAT_TABLES
+ #endif
+@@ -142,50 +147,55 @@
+ #endif
+ };
+ 
++#ifdef ROUTER1_FLAT_TABLES
++// Only the index scales with the device. Records for touched wires are
++// contiguous and reused across searches. On reset the index may contain
++// stale offsets, so both the bounds and the reverse mapping must match.
++template <typename T> struct WireTable
++{
++    const WireIndexer *wi = nullptr;
++    std::vector<unsigned> slot;
++    std::vector<T> data;
++
++    void reset(const WireIndexer *indexer)
++    {
++        wi = indexer;
++        if (slot.size() < size_t(wi->num_wires))
++            slot.resize(wi->num_wires, UINT_MAX);
++        data.clear();
++    }
++    inline const T *find(WireId w) const
++    {
++        unsigned i = slot[wi->idx(w)];
++        return i < data.size() && data[i].wire == w ? &data[i] : nullptr;
++    }
++    inline void set(const T &q)
++    {
++        unsigned &i = slot[wi->idx(q.wire)];
++        if (i < data.size() && data[i].wire == q.wire) {
++            data[i] = q;
++        } else {
++            i = unsigned(data.size());
++            data.push_back(q);
++        }
++    }
++};
++
++struct VisitedWires : WireTable<QueuedWire>
++{
++    inline bool better_or_unvisited(WireId w, delay_t next_score, delay_t eps) const
++    {
++        const QueuedWire *prev = find(w);
++        if (prev == nullptr)
++            return true;
++        delay_t old_score = prev->delay + prev->penalty;
++        NPNR_ASSERT(old_score >= 0);
++        return next_score + eps < old_score;
++    }
++};
++#else
+ struct VisitedWires
+ {
+-#ifdef ROUTER1_FLAT_TABLES
+-    const WireIndexer *wi = nullptr;
+-    std::vector<delay_t> score;
+-    std::vector<uint32_t> stamp;
+-    std::vector<QueuedWire> data;
+-    uint32_t gen = 0;
+-    void reset(const WireIndexer *indexer)
+-    {
+-        wi = indexer;
+-        int n = wi->num_wires;
+-        if (int(stamp.size()) < n) {
+-            score.resize(n);
+-            stamp.resize(n, 0);
+-            data.resize(n);
+-        }
+-        if (++gen == 0) {
+-            std::fill(stamp.begin(), stamp.end(), 0);
+-            gen = 1;
+-        }
+-    }
+-    inline bool better_or_unvisited(WireId w, delay_t next_score, delay_t eps) const
+-    {
+-        int i = wi->idx(w);
+-        if (stamp[i] != gen)
+-            return true;
+-        delay_t old_score = score[i];
+-        NPNR_ASSERT(old_score >= 0);
+-        return next_score + eps < old_score;
+-    }
+-    inline QueuedWire *find(WireId w)
+-    {
+-        int i = wi->idx(w);
+-        return stamp[i] == gen ? &data[i] : nullptr;
+-    }
+-    inline void set(WireId w, const QueuedWire &q)
+-    {
+-        int i = wi->idx(w);
+-        score[i] = q.delay + q.penalty;
+-        stamp[i] = gen;
+-        data[i] = q;
+-    }
+-#else
+     dict<WireId, QueuedWire> data;
+     void reset(const WireIndexer *) { data.clear(); }
+     inline bool better_or_unvisited(WireId w, delay_t next_score, delay_t eps) const
+@@ -202,40 +212,30 @@
+         auto it = data.find(w);
+         return it == data.end() ? nullptr : &it->second;
+     }
+-    inline void set(WireId w, const QueuedWire &q) { data[w] = q; }
+-#endif
++    inline void set(const QueuedWire &q) { data[q.wire] = q; }
+ };
++#endif
+ 
+ // The pips the routed net already uses, by wire (the reuse bonus checks every pip the search expands)
+ struct NetPips
+ {
+ #ifdef ROUTER1_FLAT_TABLES
+-    const WireIndexer *wi = nullptr;
+-    std::vector<PipId> pip;
+-    std::vector<uint32_t> stamp;
+-    uint32_t gen = 0;
++    struct Entry
++    {
++        WireId wire;
++        PipId pip;
++    };
++    WireTable<Entry> wires;
+     void reset(const NetInfo *net, const WireIndexer *indexer)
+     {
+-        wi = indexer;
+-        int n = wi->num_wires;
+-        if (int(stamp.size()) < n) {
+-            pip.resize(n);
+-            stamp.resize(n, 0);
+-        }
+-        if (++gen == 0) {
+-            std::fill(stamp.begin(), stamp.end(), 0);
+-            gen = 1;
+-        }
+-        for (auto &w : net->wires) {
+-            int i = wi->idx(w.first);
+-            pip[i] = w.second.pip;
+-            stamp[i] = gen;
+-        }
++        wires.reset(indexer);
++        for (const auto &w : net->wires)
++            wires.set(Entry{w.first, w.second.pip});
+     }
+     inline bool uses(WireId w, PipId p) const
+     {
+-        int i = wi->idx(w);
+-        return stamp[i] == gen && pip[i] == p;
++        const Entry *entry = wires.find(w);
++        return entry != nullptr && entry->pip == p;
+     }
+ #else
+     const NetInfo *net = nullptr;
+@@ -249,35 +249,23 @@
+ #ifdef ROUTER1_FLAT_TABLES
+     const WireIndexer *wi = nullptr;
+     std::vector<int> val;
+-    std::vector<uint32_t> stamp;
+-    uint32_t gen = 1;
+-    void init(const WireIndexer *indexer)
+-    {
+-        wi = indexer;
+-        val.assign(wi->num_wires, 0);
+-        stamp.assign(wi->num_wires, 0);
+-    }
++    std::vector<int> changed;
++
++    void init(const WireIndexer *indexer) { wi = indexer; }
+     inline void inc(WireId w)
+     {
++        if (val.empty())
++            val.resize(wi->num_wires, 0);
+         int i = wi->idx(w);
+-        if (stamp[i] != gen) {
+-            stamp[i] = gen;
+-            val[i] = 1;
+-        } else {
+-            val[i]++;
+-        }
+-    }
+-    inline int get(WireId w) const
+-    {
+-        int i = wi->idx(w);
+-        return stamp[i] == gen ? val[i] : 0;
+-    }
++        if (val[i]++ == 0)
++            changed.push_back(i);
++    }
++    inline int get(WireId w) const { return val.empty() ? 0 : val[wi->idx(w)]; }
+     void clear()
+     {
+-        if (++gen == 0) {
+-            std::fill(stamp.begin(), stamp.end(), 0);
+-            gen = 1;
+-        }
++        for (int i : changed)
++            val[i] = 0;
++        changed.clear();
+     }
+ #else
+     dict<WireId, int> data;
+@@ -310,7 +298,7 @@
+ 
+     WireScores wireScores;
+     dict<NetInfo *, int, hash_ptr_ops> netScores;
+-#ifdef ROUTER1_FLAT_TABLES
++#ifdef ARCH_ICE40
+     std::vector<delay_t> wire_delay_cache;
+     inline delay_t fast_wire_delay(WireId w)
+     {
+@@ -340,7 +328,7 @@
+     {
+         wire_indexer.init(ctx);
+         wireScores.init(&wire_indexer);
+-#ifdef ROUTER1_FLAT_TABLES
++#ifdef ARCH_ICE40
+         wire_delay_cache.assign(wire_indexer.num_wires, INT_MIN);
+ #endif
+         timing_driven = ctx->setting<bool>("timing_driven");
+@@ -891,7 +879,7 @@
+             qw.randtag = ctx->rng();
+ 
+             queue.push(qw);
+-            visited.set(qw.wire, qw);
++            visited.set(qw);
+         }
+ 
+         const delay_t delay_eps = ctx->getDelayEpsilon();
+@@ -899,7 +887,7 @@
+         const delay_t reuse_bonus = cfg.reuseBonus * (1.0 - crit);
+ 
+         while (visitCnt++ < maxVisitCnt && !queue.empty()) {
+-            QueuedWire qw = queue.top();
++            auto qw = queue.top();
+             queue.pop();
+ 
+             for (auto pip : ctx->getPipsDownhill(qw.wire)) {
+@@ -918,10 +906,8 @@
+ 
+                 if (reused) {
+                     next_bonus += reuse_bonus;
+-                } else {
++                } else if (ripup) {
+                     if (!ctx->checkWireAvail(next_wire)) {
+-                        if (!ripup)
+-                            continue;
+                         conflictWireWire = ctx->getConflictingWireWire(next_wire);
+                         if (conflictWireWire == WireId()) {
+                             conflictWireNet = ctx->getConflictingWireNet(next_wire);
+@@ -943,8 +929,6 @@
+                     }
+ 
+                     if (!ctx->checkPipAvail(pip)) {
+-                        if (!ripup)
+-                            continue;
+                         conflictPipWire = ctx->getConflictingPipWire(pip);
+                         if (conflictPipWire == WireId()) {
+                             conflictPipNet = ctx->getConflictingPipNet(pip);
+@@ -1000,9 +984,8 @@
+                         penalty_delta += cfg.netRipupPenalty;
+                         penalty_delta += conflictPipNet->wires.size() * cfg.wireRipupPenalty;
+                     }
+-                }
+-
+-                next_penalty += penalty_delta * ripup_scale;
++                    next_penalty += penalty_delta * ripup_scale;
++                }
+ 
+                 delay_t next_score = next_delay + next_penalty;
+                 NPNR_ASSERT(next_score >= 0);
+@@ -1029,7 +1012,7 @@
+                 }
+                 next_qw.randtag = ctx->rng();
+ 
+-                visited.set(next_qw.wire, next_qw);
++                visited.set(next_qw);
+                 queue.push(next_qw);
+ 
+                 if (next_wire == dst_wire) {
+@@ -1191,7 +1174,7 @@
+         }
+ 
+         while (visitCnt++ < maxVisitCnt && !queue.empty()) {
+-            QueuedWire qw = queue.top();
++            auto qw = queue.top();
+             queue.pop();
+ 
+             for (auto pip : ctx->getPipsUphill(qw.wire)) {

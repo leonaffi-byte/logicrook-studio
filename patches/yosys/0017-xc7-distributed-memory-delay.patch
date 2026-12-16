@@ -1,0 +1,36 @@
+Adjust ABC9 wire delay for XC7 wide LUT designs using distributed RAM
+
+Applies after patch 0016 against Yosys 0.70. Only use the heuristic
+when the current synthesis pass actually mapped distributed RAM.
+Keep explicit ABC9 wire delays and other FPGA families unchanged.
+
+diff --git a/techlibs/xilinx/synth_xilinx.cc b/techlibs/xilinx/synth_xilinx.cc
+--- a/techlibs/xilinx/synth_xilinx.cc
++++ b/techlibs/xilinx/synth_xilinx.cc
+@@ -344,6 +344,7 @@
+ 	{
+ 		bool fast = !help_mode && family == "xc7" && active_design &&
+ 	                    active_design->scratchpad_get_bool("fpgaflow.xc7.fast");
++		bool mapped_lutram = false;
+ 		std::string lut_size_s = std::to_string(lut_size);
+ 		if (help_mode)
+ 			lut_size_s = "[46]";
+@@ -579,6 +580,7 @@
+ 						blockram |= cell->type.begins_with("$__XILINX_BLOCKRAM_");
+ 					}
+ 			}
++			mapped_lutram = fast && lutram;
+ 			if (lutram)
+ 				run("techmap -map " + lutrams_map);
+ 			if (blockram)
+@@ -680,6 +682,10 @@
+ 				std::string k = "synth_xilinx.abc9.W";
+ 				if (active_design && active_design->scratchpad.count(k))
+ 					abc9_opts += stringf(" -W %s", active_design->scratchpad_get_string(k));
++				else if (mapped_lutram && !nowidelut)
++					// Distributed memory restricts placement to memory-capable
++					// slices. Give wire delay more weight for wide mux trees.
++					abc9_opts += " -W 450";
+ 				else {
+ 					k = stringf("synth_xilinx.abc9.%s.W", family);
+ 					abc9_opts += stringf(" -W %s", RTLIL::constpad.at(k, RTLIL::constpad.at("synth_xilinx.abc9.xc7.W")));

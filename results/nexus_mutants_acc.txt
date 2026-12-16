@@ -1,0 +1,295 @@
+# design kind place outcome (2026-11-03; acc_reg and acc_ctl rerun after a fix to acc_ctl and a check that stops a never-settling simulation)
+cov_mac_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 0100011001100000
+cov_mac_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 1111011001010111
+cov_mac_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 1111110111000110
+cov_mac_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 0100110111001111
+cov_mac_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 0011110111000000
+cov_mac_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 0011110111000000
+cov_mac_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 0000011001100111
+cov_mac_lifcl dsp_out 2 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_REG18_L1_0.REG18_L1_0.REGBYPS.BYPASS;R19C5_REG18_L1_0.REG18_L1_0.REGBYPS.REGISTER; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.RESET.SYNC;R19C5_REG18_L0_1.REG18_L0_1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_mac_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_mac_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_mac_lifcl dsp_rstmux 3 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_mac_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mac_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mac_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C3_PREADD9_H0.PREADD9_H0.RESET.SYNC;R19C3_PREADD9_H0.PREADD9_H0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mac_lifcl dsp_cemux 3 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_mac_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_mac_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_mac_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C5_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_mac_lifcl dsp_clk 3 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_mac_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C3_MULT9_H0.MULT9_H0.RESET.SYNC;R19C3_MULT9_H0.MULT9_H0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_mac_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_mac_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mac_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mac_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_mac_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mac_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_mac_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_mac_lifcl acc_mode 1 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7 on a bypassed accumulator
+cov_mac_lifcl acc_mode 0 CAUGHT refused CHECK FAIL: DSP R20C2: ACC54_0 in MODE4 but MULT18_0 is enabled
+cov_mac_lifcl acc_mode 3 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7 on a bypassed accumulator
+cov_mac_lifcl acc_mode 2 CAUGHT refused CHECK FAIL: DSP R20C2: ACC54_0 in MODE4 but MULT18_0 is enabled
+cov_mac_lifcl acc_fix 0 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: SIGN is ENABLED: only the settings nextpnr writes are modelled
+cov_mac_lifcl acc_fix 1 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: M9ADDSUB_CTRL is SUBTRACTION: only the settings nextpnr writes are modelled
+cov_mac_lifcl acc_fix 2 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: CREGBYPS3 is REGISTER: only the settings nextpnr writes are modelled
+cov_mac_lifcl acc_fix 3 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: ADDSUB_CTRL is ADD_SUB_CTRL_54_BIT_ADDER: only the settings nextpnr writes are modelled
+cov_macsub_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 1100010111000000
+cov_macsub_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 0110000111000110
+cov_macsub_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 1010101111100000
+cov_macsub_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 0001011111100101
+cov_macsub_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 1100100111000101
+cov_macsub_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 1100100111000101
+cov_macsub_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 1010111111100111
+cov_macsub_lifcl dsp_out 2 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_REG18_L1_0.REG18_L1_0.REGBYPS.BYPASS;R19C5_REG18_L1_0.REG18_L1_0.REGBYPS.REGISTER; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.RESET.SYNC;R19C5_REG18_L0_1.REG18_L0_1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_macsub_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_macsub_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_macsub_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C3_MULT9_H0.MULT9_H0.RESET.SYNC;R19C3_MULT9_H0.MULT9_H0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl dsp_rstmux 3 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_macsub_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_macsub_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_macsub_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_macsub_lifcl dsp_cemux 3 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_macsub_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C5_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_macsub_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_macsub_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_macsub_lifcl dsp_clk 3 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_macsub_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C3_PREADD9_H0.PREADD9_H0.RESET.SYNC;R19C3_PREADD9_H0.PREADD9_H0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macsub_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macsub_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macsub_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macsub_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macsub_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macsub_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macsub_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macsub_lifcl acc_mode 1 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7 on a bypassed accumulator
+cov_macsub_lifcl acc_mode 0 CAUGHT refused CHECK FAIL: DSP R20C2: ACC54_0 in MODE4 but MULT18_0 is enabled
+cov_macsub_lifcl acc_mode 2 CAUGHT refused CHECK FAIL: DSP R20C2: ACC54_0 in MODE4 but MULT18_0 is enabled
+cov_macsub_lifcl acc_mode 3 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7 on a bypassed accumulator
+cov_macsub_lifcl acc_fix 0 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: SIGN is ENABLED: only the settings nextpnr writes are modelled
+cov_macsub_lifcl acc_fix 1 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: M9ADDSUB_CTRL is SUBTRACTION: only the settings nextpnr writes are modelled
+cov_macsub_lifcl acc_fix 2 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: CREGBYPS3 is REGISTER: only the settings nextpnr writes are modelled
+cov_macsub_lifcl acc_fix 3 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: ADDSUB_CTRL is ADD_SUB_CTRL_54_BIT_ADDER: only the settings nextpnr writes are modelled
+cov_dot_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011110101010010
+cov_dot_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011100010011100
+cov_dot_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011100010011100
+cov_dot_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011110101010010
+cov_dot_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011100010011100
+cov_dot_lifcl dsp_out 2 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011010111000100
+cov_dot_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011110101100100
+cov_dot_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1011110101010010
+cov_dot_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.RESET.SYNC;R19C5_REG18_L0_1.REG18_L0_1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dot_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dot_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L1_0.REG18_L1_0.RESET.SYNC;R19C5_REG18_L1_0.REG18_L1_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C4_MULT9_H1.MULT9_H1.RESET.SYNC;R19C4_MULT9_H1.MULT9_H1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dot_lifcl dsp_rstmux 3 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dot_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dot_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C5_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dot_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dot_lifcl dsp_cemux 3 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dot_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dot_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dot_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dot_lifcl dsp_clk 3 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dot_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dot_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dot_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dot_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dot_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dot_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dot_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dot_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dot_lifcl acc_mode 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT18_0: MULT18X18 is DISABLED: only the settings nextpnr writes are modelled
+cov_dot_lifcl acc_mode 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT18_0: MULT18X18 is DISABLED: only the settings nextpnr writes are modelled
+cov_dot_lifcl acc_mode 3 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE4 on a bypassed accumulator
+cov_dot_lifcl acc_mode 1 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE4 on a bypassed accumulator
+cov_dot_lifcl acc_fix 0 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: SIGN is ENABLED: only the settings nextpnr writes are modelled
+cov_dot_lifcl acc_fix 2 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: CREGBYPS3 is REGISTER: only the settings nextpnr writes are modelled
+cov_dot_lifcl acc_fix 1 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: M9ADDSUB_CTRL is SUBTRACTION: only the settings nextpnr writes are modelled
+cov_dot_lifcl acc_fix 3 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: ADDSUB_CTRL is ADD_SUB_CTRL_54_BIT_ADDER: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 0101100101111111
+cov_dotsgn_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 0101100011101100
+cov_dotsgn_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 0101100011101100
+cov_dotsgn_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 0101100101111111
+cov_dotsgn_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 0101100011101100
+cov_dotsgn_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 0101101001110010
+cov_dotsgn_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 0101100101111111
+cov_dotsgn_lifcl dsp_out 2 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 1010011000101010
+cov_dotsgn_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_REG18_L1_0.REG18_L1_0.RESET.SYNC;R19C17_REG18_L1_0.REG18_L1_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dotsgn_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dotsgn_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dotsgn_lifcl dsp_rstmux 3 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_dotsgn_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dotsgn_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dotsgn_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dotsgn_lifcl dsp_cemux 3 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_dotsgn_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dotsgn_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dotsgn_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C17_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dotsgn_lifcl dsp_clk 3 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_dotsgn_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_REG18_L0_1.REG18_L0_1.RESET.SYNC;R19C17_REG18_L0_1.REG18_L0_1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C16_MULT9_H1.MULT9_H1.RESET.SYNC;R19C16_MULT9_H1.MULT9_H1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_H1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotsgn_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotsgn_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_L1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotsgn_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotsgn_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C14 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl acc_mode 1 CAUGHT refused CHECK FAIL: CIB_R20C14:DSP_L_0: ACC54_0.ACCUMODE.MODE4 on a bypassed accumulator
+cov_dotsgn_lifcl acc_mode 2 CAUGHT refused CHECK FAIL: DSP R20C14 MULT18_0: MULT18X18 is DISABLED: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl acc_mode 0 CAUGHT refused CHECK FAIL: DSP R20C14 MULT18_0: MULT18X18 is DISABLED: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl acc_mode 3 CAUGHT refused CHECK FAIL: CIB_R20C14:DSP_L_0: ACC54_0.ACCUMODE.MODE4 on a bypassed accumulator
+cov_dotsgn_lifcl acc_fix 0 CAUGHT refused CHECK FAIL: DSP R20C14 ACC54_0: SIGN is ENABLED: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl acc_fix 1 CAUGHT refused CHECK FAIL: DSP R20C14 ACC54_0: M9ADDSUB_CTRL is SUBTRACTION: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl acc_fix 2 CAUGHT refused CHECK FAIL: DSP R20C14 ACC54_0: CREGBYPS3 is REGISTER: only the settings nextpnr writes are modelled
+cov_dotsgn_lifcl acc_fix 3 CAUGHT refused CHECK FAIL: DSP R20C14 ACC54_0: ADDSUB_CTRL is ADD_SUB_CTRL_54_BIT_ADDER: only the settings nextpnr writes are modelled
+cov_macreg_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 1001010001011011
+cov_macreg_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0011011111111111
+cov_macreg_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1001010100000000
+cov_macreg_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 0000011101000000
+cov_macreg_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 1011000100110000
+cov_macreg_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0010001100100000
+cov_macreg_lifcl dsp_out 2 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_REG18_L1_0.REG18_L1_0.REGBYPS.REGISTER;R19C5_REG18_L1_0.REG18_L1_0.REGBYPS.BYPASS; | CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0010001100100000
+cov_macreg_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.RESET.SYNC;R19C5_REG18_L0_1.REG18_L0_1.RESET.ASYNC; | CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C5_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C3_MULT9_H0.MULT9_H0.RESET.SYNC;R19C3_MULT9_H0.MULT9_H0.RESET.ASYNC; | CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C3_PREADD9_H0.PREADD9_H0.RESET.SYNC;R19C3_PREADD9_H0.PREADD9_H0.RESET.ASYNC; | CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl dsp_rstmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1011000100110000
+cov_macreg_lifcl dsp_rstmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 1110010110000100
+cov_macreg_lifcl dsp_rstmux 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 0010000111111101
+cov_macreg_lifcl dsp_rstmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 0010001100100000
+cov_macreg_lifcl dsp_cemux 0 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1101110111111101
+cov_macreg_lifcl dsp_cemux 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1101110111111101
+cov_macreg_lifcl dsp_cemux 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1111011111101101
+cov_macreg_lifcl dsp_cemux 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1111011111101101
+cov_macreg_lifcl dsp_clk 0 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0010001100100000
+cov_macreg_lifcl dsp_clk 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0011011111111111
+cov_macreg_lifcl dsp_clk 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 1011000100110000
+cov_macreg_lifcl dsp_clk 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1001010100000000
+cov_macreg_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macreg_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macreg_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macreg_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macreg_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_macreg_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macreg_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macreg_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_macreg_lifcl acc_mode 0 CAUGHT refused CHECK FAIL: DSP R20C2: ACC54_0 in MODE4 but MULT18_0 is enabled
+cov_macreg_lifcl acc_mode 1 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7 on a bypassed accumulator
+cov_macreg_lifcl acc_mode 2 CAUGHT refused CHECK FAIL: DSP R20C2: ACC54_0 in MODE4 but MULT18_0 is enabled
+cov_macreg_lifcl acc_mode 3 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE7 on a bypassed accumulator
+cov_macreg_lifcl acc_fix 0 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: SIGN is ENABLED: only the settings nextpnr writes are modelled
+cov_macreg_lifcl acc_fix 1 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: M9ADDSUB_CTRL is SUBTRACTION: only the settings nextpnr writes are modelled
+cov_macreg_lifcl acc_fix 2 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: CREGBYPS3 is REGISTER: only the settings nextpnr writes are modelled
+cov_macreg_lifcl acc_fix 3 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: ADDSUB_CTRL is ADD_SUB_CTRL_54_BIT_ADDER: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 1111011000010110, bitstream 16 1101001100101110
+cov_dotreg_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1111010011111010
+cov_dotreg_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 1111011000010110, bitstream 16 0110000110101001
+cov_dotreg_lifcl dsp_in 3 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1000010010011100
+cov_dotreg_lifcl dsp_out 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1111011011110100
+cov_dotreg_lifcl dsp_out 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 1111010100101101
+cov_dotreg_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 1110111111100110
+cov_dotreg_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1110001110010010
+cov_dotreg_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L1_0.REG18_L1_0.RESET.SYNC;R19C5_REG18_L1_0.REG18_L1_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 10007 output changes, 100.0 % of output bits known in RTL)
+cov_dotreg_lifcl dsp_reset 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C4_MULT9_H1.MULT9_H1.RESET.SYNC;R19C4_MULT9_H1.MULT9_H1.RESET.ASYNC; | CHECK PASS (20001 cycles, 10007 output changes, 100.0 % of output bits known in RTL)
+cov_dotreg_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_0.REG18_L0_0.RESET.SYNC;R19C5_REG18_L0_0.REG18_L0_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 10007 output changes, 100.0 % of output bits known in RTL)
+cov_dotreg_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_REG18_L0_1.REG18_L0_1.RESET.SYNC;R19C5_REG18_L0_1.REG18_L0_1.RESET.ASYNC; | CHECK PASS (20001 cycles, 10007 output changes, 100.0 % of output bits known in RTL)
+cov_dotreg_lifcl dsp_rstmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 0000000000000000
+cov_dotreg_lifcl dsp_rstmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 1111011000010110, bitstream 16 1101100110111011
+cov_dotreg_lifcl dsp_rstmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 0010100000010110
+cov_dotreg_lifcl dsp_rstmux 3 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 1111011000010110, bitstream 16 0001100001100001
+cov_dotreg_lifcl dsp_cemux 0 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 0010100000010110
+cov_dotreg_lifcl dsp_cemux 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 0010100000010110
+cov_dotreg_lifcl dsp_cemux 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 0010100000010110
+cov_dotreg_lifcl dsp_cemux 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 0010100000010110
+cov_dotreg_lifcl dsp_clk 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1110001110010010
+cov_dotreg_lifcl dsp_clk 3 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 1111011000010110, bitstream 16 0110000110101001
+cov_dotreg_lifcl dsp_clk 0 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 1110111111100110
+cov_dotreg_lifcl dsp_clk 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1111011011110100
+cov_dotreg_lifcl dsp_lane 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotreg_lifcl dsp_lane 1 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L1: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotreg_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotreg_lifcl arcdsp 3 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_dotreg_lifcl dsp_lane 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_H0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl dsp_lane 3 CAUGHT refused CHECK FAIL: DSP R20C2 MULT9_L0: BYPASS_MULT9 is BYPASS: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl acc_mode 0 CAUGHT refused CHECK FAIL: DSP R20C2 MULT18_0: MULT18X18 is DISABLED: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl acc_mode 2 CAUGHT refused CHECK FAIL: DSP R20C2 MULT18_0: MULT18X18 is DISABLED: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl acc_mode 1 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE4 on a bypassed accumulator
+cov_dotreg_lifcl acc_mode 3 CAUGHT refused CHECK FAIL: CIB_R20C2:DSP_L_0: ACC54_0.ACCUMODE.MODE4 on a bypassed accumulator
+cov_dotreg_lifcl acc_fix 1 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: M9ADDSUB_CTRL is SUBTRACTION: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl acc_fix 0 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: SIGN is ENABLED: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl acc_fix 3 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: ADDSUB_CTRL is ADD_SUB_CTRL_54_BIT_ADDER: only the settings nextpnr writes are modelled
+cov_dotreg_lifcl acc_fix 2 CAUGHT refused CHECK FAIL: DSP R20C2 ACC54_0: CREGBYPS3 is REGISTER: only the settings nextpnr writes are modelled
+cov_mac_lifcl base 0 CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl acc_reg 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 xxxxxxxxxxxxxxxx
+cov_mac_lifcl acc_reg 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011101110100111, bitstream 13 0000000000000000
+cov_mac_lifcl acc_reg 1 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.BYPASS;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.REGISTER; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl acc_reg 2 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.BYPASS;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.REGISTER; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl acc_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RESET.SYNC;R19C5_ACC54_0.ACC54_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl acc_ctl 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.RSTCTRL; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl acc_ctl 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCINMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCINMUX.RSTCIN; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_mac_lifcl acc_ctl 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCMUX.RSTC; | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl base 0 CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl acc_reg 3 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 xxxxxxxxxxxxxxxx
+cov_macsub_lifcl acc_reg 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 1100111001101010, bitstream 7 0000000000000000
+cov_macsub_lifcl acc_reg 2 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.BYPASS;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.REGISTER; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl acc_reg 1 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.BYPASS;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.REGISTER; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl acc_ctl 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.RSTCTRL; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl acc_ctl 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCINMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCINMUX.RSTCIN; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl acc_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RESET.SYNC;R19C5_ACC54_0.ACC54_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_macsub_lifcl acc_ctl 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCMUX.RSTC; | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl base 0 CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl acc_reg 0 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 1010011000011100
+cov_dot_lifcl acc_reg 3 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1000010100010110, bitstream 6 xxxxxxxxxxxxxxxx
+cov_dot_lifcl acc_reg 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.BYPASS;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.REGISTER; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl acc_reg 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.BYPASS;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.REGISTER; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl acc_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RESET.SYNC;R19C5_ACC54_0.ACC54_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl acc_ctl 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCINMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCINMUX.RSTCIN; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl acc_ctl 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.RSTCTRL; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dot_lifcl acc_ctl 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCMUX.RSTC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl base 0 CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl acc_reg 3 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 xxxxxxxxxxxxxxxx
+cov_dotsgn_lifcl acc_reg 0 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 0101100001001110, bitstream 6 1010011000011100
+cov_dotsgn_lifcl acc_reg 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.BYPASS;R19C17_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.REGISTER; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl acc_reg 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.BYPASS;R19C17_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.REGISTER; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl acc_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_ACC54_0.ACC54_0.RESET.SYNC;R19C17_ACC54_0.ACC54_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl acc_ctl 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_ACC54_0.ACC54_0.RSTCTRLMUX.INV;R19C17_ACC54_0.ACC54_0.RSTCTRLMUX.RSTCTRL; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl acc_ctl 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_ACC54_0.ACC54_0.RSTCINMUX.INV;R19C17_ACC54_0.ACC54_0.RSTCINMUX.RSTCIN; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_dotsgn_lifcl acc_ctl 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C17_ACC54_0.ACC54_0.RSTCMUX.INV;R19C17_ACC54_0.ACC54_0.RSTCMUX.RSTC; | CHECK PASS (20001 cycles, 19995 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl acc_ctl 0 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 1101000000000011, bitstream 1011 0000000000000000
+cov_macreg_lifcl acc_ctl 1 CAUGHT trace CHECK FAIL: first difference at cycle 19: RTL 19 1010101001001010, bitstream 19 1000111110100000
+cov_macreg_lifcl acc_ctl 2 CAUGHT trace CHECK FAIL: first difference at cycle 19: RTL 19 1010101001001010, bitstream 19 1101010000011100
+cov_macreg_lifcl acc_ctl 3 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 0010011101110101
+cov_dotreg_lifcl acc_ctl 0 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 1100101001110011, bitstream 1011 0000000000000000
+cov_dotreg_lifcl acc_ctl 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.RSTCINMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCINMUX.RSTCIN; | CHECK PASS (20001 cycles, 10007 output changes, 100.0 % of output bits known in RTL)
+cov_dotreg_lifcl acc_ctl 2 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 1111011000010110, bitstream 16 0000010100101111
+cov_dotreg_lifcl acc_ctl 3 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 1111011000010110, bitstream 16 0100111110011011
+cov_macreg_lifcl base 0 CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl acc_reg 1 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.REGISTER;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS2.BYPASS; | CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl acc_reg 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1001001000010000, bitstream 15 1000001110110010
+cov_macreg_lifcl acc_reg 2 ESCAPED netlist=same trace=same cycles_differ=0 | R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.REGISTER;R19C5_ACC54_0.ACC54_0.M9ADDSUBREGBYPS1.BYPASS; | CHECK PASS (20001 cycles, 9887 output changes, 100.0 % of output bits known in RTL)
+cov_macreg_lifcl acc_reg 0 CAUGHT refused CHECK FAIL: the bitstream's simulation did not finish in 120 s (a loop that never settles)
+cov_dotreg_lifcl base 0 CHECK PASS (20001 cycles, 10007 output changes, 100.0 % of output bits known in RTL)
+cov_dotreg_lifcl acc_reg 3 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 0001001101011110, bitstream 15 0110111000111101
+cov_dotreg_lifcl acc_reg 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1111010001010110
+cov_dotreg_lifcl acc_reg 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000101110101111, bitstream 14 1111010001010110
+cov_dotreg_lifcl acc_reg 0 CAUGHT refused CHECK FAIL: the bitstream's simulation did not finish in 120 s (a loop that never settles)

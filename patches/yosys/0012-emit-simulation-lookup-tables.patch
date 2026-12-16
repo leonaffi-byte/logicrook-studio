@@ -1,0 +1,135 @@
+Emit shared Verilog lookup primitives for private four-state simulation
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557).
+The native verification script sets fpgaflow.sim_luts only for its
+automatic comparator. Keep the normal writer for all other exports.
+Only fully defined constant data and unsigned, in-range scalar selects
+are eligible. Preserve unknown-index behavior even for repeated rows.
+
+Test with tests/yosys/compare_sim_luts.py and an Icarus installation.
+
+diff --git a/backends/verilog/verilog_backend.cc b/backends/verilog/verilog_backend.cc
+--- a/backends/verilog/verilog_backend.cc
++++ b/backends/verilog/verilog_backend.cc
+@@ -1162,6 +1162,93 @@
+ 	f << stringf(");\n");
+ }
+ 
++// Only the private simulation writer opts in. Each distinct truth table
++// needs one combinational Verilog user-defined primitive per output file.
++bool sim_luts;
++std::set<std::pair<int, int>> sim_tables;
++
++std::string sim_lut_name(int width, int mask)
++{
++	return stringf("__fpgaflow_lut%d_%04x", width, mask);
++}
++
++bool dump_sim_lut(std::ostream &f, const std::string &indent, RTLIL::Cell *cell)
++{
++	const auto &table = cell->getPort(ID::A);
++	const auto &addr = cell->getPort(ID::B);
++	const auto &out = cell->getPort(ID::Y);
++	if (GetSize(out) != 1 || !out[0].wire || cell->getParam(ID::B_SIGNED).as_bool() ||
++	    GetSize(addr) < 1 || GetSize(addr) > 4 || GetSize(table) != (1 << GetSize(addr)) ||
++	    !table.is_fully_def())
++		return false;
++
++	// The low address bit is input zero. Fold only known constants.
++	// Keep every dynamic bit, even a logically redundant one, since an
++	// unknown index must still produce X for a constant-valued table.
++	RTLIL::SigBit inputs[4];
++	int positions[4], width = 0, base = 0;
++	for (int i = 0; i < GetSize(addr); ++i) {
++		auto bit = addr[i];
++		if (bit.wire) {
++			inputs[width] = bit;
++			positions[width++] = i;
++		} else if (bit.data == State::S1) {
++			base |= 1 << i;
++		} else if (bit.data != State::S0) {
++			return false;
++		}
++	}
++	if (width == 0)
++		return false;
++
++	int mask = 0;
++	for (int row = 0; row < (1 << width); ++row) {
++		int index = base;
++		for (int i = 0; i < width; ++i)
++			index |= ((row >> i) & 1) << positions[i];
++		if (table[index].data == State::S1)
++			mask |= 1 << row;
++	}
++
++	auto name = sim_lut_name(width, mask);
++	if (active_module->design->module(RTLIL::escape_id(name)))
++		return false;
++	sim_tables.emplace(width, mask);
++	f << indent << name << " (";
++	dump_sigspec(f, out);
++	for (int i = 0; i < width; ++i) {
++		f << ", ";
++		dump_sigspec(f, RTLIL::SigSpec(inputs[i]));
++	}
++	f << ");\n";
++	return true;
++}
++
++void dump_sim_tables(std::ostream &f)
++{
++	for (auto [width, mask] : sim_tables) {
++		auto name = sim_lut_name(width, mask);
++		// Two gate models can be compiled together for replay. Identical
++		// names encode identical tables, so emit the definition just once.
++		f << "\n`ifndef " << name << "\n`define " << name << "\n";
++		f << "primitive " << name << " (o";
++		for (int i = 0; i < width; ++i)
++			f << ", a" << i;
++		f << ");\n  output o;\n";
++		for (int i = 0; i < width; ++i)
++			f << "  input a" << i << ";\n";
++		f << "  table\n";
++		// Unlisted combinations (any X or Z input) return X.
++		for (int row = 0; row < (1 << width); ++row) {
++			f << "   ";
++			for (int i = 0; i < width; ++i)
++				f << " " << ((row >> i) & 1);
++			f << " : " << ((mask >> row) & 1) << ";\n";
++		}
++		f << "  endtable\nendprimitive\n`endif\n";
++	}
++}
++
+ bool dump_cell_expr(std::ostream &f, std::string indent, RTLIL::Cell *cell)
+ {
+ 	if (cell->type == ID($_NOT_)) {
+@@ -1462,6 +1549,9 @@
+ 
+ 	if (cell->type == ID($shiftx))
+ 	{
++		if (sim_luts && dump_sim_lut(f, indent, cell))
++			return true;
++
+ 		std::string temp_id = next_auto_id();
+ 		f << stringf("%s" "wire [%d:0] %s = ", indent, GetSize(cell->getPort(ID::A))-1, temp_id);
+ 		dump_sigspec(f, cell->getPort(ID::A));
+@@ -2750,6 +2840,8 @@
+ 			break;
+ 		}
+ 		extra_args(f, filename, args, argidx);
++		sim_luts = design->scratchpad_get_bool("fpgaflow.sim_luts");
++		sim_tables.clear();
+ 		if (extmem)
+ 		{
+ 			if (filename == "<stdout>")
+@@ -2782,6 +2874,8 @@
+ 			dump_module(*f, "", module);
+ 		}
+ 
++		dump_sim_tables(*f);
++		sim_tables.clear();
+ 		auto_name_map.clear();
+ 		reg_wires.clear();
+ 	}

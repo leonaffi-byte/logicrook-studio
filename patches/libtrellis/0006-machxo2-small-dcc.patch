@@ -1,0 +1,31 @@
+--- a/libtrellis/src/Chip.cpp
++++ b/libtrellis/src/Chip.cpp
+@@ -402,6 +402,10 @@
+         }
+ 
+         // DCC/DCM Bels
++        // LCMXO2-256/640: the DCCs are in the center tile type CENTER1 (no EBR row), without DCMs or edge clock bridges
++        if (tile->info.type == "CENTER1")
++            for (int z = 0; z < 8; z++)
++                MachXO2Bels::add_dcc(*rg, x, y, z);
+         if (tile->info.type == "CENTER_EBR_CIB" || tile->info.type == "CENTER_EBR_CIB_4K" ||
+             tile->info.type == "CENTER_EBR_CIB_10K") {
+             for (int z = 0; z < 8; z++)
+--- a/libtrellis/src/RoutingGraph.cpp
++++ b/libtrellis/src/RoutingGraph.cpp
+@@ -379,6 +379,7 @@
+         return curr_global;
+ 
+     } else if(strategy == GlobalType::SPINE_LEFT_RIGHT) {
++        if (spine_2.row == -1) row = spine_1.row; // one spine: its row wherever named (LCMXO2-256/640: the center tile)
+         assert(row == spine_1.row || row == spine_2.row);
+         curr_global.id = ident(db_name);
+         curr_global.loc.x = center.second;
+@@ -388,6 +389,7 @@
+     // global net in the center tile based upon the current tile position
+     // (specifically column).
+     } else if(strategy == GlobalType::LEFT_RIGHT) {
++        if (spine_2.row == -1) row = spine_1.row; // one spine: its row wherever named
+         assert(row == spine_1.row || row == spine_2.row);
+         // Prefixes only required in the center tile.
+         assert(db_name[0] == 'G');

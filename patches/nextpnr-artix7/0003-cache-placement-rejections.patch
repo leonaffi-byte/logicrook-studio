@@ -1,0 +1,113 @@
+Remember failed sites within one cell's legalisation search
+
+Release temporary bindings as before. Once a site has failed validation
+for this cell it cannot improve until another cell is placed. Keep the
+search order, tie-breaking draws and checks for any changed conditions.
+Only reuse cluster failures for the unrestricted search without chain
+rip-up. Hash conflicts discard cached results. Slots beyond 64 per tile
+follow the original path.
+
+diff --git a/common/place/placer_heap.cc b/common/place/placer_heap.cc
+--- a/common/place/placer_heap.cc
++++ b/common/place/placer_heap.cc
+@@ -1297,8 +1297,17 @@
+ 
+                 if (ci->cluster == ClusterId()) {
+                     try_place_cell(ci, nx, ny);
++                } else if (p->cfg.chainRipup) {
++                    try_place_cluster(ci, nx, ny);
+                 } else {
+-                    try_place_cluster(ci, nx, ny);
++                    // No control-set filter and no chain rip-up here. With the
++                    // same occupancy all candidate roots fail identically.
++                    uint64_t &failed = rejected_at(nx, ny).failed;
++                    if (!failed) {
++                        try_place_cluster(ci, nx, ny);
++                        if (!placed)
++                            failed = 1;
++                    }
+                 }
+ 
+                 total_iters_for_cell++;
+@@ -1308,6 +1317,22 @@
+       private:
+         HeAPPlacer *p;
+         Context *ctx;
++
++        // The same cell can probe the same site thousands of times between
++        // successful placements. Only cache failures for the current cell.
++        // The normal search restores all tentative bindings on failure.
++        struct Rejected {
++            int turn = -1, x = -1, y = -1;
++            uint64_t failed = 0, occupied = 0;
++        };
++        std::vector<Rejected> rejected = std::vector<Rejected>(1024);
++        Rejected &rejected_at(int x, int y)
++        {
++            auto &entry = rejected[(unsigned(x) * 131u + unsigned(y)) % rejected.size()];
++            if (entry.turn != total_iters_noreset || entry.x != x || entry.y != y)
++                entry = {total_iters_noreset, x, y, 0, 0};
++            return entry;
++        }
+ 
+         int ripup_radius, chain_ripup_radius, total_iters, total_iters_noreset;
+ 
+@@ -1352,28 +1377,51 @@
+ 
+         void try_place_cell(CellInfo *ci, int nx, int ny, int ctrl_set_group = -1)
+         {
++            auto &tile = rejected_at(nx, ny);
++            // Only memoize the unfiltered search. A control-set group can
++            // exclude a different set of sites on every probe.
++            uint64_t slot = ctrl_set_group == -1 ? 1 : 0;
+             for (auto sz : fb->at(nx).at(ny)) {
++                // Slots beyond the first 64 are uncached.
++                const uint64_t bit = slot;
++                slot <<= 1;
++                if (tile.failed & bit) {
++                    // The baseline breaks ties even on occupied sites that
++                    // we now know to be illegal. Preserve those RNG draws.
++                    if ((tile.occupied & bit) && radius <= ripup_radius)
++                        ctx->rng(20000);
++                    continue;
++                }
+                 // Look through all bels in this tile; checking region constraint if applicable
+                 if (!ci->testRegion(sz))
+                     continue;
+                 if (ctrl_set_group != -1 && p->z_to_ctrl_set.at(ctx->getBelLocation(sz).z) != ctrl_set_group)
+                     continue;
+-                if (ctrl_set_group == -1 && !p->test_ctrl_set(sz, ci->name))
+-                    continue;
+-                // Prefer available bels; unless we are dealing with a wide radius (e.g. difficult control sets)
+-                // or occasionally trigger a tiebreaker
+-                if (ctx->checkBelAvail(sz) ||
+-                    (ctrl_set_group == -1 && (radius > ripup_radius || ctx->rng(20000) < 10))) {
++                bool occupied = (tile.occupied & bit) != 0;
++                if (!occupied) {
++                    if (ctrl_set_group == -1 && !p->test_ctrl_set(sz, ci->name)) {
++                        tile.failed |= bit;
++                        continue;
++                    }
++                    occupied = !ctx->checkBelAvail(sz);
++                    if (occupied)
++                        tile.occupied |= bit;
++                }
++                // Prefer free sites. Occasionally allow rip-up as a tiebreaker.
++                if (!occupied || (ctrl_set_group == -1 && (radius > ripup_radius || ctx->rng(20000) < 10))) {
+                     CellInfo *bound = ctx->getBoundBelCell(sz);
+                     if (bound != nullptr) {
+                         // Only rip up cells without constraints
+-                        if (bound->cluster != ClusterId() || bound->belStrength > STRENGTH_WEAK)
++                        if (bound->cluster != ClusterId() || bound->belStrength > STRENGTH_WEAK) {
++                            tile.failed |= bit;
+                             continue;
++                        }
+                         ctx->unbindBel(bound->bel);
+                     }
+                     // Provisionally bind the bel
+                     ctx->bindBel(sz, ci, STRENGTH_WEAK);
+                     if (!ctx->isBelLocationValid(sz)) {
++                        tile.failed |= bit;
+                         // New location is not legal; unbind the cell (and rebind the cell we ripped up if
+                         // applicable)
+                         ctx->unbindBel(sz);

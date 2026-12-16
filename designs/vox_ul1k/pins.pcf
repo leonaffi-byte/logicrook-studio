@@ -1,0 +1,12 @@
+set_io led_io A2
+set_io clk_12mhz D2
+set_io i2c_scl C1
+set_io i2c_sda D1
+set_io bno_rstn B5
+set_io bno_interrupt E1
+set_io vox_in_clk_p B6
+set_io vox_out_clk_p C6
+set_io vox_out_clk_n D6
+set_io vox_in_rxd_p A4
+set_io vox_out_rxd_p F3
+set_io vox_out_rxd_n F2

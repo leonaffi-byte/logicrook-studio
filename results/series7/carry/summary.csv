@@ -1,0 +1,9 @@
+family,top,previous_sites,previous_mhz,previous_seed,updated_sites,updated_mhz,updated_seed
+spartan7,acc8,439,337.838,2,405,326.158,7
+spartan7,fir,213,163.106,2,181,158.629,6
+kintex7,acc8,443,373.972,7,405,375.094,3
+kintex7,fir,213,188.644,3,184,186.672,2
+zynq7,acc8,436,340.252,7,405,351.989,5
+zynq7,fir,213,160.539,6,183,159.617,3
+artix7,acc8,438,336.247,2,405,331.675,6
+artix7,fir,212,160.359,7,183,160.102,2

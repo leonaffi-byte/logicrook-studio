@@ -1,0 +1,26 @@
+# scripts run under Linux: LF in every checkout, also on Windows
+*.sh text eol=lf
+*.py text eol=lf
+*.tsv text eol=lf
+lib/ip/*.v text eol=lf
+*.cfg text eol=lf
+bin/fpgaflow text eol=lf
+tools/icebox_vlog text eol=lf
+patches/yosys/*.patch text eol=lf
+patches/abc/*.patch text eol=lf
+patches/nextpnr/*.patch text eol=lf
+patches/nextpnr-common/*.patch text eol=lf
+patches/nextpnr-artix7/*.patch text eol=lf
+patches/nextpnr-gowin/*.patch text eol=lf
+*.bin binary
+*.ffs binary
+*.png binary
+*.ttf binary
+*.csv text eol=lf
+*.rs text eol=lf
+*.md text eol=lf
+*.html text eol=lf
+*.yml text eol=lf
+designs/*/iceref export-ignore
+results/ice_fw_rebuild.log export-ignore
+results/ice_new_designs.log export-ignore

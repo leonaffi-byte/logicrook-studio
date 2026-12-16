@@ -1,0 +1,1 @@
+acc2_xo256 LCMXO2-256HC-6TG100C BUILD FAILED: ERROR: Failed to route arc 0.0 of net 'thr[2]$TRELLIS_IO_IN', from X3/Y7/JPADDIA_PIO to X8/Y5/D1_SLICE.

@@ -1,0 +1,118 @@
+--- a/libtrellis/include/Bitstream.hpp
++++ b/libtrellis/include/Bitstream.hpp
+@@ -30,6 +30,7 @@
+     ISC_PROGRAM_USERCODE = 0b11000010,
+     LSC_EBR_ADDRESS = 0b11110110,
+     LSC_EBR_WRITE = 0b10110010,
++    LSC_EFB_WRITE = 0b01110010, // MachXO2/3: EFB register initialisation
+     ISC_PROGRAM_DONE = 0b01011110,
+     LSC_PROG_CNTRL0_2 = 0b11000100,
+     ISC_PROGRAM_USERCODE_2 = 0b11000011,
+--- a/libtrellis/include/Chip.hpp
++++ b/libtrellis/include/Chip.hpp
+@@ -169,6 +169,8 @@
+ 
+     // Block RAM initialisation (WIP)
+     map<uint16_t, vector<uint16_t>> bram_data;
++    // MachXO2/3 EFB register initialisation: first register -> bytes (bitstream command 0x72)
++    map<uint8_t, vector<uint8_t>> efb_data;
+     // BRAM block data size
+     int bram_data_size;
+ 
+--- a/libtrellis/include/ChipConfig.hpp
++++ b/libtrellis/include/ChipConfig.hpp
+@@ -33,6 +33,7 @@
+ 
+     // Block RAM initialisation (WIP)
+     map<uint16_t, vector<uint16_t>> bram_data;
++    map<uint8_t, vector<uint8_t>> efb_data;
+ 
+     string to_string() const;
+     static ChipConfig from_string(const string &config);
+--- a/libtrellis/src/Bitstream.cpp
++++ b/libtrellis/src/Bitstream.cpp
+@@ -763,6 +763,17 @@
+                     rd.check_crc16();
+             }
+                 break;
++            case BitstreamCommand::LSC_EFB_WRITE: {
++                uint8_t params[3];
++                rd.get_bytes(params, 3);
++                auto &bytes = chip->efb_data[params[1]];
++                bytes.resize(params[2]);
++                rd.get_bytes(bytes.data(), params[2]);
++                if (params[0] & 0x80U)
++                    rd.check_crc16();
++                BITSTREAM_DEBUG("EFB registers from 0x" << hex << int(params[1]) << ": " << dec << int(params[2]) << " bytes");
++            }
++                break;
+             case BitstreamCommand::SPI_MODE: {
+                 uint8_t spi_mode;
+                 rd.get_bytes(&spi_mode, 1);
+@@ -971,6 +982,15 @@
+     // Post-bitstream space for SECURITY and SED (not used here)
+     wr.insert_dummy(ops.security_sed_space);
+ 
++    // MachXO2/3: EFB register initialisation, where the vendor flow puts it
++    for (const auto &efb : chip.efb_data) {
++        wr.write_byte(uint8_t(BitstreamCommand::LSC_EFB_WRITE));
++        wr.write_byte(0x10);
++        wr.write_byte(efb.first);
++        wr.write_byte(uint8_t(efb.second.size()));
++        wr.write_bytes(efb.second.data(), efb.second.size());
++    }
++
+     // Program Usercode
+     wr.write_byte(uint8_t(BitstreamCommand::ISC_PROGRAM_USERCODE));
+     wr.write_byte(0x80);
+--- a/libtrellis/src/ChipConfig.cpp
++++ b/libtrellis/src/ChipConfig.cpp
+@@ -26,6 +26,14 @@
+             ss << endl;
+         }
+     }
++    for (const auto &efb : efb_data) {
++        ios_base::fmtflags f(ss.flags());
++        ss << ".efb_init " << hex << setw(2) << setfill('0') << int(efb.first) << endl;
++        for (size_t i = 0; i < efb.second.size(); i++)
++            ss << setw(2) << setfill('0') << int(efb.second.at(i)) << ((i % 16 == 15 || i + 1 == efb.second.size()) ? "\n" : " ");
++        ss.flags(f);
++        ss << endl;
++    }
+     for (const auto &bram : bram_data) {
+         ss << ".bram_init " << bram.first << endl;
+         ios_base::fmtflags f( ss.flags() );
+@@ -77,6 +85,17 @@
+             std::string key, value;
+             ss >> key >> value;
+             cc.sysconfig[key] = value;
++        } else if (verb == ".efb_init") {
++            int first;
++            ios_base::fmtflags f(ss.flags());
++            ss >> hex >> first;
++            auto &bytes = cc.efb_data[uint8_t(first)];
++            while (!skip_check_eor(ss)) {
++                int value;
++                ss >> hex >> value;
++                bytes.push_back(uint8_t(value));
++            }
++            ss.flags(f);
+         } else if (verb == ".bram_init") {
+             uint16_t bram;
+             ss >> bram;
+@@ -112,6 +131,7 @@
+     Chip c(chip_name, chip_variant);
+     c.metadata = metadata;
+     c.bram_data = bram_data;
++    c.efb_data = efb_data;
+     set<string> processed_tiles;
+     for (auto tile_entry : c.tiles) {
+         auto tile_db = get_tile_bitdata(TileLocator{c.info.family, c.info.name, tile_entry.second->info.type});
+@@ -154,6 +174,7 @@
+     cc.chip_variant = chip.info.variant;
+     cc.metadata = chip.metadata;
+     cc.bram_data = chip.bram_data;
++    cc.efb_data = chip.efb_data;
+     for (auto tile : chip.tiles) {
+         auto tile_db = get_tile_bitdata(TileLocator{chip.info.family, chip.info.name, tile.second->info.type});
+         cc.tiles[tile.first] = tile_db->tile_cram_to_config(tile.second->cram);

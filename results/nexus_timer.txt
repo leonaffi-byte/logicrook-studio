@@ -1,0 +1,39 @@
+# design | nextpnr MHz | timer --model nextpnr | timer --model db | timer --ideal-clock (kept bitstreams of nexus_all, final timer, 2026-11-02)
+acc8_lfd2nx | 297.53 | 297.53 | 295.95 | 297.53
+acc8_lifcl | 296.65 | 296.65 | 295.07 | 296.65
+cov_carry_lifcl | 396.35 | 396.35 | 391.70 | 396.35
+cov_dccgate_lifcl | 604.23 | TIMER REFUSED: CIB_R28C0:LMID: DCC_L0.DCCEN: a clock gate with a live enable is not modelled (driven by R15C0_JPADDI_SEI | TIMER REFUSED: CIB_R28C0:LMID: DCC_L0.DCCEN: a clock gate with a live enable is not modelled (driven by R15C0_JPADDI_SEI | TIMER REFUSED: CIB_R28C0:LMID: DCC_L0.DCCEN: a clock gate with a live enable is not modelled (driven by R15C0_JPADDI_SEI
+cov_ebrbe_lifcl | 387.00 | 387.00 | 387.00 | 400.00
+cov_ebrdp_lifcl | 266.81 | 266.81 | 266.81 | 272.93
+cov_ebroutreg_lifcl | 426.80 | TIMER REFUSED: R10C5 EBR1: output register USED has no model | TIMER REFUSED: R10C5 EBR1: output register USED has no model | TIMER REFUSED: R10C5 EBR1: output register USED has no model
+cov_ebrrst_lifcl | 351.99 | 351.99 | 351.99 | 362.71
+cov_ebrx18_lifcl | 388.50 | 388.50 | 388.50 | 401.61
+cov_ebrx1_lifcl | 432.90 | 432.90 | 432.90 | 449.24
+cov_ebrx2_lifcl | 439.56 | 439.56 | 439.56 | 456.41
+cov_ebrx36_lifcl | 364.30 | 364.30 | 364.30 | 375.80
+cov_ebrx4_lifcl | 350.39 | 350.39 | 350.39 | 361.01
+cov_ebrx9_lifcl | 345.90 | 345.90 | 345.90 | 356.25
+cov_ffmix_lifcl | 588.93 | 588.93 | 588.93 | 588.93
+cov_lutram_lifcl | 519.48 | 519.48 | 519.48 | 519.48
+cov_mul36_lifcl | 188.01 | TIMER REFUSED: CIB_R20C28:DSP_L_2: MULT18X36_0.MULT18X36.ENABLED: wide multipliers are not modelled | TIMER REFUSED: CIB_R20C28:DSP_L_2: MULT18X36_0.MULT18X36.ENABLED: wide multipliers are not modelled | TIMER REFUSED: CIB_R20C28:DSP_L_2: MULT18X36_0.MULT18X36.ENABLED: wide multipliers are not modelled
+cov_mulcomb_lifcl | 269.76 | 269.76 | 269.76 | 269.76
+cov_mulinreg_lifcl | 269.76 | 269.76 | 269.76 | 269.76
+cov_mulout_lifcl | 819.67 | 819.67 | 819.67 | 880.28
+cov_mulsgn_lifcl | 249.00 | 249.00 | 249.00 | 243.90
+cov_mulshared_lifcl | 249.75 | 249.75 | 249.75 | 244.62
+cov_mulsquare_lifcl | 269.76 | 269.76 | 269.76 | 269.76
+cov_tristate_lifcl | 568.50 | TIMER REFUSED: tristate pads, their output enable is not modelled: tio (BIDIR_LVCMOS33) | TIMER REFUSED: tristate pads, their output enable is not modelled: tio (BIDIR_LVCMOS33) | TIMER REFUSED: tristate pads, their output enable is not modelled: tio (BIDIR_LVCMOS33)
+cov_widefn_lifcl | 633.31 | 633.31 | 633.31 | 633.31
+crc8_lfd2nx | 422.48 | 422.48 | 422.48 | 422.48
+crc8_lifcl | 423.91 | 423.91 | 423.91 | 423.91
+fir_lfd2nx | 197.82 | 197.82 | 196.08 | 199.12
+fir_lifcl | 193.31 | 193.31 | 191.64 | 196.50
+multi_rv2_lfd2nx | 173.19 | 173.19 | 171.85 | 173.19
+multi_rv2_lifcl | 182.95 | 182.95 | 182.35 | 182.95
+rv1_lfd2nx | 184.43 | 184.43 | 184.43 | 184.43
+rv1_lifcl | 184.33 | 184.33 | 185.25 | 184.33
+rv32i_lfd2nx | 190.69 | 190.69 | 190.04 | 190.69
+rv32i_lifcl | 179.05 | 179.05 | 178.48 | 179.05
+uart_lfd2nx | 272.55 | 272.55 | 272.55 | 278.94
+uart_lifcl | 272.03 | 272.03 | 272.03 | 278.40
+uart_lifcl17 | 272.03 | 272.03 | 272.03 | 278.40

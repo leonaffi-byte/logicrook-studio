@@ -1,0 +1,168 @@
+Avoid repeated work when flattening primitive instances
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557).
+Reuse each instance's source locations and each wire's hierarchical name.
+Map single-bit signals directly and defer collecting per-bit drivers until
+a bidirectional port actually needs the information.
+
+diff --git a/passes/hierarchy/flatten.cc b/passes/hierarchy/flatten.cc
+--- a/passes/hierarchy/flatten.cc
++++ b/passes/hierarchy/flatten.cc
+@@ -65,6 +65,18 @@
+ 
+ void map_sigspec(const dict<RTLIL::Wire*, RTLIL::Wire*> &map, RTLIL::SigSpec &sig, RTLIL::Module *into = nullptr)
+ {
++	// Most primitive connections are single bits. Avoid converting each
++	// one to a chunk vector and reconstructing constants and parent wires.
++	if (sig.empty())
++		return;
++	if (sig.is_bit()) {
++		SigBit bit = sig.as_bit();
++		if (bit.wire != nullptr && bit.wire->module != into) {
++			bit.wire = map.at(bit.wire);
++			sig = bit;
++		}
++		return;
++	}
+ 	vector<SigChunk> chunks = sig;
+ 	for (auto &chunk : chunks)
+ 		if (chunk.wire != nullptr && chunk.wire->module != into)
+@@ -82,10 +94,10 @@
+ 	bool added_barriers = false;
+ 
+ 	template<class T>
+-	void map_attributes(RTLIL::Cell *cell, T *object, IdString orig_object_name)
++	void map_attributes(RTLIL::Cell *cell, const pool<string> &cell_src, T *object, IdString orig_object_name)
+ 	{
+ 		if (!create_scopeinfo && object->has_attribute(ID::src))
+-			object->add_strpool_attribute(ID::src, cell->get_strpool_attribute(ID::src));
++			object->add_strpool_attribute(ID::src, cell_src);
+ 
+ 		// Preserve original names via the hdlname attribute, but only for objects with a fully public name.
+ 		// If the '-scopename' option is used, also preserve the containing scope of private objects if their scope is fully public.
+@@ -129,25 +141,30 @@
+ 
+ 	void flatten_cell(RTLIL::Design *design, RTLIL::Module *module, RTLIL::Cell *cell, RTLIL::Module *tpl, SigMap &sigmap, std::vector<RTLIL::Cell*> &new_cells, const std::string &separator)
+ 	{
++		// The parent location is shared by all wires, cells, processes and memories.
++		auto cell_src = create_scopeinfo ? pool<string>() : cell->get_strpool_attribute(ID::src);
++
+ 		// Copy the contents of the flattened cell
+ 
+ 		dict<IdString, IdString> memory_map;
+ 		for (auto &tpl_memory_it : tpl->memories) {
+ 			RTLIL::Memory *new_memory = module->addMemory(map_name(cell, tpl_memory_it.second, separator), tpl_memory_it.second);
+-			map_attributes(cell, new_memory, tpl_memory_it.second->name);
++			map_attributes(cell, cell_src, new_memory, tpl_memory_it.second->name);
+ 			memory_map[tpl_memory_it.first] = new_memory->name;
+ 			design->select(module, new_memory);
+ 		}
+ 
+ 		dict<RTLIL::Wire*, RTLIL::Wire*> wire_map;
++		wire_map.reserve(tpl->wires_size());
+ 		dict<IdString, IdString> positional_ports;
+ 		for (auto tpl_wire : tpl->wires()) {
+ 			if (tpl_wire->port_id > 0)
+ 				positional_ports.emplace(stringf("$%d", tpl_wire->port_id), tpl_wire->name);
+ 
++			IdString wire_name = concat_name(cell, tpl_wire->name, separator);
+ 			RTLIL::Wire *new_wire = nullptr;
+ 			if (tpl_wire->name[0] == '\\') {
+-				RTLIL::Wire *hier_wire = module->wire(concat_name(cell, tpl_wire->name, separator));
++				RTLIL::Wire *hier_wire = module->wire(wire_name);
+ 				if (hier_wire != nullptr && hier_wire->get_bool_attribute(ID::hierconn)) {
+ 					hier_wire->attributes.erase(ID::hierconn);
+ 					if (GetSize(hier_wire) < GetSize(tpl_wire)) {
+@@ -159,19 +176,19 @@
+ 				}
+ 			}
+ 			if (new_wire == nullptr) {
+-				new_wire = module->addWire(map_name(cell, tpl_wire, separator), tpl_wire);
++				new_wire = module->addWire(module->uniquify(wire_name), tpl_wire);
+ 				new_wire->port_input = new_wire->port_output = false;
+ 				new_wire->port_id = false;
+ 			}
+ 
+-			map_attributes(cell, new_wire, tpl_wire->name);
++			map_attributes(cell, cell_src, new_wire, tpl_wire->name);
+ 			wire_map[tpl_wire] = new_wire;
+ 			design->select(module, new_wire);
+ 		}
+ 
+ 		for (auto &tpl_proc_it : tpl->processes) {
+ 			RTLIL::Process *new_proc = module->addProcess(map_name(cell, tpl_proc_it.second, separator), tpl_proc_it.second);
+-			map_attributes(cell, new_proc, tpl_proc_it.second->name);
++			map_attributes(cell, cell_src, new_proc, tpl_proc_it.second->name);
+ 			for (auto new_proc_sync : new_proc->syncs)
+ 				for (auto &memwr_action : new_proc_sync->mem_write_actions)
+ 					memwr_action.memid = memory_map.at(memwr_action.memid).str();
+@@ -182,7 +199,7 @@
+ 
+ 		for (auto tpl_cell : tpl->cells()) {
+ 			RTLIL::Cell *new_cell = module->addCell(map_name(cell, tpl_cell, separator), tpl_cell);
+-			map_attributes(cell, new_cell, tpl_cell->name);
++			map_attributes(cell, cell_src, new_cell, tpl_cell->name);
+ 			if (new_cell->has_memid()) {
+ 				IdString memid = new_cell->getParam(ID::MEMID).decode_string();
+ 				new_cell->setParam(ID::MEMID, Const(memory_map.at(memid).str()));
+@@ -206,21 +223,16 @@
+ 		// Attach port connections of the flattened cell
+ 
+ 		pool<SigBit> tpl_driven;
+-		for (auto tpl_cell : tpl->cells())
+-			for (auto &tpl_conn : tpl_cell->connections())
+-				if (tpl_cell->output(tpl_conn.first))
+-					for (auto bit : tpl_conn.second)
+-						tpl_driven.insert(bit);
+-		for (auto &tpl_conn : tpl->connections())
+-			for (auto bit : tpl_conn.first)
+-				tpl_driven.insert(bit);
++		// Only a bidirectional port needs a per-bit direction decision.
++		bool have_drivers = false;
+ 
+ 		for (auto &port_it : cell->connections())
+ 		{
+ 			IdString port_name = port_it.first;
+ 			if (positional_ports.count(port_name) > 0)
+ 				port_name = positional_ports.at(port_name);
+-			if (tpl->wire(port_name) == nullptr || tpl->wire(port_name)->port_id == 0) {
++			RTLIL::Wire *tpl_wire = tpl->wire(port_name);
++			if (tpl_wire == nullptr || tpl_wire->port_id == 0) {
+ 				if (port_name.begins_with("$"))
+ 					log_error("Can't map port `%s' of cell `%s' to template `%s'!\n",
+ 						port_name.c_str(), cell->name.c_str(), tpl->name.c_str());
+@@ -230,7 +242,6 @@
+ 			if (GetSize(port_it.second) == 0)
+ 				continue;
+ 
+-			RTLIL::Wire *tpl_wire = tpl->wire(port_name);
+ 			RTLIL::SigSig new_conn;
+ 			bool is_signed = false;
+ 			if (tpl_wire->port_output && !tpl_wire->port_input) {
+@@ -242,6 +253,17 @@
+ 				new_conn.second = port_it.second;
+ 				is_signed = new_conn.second.is_wire() && new_conn.second.as_wire()->is_signed;
+ 			} else {
++				if (!have_drivers) {
++					for (auto tpl_cell : tpl->cells())
++						for (auto &tpl_conn : tpl_cell->connections())
++							if (tpl_cell->output(tpl_conn.first))
++								for (auto bit : tpl_conn.second)
++									tpl_driven.insert(bit);
++					for (auto &tpl_conn : tpl->connections())
++						for (auto bit : tpl_conn.first)
++							tpl_driven.insert(bit);
++					have_drivers = true;
++				}
+ 				SigSpec sig_tpl = tpl_wire, sig_mod = port_it.second;
+ 				for (int i = 0; i < GetSize(sig_tpl) && i < GetSize(sig_mod); i++) {
+ 					if (tpl_driven.count(sig_tpl[i])) {
+@@ -253,6 +275,8 @@
+ 					}
+ 				}
+ 			}
++// NEW_ID includes the source line in the netlist. Keep the upstream numbering.
++#line 256
+ 			map_sigspec(wire_map, new_conn.first, module);
+ 			map_sigspec(wire_map, new_conn.second, module);
+ 

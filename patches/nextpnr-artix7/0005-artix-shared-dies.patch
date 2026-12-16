@@ -1,0 +1,25 @@
+Route four additional Artix-7 models with their own resource limits
+
+Use the generated Artix package database for 12T/25T, and the existing
+50T/100T fabric for 15T/75T. Use the sold capacities, in the same
+order as nextpnr's existing XC7A35T entry. Both the utilization report
+and post-pack capacity checks consume this table.
+
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -156,7 +156,14 @@
+         PartLimits limits;
+     };
+     static const SharedDie shared_dies[] = {
++            // Same physical sites and routing, different part capacities.
++            // Keep args.device so package, speed and diagnostics still use
++            // the requested order code.
++            {"xc7a12t", "xc7a25t", {8000, 16000, 20, 40}},
++            {"xc7a25t", "xc7a25t", {14600, 29200, 45, 80}},
++            {"xc7a15t", "xc7a50t", {10400, 20800, 25, 45}},
+             {"xc7a35t", "xc7a50t", {20800, 41600, 50, 90}},
++            {"xc7a75t", "xc7a100t", {47200, 94400, 105, 180}},
+             {"xc7z007s", "xc7z010", {14400, 28800, 50, 66}},
+             {"xc7z035", "xc7z045", {171900, 343800, 500, 900}},
+             {"xc7s75", "xc7s100", {48000, 96000, 90, 140}},

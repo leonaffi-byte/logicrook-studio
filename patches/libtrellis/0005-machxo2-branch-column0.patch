@@ -1,0 +1,15 @@
+--- a/libtrellis/src/RoutingGraph.cpp
++++ b/libtrellis/src/RoutingGraph.cpp
+@@ -475,6 +475,12 @@
+         candidate_cols.push_back(col);
+         if(col < max_col)
+             candidate_cols.push_back(col + 1);
++        // Column 0 last: its extra globals (those whose own column is further right) feed only the branches no other column's
++        // tap reaches; the die feeds every other branch from the global's own column (vendor bitstreams of all MachXO2/3/3D dies).
++        if(!candidate_cols.empty() && candidate_cols.front() == 0) {
++            candidate_cols.erase(candidate_cols.begin());
++            candidate_cols.push_back(0);
++        }
+ 
+         for(auto curr_col : candidate_cols) {
+             const std::vector<int> & ud_conns_in_col = global_data_machxo2->ud_conns[curr_col];

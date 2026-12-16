@@ -1,0 +1,2 @@
+xp_fifo_xo2 1.85 s 127904 kB EQUIV PASS (45 proven; gate nets 296, named 47, ambiguous 0; 21 flip-flops, 0 RAM bits, 1 EBR, 0 other hard cells, 0 IO registers, 0 latches, 0 pads with an enable or a mux) 
+xp_fifo_xo3 1.80 s 128128 kB EQUIV PASS (42 proven; gate nets 335, named 45, ambiguous 0; 20 flip-flops, 0 RAM bits, 1 EBR, 0 other hard cells, 0 IO registers, 0 latches, 0 pads with an enable or a mux) 

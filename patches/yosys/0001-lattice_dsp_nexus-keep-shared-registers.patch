@@ -1,0 +1,28 @@
+From: ice40opt
+Subject: [PATCH] lattice_dsp_nexus: do not absorb a register or a product with other loads
+
+nexus_mul_reg moves a flip-flop on a multiplier input or output into the DSP's own register and removes it, without
+looking at what else reads it. Whatever else read the flip-flop's Q (input side), or the product before the flip-flop
+(output side), loses its driver and turns into a constant, silently. A shift register feeding multipliers from its taps
+then multiplies by zero. Found by the functional check of the Nexus flow on a 4-tap FIR.
+
+Only absorb when the multiplier is the only reader, as ice40_dsp does.
+
+--- a/techlibs/lattice/lattice_dsp_nexus.pmg
++++ b/techlibs/lattice/lattice_dsp_nexus.pmg
+@@ -377,6 +377,7 @@ arg argQ clk
+ 	select param(ff, \CLK_POLARITY).as_bool()
+ 	filter ff->type.in($dff, $dffe) || param(ff, \SRST_VALUE).is_fully_zero()
+ 	filter GetSize(port(ff, \Q)) == GetSize(argQ)
++	filter nusers(port(ff, \Q)) == 2
+ 	index <SigSpec> port(ff, \Q) === argQ
+ endmatch
+ 
+@@ -414,6 +415,7 @@ arg argD clk
+ 	select param(ff, \CLK_POLARITY).as_bool()
+ 	filter ff->type.in($dff, $dffe) || param(ff, \SRST_VALUE).is_fully_zero()
+ 	filter GetSize(port(ff, \D)) == GetSize(argD)
++	filter nusers(argD) == 2
+ 	index <SigSpec> port(ff, \D) === argD
+ endmatch
+ 

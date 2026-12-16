@@ -1,0 +1,40 @@
+cov_lram2_lifcl base | EQUIV PASS (132 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 named nets)
+cov_lram2_lifcl lram_ctl.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m.0.0: ASYNC_RESET_RELEASE: netlist SYNC, bitstream ASYNC
+cov_lram2_lifcl lram_ctl.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m.0.0: RESETMODE: netlist SYNC, bitstream ASYNC
+cov_lram2_lifcl lram_ctl.2 CAUGHT | EQUIV FAIL: Found 132 $equiv cells in equiv:   Of those cells 131 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 named nets)
+cov_lram2_lifcl lram_ctl.3 CAUGHT | EQUIV FAIL: Found 133 $equiv cells in equiv:   Of those cells 132 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 named nets)
+cov_lram2_lifcl lram_ctl.4 CAUGHT | EQUIV FAIL: Found 132 $equiv cells in equiv:   Of those cells 131 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 named nets)
+cov_lram2_lifcl lram_ctl.5 CAUGHT | EQUIV FAIL: Found 133 $equiv cells in equiv:   Of those cells 132 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 named nets)
+cov_lram2_lifcl lram_ctl.6 CAUGHT | EQUIV FAIL: Found 133 $equiv cells in equiv:   Of those cells 132 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 131 named nets)
+cov_lram2_lifcl lram_fix.0 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: EBR_SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.1 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.2 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: GSR is ENABLED: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.3 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.4 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.5 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.6 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.7 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_fix.8 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: only the settings nextpnr writes are modelled
+cov_lram2_lifcl lram_init.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m.0.0: 1 words differ in the start contents
+cov_lram2_lifcl lram_init.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m.0.0: 1 words differ in the start contents
+cov_lram2_lifcl lram_init.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m.0.0: 1 words differ in the start contents
+cov_lram_lifcl base | EQUIV PASS (119 proven; 30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_lram_lifcl lram_ctl.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m.0.0: ASYNC_RESET_RELEASE: netlist ASYNC, bitstream SYNC
+cov_lram_lifcl lram_ctl.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: m.0.0: RESETMODE: netlist ASYNC, bitstream SYNC
+cov_lram_lifcl lram_ctl.2 CAUGHT | EQUIV FAIL: Found 119 $equiv cells in equiv:   Of those cells 118 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_lram_lifcl lram_ctl.3 CAUGHT | EQUIV FAIL: Found 120 $equiv cells in equiv:   Of those cells 119 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_lram_lifcl lram_ctl.4 CAUGHT | EQUIV FAIL: Found 120 $equiv cells in equiv:   Of those cells 119 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_lram_lifcl lram_ctl.5 CAUGHT | EQUIV FAIL: Found 120 $equiv cells in equiv:   Of those cells 119 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_lram_lifcl lram_ctl.6 CAUGHT | EQUIV FAIL: Found 120 $equiv cells in equiv:   Of those cells 119 are proven and 1 are unproven.  (30 flip-flops, 0 EBR, 1 LRAM, 0 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 118 named nets)
+cov_lram_lifcl lram_fix.0 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: EBR_SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.1 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.2 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: GSR is ENABLED: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.3 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.4 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.5 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.6 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.7 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: SP_EN is ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_fix.8 CAUGHT | EQUIV FAIL: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: only the settings nextpnr writes are modelled
+cov_lram_lifcl lram_init.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m.0.0: 1 words differ in the start contents
+cov_lram_lifcl lram_init.1 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m.0.0: 1 words differ in the start contents
+cov_lram_lifcl lram_init.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: LRAM m.0.0: 1 words differ in the start contents

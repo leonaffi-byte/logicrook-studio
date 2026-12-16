@@ -1,0 +1,1 @@
+cov_muldef_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=269.76 median=269.76 worst=269.76 | CHECK PASS (20001 cycles, 19926 output changes, 100.0 % of output bits known in RTL)

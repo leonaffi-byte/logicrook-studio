@@ -1,0 +1,63 @@
+# ECP5 model tests (run.sh): name source macros expect planted
+# flip-flops
+ffmodes ffmodes.v - TRELLIS_FF.SRMODE=ASYNC,TRELLIS_FF.CLKMUX=INV ffclk,ffclk2,ffset,ffsd,fflsr,ffsr,ffce,lut,lutbit,pin
+# distributed RAM with initial contents
+lutram lutram.v - TRELLIS_DPR16X4.WCKMUX=WCK raminit,ramwck,ramrad,ramwad,ramwd
+lutramneg lutram.v NEG=1 TRELLIS_DPR16X4.WCKMUX=INV raminit,ramwck
+# block RAM, every width and write mode, reading while writing
+ebr1n ebr.v W=1,AW=14,WMODE=0 DP16KD.DATA_WIDTH_A=1,DP16KD.WRITEMODE_A=NORMAL ebrinit,ebrwm,ebrw,ebrpin
+ebr1t ebr.v W=1,AW=14,WMODE=1 DP16KD.DATA_WIDTH_A=1,DP16KD.WRITEMODE_A=WRITETHROUGH ebrinit,ebrwm,ebrw,ebrpin
+ebr1r ebr.v W=1,AW=14,WMODE=2 DP16KD.DATA_WIDTH_A=1,DP16KD.WRITEMODE_A=READBEFOREWRITE ebrinit,ebrwm,ebrw,ebrpin
+ebr2n ebr.v W=2,AW=13,WMODE=0 DP16KD.DATA_WIDTH_A=2,DP16KD.WRITEMODE_A=NORMAL ebrinit,ebrwm,ebrw,ebrpin
+ebr2t ebr.v W=2,AW=13,WMODE=1 DP16KD.DATA_WIDTH_A=2,DP16KD.WRITEMODE_A=WRITETHROUGH ebrinit,ebrwm,ebrw,ebrpin
+ebr2r ebr.v W=2,AW=13,WMODE=2 DP16KD.DATA_WIDTH_A=2,DP16KD.WRITEMODE_A=READBEFOREWRITE ebrinit,ebrwm,ebrw,ebrpin
+ebr4n ebr.v W=4,AW=12,WMODE=0 DP16KD.DATA_WIDTH_A=4,DP16KD.WRITEMODE_A=NORMAL ebrinit,ebrwm,ebrw,ebrpin
+ebr4t ebr.v W=4,AW=12,WMODE=1 DP16KD.DATA_WIDTH_A=4,DP16KD.WRITEMODE_A=WRITETHROUGH ebrinit,ebrwm,ebrw,ebrpin
+ebr4r ebr.v W=4,AW=12,WMODE=2 DP16KD.DATA_WIDTH_A=4,DP16KD.WRITEMODE_A=READBEFOREWRITE ebrinit,ebrwm,ebrw,ebrpin
+ebr9n ebr.v W=9,AW=11,WMODE=0 DP16KD.DATA_WIDTH_A=9,DP16KD.WRITEMODE_A=NORMAL ebrinit,ebrwm,ebrw,ebrpin
+ebr9t ebr.v W=9,AW=11,WMODE=1 DP16KD.DATA_WIDTH_A=9,DP16KD.WRITEMODE_A=WRITETHROUGH ebrinit,ebrwm,ebrw,ebrpin
+ebr9r ebr.v W=9,AW=11,WMODE=2 DP16KD.DATA_WIDTH_A=9,DP16KD.WRITEMODE_A=READBEFOREWRITE ebrinit,ebrwm,ebrw,ebrpin
+ebr18n ebr.v W=18,AW=10,WMODE=0 DP16KD.DATA_WIDTH_A=18,DP16KD.WRITEMODE_A=NORMAL ebrinit,ebrwm,ebrw,ebrpin
+ebr18t ebr.v W=18,AW=10,WMODE=1 DP16KD.DATA_WIDTH_A=18,DP16KD.WRITEMODE_A=WRITETHROUGH ebrinit,ebrwm,ebrw,ebrpin
+ebr18r ebr.v W=18,AW=10,WMODE=2 DP16KD.DATA_WIDTH_A=18,DP16KD.WRITEMODE_A=READBEFOREWRITE ebrinit,ebrwm,ebrw,ebrpin
+# byte enables
+ebr18be0 ebr.v W=18,AW=10,U=9,BE=1,WMODE=0 DP16KD.DATA_WIDTH_A=18 ebrinit,ebrwm,ebrpin
+ebr18be1 ebr.v W=18,AW=10,U=9,BE=1,WMODE=1 DP16KD.DATA_WIDTH_A=18 ebrinit,ebrwm,ebrpin
+ebr18be2 ebr.v W=18,AW=10,U=9,BE=1,WMODE=2 DP16KD.DATA_WIDTH_A=18 ebrinit,ebrwm,ebrpin
+# one write and one read port, x36
+pdp36 ebr.v W=36,AW=9,PDP=1,WMODE=2 DP16KD.DATA_WIDTH_A=36,DP16KD.DATA_WIDTH_B=36 ebrinit,ebrpin
+pdp36be ebr.v W=36,AW=9,U=9,BE=1,PDP=1,WMODE=2 DP16KD.DATA_WIDTH_A=36,DP16KD.DATA_WIDTH_B=36 ebrinit,ebrpin
+# output resets
+ebr9sr ebr.v W=9,AW=11,WMODE=2,RSTKIND=1 DP16KD.DATA_WIDTH_A=9,DP16KD.RESETMODE=SYNC ebrrm,ebrrst
+ebr9sn ebr.v W=9,AW=11,WMODE=0,RSTKIND=1 DP16KD.DATA_WIDTH_A=9,DP16KD.RESETMODE=SYNC ebrrm,ebrrst
+ebr9st ebr.v W=9,AW=11,WMODE=1,RSTKIND=1 DP16KD.DATA_WIDTH_A=9,DP16KD.RESETMODE=SYNC ebrrm,ebrrst
+ebr9ar ebr.v W=9,AW=11,WMODE=2,RSTKIND=2 DP16KD.DATA_WIDTH_A=9,DP16KD.RESETMODE=ASYNC ebrrm,ebrrst
+ebr18ar ebr.v W=18,AW=10,WMODE=2,RSTKIND=2 DP16KD.DATA_WIDTH_A=18,DP16KD.RESETMODE=ASYNC ebrrm,ebrrst
+pdp36sr ebr.v W=36,AW=9,PDP=1,WMODE=2,RSTKIND=1 DP16KD.DATA_WIDTH_A=36,DP16KD.RESETMODE=SYNC ebrrm,ebrrst
+# falling clock edge
+ebr9neg ebr.v W=9,AW=11,WMODE=2,NEG=1 DP16KD.CLKAMUX=INV ebrclk
+# different port widths
+mix9w18r ebr_mixed.v U=9,AW=11,WL=0,RL=1 DP16KD.DATA_WIDTH_A=9,DP16KD.DATA_WIDTH_B=18 ebrinit,ebrw
+mix18w9r ebr_mixed.v U=9,AW=11,WL=1,RL=0 DP16KD.DATA_WIDTH_A=18,DP16KD.DATA_WIDTH_B=9 ebrinit,ebrw
+mix1w4r ebr_mixed.v U=1,AW=14,WL=0,RL=2 DP16KD.DATA_WIDTH_A=1,DP16KD.DATA_WIDTH_B=4 ebrinit,ebrw
+mix2w1r ebr_mixed.v U=1,AW=14,WL=1,RL=0 DP16KD.DATA_WIDTH_A=2,DP16KD.DATA_WIDTH_B=1 ebrinit,ebrw
+# both ports on one word in one cycle. Inferred: Yosys takes no block RAM for it (AW=11: flip-flops, too big to place; AW=5: distributed RAM). Direct instance: the model has no
+# behaviour for it, the check must fail with a difference
+ebr9coll ebr.v W=9,AW=5,WMODE=2,NOGUARD=1 - -
+ebrcoll ebr_direct.v RGA="NOREG",WMA="READBEFOREWRITE",WMB="READBEFOREWRITE",NOGUARD=1 DP16KD.REGMODE_A=NOREG checkdiffers
+# output register, its clock enable, chip selects (direct instances, reference behaviour in ebr_direct.v)
+ebrreg ebr_direct.v RGA="OUTREG",RGB="OUTREG",WMA="READBEFOREWRITE",WMB="WRITETHROUGH" DP16KD.REGMODE_A=OUTREG,DP16KD.REGMODE_B=OUTREG ebrreg,ebroce,ebrcs,ebrce,ebrrst,ebrclk,ebrinit,ebrwm,ebrpin
+ebrrega ebr_direct.v RGA="OUTREG",RM="ASYNC",WMA="NORMAL",WMB="READBEFOREWRITE" DP16KD.REGMODE_A=OUTREG,DP16KD.RESETMODE=ASYNC ebrrm,ebrreg,ebrcs
+ebrnoreg ebr_direct.v WMA="WRITETHROUGH",WMB="NORMAL" DP16KD.REGMODE_B=NOREG ebrreg,ebrcs,ebrce
+# multiplier registers (direct instances, reference behaviour in mult.v)
+multin mult.v INA="CLK0",INB="CLK0",CEA="CE1",CEB="CE2",RSA="RST1",RSB="RST2" MULT18X18D.REG_INPUTA_CLK=CLK0 dspa,dspb,dsppin
+multpipe mult.v PIPE="CLK0",CEP="CE1",RSP="RST2" MULT18X18D.REG_PIPELINE_CLK=CLK0 dsppipe,dspce,dsprst,dsppin
+multout mult.v OUT="CLK0" MULT18X18D.REG_OUTPUT_CLK=CLK0 dspout,dsppin
+multall mult.v INA="CLK0",INB="CLK0",PIPE="CLK0",OUT="CLK0",CEA="CE1",CEB="CE1",CEP="CE2",RSA="RST1",RSB="RST1",RSP="RST2",SA=1'b1 MULT18X18D.REG_INPUTA_CLK=CLK0 dspa,dspb,dsppipe,dspout,dspce,dsprst,dsprm
+multasync mult.v INA="CLK0",INB="CLK0",PIPE="CLK0",OUT="CLK0",RM="ASYNC",SA=1'b1,SB=1'b1 MULT18X18D.RESETMODE=ASYNC dspa,dsppipe,dspout,dsprm
+# cascade SROA -> SRIA, placed next to each other by cas.v.pre
+cas cas.v - MULT18X18D.REG_INPUTA_CLK=CLK0 dspa,dsppin
+# ALU54B: not modelled, the check must say so; the formal check cuts it out as a black box and still fails here, 6 nets unproven (results/ecp5-verify.md)
+alu alu.v - - checkfails
+# clocks through clock buffers
+clocks clocks.v - - ffclk,lut

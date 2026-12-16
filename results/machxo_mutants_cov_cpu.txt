@@ -1,0 +1,12 @@
+# design kind place outcome ...   caught 7, escaped 2, n/a 0, pack fail 0, not planted 0, error 0
+rv32i_xo2 base 0 CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 22 output changes, 100.0 % of output bits known in
+rv32i_xo2 mismatch 0 CHECK FAIL: /root/par/machxo-nexus/mutants/machxo_cov/rv32i_xo2/mismatch/design.config does not pack to /root/par/machxo-nexus/mutants/machxo_cov/rv32i_xo2/mism
+rv32i_xo2 lsr 0 CAUGHT CHECK FAIL: reset pulses: first difference at cycle 2029: RTL 2029 0, bitstream 2029 1
+rv32i_xo2 lsr 1 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 22 output changes, 100.0 % of output bits known in
+rv32i_xo2 lsr 2 ESCAPED CHECK PASS (48001 cycles, 40 output changes, 100.0 % of output bits known in RTL; reset pulses: 48001 cycles, 22 output changes, 100.0 % of output bits known in
+rv32i_xo2 sd 0 CAUGHT CHECK FAIL: first difference at cycle 2000: RTL 2000 0, bitstream 2000 1
+rv32i_xo2 sd 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 sd 2 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 dpram 0 CAUGHT CHECK FAIL: first difference at cycle 3195: RTL 3195 0, bitstream 3195 1
+rv32i_xo2 dpram 1 CAUGHT CHECK FAIL: first difference at cycle 3207: RTL 3207 1, bitstream 3207 0
+rv32i_xo2 dpram 2 CAUGHT CHECK FAIL: first difference at cycle 3271: RTL 3271 0, bitstream 3271 1

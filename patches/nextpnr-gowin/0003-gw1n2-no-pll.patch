@@ -1,0 +1,38 @@
+Limit the GW1N-2 graph to modeled PLL and constant connections
+
+The Apicula GW1N-2 data identifies PLL tile locations but provides no
+RPLLA pin map. Retain the routing tile and omit the unusable PLL BEL.
+Apicula issue 607 reports that Q6 and Q7 can vary with local logic on
+this die. The pinned database has already replaced those sources with
+VCC. Drop the affected constant choices, including long wires where the
+original constant selection is ambiguous. Do not change other families.
+
+diff --git a/himbaechel/uarch/gowin/gowin_arch_gen.py b/himbaechel/uarch/gowin/gowin_arch_gen.py
+--- a/himbaechel/uarch/gowin/gowin_arch_gen.py
++++ b/himbaechel/uarch/gowin/gowin_arch_gen.py
+@@ -1805,6 +1805,9 @@
+     else:
+         pll_name = 'RPLLA'
+         bel_type = 'rPLL'
++    if chip.name == 'GW1N-2' and pll_name not in db[y, x].bels:
++        tdesc.tiletype = tiletype
++        return tt
+     portmap = db[y, x].bels[pll_name].portmap
+     pll = tt.create_bel("PLL", bel_type, z = PLL_Z)
+     pll.flags = BEL_FLAG_GLOBAL
+@@ -2135,6 +2138,15 @@
+     with importlib.resources.as_file(importlib.resources.files("apycula").joinpath(f"{device}.msgpack.xz")) as chipdb_path:
+         db = load_chipdb(chipdb_path)
+ 
++    if device == "GW1N-2":
++        # Do not take carry or enable constants from Q6/Q7 aliases.
++        # See https://github.com/YosysHQ/apicula/issues/607
++        suspect = {"A7", "C6", "X03", "X04", "X07", "X08"}
++        suspect.update(d + w for d in "NSEW" for w in ("260", "270", "820", "830"))
++        for ttyp in (17, 18, 19):
++            for dst in suspect:
++                db.tiles[ttyp].pips[dst].pop("VCC")
++
+     chip_flags = 0;
+     # XXX compatibility
+     if not hasattr(db, "chip_flags"):

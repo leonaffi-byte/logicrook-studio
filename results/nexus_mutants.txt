@@ -1,0 +1,728 @@
+# design kind place outcome ...   caught 237, escaped 48, n/a 396, not planted 27, pack fail 6, error 0
+crc8_lifcl base 0 CHECK PASS (20001 cycles, 19969 output changes, 100.0 % of output bits known in RTL)
+crc8_lifcl lut 0 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 11101101 11111111, bitstream 14 11101101 11111101
+crc8_lifcl lut 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 11101101 11111111, bitstream 14 11101101 11111011
+crc8_lifcl lut 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 00000010
+crc8_lifcl lut1 0 CAUGHT trace CHECK FAIL: first difference at cycle 56: RTL 56 11101010 00111111, bitstream 56 11101010 00111101
+crc8_lifcl ccu2 0 n/a mutate_nexus.py: nothing to mutate for ccu2
+crc8_lifcl ccu2 1 n/a mutate_nexus.py: nothing to mutate for ccu2
+crc8_lifcl ccu2 2 n/a mutate_nexus.py: nothing to mutate for ccu2
+crc8_lifcl lut1 1 CAUGHT trace CHECK FAIL: first difference at cycle 72: RTL 72 11110110 10111101, bitstream 72 11110110 10111111
+crc8_lifcl lut1 2 CAUGHT trace CHECK FAIL: first difference at cycle 49: RTL 49 01111110 01001010, bitstream 49 01111110 01001110
+crc8_lifcl sd 0 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 11101101 11111111, bitstream 14 11101101 01111111
+crc8_lifcl sd 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 10000000 00000000, bitstream 15 10000000 11000000
+crc8_lifcl sd 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 10000000 00000000, bitstream 15 10000000 10000000
+crc8_lifcl regset 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 11101101 11111111, bitstream 14 11101101 10111111
+crc8_lifcl cemux 0 n/a mutate_nexus.py: nothing to mutate for cemux
+crc8_lifcl cemux 1 n/a mutate_nexus.py: nothing to mutate for cemux
+crc8_lifcl cemux 2 n/a mutate_nexus.py: nothing to mutate for cemux
+crc8_lifcl regset 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01100010 10000000
+crc8_lifcl regset 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 10000000 00000000, bitstream 15 10000000 01100000
+crc8_lifcl clkmux 2 CAUGHT refused CHECK FAIL: R11C2:PLC: SLICEA.CLKMUX.DDR: DDR flip-flops are not modelled
+crc8_lifcl clkmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 10001110 11111110, bitstream 16 01001010 11111110
+crc8_lifcl clkmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 10000000 00000000, bitstream 15 10000000 10000000
+crc8_lifcl lsrmux 2 NOTPLANTED the bitstream did not change: < R11C2__PLC.SLICEA.LSRMUX.INV;> R11C2__PLC.SLICEA.LSRMUX.LSR;
+crc8_lifcl lsrmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 10001110 11111110, bitstream 16 10011100 01111110
+crc8_lifcl lsrmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 11011110 00000110, bitstream 18 00011011 00000110
+crc8_lifcl srmode 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R11C2__PLC.SLICED.SRMODE.LSR_OVER_CE;R11C2__PLC.SLICED.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 19969 output changes, 100.0 % of output bits known in RTL)
+crc8_lifcl ramk 0 n/a mutate_nexus.py: nothing to mutate for ramk
+crc8_lifcl ramk 1 n/a mutate_nexus.py: nothing to mutate for ramk
+crc8_lifcl ramk 2 n/a mutate_nexus.py: nothing to mutate for ramk
+crc8_lifcl ramwre 0 n/a mutate_nexus.py: nothing to mutate for ramwre
+crc8_lifcl ramwre 1 n/a mutate_nexus.py: nothing to mutate for ramwre
+crc8_lifcl ramwre 2 n/a mutate_nexus.py: nothing to mutate for ramwre
+crc8_lifcl srmode 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R17C4__PLC.SLICEC.SRMODE.LSR_OVER_CE;R17C4__PLC.SLICEC.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 19969 output changes, 100.0 % of output bits known in RTL)
+crc8_lifcl srmode 2 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 10100110 01000100, bitstream 1011 10000111 01000100
+crc8_lifcl arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 16: RTL 16 10001110 11111110, bitstream 16 10100010 10111110
+crc8_lifcl arc 1 CAUGHT trace CHECK FAIL: first difference at cycle 23: RTL 23 00010010 01111111, bitstream 23 10000010 01111111
+crc8_lifcl arc 2 CAUGHT trace CHECK FAIL: first difference at cycle 21: RTL 21 11111001 00101100, bitstream 21 01101001 00101100
+crc8_lifcl arcdel 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 00000000 00000000, bitstream 2 00100000 00000000
+crc8_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+crc8_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+crc8_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+crc8_lifcl arcdel 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 01100010 00000000, bitstream 13 01000010 00000000
+crc8_lifcl iobase 0 CAUGHT refused CHECK FAIL: output par[7]: no port par[7]$I in the decompiled module
+crc8_lifcl arcdel 2 CAUGHT trace CHECK FAIL: first difference at cycle 51: RTL 51 01110000 01011110, bitstream 51 01110010 01011110
+crc8_lifcl iobase 1 CAUGHT refused CHECK FAIL: output par[6]: no port par[6]$I in the decompiled module
+crc8_lifcl tmux 0 NOTPLANTED the bitstream did not change: < R17C0_PIOB.PIOB.TMUX.INV;> R17C0_PIOB.PIOB.TMUX.T;
+crc8_lifcl iobase 2 CAUGHT refused CHECK FAIL: output par[5]: no port par[5]$I in the decompiled module
+crc8_lifcl tmux 1 NOTPLANTED the bitstream did not change: < R13C87_PIOB.PIOB.TMUX.INV;> R13C87_PIOB.PIOB.TMUX.T;
+crc8_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+crc8_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+crc8_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+crc8_lifcl ebr_widthw 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+crc8_lifcl ebr_widthw 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+crc8_lifcl ebr_widthw 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+crc8_lifcl ebr_widthr 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+crc8_lifcl ebr_widthr 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+crc8_lifcl ebr_widthr 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+crc8_lifcl ebr_reset 0 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+crc8_lifcl ebr_reset 1 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+crc8_lifcl ebr_clk 0 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+crc8_lifcl ebr_reset 2 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+crc8_lifcl ebr_clk 1 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+crc8_lifcl ebr_clk 2 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+crc8_lifcl ebr_ce 0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+crc8_lifcl ebr_ce 1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+crc8_lifcl ebr_ce 2 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+crc8_lifcl ebr_we 0 n/a mutate_nexus.py: nothing to mutate for ebr_we
+crc8_lifcl tmux 2 NOTPLANTED the bitstream did not change: < R15C87_PIOB.PIOB.TMUX.INV;> R15C87_PIOB.PIOB.TMUX.T;
+crc8_lifcl ebr_we 1 n/a mutate_nexus.py: nothing to mutate for ebr_we
+crc8_lifcl ebr_we 2 n/a mutate_nexus.py: nothing to mutate for ebr_we
+crc8_lifcl ebr_cs 1 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+crc8_lifcl ebr_cs 0 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+crc8_lifcl ebr_cs 2 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+crc8_lifcl ebr_outreg 0 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+crc8_lifcl ebr_outreg 1 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+crc8_lifcl ebr_outreg 2 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+crc8_lifcl ebr_mode 0 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+crc8_lifcl ebr_mode 1 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+crc8_lifcl ebr_mode 2 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+crc8_lifcl dsp_in 0 n/a mutate_nexus.py: nothing to mutate for dsp_in
+crc8_lifcl dsp_in 1 n/a mutate_nexus.py: nothing to mutate for dsp_in
+crc8_lifcl dsp_in 2 n/a mutate_nexus.py: nothing to mutate for dsp_in
+crc8_lifcl dsp_out 0 n/a mutate_nexus.py: nothing to mutate for dsp_out
+crc8_lifcl dsp_out 1 n/a mutate_nexus.py: nothing to mutate for dsp_out
+crc8_lifcl dsp_out 2 n/a mutate_nexus.py: nothing to mutate for dsp_out
+crc8_lifcl dsp_reset 0 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+crc8_lifcl dsp_reset 1 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+crc8_lifcl dsp_reset 2 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+crc8_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+crc8_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+crc8_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+crc8_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+crc8_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+crc8_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+crc8_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+crc8_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+crc8_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+crc8_lifcl dsp_lane 1 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+crc8_lifcl dsp_lane 0 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+crc8_lifcl dsp_lane 2 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+crc8_lifcl dcc 0 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 19969 output changes, 100.0 % of output bits known in RTL)
+crc8_lifcl dcc 2 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 19969 output changes, 100.0 % of output bits known in RTL)
+crc8_lifcl dcc 1 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 19969 output changes, 100.0 % of output bits known in RTL)
+uart_lifcl base 0 CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl foreign 0 CHECK FAIL: output tx[0]: no port tx[0]$I in the decompiled module
+uart_lifcl lut 1 CAUGHT trace CHECK FAIL: first difference at cycle 389: RTL 389 xx1x 0xxx, bitstream 389 1111 1111
+uart_lifcl lut 0 CAUGHT trace CHECK FAIL: first difference at cycle 264: RTL 264 1111 0000, bitstream 264 1111 1000
+uart_lifcl lut 2 CAUGHT trace CHECK FAIL: first difference at cycle 161: RTL 161 1111 0000, bitstream 161 1111 0101
+uart_lifcl lut1 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R7C8__PLC.SLICED.K0.INIT[15:0] = 16'b1100110011111111;R7C8__PLC.SLICED.K0.INIT[15:0] = 16'b1100110011011111; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl lut1 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R7C8__PLC.SLICEA.K0.INIT[15:0] = 16'b0011110000111100;R7C8__PLC.SLICEA.K0.INIT[15:0] = 16'b0010110000111100; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl lut1 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R13C12__PLC.SLICEA.K0.INIT[15:0] = 16'b1100110000000000;R13C12__PLC.SLICEA.K0.INIT[15:0] = 16'b1000110000000000; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ccu2 1 CAUGHT trace CHECK FAIL: first difference at cycle 4496: RTL 4496 x110 0xxx, bitstream 4496 1111 0110
+uart_lifcl ccu2 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R11C10__PLC.SLICEA.CCU2.INJECT.NO;# planted: R11C10__PLC.SLICEA.CCU2.INJECT.NO; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ccu2 2 CAUGHT trace CHECK FAIL: first difference at cycle 4844: RTL 4844 1x10 0xxx, bitstream 4844 1111 0100
+uart_lifcl sd 1 CAUGHT trace CHECK FAIL: first difference at cycle 1163: RTL 1163 1101 0111, bitstream 1163 1101 0101
+uart_lifcl sd 0 CAUGHT trace CHECK FAIL: first difference at cycle 1163: RTL 1163 1101 0111, bitstream 1163 1101 0011
+uart_lifcl sd 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 1111 0000, bitstream 2 1111 1000
+uart_lifcl regset 0 CAUGHT trace CHECK FAIL: first difference at cycle 1234: RTL 1234 0001 0000, bitstream 1234 1001 0000
+uart_lifcl regset 1 CAUGHT trace CHECK FAIL: first difference at cycle 1234: RTL 1234 0001 0000, bitstream 1234 1001 0000
+uart_lifcl regset 2 CAUGHT trace CHECK FAIL: first difference at cycle 1234: RTL 1234 0001 0000, bitstream 1234 1001 0000
+uart_lifcl cemux 0 CAUGHT trace CHECK FAIL: first difference at cycle 8799: RTL 8799 011x 0xxx, bitstream 8799 1111 0100
+uart_lifcl cemux 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R9C9__PLC.SLICEA.CEMUX.CE;R9C9__PLC.SLICEA.CEMUX.INV; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl cemux 2 CAUGHT trace CHECK FAIL: first difference at cycle 8799: RTL 8799 011x 0xxx, bitstream 8799 1111 0100
+uart_lifcl clkmux 1 CAUGHT refused CHECK FAIL: R7C6:PLC: SLICEC.CLKMUX.DDR: DDR flip-flops are not modelled
+uart_lifcl clkmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 264: RTL 264 1111 0000, bitstream 264 1111 0100
+uart_lifcl lsrmux 1 NOTPLANTED the bitstream did not change: < R7C6__PLC.SLICEC.LSRMUX.INV;> R7C6__PLC.SLICEC.LSRMUX.LSR;
+uart_lifcl clkmux 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R11C5__PLC.SLICEA.CLKMUX.CLK;R11C5__PLC.SLICEA.CLKMUX.INV; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl lsrmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 1163: RTL 1163 1101 0111, bitstream 1163 1101 0011
+uart_lifcl lsrmux 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R11C5__PLC.SLICEA.LSRMUX.INV;R11C5__PLC.SLICEA.LSRMUX.LSR; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl srmode 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R9C8__PLC.SLICED.SRMODE.LSR_OVER_CE;R9C8__PLC.SLICED.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ramk 0 n/a mutate_nexus.py: nothing to mutate for ramk
+uart_lifcl ramk 1 n/a mutate_nexus.py: nothing to mutate for ramk
+uart_lifcl ramk 2 n/a mutate_nexus.py: nothing to mutate for ramk
+uart_lifcl ramwre 0 n/a mutate_nexus.py: nothing to mutate for ramwre
+uart_lifcl ramwre 1 n/a mutate_nexus.py: nothing to mutate for ramwre
+uart_lifcl ramwre 2 n/a mutate_nexus.py: nothing to mutate for ramwre
+uart_lifcl srmode 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R9C9__PLC.SLICEA.SRMODE.LSR_OVER_CE;R9C9__PLC.SLICEA.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 1111 0000, bitstream 2 1111 0100
+uart_lifcl srmode 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R9C8__PLC.SLICEC.SRMODE.LSR_OVER_CE;R9C8__PLC.SLICEC.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl arc 1 CAUGHT trace CHECK FAIL: first difference at cycle 1163: RTL 1163 1101 0111, bitstream 1163 1101 0101
+uart_lifcl arc 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 1111 0000, bitstream 2 1111 1000
+uart_lifcl arcdel 0 CAUGHT trace CHECK FAIL: first difference at cycle 4313: RTL 4313 0101 0011, bitstream 4313 0101 0111
+uart_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+uart_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+uart_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+uart_lifcl iobase 0 CAUGHT refused CHECK FAIL: output tx[1]: no port tx[1]$I in the decompiled module
+uart_lifcl arcdel 1 CAUGHT trace CHECK FAIL: first difference at cycle 4313: RTL 4313 0101 0011, bitstream 4313 0101 0111
+uart_lifcl arcdel 2 CAUGHT trace CHECK FAIL: first difference at cycle 4313: RTL 4313 0101 0011, bitstream 4313 0101 0111
+uart_lifcl tmux 0 NOTPLANTED the bitstream did not change: < R0C84_PIOB.PIOB.TMUX.INV;> R0C84_PIOB.PIOB.TMUX.T;
+uart_lifcl iobase 2 CAUGHT refused CHECK FAIL: output tx[3]: no port tx[3]$I in the decompiled module
+uart_lifcl tmux 1 NOTPLANTED the bitstream did not change: < R15C0_PIOA.PIOA.TMUX.INV;> R15C0_PIOA.PIOA.TMUX.T;
+uart_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+uart_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+uart_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+uart_lifcl tmux 2 NOTPLANTED the bitstream did not change: < R13C0_PIOB.PIOB.TMUX.INV;> R13C0_PIOB.PIOB.TMUX.T;
+uart_lifcl iobase 1 CAUGHT refused CHECK FAIL: output tx[2]: no port tx[2]$I in the decompiled module
+uart_lifcl ebr_widthw 0 CAUGHT trace CHECK FAIL: first difference at cycle 4196: RTL 4196 1100 0001, bitstream 4196 1100 0100
+uart_lifcl ebr_widthw 1 CAUGHT trace CHECK FAIL: first difference at cycle 1330: RTL 1330 1111 0110, bitstream 1330 1111 0011
+uart_lifcl ebr_widthw 2 CAUGHT trace CHECK FAIL: first difference at cycle 717: RTL 717 111x 0xxx, bitstream 717 1101 0010
+uart_lifcl ebr_widthr 0 CAUGHT trace CHECK FAIL: first difference at cycle 5513: RTL 5513 1101 0000, bitstream 5513 1101 0011
+uart_lifcl ebr_widthr 1 CAUGHT trace CHECK FAIL: first difference at cycle 1330: RTL 1330 1111 0110, bitstream 1330 1111 0011
+uart_lifcl ebr_widthr 2 CAUGHT trace CHECK FAIL: first difference at cycle 731: RTL 731 110x 0xxx, bitstream 731 1111 0101
+uart_lifcl ebr_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R10C5_EBR1.EBR1.PDPSC16K_MODE.RESETMODE.ASYNC;R10C5_EBR1.EBR1.PDPSC16K_MODE.RESETMODE.SYNC; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ebr_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R10C8_EBR2.EBR2.PDPSC16K_MODE.RESETMODE.ASYNC;R10C8_EBR2.EBR2.PDPSC16K_MODE.RESETMODE.SYNC; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ebr_clk 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R10C8_EBR2.EBR2.DP16K_MODE.CLKAMUX.CLKA;R10C8_EBR2.EBR2.DP16K_MODE.CLKAMUX.INV; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ebr_clk 1 CAUGHT trace CHECK FAIL: first difference at cycle 1234: RTL 1234 0001 0000, bitstream 1234 1001 0000
+uart_lifcl ebr_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R10C14_EBR0.EBR0.PDPSC16K_MODE.RESETMODE.ASYNC;R10C14_EBR0.EBR0.PDPSC16K_MODE.RESETMODE.SYNC; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ebr_clk 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R10C5_EBR1.EBR1.DP16K_MODE.CLKAMUX.CLKA;R10C5_EBR1.EBR1.DP16K_MODE.CLKAMUX.INV; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl ebr_ce 1 CAUGHT trace CHECK FAIL: first difference at cycle 1163: RTL 1163 1101 0111, bitstream 1163 1101 0001
+uart_lifcl ebr_ce 0 CAUGHT trace CHECK FAIL: first difference at cycle 1171: RTL 1171 1101 0000, bitstream 1171 1101 0101
+uart_lifcl ebr_we 0 PACKFAIL note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+uart_lifcl ebr_we 1 PACKFAIL note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+uart_lifcl ebr_we 2 PACKFAIL note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+uart_lifcl ebr_cs 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C9:EBR_7: its mode cannot be told: []
+uart_lifcl ebr_cs 2 CAUGHT refused CHECK FAIL: EBR CIB_R11C6:EBR_4: its mode cannot be told: []
+uart_lifcl ebr_ce 2 CAUGHT trace CHECK FAIL: first difference at cycle 448: RTL 448 xx0x 0xxx, bitstream 448 1110 0111
+uart_lifcl ebr_outreg 1 CAUGHT refused CHECK FAIL: R10C5 EBR1: output register USED has no model
+uart_lifcl ebr_cs 1 CAUGHT trace CHECK FAIL: first difference at cycle 1234: RTL 1234 0001 0000, bitstream 1234 1001 0000
+uart_lifcl ebr_outreg 2 CAUGHT refused CHECK FAIL: R10C14 EBR0: output register USED has no model
+uart_lifcl ebr_outreg 0 CAUGHT refused CHECK FAIL: R10C8 EBR2: output register USED has no model
+uart_lifcl ebr_mode 1 CAUGHT refused CHECK FAIL: EBR CIB_R11C6:EBR_4: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+uart_lifcl dsp_in 0 n/a mutate_nexus.py: nothing to mutate for dsp_in
+uart_lifcl dsp_in 1 n/a mutate_nexus.py: nothing to mutate for dsp_in
+uart_lifcl dsp_in 2 n/a mutate_nexus.py: nothing to mutate for dsp_in
+uart_lifcl dsp_out 0 n/a mutate_nexus.py: nothing to mutate for dsp_out
+uart_lifcl dsp_out 1 n/a mutate_nexus.py: nothing to mutate for dsp_out
+uart_lifcl ebr_mode 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C9:EBR_7: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+uart_lifcl dsp_out 2 n/a mutate_nexus.py: nothing to mutate for dsp_out
+uart_lifcl dsp_reset 0 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+uart_lifcl dsp_reset 1 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+uart_lifcl dsp_reset 2 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+uart_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+uart_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+uart_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+uart_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+uart_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+uart_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+uart_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+uart_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+uart_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+uart_lifcl dsp_lane 0 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+uart_lifcl dsp_lane 2 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+uart_lifcl dsp_lane 1 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+uart_lifcl ebr_mode 2 CAUGHT refused CHECK FAIL: EBR CIB_R11C15:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+uart_lifcl dcc 1 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl dcc 0 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+uart_lifcl dcc 2 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 1342 output changes, 79.6 % of output bits known in RTL)
+fir_lifcl base 0 CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl foreign 0 CHECK FAIL: pad of dout[15] (R19C0 PIOB): no IO setting
+fir_lifcl lut 2 CAUGHT trace CHECK FAIL: first difference at cycle 17: RTL 17 1111111011010001, bitstream 17 1111111011010000
+fir_lifcl lut 0 CAUGHT trace CHECK FAIL: first difference at cycle 40: RTL 40 1001001101010001, bitstream 40 1001001101010010
+fir_lifcl lut 1 CAUGHT trace CHECK FAIL: first difference at cycle 21: RTL 21 0001101101111011, bitstream 21 0001101101111010
+fir_lifcl lut1 0 CAUGHT trace CHECK FAIL: first difference at cycle 82: RTL 82 0110110010111011, bitstream 82 0110110010111000
+fir_lifcl lut1 2 CAUGHT trace CHECK FAIL: first difference at cycle 21: RTL 21 0001101101111011, bitstream 21 0001101101111010
+fir_lifcl lut1 1 CAUGHT trace CHECK FAIL: first difference at cycle 43: RTL 43 0000101110111001, bitstream 43 0000101110111000
+fir_lifcl ccu2 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R5C22__PLC.SLICEA.CCU2.INJECT.NO;# planted: R5C22__PLC.SLICEA.CCU2.INJECT.NO; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl ccu2 1 CAUGHT trace CHECK FAIL: first difference at cycle 19649: RTL 19649 0011010001101000, bitstream 19649 0011010001101001
+fir_lifcl ccu2 2 CAUGHT trace CHECK FAIL: first difference at cycle 114: RTL 114 0101100000000011, bitstream 114 0101100000000000
+fir_lifcl sd 0 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1111111110011010, bitstream 15 0001010000110011
+fir_lifcl sd 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1111111110011010, bitstream 15 1111010111010000
+fir_lifcl sd 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1111111110011010, bitstream 15 1111101010111111
+fir_lifcl regset 0 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0001010010101001
+fir_lifcl regset 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0000101001001010
+fir_lifcl regset 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0000000000000000, bitstream 14 0000010100100101
+fir_lifcl cemux 0 CAUGHT trace CHECK FAIL: first difference at cycle 17: RTL 17 1111111011010001, bitstream 17 1110010100011011
+fir_lifcl cemux 2 CAUGHT trace CHECK FAIL: first difference at cycle 17: RTL 17 1111111011010001, bitstream 17 0011000100111110
+fir_lifcl cemux 1 CAUGHT trace CHECK FAIL: first difference at cycle 21: RTL 21 0001101101111011, bitstream 21 1110100100110100
+fir_lifcl clkmux 0 CAUGHT refused CHECK FAIL: R20C28:PLC: SLICEC.CLKMUX.DDR: DDR flip-flops are not modelled
+fir_lifcl clkmux 2 CAUGHT refused CHECK FAIL: R20C27:PLC: SLICEA.CLKMUX.DDR: DDR flip-flops are not modelled
+fir_lifcl clkmux 1 CAUGHT refused CHECK FAIL: R20C28:PLC: SLICEA.CLKMUX.DDR: DDR flip-flops are not modelled
+fir_lifcl lsrmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 20: RTL 20 0111110000011101, bitstream 20 1001010001111000
+fir_lifcl lsrmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 20: RTL 20 0111110000011101, bitstream 20 1000100000101010
+fir_lifcl lsrmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 21: RTL 21 0001101101111011, bitstream 21 0010010100110000
+fir_lifcl srmode 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R20C28__PLC.SLICEC.SRMODE.LSR_OVER_CE;R20C28__PLC.SLICEC.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl ramk 0 n/a mutate_nexus.py: nothing to mutate for ramk
+fir_lifcl ramk 1 n/a mutate_nexus.py: nothing to mutate for ramk
+fir_lifcl ramk 2 n/a mutate_nexus.py: nothing to mutate for ramk
+fir_lifcl ramwre 0 n/a mutate_nexus.py: nothing to mutate for ramwre
+fir_lifcl ramwre 1 n/a mutate_nexus.py: nothing to mutate for ramwre
+fir_lifcl ramwre 2 n/a mutate_nexus.py: nothing to mutate for ramwre
+fir_lifcl srmode 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R20C28__PLC.SLICEA.SRMODE.LSR_OVER_CE;R20C28__PLC.SLICEA.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl srmode 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R20C27__PLC.SLICEB.SRMODE.LSR_OVER_CE;R20C27__PLC.SLICEB.SRMODE.ASYNC; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 19: RTL 19 1011000101000110, bitstream 19 1010111101101011
+fir_lifcl arc 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1111111110011010, bitstream 15 1111111000100001
+fir_lifcl arc 2 CAUGHT trace CHECK FAIL: first difference at cycle 19: RTL 19 1011000101000110, bitstream 19 1011011011111101
+fir_lifcl arcdel 0 CAUGHT trace CHECK FAIL: first difference at cycle 104: RTL 104 0001111100000000, bitstream 104 0001111100000001
+fir_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+fir_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+fir_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+fir_lifcl arcdel 1 CAUGHT trace CHECK FAIL: first difference at cycle 104: RTL 104 0001111100000000, bitstream 104 0001111100000001
+fir_lifcl iobase 0 CAUGHT refused CHECK FAIL: output dout[15]: no port dout[15]$I in the decompiled module
+fir_lifcl iobase 1 CAUGHT refused CHECK FAIL: output dout[7]: no port dout[7]$I in the decompiled module
+fir_lifcl arcdel 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 0000000000000001
+fir_lifcl tmux 0 NOTPLANTED the bitstream did not change: < R19C0_PIOB.PIOB.TMUX.INV;> R19C0_PIOB.PIOB.TMUX.T;
+fir_lifcl tmux 1 NOTPLANTED the bitstream did not change: < R6C87_PIOA.PIOA.TMUX.INV;> R6C87_PIOA.PIOA.TMUX.T;
+fir_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+fir_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+fir_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+fir_lifcl ebr_widthw 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+fir_lifcl ebr_widthw 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+fir_lifcl ebr_widthw 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+fir_lifcl ebr_widthr 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+fir_lifcl ebr_widthr 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+fir_lifcl tmux 2 NOTPLANTED the bitstream did not change: < R10C0_PIOB.PIOB.TMUX.INV;> R10C0_PIOB.PIOB.TMUX.T;
+fir_lifcl ebr_widthr 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+fir_lifcl ebr_reset 0 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+fir_lifcl ebr_reset 1 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+fir_lifcl ebr_reset 2 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+fir_lifcl ebr_clk 0 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+fir_lifcl ebr_clk 1 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+fir_lifcl ebr_clk 2 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+fir_lifcl ebr_ce 0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+fir_lifcl ebr_ce 1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+fir_lifcl ebr_ce 2 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+fir_lifcl ebr_we 0 n/a mutate_nexus.py: nothing to mutate for ebr_we
+fir_lifcl ebr_we 1 n/a mutate_nexus.py: nothing to mutate for ebr_we
+fir_lifcl ebr_we 2 n/a mutate_nexus.py: nothing to mutate for ebr_we
+fir_lifcl ebr_cs 0 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+fir_lifcl ebr_cs 1 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+fir_lifcl ebr_cs 2 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+fir_lifcl ebr_outreg 0 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+fir_lifcl ebr_outreg 1 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+fir_lifcl ebr_outreg 2 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+fir_lifcl ebr_mode 0 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+fir_lifcl ebr_mode 1 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+fir_lifcl ebr_mode 2 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+fir_lifcl iobase 2 CAUGHT refused CHECK FAIL: output dout[1]: no port dout[1]$I in the decompiled module
+fir_lifcl dsp_in 2 CAUGHT trace CHECK FAIL: first difference at cycle 20: RTL 20 0111110000011101, bitstream 20 0111111100111000
+fir_lifcl dsp_in 0 CAUGHT trace CHECK FAIL: first difference at cycle 20: RTL 20 0111110000011101, bitstream 20 1110001110010000
+fir_lifcl dsp_in 1 CAUGHT trace CHECK FAIL: first difference at cycle 20: RTL 20 0111110000011101, bitstream 20 1101100010010101
+fir_lifcl dsp_out 0 CAUGHT trace CHECK FAIL: first difference at cycle 19: RTL 19 1011000101000110, bitstream 19 1011000101100001
+fir_lifcl dsp_out 2 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 1111111011011011, bitstream 18 1111111011011111
+fir_lifcl dsp_out 1 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 1111111011011011, bitstream 18 0100110100011011
+fir_lifcl dsp_reset 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C29_REG18_L1_0.REG18_L1_0.RESET.SYNC;R19C29_REG18_L1_0.REG18_L1_0.RESET.ASYNC; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_reset 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_MULT9_H1.MULT9_H1.RESET.SYNC;R19C28_MULT9_H1.MULT9_H1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_reset 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_PREADD9_H1.PREADD9_H1.RESET.SYNC;R19C28_PREADD9_H1.PREADD9_H1.RESET.ASYNC; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_rstmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 20: RTL 20 0111110000011101, bitstream 20 0111110011111100
+fir_lifcl dsp_rstmux 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_MULT9_H1.MULT9_H1.RSTAMUX.INV;R19C28_MULT9_H1.MULT9_H1.RSTAMUX.RSTA; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_rstmux 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_PREADD9_H1.PREADD9_H1.RSTBMUX.INV;R19C28_PREADD9_H1.PREADD9_H1.RSTBMUX.RSTB; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_cemux 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_MULT9_L1.MULT9_L1.CEAMUX.INV;R19C28_MULT9_L1.MULT9_L1.CEAMUX.CEA; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_cemux 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_MULT9_H1.MULT9_H1.CEAMUX.INV;R19C28_MULT9_H1.MULT9_H1.CEAMUX.CEA; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_cemux 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C32_MULT9_H3.MULT9_H3.CEAMUX.INV;R19C32_MULT9_H3.MULT9_H3.CEAMUX.CEA; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_clk 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_MULT9_H1.MULT9_H1.CLKMUX.CLK;R19C28_MULT9_H1.MULT9_H1.CLKMUX.INV; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_lane 0 PACKFAIL note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+fir_lifcl dsp_clk 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R19C28_PREADD9_H1.PREADD9_H1.CLKMUX.CLK;R19C28_PREADD9_H1.PREADD9_H1.CLKMUX.INV; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dsp_clk 0 CAUGHT trace CHECK FAIL: first difference at cycle 19: RTL 19 1011000101000110, bitstream 19 1011000101100001
+fir_lifcl dsp_lane 1 PACKFAIL note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+fir_lifcl dsp_lane 2 PACKFAIL note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+fir_lifcl dcc 2 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dcc 0 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+fir_lifcl dcc 1 ESCAPED netlist=same trace=same cycles_differ=0 | R28C0_DCC_L0.DCC_L0.DCCEN.1;# planted: R28C0_DCC_L0.DCC_L0.DCCEN.1; | CHECK PASS (20001 cycles, 19930 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl base 0 CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl foreign 0 CHECK FAIL: pad of dout[15] (R19C0 PIOB): no IO setting
+cov_lutram_lifcl lut 2 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000010101010101, bitstream 1 0000000100010101
+cov_lutram_lifcl lut1 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R8C45__PLC.SLICEC.K0.INIT[15:0] = 16'b1100110011110000;R8C45__PLC.SLICEC.K0.INIT[15:0] = 16'b1101110011110000; | CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl lut 1 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 0010000111011011, bitstream 3 0000000111010101
+cov_lutram_lifcl lut 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0001010101010010, bitstream 2 0101010101010110
+cov_lutram_lifcl lut1 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R8C45__PLC.SLICEB.K0.INIT[15:0] = 16'b1001011011110000;R8C45__PLC.SLICEB.K0.INIT[15:0] = 16'b1001011011010000; | CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl ccu2 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R8C45__PLC.SLICEA.CCU2.INJECT.NO;# planted: R8C45__PLC.SLICEA.CCU2.INJECT.NO; | CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl ccu2 1 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 0010000111011011, bitstream 3 0000000111010101
+cov_lutram_lifcl lut1 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1110010000110111, bitstream 15 1110000001110111
+cov_lutram_lifcl sd 0 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000010101010101, bitstream 1 0000010101110101
+cov_lutram_lifcl ccu2 2 CAUGHT trace CHECK FAIL: first difference at cycle 5: RTL 5 0100001110011001, bitstream 5 0000001110010101
+cov_lutram_lifcl regset 0 n/a mutate_nexus.py: nothing to mutate for regset
+cov_lutram_lifcl regset 1 n/a mutate_nexus.py: nothing to mutate for regset
+cov_lutram_lifcl regset 2 n/a mutate_nexus.py: nothing to mutate for regset
+cov_lutram_lifcl cemux 0 n/a mutate_nexus.py: nothing to mutate for cemux
+cov_lutram_lifcl cemux 1 n/a mutate_nexus.py: nothing to mutate for cemux
+cov_lutram_lifcl cemux 2 n/a mutate_nexus.py: nothing to mutate for cemux
+cov_lutram_lifcl clkmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 64: RTL 64 1111010111100111, bitstream 64 1111010011110111
+cov_lutram_lifcl sd 2 CAUGHT trace CHECK FAIL: first difference at cycle 4: RTL 4 0011100000110000, bitstream 4 0011100100110000
+cov_lutram_lifcl sd 1 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000010101010101, bitstream 1 0000110101010101
+cov_lutram_lifcl clkmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 0010000111011011, bitstream 3 0010000111111011
+cov_lutram_lifcl lsrmux 1 NOTPLANTED the bitstream did not change: < R6C25__PLC.SLICEB.LSRMUX.INV;> R6C25__PLC.SLICEB.LSRMUX.LSR;
+cov_lutram_lifcl lsrmux 2 NOTPLANTED the bitstream did not change: < R6C25__PLC.SLICEA.LSRMUX.INV;> R6C25__PLC.SLICEA.LSRMUX.LSR;
+cov_lutram_lifcl srmode 0 n/a mutate_nexus.py: nothing to mutate for srmode
+cov_lutram_lifcl srmode 1 n/a mutate_nexus.py: nothing to mutate for srmode
+cov_lutram_lifcl srmode 2 n/a mutate_nexus.py: nothing to mutate for srmode
+cov_lutram_lifcl clkmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 1101001000111110, bitstream 14 1101001000111100
+cov_lutram_lifcl lsrmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 4: RTL 4 0011100000110000, bitstream 4 0011100000010000
+cov_lutram_lifcl ramk 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1110010000110111, bitstream 15 1110011000010111
+cov_lutram_lifcl ramwre 0 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_lutram_lifcl ramwre 1 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_lutram_lifcl ramwre 2 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_lutram_lifcl ramk 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R6C25__PLC.SLICEB.K0.INIT[15:0] = 16'b1111000011000011;R6C25__PLC.SLICEB.K0.INIT[15:0] = 16'b0111000011000011; | CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 1100000101000001, bitstream 13 1100011000110001
+cov_lutram_lifcl ramk 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R6C25__PLC.SLICEA.K0.INIT[15:0] = 16'b0000000011111111;R6C25__PLC.SLICEA.K0.INIT[15:0] = 16'b0010000011111111; | CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_lutram_lifcl arc 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 1100000101000001, bitstream 13 1100000101000111
+cov_lutram_lifcl arc 2 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 1100000101000001, bitstream 13 1100100111000001
+cov_lutram_lifcl arcdel 2 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 1100000101000001, bitstream 13 1100000001010001
+cov_lutram_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_lutram_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_lutram_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_lutram_lifcl arcdel 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0001010101010010, bitstream 2 0000010101010101
+cov_lutram_lifcl arcdel 1 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000010101010101, bitstream 1 0001010101010101
+cov_lutram_lifcl iobase 0 CAUGHT refused CHECK FAIL: output dout[11]: no port dout[11]$I in the decompiled module
+cov_lutram_lifcl tmux 0 NOTPLANTED the bitstream did not change: < R15C87_PIOA.PIOA.TMUX.INV;> R15C87_PIOA.PIOA.TMUX.T;
+cov_lutram_lifcl iobase 2 CAUGHT refused CHECK FAIL: output dout[13]: no port dout[13]$I in the decompiled module
+cov_lutram_lifcl tmux 1 NOTPLANTED the bitstream did not change: < R8C87_PIOA.PIOA.TMUX.INV;> R8C87_PIOA.PIOA.TMUX.T;
+cov_lutram_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_lutram_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_lutram_lifcl iobase 1 CAUGHT refused CHECK FAIL: output dout[8]: no port dout[8]$I in the decompiled module
+cov_lutram_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_lutram_lifcl ebr_widthw 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_lutram_lifcl ebr_widthw 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_lutram_lifcl ebr_widthw 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_lutram_lifcl ebr_widthr 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_lutram_lifcl ebr_widthr 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_lutram_lifcl ebr_widthr 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_lutram_lifcl ebr_reset 0 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_lutram_lifcl ebr_reset 1 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_lutram_lifcl ebr_reset 2 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_lutram_lifcl ebr_clk 0 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_lutram_lifcl ebr_clk 1 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_lutram_lifcl ebr_clk 2 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_lutram_lifcl ebr_ce 0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_lutram_lifcl ebr_ce 1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_lutram_lifcl ebr_ce 2 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_lutram_lifcl tmux 2 NOTPLANTED the bitstream did not change: < R13C87_PIOB.PIOB.TMUX.INV;> R13C87_PIOB.PIOB.TMUX.T;
+cov_lutram_lifcl ebr_we 0 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_lutram_lifcl ebr_we 1 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_lutram_lifcl ebr_we 2 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_lutram_lifcl ebr_cs 0 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_lutram_lifcl ebr_cs 1 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_lutram_lifcl ebr_cs 2 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_lutram_lifcl ebr_outreg 0 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_lutram_lifcl ebr_outreg 1 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_lutram_lifcl ebr_outreg 2 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_lutram_lifcl ebr_mode 0 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_lutram_lifcl ebr_mode 1 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_lutram_lifcl ebr_mode 2 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_lutram_lifcl dsp_in 0 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_lutram_lifcl dsp_in 1 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_lutram_lifcl dsp_in 2 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_lutram_lifcl dsp_out 0 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_lutram_lifcl dsp_out 2 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_lutram_lifcl dsp_out 1 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_lutram_lifcl dsp_reset 0 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_lutram_lifcl dsp_reset 1 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_lutram_lifcl dsp_reset 2 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_lutram_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_lutram_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_lutram_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_lutram_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_lutram_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_lutram_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_lutram_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_lutram_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_lutram_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_lutram_lifcl dsp_lane 0 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_lutram_lifcl dsp_lane 1 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_lutram_lifcl dsp_lane 2 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_lutram_lifcl dcc 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_lutram_lifcl dcc 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_lutram_lifcl dcc 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_ffmix_lifcl base 0 CHECK PASS (20001 cycles, 19998 output changes, 100.0 % of output bits known in RTL)
+cov_ffmix_lifcl foreign 0 CHECK FAIL: pad of dout[15] (R19C0 PIOB): no IO setting
+cov_ffmix_lifcl lut 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0101110000000001, bitstream 2 0101010000000001
+cov_ffmix_lifcl lut 1 CAUGHT trace CHECK FAIL: first difference at cycle 4: RTL 4 0101000000000100, bitstream 4 0101010000000100
+cov_ffmix_lifcl lut 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0101110000000001, bitstream 2 0101110000000000
+cov_ffmix_lifcl lut1 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R6C2__PLC.SLICEA.K0.INIT[15:0] = 16'b1100001100111100;R6C2__PLC.SLICEA.K0.INIT[15:0] = 16'b1101001100111100; | CHECK PASS (20001 cycles, 19998 output changes, 100.0 % of output bits known in RTL)
+cov_ffmix_lifcl ccu2 0 n/a mutate_nexus.py: nothing to mutate for ccu2
+cov_ffmix_lifcl ccu2 1 n/a mutate_nexus.py: nothing to mutate for ccu2
+cov_ffmix_lifcl ccu2 2 n/a mutate_nexus.py: nothing to mutate for ccu2
+cov_ffmix_lifcl lut1 2 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1000111111000111, bitstream 15 1000011111000111
+cov_ffmix_lifcl lut1 1 ESCAPED netlist=differs trace=same cycles_differ=0 | R4C2__PLC.SLICEA.K0.INIT[15:0] = 16'b0000111111110000;R4C2__PLC.SLICEA.K0.INIT[15:0] = 16'b0000111111010000; | CHECK PASS (20001 cycles, 19998 output changes, 100.0 % of output bits known in RTL)
+cov_ffmix_lifcl sd 1 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0101110000000001, bitstream 2 0101110000100001
+cov_ffmix_lifcl sd 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0101110000000001, bitstream 2 0101110001000001
+cov_ffmix_lifcl regset 1 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0101010000000000, bitstream 1 1101010000000000
+cov_ffmix_lifcl regset 0 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0101010000000000, bitstream 1 0001010000000000
+cov_ffmix_lifcl sd 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0101110000000001, bitstream 2 0101110000010001
+cov_ffmix_lifcl cemux 0 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011110001, bitstream 13 0111110011110001
+cov_ffmix_lifcl regset 2 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0101010000000000, bitstream 1 0100010000000000
+cov_ffmix_lifcl cemux 1 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0101110000000001, bitstream 2 0101100000000001
+cov_ffmix_lifcl clkmux 1 CAUGHT refused CHECK FAIL: R7C6:PLC: SLICEC.CLKMUX.DDR: DDR flip-flops are not modelled
+cov_ffmix_lifcl clkmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0101000000100011, bitstream 7 0101000001100011
+cov_ffmix_lifcl clkmux 2 CAUGHT refused CHECK FAIL: R7C6:PLC: SLICEC.CLKMUX.DDR: DDR flip-flops are not modelled
+cov_ffmix_lifcl lsrmux 1 NOTPLANTED the bitstream did not change: < R7C6__PLC.SLICED.LSRMUX.INV;> R7C6__PLC.SLICED.LSRMUX.LSR;
+cov_ffmix_lifcl lsrmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 8: RTL 8 0101100001000111, bitstream 8 0101100000000111
+cov_ffmix_lifcl cemux 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0011110111100011, bitstream 14 1011010111100011
+cov_ffmix_lifcl lsrmux 2 NOTPLANTED the bitstream did not change: < R7C6__PLC.SLICEC.LSRMUX.INV;> R7C6__PLC.SLICEC.LSRMUX.LSR;
+cov_ffmix_lifcl srmode 0 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0111111000110110, bitstream 1011 0011111000110110
+cov_ffmix_lifcl ramk 0 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_ffmix_lifcl ramk 1 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_ffmix_lifcl ramk 2 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_ffmix_lifcl ramwre 0 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_ffmix_lifcl ramwre 1 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_ffmix_lifcl ramwre 2 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_ffmix_lifcl srmode 1 CAUGHT trace CHECK FAIL: first difference at cycle 2020: RTL 2020 0100000000100011, bitstream 2020 1100100000100011
+cov_ffmix_lifcl arc 1 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011110001, bitstream 13 0111110011110001
+cov_ffmix_lifcl arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0101110000000001, bitstream 2 0101110000000000
+cov_ffmix_lifcl srmode 2 CAUGHT trace CHECK FAIL: first difference at cycle 2020: RTL 2020 0100000000100011, bitstream 2020 0101000000100011
+cov_ffmix_lifcl arc 2 CAUGHT trace CHECK FAIL: first difference at cycle 9: RTL 9 0101110010001111, bitstream 9 0101100010001111
+cov_ffmix_lifcl arcdel 1 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 0011110111100011, bitstream 14 0011100111100011
+cov_ffmix_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_ffmix_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_ffmix_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_ffmix_lifcl arcdel 0 CAUGHT trace CHECK FAIL: first difference at cycle 9: RTL 9 0101110010001111, bitstream 9 0101100010001111
+cov_ffmix_lifcl arcdel 2 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0011110011110001, bitstream 13 0111110011110001
+cov_ffmix_lifcl iobase 1 CAUGHT refused CHECK FAIL: output dout[8]: no port dout[8]$I in the decompiled module
+cov_ffmix_lifcl iobase 0 CAUGHT refused CHECK FAIL: output dout[9]: no port dout[9]$I in the decompiled module
+cov_ffmix_lifcl tmux 0 NOTPLANTED the bitstream did not change: < R10C87_PIOA.PIOA.TMUX.INV;> R10C87_PIOA.PIOA.TMUX.T;
+cov_ffmix_lifcl tmux 1 NOTPLANTED the bitstream did not change: < R8C87_PIOA.PIOA.TMUX.INV;> R8C87_PIOA.PIOA.TMUX.T;
+cov_ffmix_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ffmix_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ffmix_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ffmix_lifcl ebr_widthw 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_ffmix_lifcl ebr_widthw 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_ffmix_lifcl ebr_widthw 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_ffmix_lifcl ebr_widthr 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ffmix_lifcl ebr_widthr 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ffmix_lifcl ebr_widthr 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ffmix_lifcl ebr_reset 0 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_ffmix_lifcl ebr_reset 1 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_ffmix_lifcl tmux 2 NOTPLANTED the bitstream did not change: < R6C87_PIOA.PIOA.TMUX.INV;> R6C87_PIOA.PIOA.TMUX.T;
+cov_ffmix_lifcl ebr_reset 2 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_ffmix_lifcl ebr_clk 0 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_ffmix_lifcl ebr_clk 1 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_ffmix_lifcl ebr_clk 2 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_ffmix_lifcl ebr_ce 1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ffmix_lifcl ebr_ce 0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ffmix_lifcl ebr_we 0 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_ffmix_lifcl ebr_ce 2 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ffmix_lifcl ebr_we 1 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_ffmix_lifcl ebr_we 2 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_ffmix_lifcl ebr_cs 0 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_ffmix_lifcl ebr_cs 1 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_ffmix_lifcl ebr_cs 2 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_ffmix_lifcl ebr_outreg 0 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_ffmix_lifcl ebr_outreg 1 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_ffmix_lifcl ebr_outreg 2 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_ffmix_lifcl ebr_mode 0 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_ffmix_lifcl ebr_mode 1 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_ffmix_lifcl ebr_mode 2 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_ffmix_lifcl dsp_in 0 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_ffmix_lifcl dsp_in 1 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_ffmix_lifcl dsp_in 2 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_ffmix_lifcl dsp_out 0 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_ffmix_lifcl dsp_out 1 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_ffmix_lifcl dsp_out 2 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_ffmix_lifcl dsp_reset 0 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_ffmix_lifcl dsp_reset 1 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_ffmix_lifcl dsp_reset 2 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_ffmix_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_ffmix_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_ffmix_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_ffmix_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_ffmix_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_ffmix_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_ffmix_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_ffmix_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_ffmix_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_ffmix_lifcl dsp_lane 0 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_ffmix_lifcl dsp_lane 2 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_ffmix_lifcl dsp_lane 1 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_ffmix_lifcl iobase 2 CAUGHT refused CHECK FAIL: output dout[7]: no port dout[7]$I in the decompiled module
+cov_ffmix_lifcl dcc 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_ffmix_lifcl dcc 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_ffmix_lifcl dcc 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_carry_lifcl base 0 CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL)
+cov_carry_lifcl foreign 0 CHECK FAIL: pad of dout[15] (R19C0 PIOB): no IO setting
+cov_carry_lifcl lut 0 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0000000000000100
+cov_carry_lifcl lut 2 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0000000000010000
+cov_carry_lifcl lut 1 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0000000000001000
+cov_carry_lifcl lut1 2 CAUGHT trace CHECK FAIL: first difference at cycle 359: RTL 359 0010001011001011, bitstream 359 0010001011011011
+cov_carry_lifcl lut1 1 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 1111111001111111, bitstream 3 1111111001110111
+cov_carry_lifcl lut1 0 CAUGHT trace CHECK FAIL: first difference at cycle 117: RTL 117 0000100111100111, bitstream 117 0000100111100011
+cov_carry_lifcl ccu2 1 CAUGHT trace CHECK FAIL: first difference at cycle 15: RTL 15 1100110111001001, bitstream 15 1100110111000111
+cov_carry_lifcl ccu2 2 CAUGHT trace CHECK FAIL: first difference at cycle 14: RTL 14 1101010001100010, bitstream 14 1101010001011010
+cov_carry_lifcl ccu2 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R5C6__PLC.SLICEA.CCU2.INJECT.NO;# planted: R5C6__PLC.SLICEA.CCU2.INJECT.NO; | CHECK PASS (20001 cycles, 19988 output changes, 100.0 % of output bits known in RTL)
+cov_carry_lifcl sd 0 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 1111111001111111, bitstream 3 1011111001111111
+cov_carry_lifcl regset 0 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0000010000000000
+cov_carry_lifcl regset 1 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0000001000000000
+cov_carry_lifcl sd 1 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 1111111001111111, bitstream 3 1111111001111101
+cov_carry_lifcl sd 2 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0000000000000001
+cov_carry_lifcl cemux 0 n/a mutate_nexus.py: nothing to mutate for cemux
+cov_carry_lifcl cemux 1 n/a mutate_nexus.py: nothing to mutate for cemux
+cov_carry_lifcl cemux 2 n/a mutate_nexus.py: nothing to mutate for cemux
+cov_carry_lifcl regset 2 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0000000100000000
+cov_carry_lifcl clkmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 0000000000000010
+cov_carry_lifcl clkmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 0100000000000000
+cov_carry_lifcl lsrmux 1 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 1111111001111111, bitstream 3 1111111001111101
+cov_carry_lifcl lsrmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 1111111001111111, bitstream 3 1111111001111110
+cov_carry_lifcl clkmux 2 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 0000000000000001
+cov_carry_lifcl lsrmux 0 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 1111111001111111, bitstream 3 1011111001111111
+cov_carry_lifcl srmode 1 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 1110000000000100, bitstream 1011 1101110101000100
+cov_carry_lifcl ramk 0 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_carry_lifcl ramk 1 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_carry_lifcl ramk 2 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_carry_lifcl ramwre 0 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_carry_lifcl ramwre 1 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_carry_lifcl ramwre 2 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_carry_lifcl srmode 2 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 1110000000000100, bitstream 1011 1101110101000100
+cov_carry_lifcl srmode 0 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 1110000000000100, bitstream 1011 1010110000000100
+cov_carry_lifcl arc 0 CAUGHT trace CHECK FAIL: first difference at cycle 441: RTL 441 1100010010100000, bitstream 441 1000010010100000
+cov_carry_lifcl arc 1 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0100000000000000
+cov_carry_lifcl arc 2 CAUGHT trace CHECK FAIL: first difference at cycle 1: RTL 1 0000000000000000, bitstream 1 0010000000000000
+cov_carry_lifcl arcdel 0 CAUGHT trace CHECK FAIL: first difference at cycle 3: RTL 3 1111111001111111, bitstream 3 1111111001111101
+cov_carry_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_carry_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_carry_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_carry_lifcl arcdel 1 CAUGHT trace CHECK FAIL: first difference at cycle 39: RTL 39 0111010001011001, bitstream 39 0111010001011011
+cov_carry_lifcl iobase 0 CAUGHT refused CHECK FAIL: output dout[1]: no port dout[1]$I in the decompiled module
+cov_carry_lifcl arcdel 2 CAUGHT trace CHECK FAIL: first difference at cycle 6: RTL 6 1111010011110000, bitstream 6 1111010011110010
+cov_carry_lifcl tmux 0 NOTPLANTED the bitstream did not change: < R10C0_PIOB.PIOB.TMUX.INV;> R10C0_PIOB.PIOB.TMUX.T;
+cov_carry_lifcl iobase 2 CAUGHT refused CHECK FAIL: output dout[13]: no port dout[13]$I in the decompiled module
+cov_carry_lifcl tmux 1 NOTPLANTED the bitstream did not change: < R11C0_PIOB.PIOB.TMUX.INV;> R11C0_PIOB.PIOB.TMUX.T;
+cov_carry_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_carry_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_carry_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_carry_lifcl tmux 2 NOTPLANTED the bitstream did not change: < R13C87_PIOB.PIOB.TMUX.INV;> R13C87_PIOB.PIOB.TMUX.T;
+cov_carry_lifcl ebr_widthw 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_carry_lifcl ebr_widthw 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_carry_lifcl ebr_widthw 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_carry_lifcl ebr_widthr 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_carry_lifcl ebr_widthr 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_carry_lifcl ebr_widthr 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_carry_lifcl ebr_reset 1 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_carry_lifcl ebr_reset 0 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_carry_lifcl ebr_clk 0 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_carry_lifcl ebr_reset 2 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_carry_lifcl ebr_clk 1 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_carry_lifcl ebr_clk 2 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_carry_lifcl ebr_ce 0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_carry_lifcl ebr_ce 1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_carry_lifcl ebr_ce 2 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_carry_lifcl ebr_we 0 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_carry_lifcl ebr_we 2 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_carry_lifcl ebr_we 1 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_carry_lifcl ebr_cs 0 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_carry_lifcl ebr_cs 1 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_carry_lifcl ebr_cs 2 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_carry_lifcl ebr_outreg 0 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_carry_lifcl ebr_outreg 1 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_carry_lifcl ebr_outreg 2 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_carry_lifcl ebr_mode 1 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_carry_lifcl ebr_mode 0 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_carry_lifcl ebr_mode 2 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_carry_lifcl dsp_in 0 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_carry_lifcl dsp_in 1 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_carry_lifcl dsp_in 2 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_carry_lifcl dsp_out 0 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_carry_lifcl dsp_out 1 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_carry_lifcl dsp_reset 0 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_carry_lifcl dsp_out 2 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_carry_lifcl dsp_reset 1 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_carry_lifcl dsp_reset 2 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_carry_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_carry_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_carry_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_carry_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_carry_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_carry_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_carry_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_carry_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_carry_lifcl dsp_lane 0 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_carry_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_carry_lifcl iobase 1 CAUGHT refused CHECK FAIL: output dout[0]: no port dout[0]$I in the decompiled module
+cov_carry_lifcl dsp_lane 2 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_carry_lifcl dsp_lane 1 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_carry_lifcl dcc 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_carry_lifcl dcc 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_carry_lifcl dcc 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl base 0 CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl foreign 0 CHECK FAIL: pad of dout[15] (R19C0 PIOB): no IO setting
+cov_ebrdp_lifcl lut 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl lut 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl lut 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl lut1 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl lut1 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl lut1 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl ccu2 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl sd 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl ccu2 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl ccu2 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl regset 0 n/a mutate_nexus.py: nothing to mutate for regset
+cov_ebrdp_lifcl regset 1 n/a mutate_nexus.py: nothing to mutate for regset
+cov_ebrdp_lifcl regset 2 n/a mutate_nexus.py: nothing to mutate for regset
+cov_ebrdp_lifcl sd 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl sd 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl cemux 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl cemux 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl cemux 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl clkmux 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl clkmux 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl clkmux 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl lsrmux 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl srmode 0 n/a mutate_nexus.py: nothing to mutate for srmode
+cov_ebrdp_lifcl srmode 1 n/a mutate_nexus.py: nothing to mutate for srmode
+cov_ebrdp_lifcl srmode 2 n/a mutate_nexus.py: nothing to mutate for srmode
+cov_ebrdp_lifcl ramk 0 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_ebrdp_lifcl ramk 1 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_ebrdp_lifcl ramk 2 n/a mutate_nexus.py: nothing to mutate for ramk
+cov_ebrdp_lifcl ramwre 0 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_ebrdp_lifcl ramwre 1 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_ebrdp_lifcl ramwre 2 n/a mutate_nexus.py: nothing to mutate for ramwre
+cov_ebrdp_lifcl lsrmux 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl lsrmux 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl arc 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl arc 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl arcdel 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl arcdel 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl arcdsp 0 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_ebrdp_lifcl arcdsp 1 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_ebrdp_lifcl arcdsp 2 n/a mutate_nexus.py: nothing to mutate for arcdsp
+cov_ebrdp_lifcl arc 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl arcdel 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl iobase 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl tmux 0 NOTPLANTED the bitstream did not change: < R11C0_PIOB.PIOB.TMUX.INV;> R11C0_PIOB.PIOB.TMUX.T;
+cov_ebrdp_lifcl tmux 1 NOTPLANTED the bitstream did not change: < R4C87_PIOA.PIOA.TMUX.INV;> R4C87_PIOA.PIOA.TMUX.T;
+cov_ebrdp_lifcl iobase 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrdp_lifcl tmux 2 NOTPLANTED the bitstream did not change: < R6C87_PIOA.PIOA.TMUX.INV;> R6C87_PIOA.PIOA.TMUX.T;
+cov_ebrdp_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrdp_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrdp_lifcl ebr_widthw 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_ebrdp_lifcl iobase 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC4, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl ebr_widthw 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_ebrdp_lifcl ebr_widthw 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthw
+cov_ebrdp_lifcl ebr_widthr 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrdp_lifcl ebr_widthr 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrdp_lifcl ebr_widthr 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrdp_lifcl ebr_reset 0 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_ebrdp_lifcl ebr_reset 1 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_ebrdp_lifcl ebr_reset 2 n/a mutate_nexus.py: nothing to mutate for ebr_reset
+cov_ebrdp_lifcl ebr_clk 0 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_ebrdp_lifcl ebr_clk 1 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_ebrdp_lifcl ebr_clk 2 n/a mutate_nexus.py: nothing to mutate for ebr_clk
+cov_ebrdp_lifcl ebr_ce 0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrdp_lifcl ebr_ce 1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrdp_lifcl ebr_ce 2 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrdp_lifcl ebr_we 0 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_ebrdp_lifcl ebr_we 2 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_ebrdp_lifcl ebr_we 1 n/a mutate_nexus.py: nothing to mutate for ebr_we
+cov_ebrdp_lifcl ebr_cs 0 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_ebrdp_lifcl ebr_cs 1 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_ebrdp_lifcl ebr_cs 2 n/a mutate_nexus.py: nothing to mutate for ebr_cs
+cov_ebrdp_lifcl ebr_outreg 0 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_ebrdp_lifcl ebr_outreg 2 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_ebrdp_lifcl ebr_outreg 1 n/a mutate_nexus.py: nothing to mutate for ebr_outreg
+cov_ebrdp_lifcl ebr_mode 0 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_ebrdp_lifcl ebr_mode 1 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_ebrdp_lifcl ebr_mode 2 n/a mutate_nexus.py: nothing to mutate for ebr_mode
+cov_ebrdp_lifcl dsp_in 0 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_ebrdp_lifcl dsp_in 1 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_ebrdp_lifcl dsp_in 2 n/a mutate_nexus.py: nothing to mutate for dsp_in
+cov_ebrdp_lifcl dsp_out 0 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_ebrdp_lifcl dsp_out 1 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_ebrdp_lifcl dsp_out 2 n/a mutate_nexus.py: nothing to mutate for dsp_out
+cov_ebrdp_lifcl dsp_reset 0 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_ebrdp_lifcl dsp_reset 1 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_ebrdp_lifcl dsp_reset 2 n/a mutate_nexus.py: nothing to mutate for dsp_reset
+cov_ebrdp_lifcl dsp_rstmux 0 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_ebrdp_lifcl dsp_rstmux 1 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_ebrdp_lifcl dsp_rstmux 2 n/a mutate_nexus.py: nothing to mutate for dsp_rstmux
+cov_ebrdp_lifcl dsp_cemux 0 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_ebrdp_lifcl dsp_cemux 1 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_ebrdp_lifcl dsp_cemux 2 n/a mutate_nexus.py: nothing to mutate for dsp_cemux
+cov_ebrdp_lifcl dsp_clk 0 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_ebrdp_lifcl dsp_clk 1 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_ebrdp_lifcl dsp_clk 2 n/a mutate_nexus.py: nothing to mutate for dsp_clk
+cov_ebrdp_lifcl dsp_lane 1 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_ebrdp_lifcl dsp_lane 0 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_ebrdp_lifcl dsp_lane 2 n/a mutate_nexus.py: nothing to mutate for dsp_lane
+cov_ebrdp_lifcl dcc 1 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl dcc 2 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled
+cov_ebrdp_lifcl dcc 0 CAUGHT refused CHECK FAIL: clock read through R28C0 JCLKO_DCC_DCC0, whose DCCEN is off: not modelled

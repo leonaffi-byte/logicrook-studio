@@ -1,0 +1,497 @@
+Gowin-only nextpnr build, after the indexed wire patch.
+Reuse arc weights until the next timing pass and retain the cluster
+move order when reusing storage. Skip source resistance at zero load.
+In Router2 reuse the net binding and queue cost, deferring the remaining
+distance estimate until a wire is eligible for the queue.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -86,8 +86,10 @@
+             fast_bels.addCellType(cell_type);
+         }
+ 
++        moved_index.assign(ctx->cells.size(), -1);
+         net_bounds.resize(ctx->nets.size());
+         net_arc_tcost.resize(ctx->nets.size());
++        net_arc_weight.resize(ctx->nets.size());
+         old_udata.reserve(ctx->nets.size());
+         net_by_udata.reserve(ctx->nets.size());
+         decltype(NetInfo::udata) n = 0;
+@@ -511,12 +513,6 @@
+                         update_nets_by_tile(other_cell, ctx->getBelLocation(newBel), ctx->getBelLocation(oldBel));
+         }
+ 
+-        add_move_cell(moveChange, cell, oldBel);
+-
+-        if (other_cell != nullptr) {
+-            add_move_cell(moveChange, other_cell, newBel);
+-        }
+-
+         // Always check both the new and old locations; as in some cases of dedicated routing ripping up a cell can deny
+         // use of a dedicated path and thus make a site illegal
+         if (!ctx->isBelLocationValid(newBel) || !ctx->isBelLocationValid(oldBel)) {
+@@ -525,6 +521,11 @@
+                 ctx->unbindBel(oldBel);
+             goto swap_fail;
+         }
++
++        // Rejected moves need no incremental net or timing bookkeeping.
++        add_move_cell(moveChange, cell, oldBel);
++        if (other_cell != nullptr)
++            add_move_cell(moveChange, other_cell, newBel);
+ 
+         // Recalculate metrics for all nets touched by the perturbation
+         compute_cost_changes(moveChange);
+@@ -588,32 +589,51 @@
+         return oldBel;
+     }
+ 
++    // Use the packed Himbaechel cell indices. As in dict, overwriting
++    // an existing entry leaves its insertion position unchanged. Cost updates
++    // and rollback must visit cells in reverse insertion order.
++    std::vector<int> moved_index;
++    std::vector<std::pair<CellInfo *, BelId>> moved_cells, dest_bels;
++    std::vector<std::pair<ClusterId, BelId>> displaced_clusters;
++
++    void record_move(CellInfo *cell)
++    {
++        int &index = moved_index[cell->flat_index];
++        if (index == -1) {
++            index = int(moved_cells.size());
++            moved_cells.emplace_back(cell, cell->bel);
++        } else {
++            moved_cells[index].second = cell->bel;
++        }
++    }
++
+     // Attempt to swap a chain with a non-chain
+     bool try_swap_chain(CellInfo *cell, BelId newBase)
+     {
+-        std::vector<std::pair<CellInfo *, Loc>> cell_rel;
+-        dict<IdString, BelId> moved_cells;
++        for (const auto &move : moved_cells)
++            moved_index[move.first->flat_index] = -1;
++        moved_cells.clear();
+         double delta = 0;
+         int orig_share_cost = total_net_share;
+         moveChange.reset(this);
+ #if CHAIN_DEBUG
+         log_info("finding cells for chain swap %s\n", cell->name.c_str(ctx));
+ #endif
+-        std::queue<std::pair<ClusterId, BelId>> displaced_clusters;
+-        displaced_clusters.emplace(cell->cluster, newBase);
+-        while (!displaced_clusters.empty()) {
+-            std::vector<std::pair<CellInfo *, BelId>> dest_bels;
+-            auto cursor = displaced_clusters.front();
++        displaced_clusters.clear();
++        displaced_clusters.emplace_back(cell->cluster, newBase);
++        for (size_t i = 0; i < displaced_clusters.size(); ++i) {
++            dest_bels.clear();
++            // Copy before growing the queue of displaced clusters.
++            auto cursor = displaced_clusters[i];
+ #if CHAIN_DEBUG
+             log_info("%d Cluster %s\n", __LINE__, cursor.first.c_str(ctx));
+ #endif
+-            displaced_clusters.pop();
+             if (!ctx->getClusterPlacement(cursor.first, cursor.second, dest_bels))
+                 goto swap_fail;
+             for (const auto &db : dest_bels) {
+                 // Ensure the cluster is ripped up
+                 if (db.first->bel != BelId()) {
+-                    moved_cells[db.first->name] = db.first->bel;
++                    record_move(db.first);
+ #if CHAIN_DEBUG
+                     log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(db.first->bel));
+ #endif
+@@ -622,13 +642,14 @@
+             }
+             for (const auto &db : dest_bels) {
+                 CellInfo *bound = ctx->getBoundBelCell(db.second);
+-                BelId old_bel = moved_cells.at(db.first->name);
++                NPNR_ASSERT(moved_index[db.first->flat_index] >= 0);
++                BelId old_bel = moved_cells[moved_index[db.first->flat_index]].second;
+                 if (!ctx->checkBelAvail(old_bel) && bound != nullptr) {
+                     // Simple swap no longer possible
+                     goto swap_fail;
+                 }
+                 if (bound != nullptr) {
+-                    if (moved_cells.count(bound->name)) {
++                    if (moved_index[bound->flat_index] != -1) {
+                         // Don't move a cell multiple times in the same go
+                         goto swap_fail;
+                     } else if (bound->belStrength > STRENGTH_STRONG) {
+@@ -649,16 +670,16 @@
+                         if (new_root == BelId())
+                             goto swap_fail;
+                         for (auto cluster_cell : cluster2cell.at(bound->cluster)) {
+-                            moved_cells[cluster_cell->name] = cluster_cell->bel;
++                            record_move(cluster_cell);
+ #if CHAIN_DEBUG
+                             log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(cluster_cell->bel));
+ #endif
+                             ctx->unbindBel(cluster_cell->bel);
+                         }
+-                        displaced_clusters.emplace(bound->cluster, new_root);
++                        displaced_clusters.emplace_back(bound->cluster, new_root);
+                     } else {
+                         // Just a single cell to move
+-                        moved_cells[bound->name] = bound->bel;
++                        record_move(bound);
+ #if CHAIN_DEBUG
+                         log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(bound->bel));
+                         log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(old_bel), ctx->nameOf(bound));
+@@ -677,15 +698,16 @@
+             }
+         }
+ 
+-        for (const auto &mm : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(mm.first).get();
+-            add_move_cell(moveChange, cell, moved_cells.at(cell->name));
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+             if (cfg.netShareWeight > 0)
+-                update_nets_by_tile(cell, ctx->getBelLocation(moved_cells.at(cell->name)),
+-                                    ctx->getBelLocation(cell->bel));
++                update_nets_by_tile(cell, ctx->getBelLocation(it->second), ctx->getBelLocation(cell->bel));
+             if (!ctx->isBelLocationValid(cell->bel) || !cell->testRegion(cell->bel))
+                 goto swap_fail;
+         }
++        // Rejected clusters need no wirelength or timing bookkeeping.
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it)
++            add_move_cell(moveChange, it->first, it->second);
+ #if CHAIN_DEBUG
+         log_info("legal chain swap %s\n", cell->name.c_str(ctx));
+ #endif
+@@ -712,8 +734,8 @@
+ #if CHAIN_DEBUG
+         log_info("Swap failed\n");
+ #endif
+-        for (auto cell_pair : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(cell_pair.first).get();
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+             if (cell->bel != BelId()) {
+ #if CHAIN_DEBUG
+                 log_info("%d unbind %s\n", __LINE__, ctx->nameOfBel(cell->bel));
+@@ -721,12 +743,12 @@
+                 ctx->unbindBel(cell->bel);
+             }
+         }
+-        for (auto cell_pair : moved_cells) {
+-            CellInfo *cell = ctx->cells.at(cell_pair.first).get();
++        for (auto it = moved_cells.rbegin(); it != moved_cells.rend(); ++it) {
++            CellInfo *cell = it->first;
+ #if CHAIN_DEBUG
+-            log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(cell_pair.second), cell->name.c_str(ctx));
+-#endif
+-            ctx->bindBel(cell_pair.second, cell, STRENGTH_WEAK);
++            log_info("%d bind %s %s\n", __LINE__, ctx->nameOfBel(it->second), cell->name.c_str(ctx));
++#endif
++            ctx->bindBel(it->second, cell, STRENGTH_WEAK);
+         }
+         return false;
+     }
+@@ -834,18 +856,14 @@
+         return bb;
+     }
+ 
+-    // Get the timing cost for an arc of a net
+-    inline double get_timing_cost(NetInfo *net, const PortRef &user)
+-    {
+-        int cc;
+-        if (net->driver.cell == nullptr)
++    // Gowin port classes and arc criticalities are fixed between timing
++    // updates. Placement changes the predicted delay, so evaluate it on
++    // every move with a nonzero weight.
++    inline double arc_cost(NetInfo *net, const PortRef &user, float weight)
++    {
++        if (weight == 0)
+             return 0;
+-        if (ctx->getPortTimingClass(net->driver.cell, net->driver.port, cc) == TMG_IGNORE)
+-            return 0;
+-
+-        float crit = tmg.get_criticality(CellPortKey(user));
+-        double delay = ctx->getDelayNS(ctx->predictArcDelay(net, user));
+-        return delay * std::pow(crit, crit_exp);
++        return double(ctx->getDelayNS(ctx->predictArcDelay(net, user))) * weight;
+     }
+ 
+     // Set up the cost maps
+@@ -856,9 +874,18 @@
+             if (ignore_net(ni))
+                 continue;
+             net_bounds[ni->udata] = get_net_bounds(ni);
+-            if (cfg.timing_driven && int(ni->users.entries()) < cfg.timingFanoutThresh)
+-                for (auto usr : ni->users.enumerate())
+-                    net_arc_tcost[ni->udata][usr.index.idx()] = get_timing_cost(ni, usr.value);
++            if (cfg.timing_driven && ni->users.entries() != 0 &&
++                int(ni->users.entries()) < cfg.timingFanoutThresh) {
++                auto &weights = net_arc_weight[ni->udata];
++                weights.resize(ni->users.capacity());
++                int cc;
++                bool timed = ctx->getPortTimingClass(ni->driver.cell, ni->driver.port, cc) != TMG_IGNORE;
++                for (auto usr : ni->users.enumerate()) {
++                    float weight = timed ? std::pow(tmg.get_criticality(CellPortKey(usr.value)), crit_exp) : 0.0f;
++                    weights[usr.index.idx()] = weight;
++                    net_arc_tcost[ni->udata][usr.index.idx()] = arc_cost(ni, usr.value, weight);
++                }
++            }
+         }
+     }
+ 
+@@ -1116,8 +1143,8 @@
+         if (cfg.timing_driven) {
+             for (const auto &tc : md.changed_arcs) {
+                 double old_cost = net_arc_tcost.at(tc.first).at(tc.second.idx());
+-                double new_cost =
+-                        get_timing_cost(net_by_udata.at(tc.first), net_by_udata.at(tc.first)->users.at(tc.second));
++                NetInfo *net = net_by_udata.at(tc.first);
++                double new_cost = arc_cost(net, net->users.at(tc.second), net_arc_weight[tc.first].at(tc.second.idx()));
+                 md.new_arc_costs.emplace_back(std::make_pair(tc, new_cost));
+                 md.timing_delta += (new_cost - old_cost);
+                 md.already_changed_arcs[tc.first][tc.second.idx()] = false;
+@@ -1202,6 +1229,7 @@
+     std::vector<BoundingBox> net_bounds;
+     // Map net arcs to their timing cost (criticality * delay ns)
+     std::vector<std::vector<double>> net_arc_tcost;
++    std::vector<std::vector<float>> net_arc_weight;
+ 
+     // Fast lookup for cell to clusters
+     dict<ClusterId, std::vector<CellInfo *>> cluster2cell;
+diff --git a/himbaechel/arch.h b/himbaechel/arch.h
+--- a/himbaechel/arch.h
++++ b/himbaechel/arch.h
+@@ -592,14 +592,19 @@
+         auto pip_tmg = get_pip_timing(pip_data);
+         if (pip_tmg != nullptr) {
+             // TODO: multi corner analysis
+-            WireId src = getPipSrcWire(pip);
+-            uint64_t input_res = fast_pip_delays ? 0 : (drive_res.count(src) ? drive_res.at(src) : 0);
+-            uint64_t input_cap = fast_pip_delays ? 0 : (load_cap.count(src) ? load_cap.at(src) : 0);
+-            auto src_tmg = get_node_timing(src);
+-            if (src_tmg != nullptr)
+-                input_res += (src_tmg->res.slow_max / 2);
+-            // Scale delay (fF * mOhm -> ps)
+-            delay_t total_delay = (input_res * input_cap) / uint64_t(1e6);
++            // In the fast routing model the input capacitance is zero.
++            // Neither the source node nor its resistance can contribute.
++            delay_t total_delay = 0;
++            if (!fast_pip_delays) {
++                WireId src = getPipSrcWire(pip);
++                uint64_t input_res = drive_res.count(src) ? drive_res.at(src) : 0;
++                uint64_t input_cap = load_cap.count(src) ? load_cap.at(src) : 0;
++                auto src_tmg = get_node_timing(src);
++                if (src_tmg != nullptr)
++                    input_res += (src_tmg->res.slow_max / 2);
++                // Scale delay (fF * mOhm -> ps)
++                total_delay = (input_res * input_cap) / uint64_t(1e6);
++            }
+             total_delay += pip_tmg->int_delay.slow_max;
+ 
+             WireId dst = getPipDstWire(pip);
+diff --git a/common/route/router2.cc b/common/route/router2.cc
+--- a/common/route/router2.cc
++++ b/common/route/router2.cc
+@@ -312,19 +312,17 @@
+     {
+ 
+         explicit QueuedWire(int wire = -1, WireScore score = WireScore{}, int randtag = 0)
+-                : wire(wire), score(score), randtag(randtag) {};
++                : wire(wire), cost(score.cost), total(score.total()), randtag(randtag) {};
+ 
+         int wire;
+-        WireScore score;
++        float cost, total;
+         int randtag = 0;
+ 
+         struct Greater
+         {
+             bool operator()(const QueuedWire &lhs, const QueuedWire &rhs) const noexcept
+             {
+-                float lhs_score = lhs.score.cost + lhs.score.togo_cost,
+-                      rhs_score = rhs.score.cost + rhs.score.togo_cost;
+-                return lhs_score == rhs_score ? lhs.randtag > rhs.randtag : lhs_score > rhs_score;
++                return lhs.total == rhs.total ? lhs.randtag > rhs.randtag : lhs.total > rhs.total;
+             }
+         };
+     };
+@@ -484,22 +482,19 @@
+         ad.pre_routed = false;
+     }
+ 
+-    float score_wire_for_arc(NetInfo *net, store_index<PortRef> user, size_t phys_pin, WireId wire, PipId pip,
+-                             float crit_weight)
+-    {
+-        auto &wd = wire_data(wire);
++    float score_wire_for_arc(NetInfo *net, const PerWireData &wd, PipId pip, float crit_weight,
++                             bool present, int source_uses)
++    {
+         auto &nd = nets.at(net->udata);
++        WireId wire = wd.w;
+         float base_cost = cfg.get_base_cost(ctx, wire, pip, crit_weight);
+         int overuse = wd.curr_cong;
+         float hist_cost = 1.0f + crit_weight * (wd.hist_cong_cost - 1.0f);
+         float bias_cost = 0;
+         float resource_hist_cost = 0.0f;
+         float resource_present_cost = 0.0f;
+-        int source_uses = 0;
+-        if (nd.wires.count(wire)) {
++        if (present)
+             overuse -= 1;
+-            source_uses = nd.wires.at(wire).second;
+-        }
+         float present_cost = 1.0f + overuse * curr_cong_weight * crit_weight;
+         if (pip != PipId()) {
+             Loc pl = ctx->getPipLocation(pip);
+@@ -773,7 +768,8 @@
+         std::reverse(routed_path.begin(), routed_path.end());
+         float cost = 0;
+         for (auto route_entry : routed_path) {
+-            cost += score_wire_for_arc(net, i, phys_pin, route_entry.first, route_entry.second, 0.5f);
++            cost += score_wire_for_arc(net, wire_data(route_entry.first), route_entry.second, 0.5f, true,
++                                       nd.wires.at(route_entry.first).second);
+             if (!t.in_wire_by_loc.count(route_entry.first)) {
+                 t.in_wire_by_loc[route_entry.first] = cost;
+                 for (auto dh : ctx->getPipsDownhill(route_entry.first)) {
+@@ -955,7 +951,7 @@
+                         }
+                         continue;
+                     }
+-                    if (curr.score.cost <=
++                    if (curr.cost <=
+                         curr_data.cost_fwd) { // only expand if this is the cheapest visit of this wire
+                         for (PipId dh : ctx->getPipsDownhill(curr_data.w)) {
+                             // Skip pips outside of box in bounding-box mode
+@@ -965,27 +961,30 @@
+                                 continue;
+                             WireId next = ctx->getPipDstWire(dh);
+                             int next_idx = wire_to_idx.at(next);
+-                            WireScore next_score;
+-                            next_score.cost =
+-                                    curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, dh, crit_weight);
+-                            next_score.togo_cost =
+-                                    cfg.estimate_weight * get_togo_cost(net, i, next_idx, dst_wire, false, crit_weight);
+-                            if (was_visited_fwd(next_idx, next_score.cost)) {
+-                                // Don't expand the same node twice.
+-                                continue;
+-                            }
+                             auto &nwd = flat_wires.at(next_idx);
+                             if (nwd.reserved_net == PerWireData::RESERVED_UNAVAILABLE)
+                                 continue;
+                             // Reserved for another net
+                             if (nwd.reserved_net != -1 && nwd.reserved_net != net->udata)
+                                 continue;
++                            // A wire with no bound nets cannot have an entry in this net's map.
++#ifdef FPGAFLOW_VERIFY_WIRE_COST
++                            NPNR_ASSERT(nwd.curr_cong || !nd.wires.count(next));
++#endif
++                            auto fnd_wire = nwd.curr_cong ? nd.wires.find(next) : nd.wires.end();
+                             // Don't allow the same wire to be bound to the same net with a different driving pip
+-                            auto fnd_wire = nd.wires.find(next);
+                             if (fnd_wire != nd.wires.end() && fnd_wire->second.first != dh)
+                                 continue;
++                            const bool present = fnd_wire != nd.wires.end();
++                            const int uses = present ? fnd_wire->second.second : 0;
++                            WireScore next_score;
++                            next_score.cost = curr.cost + score_wire_for_arc(net, nwd, dh, crit_weight, present, uses);
++                            if (was_visited_fwd(next_idx, next_score.cost)) {
++                                // Don't expand the same node twice.
++                                continue;
++                            }
+                             // Don't allow the same resource to be bound to the same net with a different value
+-                            auto resource_key = ctx->getResourceKeyForPip(dh);
++                            auto resource_key = nd.resources.empty() ? GroupId() : ctx->getResourceKeyForPip(dh);
+                             if (resource_key != GroupId()) {
+                                 auto fnd_resource = nd.resources.find(resource_key);
+                                 if (fnd_resource != nd.resources.end() &&
+@@ -994,6 +993,8 @@
+                             }
+                             if (!thread_test_wire(t, nwd))
+                                 continue; // thread safety issue
++                            next_score.togo_cost =
++                                    cfg.estimate_weight * get_togo_cost(net, i, next_idx, dst_wire, false, crit_weight);
+                             set_visited_fwd(t, next_idx, dh, next_score.cost);
+                             t.fwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                         }
+@@ -1008,16 +1009,16 @@
+                     if (const_mode && ctx->getWireConstantValue(curr_data.w) == net->constant_value) {
+                         if (midpoint_wire == -1) {
+                             midpoint_wire = curr.wire;
+-                            best_midpoint_cost = curr.score.cost;
++                            best_midpoint_cost = curr.cost;
+                             if (curr_cong_weight >= 10) {
+                                 // try harder at this point to prevent infinite iterations when constants conflict
+-                                toexplore = iter + std::min(200, int(curr.score.cost));
++                                toexplore = iter + std::min(200, int(curr.cost));
+                             } else {
+                                 break;
+                             }
+-                        } else if (curr.score.cost < best_midpoint_cost) {
++                        } else if (curr.cost < best_midpoint_cost) {
+                             midpoint_wire = curr.wire;
+-                            best_midpoint_cost = curr.score.cost;
++                            best_midpoint_cost = curr.cost;
+                         }
+                     } else {
+                         if (was_visited_fwd(curr.wire, std::numeric_limits<float>::max())) {
+@@ -1031,7 +1032,7 @@
+                         }
+                     }
+                     // Don't allow the same wire to be bound to the same net with a different driving pip
+-                    if (curr.score.cost <= curr_data.cost_bwd) {
++                    if (curr.cost <= curr_data.cost_bwd) {
+                         PipId bound_pip;
+                         auto fnd_wire = nd.wires.find(curr_data.w);
+                         if (fnd_wire != nd.wires.end())
+@@ -1046,25 +1047,27 @@
+                                 continue;
+                             WireId next = ctx->getPipSrcWire(uh);
+                             int next_idx = wire_to_idx.at(next);
+-                            WireScore next_score;
+-                            next_score.cost =
+-                                    curr.score.cost + score_wire_for_arc(net, i, phys_pin, next, uh, crit_weight);
+-                            next_score.togo_cost =
+-                                    const_mode ? 0
+-                                               : cfg.estimate_weight *
+-                                                         get_togo_cost(net, i, next_idx, src_wire, true, crit_weight);
+-                            if (was_visited_bwd(next_idx, next_score.cost)) {
+-                                // Don't expand the same node twice.
+-                                continue;
+-                            }
+                             auto &nwd = flat_wires.at(next_idx);
+                             if (nwd.reserved_net == PerWireData::RESERVED_UNAVAILABLE)
+                                 continue;
+                             // Reserved for another net
+                             if (nwd.reserved_net != -1 && nwd.reserved_net != net->udata)
+                                 continue;
++                            // A wire with no bound nets cannot have an entry in this net's map.
++#ifdef FPGAFLOW_VERIFY_WIRE_COST
++                            NPNR_ASSERT(nwd.curr_cong || !nd.wires.count(next));
++#endif
++                            auto fnd_wire = nwd.curr_cong ? nd.wires.find(next) : nd.wires.end();
++                            const bool present = fnd_wire != nd.wires.end();
++                            const int uses = present ? fnd_wire->second.second : 0;
++                            WireScore next_score;
++                            next_score.cost = curr.cost + score_wire_for_arc(net, nwd, uh, crit_weight, present, uses);
++                            if (was_visited_bwd(next_idx, next_score.cost)) {
++                                // Don't expand the same node twice.
++                                continue;
++                            }
+                             // Don't allow the same resource to be bound to the same net with a different value
+-                            auto resource_key = ctx->getResourceKeyForPip(uh);
++                            auto resource_key = nd.resources.empty() ? GroupId() : ctx->getResourceKeyForPip(uh);
+                             if (resource_key != GroupId()) {
+                                 auto fnd_resource = nd.resources.find(resource_key);
+                                 if (fnd_resource != nd.resources.end() &&
+@@ -1073,6 +1076,10 @@
+                             }
+                             if (!thread_test_wire(t, nwd))
+                                 continue; // thread safety issue
++                            next_score.togo_cost =
++                                    const_mode ? 0
++                                               : cfg.estimate_weight *
++                                                         get_togo_cost(net, i, next_idx, src_wire, true, crit_weight);
+                             set_visited_bwd(t, next_idx, uh, next_score.cost);
+                             t.bwd_queue.push(QueuedWire(next_idx, next_score, t.rng.rng()));
+                         }

@@ -1,0 +1,47 @@
+Only for the temporary offline timing study. Do not include this patch in either production router.
+
+diff --git a/common/kernel/command.cc b/common/kernel/command.cc
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -30,6 +30,7 @@
+ #include <boost/algorithm/string/join.hpp>
+ #include <boost/program_options.hpp>
+ #include <cinttypes>
++#include <cstdlib>
+ #include <filesystem>
+ #include <fstream>
+ #include <iostream>
+@@ -676,6 +677,33 @@
+                 ctx->writeSVG(vm["routed-svg"].as<std::string>(), "scale=500");
+         }
+ 
++        // Offline sensitivity experiment only. Never select a model before
++        // routing or feed its result back into the build's timing verdict.
++        const char *probe = std::getenv("FPGAFLOW_GOWIN_PROBE");
++        if (!probe || !do_route || !do_place || !do_pack || !vm.count("report") || !vm.count("write"))
++            log_error("Use the Gowin timing study driver.\n");
++        const std::string model(probe);
++        const bool untimed = ctx->settings.count(ctx->id("packer.untimed"));
++        if (model == "control") {
++            if (untimed)
++                log_error("The control needs a known speed grade.\n");
++        } else {
++            if (!untimed || !vm.count("no-tmdriv"))
++                log_error("Model selection requires an untimed route.\n");
++            auto die = ctx->settings.at(ctx->id("packer.chipdb")).as_string();
++            const bool numbered = die == "GW1NZ-1" &&
++                                  (model == "8" || model == "9" || model == "10" || model == "11");
++            const bool alternate = die == "GW2A-18" &&
++                                   (model == "C7/I6" || model == "C8/I7" || model == "C9/I8" || model == "A6");
++            if (!numbered && !alternate)
++                log_error("Unknown model for %s.\n", die.c_str());
++            log_warning("Experimental model %s, not the selected part's speed grade.\n", probe);
++            ctx->set_speed_grade(model);
++        }
++        ctx->assignArchInfo();
++        ctx->timing_result = {};
++        timing_analysis(ctx.get(), false, true, true, true, true);
++
+         customBitstream(ctx.get());
+     }
+ 

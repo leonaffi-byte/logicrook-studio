@@ -1,0 +1,20 @@
+{
+  "sha256": {
+    "fpgaflow.exe": "ea11b8181c54fd74fbff7064ea9a6cf58481113f0baf7d62abac8a6c6209f6f5",
+    "fpgaflow-studio.exe": "b7d714f70eb6b16e41803ef003836f75359add34276fd123557d0f36d9e72639",
+    "fpgaflow-synth.exe": "8fc6069b1cf61e291b65a02abba19fd80d39725e3be4c41b9b2e2fb234c3c79c",
+    "fpgaflow-xc7.exe": "c861b35d89775ec8654beada799066f3c5b63d9f2c30fbb50e259d5c6eec67ca",
+    "yosys.exe": "140b284ce31cc4f7bb114223afaadfdb9fcfb006e6e56b9843b797e0f6268c0c",
+    "nextpnr-xilinx.exe": "66ebd075e81369d899c02ef6c3e5cfafeba48fe477d33a3523bb03d6012e773c",
+    "fir.v": "a67e2ad2f57e1de37060c135d89d91c207ec462d1106591bce05c9c77e2768fe",
+    "0015-time-registered-products.patch": "1ee0dae0a3ca740d4e945dca35f41bfa210ac90a5662211252b5599d00c59a87",
+    "0018-xc7-registered-product-pairs.patch": "9a54867788c123206f417f90ad68c4c5bca73de72d782ee61fc4f75c047be6c4"
+  },
+  "openxc7": "2026-12-13",
+  "yosys": "28ba3cb926fe376fa05ebfc1b921747d011d4557",
+  "nextpnr": "7077312a9a78169c8fc43bf104bebcf1c9928e05",
+  "coverage_report_build_sha256": {
+    "fpgaflow.exe": "5f43333eecd3380db807a14bd1113a35b25bf53686eae1d7b7a30faa1be6058f",
+    "fpgaflow-studio.exe": "a4733950a4c98afeff91ec1a91e34edf124b505cff360d893164d01b4a4677d9"
+  }
+}

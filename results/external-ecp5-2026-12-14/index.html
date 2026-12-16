@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LogicRook · ECP5 benchmark</title>
+<style>
+:root{--ink:#152739;--muted:#506275;--border:#d9e1e6;--current:#007759;--before:#58718b;--stock:#7152bf}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f4f7f8;font:15px/1.5 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{width:min(1100px,94%);margin:auto}
+header{background:#142638;color:white}
+header>div,.row,.brand,.key,.controls,nav{display:flex;align-items:center;gap:12px}
+header>div,.row,.controls{justify-content:space-between;flex-wrap:wrap}
+header>div{padding:15px 0;color:#cedbe7;font-size:14px}
+.brand{color:white;font-weight:650;font-size:18px}
+.brand svg{width:32px;height:26px}
+main{padding:30px 0 48px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(27px,3vw,38px);line-height:1.2;letter-spacing:-.035em}
+h2{font-size:21px;letter-spacing:-.02em}
+h3{font-size:16px}
+p{color:var(--muted);margin-top:5px}
+a{color:#175b79;text-underline-offset:3px}
+a:hover{color:var(--current)}
+.scope{margin-top:6px}.scope label{display:flex;align-items:center;gap:7px;font-size:14px;cursor:pointer}.scope input{margin:0;width:16px;height:16px;accent-color:var(--current)}
+.cards,.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:24px 0}
+.cards>div,section,details{background:white;border:1px solid var(--border);border-radius:12px}
+.cards>div{padding:15px 22px;color:var(--muted);font-size:14px}
+strong{display:block;color:var(--ink);font-weight:650;letter-spacing:-.025em;font-size:32px;line-height:1.3;margin-top:2px}
+.cards>div:first-child{background:#e3f6ef;border-color:#addfce;color:#0d5c4d}
+.cards>div:first-child strong{color:#006247}
+section{padding:20px 24px 16px}
+nav{border-radius:8px;background:#ecf0f3;padding:4px;gap:2px;flex-wrap:wrap}
+button{font:600 14px "Segoe UI",sans-serif;background:none;border:1px solid transparent;color:var(--muted);border-radius:6px;cursor:pointer;padding:7px 14px}
+button:hover{color:var(--ink)}
+button[aria-pressed=true]{color:var(--ink);background:white;border-color:#d6dfe6;box-shadow:0 1px 3px #11243312}
+button:focus-visible,summary:focus-visible{outline:3px solid #1575ac}
+#hint,small,.key{font-size:13px;color:var(--muted)}
+#hint{margin:8px 0 16px}
+.grid{display:grid;grid-template-columns:1.15fr repeat(3,1fr);gap:24px;align-items:center}
+.head{padding:5px 0 11px;color:var(--muted);font-weight:600}
+.item{border-top:1px solid var(--border);padding:14px 0}
+.name{font-size:16px;font-weight:650;line-height:1.25}
+.name small,.cell small{display:block;margin-top:4px;font-weight:400}
+.cell{font-size:19px;line-height:1.15;font-weight:600;min-width:0}
+.current{--t:var(--current)}
+.before{--t:var(--before)}
+.stock{--t:var(--stock)}
+.key{display:none}
+.head>div:before,.key:before{content:"";display:inline-block;width:10px;height:10px;background:var(--t);border-radius:3px;margin-right:7px}
+.bar{height:7px;margin-top:8px;background:#edf1f4;border-radius:4px}
+.bar>div{height:100%;background:var(--t);border-radius:4px}
+.bad,.warn{color:#923809}
+.bad{background:#fff1e4;padding:2px 6px;font-weight:600;border-radius:4px;white-space:nowrap;font-size:12px;margin-left:7px}
+.notes{font-size:14px;gap:26px}
+.notes>div{border-left:3px solid #c9d5dd;padding:0 14px}
+.notes>div:first-child{border-color:#dc8946}
+details{margin-top:12px}
+summary{font-weight:600;cursor:pointer;padding:14px 20px}
+details>div{padding:0 20px 16px;overflow:auto}
+details p{margin:4px 0 9px;font-size:14px}
+table{width:100%;font-size:14px;white-space:nowrap;border-collapse:collapse;text-align:right}
+th,td{padding:7px 10px;border-bottom:1px solid #dce4eb}
+td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}
+th{color:var(--muted);font-weight:600}
+footer{padding-top:20px;color:var(--muted);font-size:14px}
+@media(max-width:760px){
+ main{padding:20px 0}
+ .cards{gap:7px;margin:16px 0}
+ .cards>div{padding:10px 8px;font-size:12px}
+ .cards strong{font-size:23px}
+ .cards small{font-size:11px}
+ .grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+ .name{grid-column:1/-1}
+ .name small{display:inline;margin-left:10px}
+ .key{display:block;margin-bottom:6px;font-size:12px;line-height:1.4}
+ .head{display:none}
+ section{padding:16px 12px 6px}
+ .cell{font-size:16px}
+ .cell small{font-size:11px}
+ .bad{display:block;width:fit-content;margin:4px 0 0}
+ button{font-size:13px;padding:7px 9px}
+ .notes{grid-template-columns:1fr;gap:15px}
+ header>div{font-size:12px}
+}
+@media print{body{background:white}summary,footer,nav{display:none}details>div{overflow:visible}section{break-inside:avoid}}
+</style>
+<header><div><span class="brand"><svg viewBox="0 0 32 26" aria-hidden="true"><path d="M0 21h6V5h10v16h10V5h6" stroke="#5de0b8" fill="none" stroke-width="3"/></svg>LogicRook</span>14 December 2026 &nbsp; / &nbsp; Windows x64</div></header>
+<main>
+<div class="row"><h1>ECP5 build comparison</h1><a href="runs.csv" download>Download trial data ↓</a></div>
+<div class="row scope"><p>Three fresh builds per flow · Seed 1 · 50 MHz target</p><label><input type="checkbox" id="passing"> Show only designs that met 50 MHz</label></div>
+<div class="cards" id="cards" aria-live="polite"></div>
+<section>
+<div class="controls"><h2>Results by design</h2><nav aria-label="Metric">
+<button type="button" data-key="seconds" aria-pressed="true">Build time</button>
+<button type="button" data-key="mhz" aria-pressed="false">Clock speed</button>
+<button type="button" data-key="comb" aria-pressed="false">Logic cells</button>
+</nav></div>
+<p id="hint" aria-live="polite"></p>
+<div class="head grid"><span>Design</span><div class="current">Current LogicRook</div><div class="before">Previous LogicRook</div><div class="stock">OSS CAD Suite</div></div>
+<div id="results"></div>
+</section>
+<div class="notes">
+<div><h3 class="warn">SHA-512 missed timing</h3><p>All three flows produced a bitstream. LogicRook reached 48.06 MHz and OSS reached 47.89 MHz. Only the other three designs met 50 MHz.</p></div>
+<div><h3>Speed and logic usage</h3><p>For VexRiscv, nextpnr estimated 93.79 MHz on LogicRook and 85.42 MHz on OSS. LogicRook used 245 more logic cells, a 6.3% increase.</p></div>
+<div><h3>JPEG scope</h3><p>The full decoder hit a Windows stack overflow in all three synthesis tools. The chart covers the inverse DCT block, which uses 33 multipliers on the 85F.</p></div>
+</div>
+<details><summary>View all 36 trials</summary><div><table>
+<thead><tr><th>Design</th><th>Flow</th><th>Trial 1 (s)</th><th>Trial 2 (s)</th><th>Trial 3 (s)</th><th>Median (s)</th><th>MHz</th><th>Logic</th><th>FF</th><th>DSP</th><th>RAM</th></tr></thead>
+<tbody id="trials"></tbody></table></div></details>
+<details><summary>Method, limitations and source revisions</summary><div>
+<p>Each total sums the median times of the designs shown. Use the 50 MHz filter to exclude SHA-512. Each speedup divides a comparison total by the current total. The totals estimate the time for a sequence of builds.</p>
+<p>Timing covers fresh synthesis, one placement and route, post-route JSON and a compressed bitstream. LogicRook used its build engine timer. The official suite used elapsed time from launching Yosys through completion of ecppack. Each flow used the same source files and fixed synthetic pin assignments per design. Builds ran on separate performance cores of a Core i7-14700.</p>
+<p>Clock speed is the final nextpnr static estimate for one seed. Simulation, formal equivalence, hardware testing and board pin validation were outside this comparison. The two LogicRook releases produced matching bitstreams for three designs. JPEG IDCT differed, with the current release initializing previously unspecified memory bits.</p>
+<p id="sources"></p><p><a href="README.md">Full methodology</a> · <a href="manifest.json">SHA-256 manifest</a> · <a href="replay.py">Replay script</a></p>
+</div></details>
+<footer>LogicRook release from Dec 14 vs. saved Dec 13 build and <a href="https://github.com/YosysHQ/oss-cad-suite-build/releases/tag/2026-12-13">YosysHQ OSS CAD Suite 2026-12-13</a></footer>
+</main>
+<script>
+const projects=[
+  {
+    "name": "AES",
+    "device": "ECP5-25F",
+    "io": 76,
+    "capacity": 24288,
+    "url": "https://github.com/secworks/aes/tree/422caf0c7099b00fff748d903e5494812d4a1dde/src/rtl",
+    "current": {
+      "times": [
+        78.3505,
+        89.6954,
+        70.2802
+      ],
+      "mhz": 64.99,
+      "comb": 9111,
+      "ff": 2994,
+      "dsp": 0,
+      "ram": 0
+    },
+    "before": {
+      "times": [
+        139.0053,
+        155.1969,
+        125.3291
+      ],
+      "mhz": 64.99,
+      "comb": 9111,
+      "ff": 2994,
+      "dsp": 0,
+      "ram": 0
+    },
+    "stock": {
+      "times": [
+        91.0788,
+        102.7126,
+        81.7745
+      ],
+      "mhz": 56.04,
+      "comb": 9244,
+      "ff": 2994,
+      "dsp": 0,
+      "ram": 0
+    }
+  },
+  {
+    "name": "SHA-512",
+    "device": "ECP5-25F",
+    "io": 77,
+    "capacity": 24288,
+    "url": "https://github.com/secworks/sha512/tree/24b048915205a86a1900084c277a87c4eaa7290d/src/rtl",
+    "current": {
+      "times": [
+        131.282,
+        127.9726,
+        141.3502
+      ],
+      "mhz": 48.06,
+      "comb": 7905,
+      "ff": 3674,
+      "dsp": 0,
+      "ram": 0
+    },
+    "before": {
+      "times": [
+        331.3139,
+        323.2106,
+        353.265
+      ],
+      "mhz": 48.06,
+      "comb": 7905,
+      "ff": 3674,
+      "dsp": 0,
+      "ram": 0
+    },
+    "stock": {
+      "times": [
+        206.602,
+        197.1853,
+        231.643
+      ],
+      "mhz": 47.89,
+      "comb": 7919,
+      "ff": 3674,
+      "dsp": 0,
+      "ram": 0
+    }
+  },
+  {
+    "name": "VexRiscv Full",
+    "device": "ECP5-85F",
+    "io": 284,
+    "capacity": 83640,
+    "url": "https://github.com/litex-hub/pythondata-cpu-vexriscv/blob/642ecfed1c84460555d6d803d660cc60cfc1ecb6/pythondata_cpu_vexriscv/verilog/VexRiscv_Full.v",
+    "current": {
+      "times": [
+        28.1244,
+        24.1012,
+        29.3328
+      ],
+      "mhz": 93.79,
+      "comb": 4153,
+      "ff": 1703,
+      "dsp": 4,
+      "ram": 10
+    },
+    "before": {
+      "times": [
+        47.8808,
+        42.8656,
+        44.9369
+      ],
+      "mhz": 93.79,
+      "comb": 4153,
+      "ff": 1703,
+      "dsp": 4,
+      "ram": 10
+    },
+    "stock": {
+      "times": [
+        33.377,
+        26.1565,
+        29.9571
+      ],
+      "mhz": 85.42,
+      "comb": 3908,
+      "ff": 1703,
+      "dsp": 4,
+      "ram": 10
+    }
+  },
+  {
+    "name": "JPEG IDCT",
+    "device": "ECP5-85F",
+    "io": 133,
+    "capacity": 83640,
+    "url": "https://github.com/ultraembedded/core_jpeg/tree/bb03cce45d0b7459d395486e9e1db3de1b416bd2/src_v",
+    "current": {
+      "times": [
+        36.1817,
+        33.712,
+        32.0572
+      ],
+      "mhz": 74.15,
+      "comb": 4948,
+      "ff": 2940,
+      "dsp": 33,
+      "ram": 0
+    },
+    "before": {
+      "times": [
+        57.8195,
+        53.4451,
+        50.8148
+      ],
+      "mhz": 73.82,
+      "comb": 4947,
+      "ff": 2940,
+      "dsp": 33,
+      "ram": 0
+    },
+    "stock": {
+      "times": [
+        89.3403,
+        82.0638,
+        84.0415
+      ],
+      "mhz": 70.89,
+      "comb": 4947,
+      "ff": 2940,
+      "dsp": 33,
+      "ram": 0
+    }
+  }
+];
+const modes=['current','before','stock'];
+const label=['Current','Previous','OSS'];
+const $=id=>document.getElementById(id);
+const median=a=>a.slice().sort((x,y)=>x-y)[1];
+function updateCards(visible){
+const totals=modes.map(mode=>visible.reduce((s,d)=>s+median(d[mode].times),0));
+const card=(name,value,detail)=>'<div>'+name+'<strong>'+value+'</strong><small>'+detail+'</small></div>';
+$('cards').innerHTML=card('Current total',totals[0].toFixed(1)+' s',visible.length+' designs · medians')+
+  card('Speedup vs. previous',(totals[1]/totals[0]).toFixed(2)+'×',totals[1].toFixed(1)+' s previous')+
+  card('Speedup vs. OSS',(totals[2]/totals[0]).toFixed(2)+'×',totals[2].toFixed(1)+' s OSS');
+}
+$('sources').innerHTML=projects.map(d=>'<a href="'+d.url+'">'+d.name+'</a>').join(' · ');
+const hints={
+  seconds:'Lower is better. Bars show median build time. The range covers all three trials.',
+  mhz:'Higher is better. Estimates come from the final routed design. The target is 50 MHz.',
+  comb:'Lower means fewer TRELLIS_COMB cells. Each percentage uses the selected device’s capacity.'
+};
+function value(row,key){return key==='seconds'?median(row.times):row[key]}
+function show(key){
+  $('hint').textContent=hints[key];
+  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===key)));
+  const visible=projects.filter(d=>!$('passing').checked||modes.every(m=>d[m].mhz>=50));
+  updateCards(visible);
+  const max=Math.max(...visible.flatMap(d=>modes.map(mode=>value(d[mode],key))));
+  $('results').innerHTML=visible.map(d=>{
+    const name='<div class="name">'+d.name+(d.current.mhz<50?'<span class="bad">Below target</span>':'')+'<small>'+d.device+' · '+d.io+' I/O</small></div>';
+    const cells=modes.map((mode,i)=>{
+      const row=d[mode],v=value(row,key);
+      let title,detail;
+      if(key==='seconds'){
+        title=v.toFixed(1)+' s';
+        detail=Math.min(...row.times).toFixed(1)+'–'+Math.max(...row.times).toFixed(1)+' s';
+      }else if(key==='mhz'){
+        title=v.toFixed(2)+' MHz';
+        detail=(v>=50?'+':'')+(v-50).toFixed(2)+' MHz margin';
+      }else{
+        title=v.toLocaleString('en-US');
+        detail=(100*v/d.capacity).toFixed(1)+'% used';
+      }
+      return '<div class="cell '+mode+'"><span class="key">'+label[i]+'</span>'+title+
+        '<div class="bar"><div style="width:'+100*v/max+'%"></div></div><small>'+detail+'</small></div>';
+    }).join('');
+    return '<div class="grid item">'+name+cells+'</div>';
+  }).join('');
+}
+$('trials').innerHTML=projects.map(d=>modes.map((m,i)=>{
+  const r=d[m];
+  const cells=[d.name,label[i],...r.times.map(v=>v.toFixed(2)),median(r.times).toFixed(2),r.mhz.toFixed(2),r.comb,r.ff,r.dsp,r.ram];
+  return '<tr>'+cells.map(v=>'<td>'+v+'</td>').join('')+'</tr>';
+}).join('')).join('');
+document.querySelectorAll('nav button').forEach(b=>b.addEventListener('click',()=>show(b.dataset.key)));
+$('passing').addEventListener('change',()=>show(document.querySelector('nav button[aria-pressed=true]').dataset.key));
+show('seconds');
+</script>
+</html>

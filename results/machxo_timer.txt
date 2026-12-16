@@ -1,0 +1,37 @@
+ebrw_xo2 nextpnr 115.43 timer 115.43 MHz db 110.96 MHz
+ebrw_xo2: 295 endpoints compared, 0 differ; offsets [(0, 321)]; only in nextpnr 0, only in the timer 0
+ebrw_xo3 nextpnr 110.16 timer 110.16 MHz db 113.32 MHz
+ebrw_xo3: 295 endpoints compared, 0 differ; offsets [(0, 321)]; only in nextpnr 0, only in the timer 0
+ebrw_xo3d nextpnr 102.16 timer 102.16 MHz db 102.60 MHz
+ebrw_xo3d: 295 endpoints compared, 0 differ; offsets [(0, 321)]; only in nextpnr 0, only in the timer 0
+crc8_xo2 nextpnr 154.27 timer 154.27 MHz db 146.39 MHz
+crc8_xo2: 611 endpoints compared, 0 differ; offsets [(0, 627)]; only in nextpnr 0, only in the timer 0
+acc8_xo2 nextpnr 121.05 timer 121.05 MHz db 123.89 MHz
+acc8_xo2: 408 endpoints compared, 0 differ; offsets [(0, 424)]; only in nextpnr 0, only in the timer 0
+acc8_xo3 nextpnr 120.93 timer 120.93 MHz db 127.77 MHz
+acc8_xo3: 408 endpoints compared, 0 differ; offsets [(0, 424)]; only in nextpnr 0, only in the timer 0
+acc8_xo3d nextpnr 117.84 timer 117.84 MHz db 117.72 MHz
+acc8_xo3d: 408 endpoints compared, 0 differ; offsets [(0, 424)]; only in nextpnr 0, only in the timer 0
+uart_xo2 nextpnr 115.34 timer 115.34 MHz db 113.22 MHz
+uart_xo2: 993 endpoints compared, 0 differ; offsets [(0, 1145)]; only in nextpnr 0, only in the timer 0
+uart_xo3 nextpnr 116.88 timer 116.88 MHz db 120.35 MHz
+uart_xo3: 997 endpoints compared, 0 differ; offsets [(0, 1153)]; only in nextpnr 0, only in the timer 0
+uart_xo3d nextpnr 109.08 timer 109.08 MHz db 108.25 MHz
+uart_xo3d: 991 endpoints compared, 0 differ; offsets [(0, 1148)]; only in nextpnr 0, only in the timer 0
+rv32i_xo2 nextpnr 80.36 timer 80.36 MHz db 78.43 MHz
+rv32i_xo2: 1363 endpoints compared, 0 differ; offsets [(0, 1600)]; only in nextpnr 0, only in the timer 0
+rv32i_xo3 nextpnr 80.35 timer 80.35 MHz db 78.53 MHz
+rv32i_xo3: 1363 endpoints compared, 0 differ; offsets [(0, 1600)]; only in nextpnr 0, only in the timer 1
+  only in the timer: ['R1C3_JTAGF$TDI']
+rv32i_xo3d nextpnr 80.83 timer 80.83 MHz db 80.50 MHz
+rv32i_xo3d: 1373 endpoints compared, 0 differ; offsets [(0, 1611)]; only in nextpnr 0, only in the timer 0
+rv1_xo2 nextpnr 72.52 timer 72.52 MHz db 74.06 MHz
+rv1_xo2: 2497 endpoints compared, 0 differ; offsets [(0, 2988)]; only in nextpnr 0, only in the timer 0
+rv1_xo3 nextpnr 75.21 timer 75.21 MHz db 73.25 MHz
+rv1_xo3: 2491 endpoints compared, 0 differ; offsets [(0, 2979)]; only in nextpnr 0, only in the timer 1
+  only in the timer: ['R1C3_JTAGF$TCK']
+fir_xo2 nextpnr 60.93 timer 60.93 MHz db 62.48 MHz
+fir_xo2: 944 endpoints compared, 0 differ; offsets [(0, 944)]; only in nextpnr 0, only in the timer 1
+  only in the timer: ['R1C3_START$STARTCLK']
+multi_rv2_xo3 nextpnr 70.49 timer 70.49 MHz db 73.66 MHz
+multi_rv2_xo3: 4984 endpoints compared, 0 differ; offsets [(0, 5976)]; only in nextpnr 0, only in the timer 0

@@ -1,0 +1,313 @@
+Share Trellis routing endpoints and refresh drivers on rebind
+
+Applies after 0015 at nextpnr 9691ce8c. Store each reached wire's
+geometry once and keep a compact ordered list of outgoing pips.
+Bound storage by the initial route demand and recycle between lists.
+Look up the active owner and fanout on the device. Cache the driving
+pip and strength until the next binding of that wire. Do not change
+the cost function, queue ordering, random draws or visit limits.
+
+diff --git a/common/route/router1.cc b/common/route/router1.cc
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -17,6 +17,7 @@
+  *
+  */
+ 
++#include <algorithm>
+ #include <chrono>
+ #include <climits>
+ #include <cmath>
+@@ -288,6 +289,39 @@
+     VisitedWires visited;
+ 
+ #ifdef ROUTER1_FLAT_TABLES
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++    // One copy of each reached wire, shared by all incoming pips. Edge
++    // order, including parallel pips, is the order in the chip database.
++    struct Edge
++    {
++        PipId pip;
++        unsigned target;
++        int16_t timing_class;
++        bool blocked;
++    };
++    struct Endpoint
++    {
++        WireId wire;
++        int index;
++        TrellisDelay::Point location;
++        unsigned first = 0, last = UINT_MAX;
++        PipId driver;
++        bool locked = false, valid = false;
++    };
++    std::vector<Endpoint> endpoints;
++    std::vector<unsigned> wire_slot;
++    unsigned edge_limit = 0;
++
++    unsigned endpoint(WireId wire, int index)
++    {
++        unsigned &slot = wire_slot[index];
++        if (slot >= endpoints.size() || endpoints[slot].wire != wire) {
++            slot = unsigned(endpoints.size());
++            endpoints.push_back({wire, index, TrellisDelay::location(ctx, wire)});
++        }
++        return slot;
++    }
++#else
+     struct Edge
+     {
+         PipId pip;
+@@ -295,10 +329,6 @@
+         delay_t base;
+ #if defined(ARCH_ICE40)
+         int switch_index;
+-#elif !defined(ARCH_NEXUS)
+-        delay_t increment;
+-        int index;
+-        TrellisDelay::Point location;
+ #endif
+         bool blocked;
+     };
+@@ -308,18 +338,52 @@
+         WireId src;
+         unsigned first = 0, last = 0;
+     };
++#endif
+     struct Downhill
+     {
+         std::vector<Edge>::const_iterator b, e;
+         auto begin() const { return b; }
+         auto end() const { return e; }
+     };
++    std::vector<Edge> edges;
++
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++    Downhill downhill(WireId src, int index)
++    {
++        if (wire_slot.empty()) {
++            wire_slot.resize(wire_indexer.num_wires, UINT_MAX);
++            // Scale storage with routing demand. Allow one final list to
++            // finish before recycling, never partway through an expansion.
++            edge_limit = 192 * unsigned(std::clamp<size_t>(arc_queue.size(), 1024, 12288));
++            edges.reserve(edge_limit + 1024);
++            endpoints.reserve(std::min(unsigned(wire_indexer.num_wires), edge_limit / 6 + 1024));
++        }
++        unsigned slot = endpoint(src, index);
++        if (endpoints[slot].last == UINT_MAX) {
++            if (edges.size() >= edge_limit || endpoints.size() >= edge_limit / 6) {
++                // Stale slots fail the range or reverse lookup in endpoint().
++                endpoints.clear();
++                edges.clear();
++                slot = endpoint(src, index);
++            }
++            unsigned first = unsigned(edges.size());
++            for (PipId pip : ctx->getPipsDownhill(src)) {
++                WireId dst = ctx->getPipDstWire(pip);
++                unsigned to = endpoint(dst, wire_indexer.idx(dst));
++                auto cls = TrellisDelay::tile(ctx, pip)->pip_data[pip.index].timing_class;
++                edges.push_back({pip, to, cls, ctx->is_pip_blocked(pip)});
++            }
++            // Appending targets may have reallocated the endpoint vector.
++            endpoints[slot].first = first;
++            endpoints[slot].last = unsigned(edges.size());
++        }
++        return {edges.begin() + endpoints[slot].first, edges.begin() + endpoints[slot].last};
++    }
++#else
+     std::vector<Expansion> expansions;
+-    std::vector<Edge> edges;
+-
+-    // One Router1 instance has a fixed placement, speed grade and chip
+-    // database. Store only physical connectivity, delay coefficients and
+-    // placement restrictions. Always fetch live fanout and bindings.
++
++    // Placement, delays and device data are fixed during routing.
++    // Always fetch live wire and switch ownership.
+     // Keep the original downhill order, including parallel connections.
+     Downhill downhill(WireId src)
+     {
+@@ -347,10 +411,6 @@
+ #elif defined(ARCH_NEXUS)
+                 bool blocked = ctx->disabled_pips.count(pip) || ctx->is_pseudo_pip_disabled(pip);
+                 edges.push_back({pip, dst, ctx->getPipDelay(pip).maxDelay(), blocked});
+-#else
+-                auto timing = TrellisDelay::downhill(ctx, pip);
+-                edges.push_back({pip, dst, timing.first, timing.second, wire_indexer.idx(dst),
+-                                 TrellisDelay::location(ctx, dst), ctx->is_pip_blocked(pip)});
+ #endif
+             }
+             line.last = unsigned(edges.size());
+@@ -359,6 +419,31 @@
+         return {edges.begin() + line.first, edges.begin() + line.last};
+     }
+ #endif
++
++#endif
++
++    // All Router1 search paths install weak bindings. After a rip-up
++    // the device reports a null owner, so stale drivers are ignored.
++    // Refresh even when the same net takes a wire via a different pip.
++    // Restoring the best round is terminal and makes no further searches.
++    void bind_route(WireId wire, NetInfo *net, PipId pip = PipId())
++    {
++        if (pip == PipId())
++            ctx->bindWire(wire, net, STRENGTH_WEAK);
++        else
++            ctx->bindPip(pip, net, STRENGTH_WEAK);
++#if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
++        if (!wire_slot.empty()) {
++            unsigned slot = wire_slot[wire_indexer.idx(wire)];
++            if (slot < endpoints.size() && endpoints[slot].wire == wire) {
++                auto &dst = endpoints[slot];
++                dst.driver = pip;
++                dst.locked = false;
++                dst.valid = true;
++            }
++        }
++#endif
++    }
+ 
+     std::priority_queue<arc_entry, std::vector<arc_entry>, arc_entry::Less> arc_queue;
+     dict<WireId, pool<arc_key>> wire_to_arcs;
+@@ -921,8 +1006,8 @@
+             conflict_weight = rounds >= 4 ? 6 : (dense ? 4 : 3);
+             if (dense)
+                 critical_floor = 0.03;
+-            log_info("MachXO routing: %zu arcs on %zu tiles, conflict weight %d, critical floor %.3f.\n",
+-                     demand, tiles, conflict_weight, critical_floor);
++            log_info("MachXO routing: %d arcs on %d tiles, conflict weight %d, critical floor %.3f.\n",
++                     int(demand), int(tiles), conflict_weight, critical_floor);
+         }
+ #endif
+     }
+@@ -969,7 +1054,7 @@
+             if (bound != nullptr)
+                 NPNR_ASSERT(bound == net_info);
+             else {
+-                ctx->bindWire(src_wire, net_info, STRENGTH_WEAK);
++                bind_route(src_wire, net_info);
+             }
+             arc_to_wires[arc].insert(src_wire);
+             wire_to_arcs[src_wire].insert(arc);
+@@ -1026,27 +1111,35 @@
+             queue.pop();
+ 
+ #if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+-            const int fanout = ctx->wire_fanout[ctx->get_wire_vecidx(qw.wire)];
+-            for (const Edge &edge : downhill(qw.wire)) {
++            const int index = wire_indexer.idx(qw.wire);
++            const int fanout = ctx->wire_fanout[index];
++            for (const Edge &edge : downhill(qw.wire, index)) {
+                 PipId pip = edge.pip;
+-                WireId next_wire = edge.dst;
+-                delay_t next_delay = qw.delay + (edge.base + fanout * edge.increment);
++                auto &dst = endpoints[edge.target];
++                WireId next_wire = dst.wire;
++                const auto &timing = ctx->speed_grade->pip_classes[edge.timing_class];
++                delay_t next_delay = qw.delay + (timing.max_base_delay + fanout * timing.max_fanout_adder);
+                 delay_t next_penalty = qw.penalty;
+                 delay_t next_bonus = qw.bonus;
+                 // On Trellis, bindPip records the sole driving pip and its strength on
+                 // the destination. A pip conflict charges the entire owning net,
+                 // superseding the wire penalty. Other pips only conflict on the wire.
+-                NetInfo *owner = ctx->wire2net.at(edge.index);
++                NetInfo *owner = ctx->wire2net.at(dst.index);
+                 if (owner == nullptr) {
+                     if (edge.blocked)
+                         continue;
+                 } else {
+-                    const auto &binding = owner->wires.at(next_wire);
+-                    const bool pip_taken = binding.pip == pip;
++                    if (!dst.valid) {
++                        const auto &binding = owner->wires.at(next_wire);
++                        dst.driver = binding.pip;
++                        dst.locked = binding.strength > STRENGTH_STRONG;
++                        dst.valid = true;
++                    }
++                    const bool pip_taken = dst.driver == pip;
+                     if (pip_taken && owner == net_info) {
+                         next_bonus += reuse_bonus;
+                     } else {
+-                        if (!ripup || binding.strength > STRENGTH_STRONG || (edge.blocked && !pip_taken))
++                        if (!ripup || dst.locked || (edge.blocked && !pip_taken))
+                             continue;
+                         delay_t penalty_delta = 0;
+                         if (pip_taken) {
+@@ -1056,7 +1149,7 @@
+                             penalty_delta += cfg.netRipupPenalty;
+                             penalty_delta += owner->wires.size() * cfg.wireRipupPenalty;
+                         } else {
+-                            penalty_delta = (wireScores.get(edge.index) + 1) * cfg.wireRipupPenalty;
++                            penalty_delta = (wireScores.get(dst.index) + 1) * cfg.wireRipupPenalty;
+                         }
+                         double cost = next_penalty + penalty_delta * ripup_scale;
+ #ifdef ARCH_MACHXO2
+@@ -1199,7 +1292,7 @@
+                     continue;
+ 
+ #if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+-                if (!visited.better_or_unvisited(next_wire, next_score, delay_eps, edge.index))
++                if (!visited.better_or_unvisited(next_wire, next_score, delay_eps, dst.index))
+ #else
+                 if (!visited.better_or_unvisited(next_wire, next_score, delay_eps))
+ #endif
+@@ -1213,7 +1306,7 @@
+                 next_qw.bonus = next_bonus;
+                 if (cfg.useEstimate) {
+ #if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+-                    next_qw.togo = target->estimate(ctx, next_wire, &edge.location);
++                    next_qw.togo = target->estimate(ctx, next_wire, &dst.location);
+ #else
+                     next_qw.togo = estimate(next_wire);
+ #endif
+@@ -1226,7 +1319,7 @@
+                 next_qw.randtag = ctx->rng();
+ 
+ #if defined(ARCH_ECP5) || defined(ARCH_MACHXO2)
+-                visited.set(next_qw, edge.index);
++                visited.set(next_qw, dst.index);
+ #else
+                 visited.set(next_qw);
+ #endif
+@@ -1294,11 +1387,11 @@
+                 if (pip == PipId()) {
+                     if (ctx->debug)
+                         log("    bind wire %s\n", ctx->nameOfWire(cursor));
+-                    ctx->bindWire(cursor, net_info, STRENGTH_WEAK);
++                    bind_route(cursor, net_info);
+                 } else {
+                     if (ctx->debug)
+                         log("    bind pip %s\n", ctx->nameOfPip(pip));
+-                    ctx->bindPip(pip, net_info, STRENGTH_WEAK);
++                    bind_route(cursor, net_info, pip);
+                 }
+             }
+ 
+@@ -1358,7 +1451,7 @@
+             if (bound != nullptr)
+                 NPNR_ASSERT(bound == net_info);
+             else {
+-                ctx->bindWire(dst_wire, net_info, STRENGTH_WEAK);
++                bind_route(dst_wire, net_info);
+             }
+             arc_to_wires[arc].insert(dst_wire);
+             wire_to_arcs[dst_wire].insert(arc);
+@@ -1554,7 +1647,7 @@
+                 ripup_wire(cursor);
+                 NPNR_ASSERT(ctx->checkWireAvail(cursor));
+             }
+-            ctx->bindWire(cursor, net_info, STRENGTH_WEAK);
++            bind_route(cursor, net_info);
+         }
+ 
+         wire_to_arcs[cursor].insert(arc);
+@@ -1583,7 +1676,7 @@
+ 
+                 if (ctx->debug)
+                     log("    bind pip %s\n", ctx->nameOfPip(pip));
+-                ctx->bindPip(pip, net_info, STRENGTH_WEAK);
++                bind_route(next, net_info, pip);
+             }
+ 
+             wire_to_arcs[next].insert(arc);

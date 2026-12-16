@@ -1,0 +1,20 @@
+--- a/MachXO3/tiledata/PIC_B0/bits.db
++++ b/MachXO3/tiledata/PIC_B0/bits.db
+@@ -440,7 +440,7 @@
+ 
+ .config_enum PIOA.DIFFRESISTOR OFF
+ 100 F4B38 F5B38
+-OFF !F4B38 !F5B38
++OFF -
+ 
+ .config_enum PIOA.DRIVE
+ 12 F4B10 !F4B12 !F4B14 F4B18 !F4B20 !F4B22 !F4B36
+@@ -627,7 +627,7 @@
+ 
+ .config_enum PIOC.DIFFRESISTOR OFF
+ 100 F4B39 F5B39
+-OFF !F4B39 !F5B39
++OFF -
+ 
+ .config_enum PIOC.DRIVE
+ 12 F4B11 !F4B13 !F4B15 F4B19 !F4B21 !F4B23 !F4B37

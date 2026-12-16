@@ -1,0 +1,108 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -1030,9 +1030,9 @@
+             cc.tiles[cfg1].add_enum("PCNTR.BGOFF", v);
+             cc.tiles[cfg2].add_enum("PCNTR.BGOFF", v);
+         }
+-        for (auto s : {"STDBYOPT", "TIMEOUT", "WAKEUP"})
+-            if (ci->params.count(ctx->id(s)))
+-                cc.tiles[cfg3].add_enum(std::string("PCNTR.") + s, str_or_default(ci->params, ctx->id(s)));
++        // the vendor flow writes all three, unset ones at these values
++        for (auto s : {std::make_pair("STDBYOPT", "USER_CFG"), std::make_pair("TIMEOUT", "BYPASS"), std::make_pair("WAKEUP", "USER")})
++            cc.tiles[cfg3].add_enum(std::string("PCNTR.") + s.first, str_or_default(ci->params, ctx->id(s.first), s.second));
+         if (ci->params.count(ctx->id("POROFF")))
+             cc.tiles[tile_of_types({"PIC_T_DUMMY_OSC"})].add_enum("PCNTR.POROFF",
+                                                                   str_or_default(ci->params, ctx->id("POROFF")));
+@@ -1222,6 +1222,8 @@
+         std::string cfg2 = ctx->get_tile_by_type("CFG2"), cfg3 = ctx->get_tile_by_type("CFG3");
+         cc.tiles[cfg2].add_enum("SED.MODE", "SEDFA");
+         cc.tiles[cfg3].add_enum("SED.MODE", "SEDFA");
++        if (ctx->args.device.rfind("LCMXO2-256", 0) == 0)
++            cc.tiles[cfg2].add_unknown(5, 34); // the vendor flow sets it on this die only
+         cc.tiles[cfg3].add_enum("SED.CLK_FREQ", str_or_default(ci->params, ctx->id("SED_CLK_FREQ"), "2.08"));
+         cc.tiles[cfg3].add_enum("SED.CHECKALWAYS", str_or_default(ci->params, ctx->id("CHECKALWAYS"), "DISABLED"));
+         if (ci->getPort(ctx->id("SEDEXCLK")))
+@@ -1621,8 +1623,14 @@
+                 cc.tiles[cfg0_tile()].add_enum("TSALL.TSALL",
+                                                                  str_or_default(ci->params, id_TSALL, "TSALL"));
+             } else if (ci->type == id_START) {
+-                cc.tiles[ctx->get_tile_by_type("CIB_CFG0")].add_enum(
+-                        "START.STARTCLK", str_or_default(ci->params, id_STARTCLK, "STARTCLK"));
++                // LCMXO2-256/640: no setting (the vendor flow writes none; no CIB_CFG0 tile)
++                bool has_cfg0 = false;
++                for (int i = 0; i < ctx->chip_info->height * ctx->chip_info->width && !has_cfg0; i++)
++                    for (auto &tn : ctx->chip_info->tile_info[i].tile_names)
++                        has_cfg0 = has_cfg0 || std::string(ctx->chip_info->tiletype_names[tn.type_idx].get()) == "CIB_CFG0";
++                if (has_cfg0)
++                    cc.tiles[ctx->get_tile_by_type("CIB_CFG0")].add_enum(
++                            "START.STARTCLK", str_or_default(ci->params, id_STARTCLK, "STARTCLK"));
+             } else if (ci->type == id_CLKDIVC) {
+                 std::string clkdiv = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
+                 std::string tile = edge_tile(ci);
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1092,6 +1092,56 @@
+         }
+     }
+ 
++    // JTAGF: its TCK, TMS, TDI and TDO are the JTAG pads (no routing): an IO on one of them goes to that pad, the cell's port is left
++    // unconnected, as the vendor flow builds it; the pad keeps its IO settings
++    void place_jtag_pads()
++    {
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type != id_JTAGF)
++                continue;
++            for (const char *p : {"TCK", "TMS", "TDI", "TDO"}) {
++                NetInfo *n = ci->getPort(ctx->id(p));
++                if (n == nullptr)
++                    continue;
++                bool out = std::string(p) == "TDO";
++                CellInfo *io = nullptr;
++                if (out) {
++                    for (auto &u : n->users)
++                        if (u.cell != nullptr && u.cell->type == id_TRELLIS_IO && u.port == id_I)
++                            io = u.cell;
++                } else if (n->driver.cell != nullptr && n->driver.cell->type == id_TRELLIS_IO) {
++                    io = n->driver.cell;
++                }
++                if (io == nullptr)
++                    log_error("JTAGF '%s': %s connects to logic; it is the %s pad and can only connect to a top-level port\n",
++                              ci->name.c_str(ctx), p, p);
++                BelId pad;
++                for (auto &pi : ctx->chip_info->pio_info)
++                    for (auto &fn : split_slash(pi.function_name.get() != nullptr ? pi.function_name.get() : ""))
++                        if (fn == p) {
++                            pad.location.x = pi.abs_loc.x;
++                            pad.location.y = pi.abs_loc.y;
++                            pad.index = pi.bel_index;
++                        }
++                if (pad == BelId())
++                    log_error("JTAGF '%s': this device has no %s pad\n", ci->name.c_str(ctx), p);
++                std::string want = ctx->getBelName(pad).str(ctx);
++                auto b = io->attrs.find(id_BEL);
++                if (b != io->attrs.end() && b->second.as_string() != want)
++                    log_error("JTAGF '%s': IO '%s' on %s is the %s pad %s; it is constrained elsewhere\n", ci->name.c_str(ctx),
++                              io->name.c_str(ctx), p, p, ctx->nameOfBel(pad));
++                io->attrs[id_BEL] = want;
++                io->attrs[ctx->id("EFB_PAD")] = Property(1); // a pad of a configuration port in use: kept (reserve_config_pads)
++                ci->disconnectPort(ctx->id(p));
++                if (out)
++                    io->disconnectPort(id_I);
++                log_info("JTAGF '%s': IO '%s' (%s) on its pad %s\n", ci->name.c_str(ctx), io->name.c_str(ctx), p,
++                         ctx->nameOfBel(pad));
++            }
++        }
++    }
++
+     // an input pad that drives nothing: removed, as the vendor flow removes it (the pad stays unused)
+     void remove_unloaded_inputs()
+     {
+@@ -2539,6 +2589,7 @@
+         pack_pairs();
+         pack_misc();
+         remove_unloaded_inputs();
++        place_jtag_pads();
+         check_efb();
+         reserve_config_pads();
+         pack_constants();

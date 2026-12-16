@@ -1,0 +1,76 @@
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1455,6 +1455,40 @@
+ 
+     pool<BelId> used_bels;
+     // Pre-place a primitive based on routeability first and distance second
++    // Slice clock inputs reached from a DCC output, with the wires the global router may use (see globals.cc)
++    int dcc_reach(BelId bel)
++    {
++        auto found = dcc_reach_cache.find(bel);
++        if (found != dcc_reach_cache.end())
++            return found->second;
++        std::queue<WireId> visit;
++        pool<WireId> seen;
++        WireId start = ctx->getBelPinWire(bel, id_CLKO);
++        visit.push(start);
++        seen.insert(start);
++        int reach = 0;
++        while (!visit.empty()) {
++            WireId w = visit.front();
++            visit.pop();
++            std::string name = ctx->tile_info(w)->wire_data[w.index].name.get();
++            if (name.size() > 6 && name.compare(0, 3, "CLK") == 0 && name.compare(name.size() - 6, 6, "_SLICE") == 0)
++                reach++;
++            if ((name[0] == 'H' || name[0] == 'V') && name[1] == '0')
++                continue;
++            for (PipId pip : ctx->getPipsDownhill(w)) {
++                WireId d = ctx->getPipDstWire(pip);
++                if (!seen.count(d)) {
++                    seen.insert(d);
++                    visit.push(d);
++                }
++            }
++        }
++        dcc_reach_cache[bel] = reach;
++        return reach;
++    }
++
++    dict<BelId, int> dcc_reach_cache;
++
+     bool preplace_prim(CellInfo *cell, IdString pin, bool strict_routing)
+     {
+         std::vector<BelId> routeability_candidates;
+@@ -1473,6 +1507,32 @@
+         // Check based on routeability
+         find_connected_bels(pin_drv, pin_net->driver.port, cell->type, pin, 25000, routeability_candidates);
+ 
++        // Two of the eight primary clock networks of each die do not reach the slices of columns 3 and 4 in the
++        // database (which two depends on the die). A clock on one of them fails in the global router as soon as
++        // a user lands there: take a DCC whose network reaches the most slices first.
++        if (cell->type == id_DCCA) {
++            int best_reach = -1;
++            for (BelId bel : ctx->getBels())
++                if (ctx->getBelType(bel) == id_DCCA && !used_bels.count(bel))
++                    best_reach = std::max(best_reach, dcc_reach(bel));
++            BelId pick;
++            for (BelId cand : routeability_candidates)
++                if (pick == BelId() && !used_bels.count(cand) && dcc_reach(cand) == best_reach)
++                    pick = cand;
++            if (pick == BelId())
++                for (BelId bel : ctx->getBels())
++                    if (pick == BelId() && ctx->getBelType(bel) == id_DCCA && !used_bels.count(bel) &&
++                        dcc_reach(bel) == best_reach)
++                        pick = bel;
++            if (pick != BelId()) {
++                log_info("    constraining %s '%s' to bel '%s', its network reaches %d slice clock inputs\n",
++                         ctx->nameOf(cell), ctx->nameOf(cell->type), ctx->nameOfBel(pick), best_reach);
++                cell->attrs[id_BEL] = ctx->getBelName(pick).str(ctx);
++                used_bels.insert(pick);
++                return true;
++            }
++        }
++
+         for (BelId cand : routeability_candidates) {
+             if (used_bels.count(cand))
+                 continue;

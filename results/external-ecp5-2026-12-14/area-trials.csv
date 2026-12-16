@@ -1,0 +1,28 @@
+project,mode,stage,seed,comb,ff,ram,dsp,mhz,pnr_seconds,abc_cec,bitstream_sha256
+aes,std,reference,1,9111,2994,0,0,64.99,,reference,36fc47a0746d1557e444367062282831dfea857e2c23dbb1177aae51352c42a7
+aes,abc--maxlut 5,routed,1,7853,2994,0,0,62.63,81.391,pass,0ae9bd73695695b8b64cc2deaf90b1965ea2bd5faf2324aab3de112f360824c5
+aes,narrow,routed,1,7678,2994,0,0,56.39,73.557,pass,a90699edfebd1ba1240299b0f91d608ab9bb99b23616f764050f91d8957c47df
+sha512,std,reference,1,7905,3674,0,0,48.06,,reference,db6d0a7401fd71cf3f0110f1fcb8dc7ac2b1fa31e7577e130b63b42addae9c58
+sha512,abc--maxlut 5,routed,1,7669,3674,0,0,51.7,128.104,pass,62491cd9e5159e4d9abce02bb82364c3aab637e2f8f714ee529bc26fc9d80e25
+sha512,narrow,routed,1,7520,3674,0,0,51.93,132.612,pass,a59b2a7f7497a056cdc39cf24535a57fed062d0c6288d1860288e2033ba9a8e0
+pythondata-cpu-vexriscv,abc--lut 4,routed,1,3593,1703,10,4,87.02,18.634,pass,b5f585bbd96ee4cff7be6aa0888a9b8cb59301d0fd51ca98bbf41f4af2a913f8
+pythondata-cpu-vexriscv,abc--maxlut 5,routed,1,3744,1703,10,4,94.84,18.145,pass,76be9b3df8f4c397d825140f09380140ca6c5a100d8394711fe4c36d04f467bf
+pythondata-cpu-vexriscv,abc--maxlut 5,routed,2,3744,1703,10,4,92.99,21.34,pass,6b18b0718b2fff9cf027a8083bc8cf0cd52a1e322a7f0f36f6027a277cd09481
+pythondata-cpu-vexriscv,abc--maxlut 5,routed,3,3744,1703,10,4,97.45,23.443,pass,eca51aba9114e63f98969d011878632b07f6a3bb9f945cd23cf96ceb7a993176
+pythondata-cpu-vexriscv,abc--maxlut 5,routed,4,3744,1703,10,4,99.81,21.045,pass,5d3d2ab2d84db1a8a1bf067412bc4e9e5ef17e087f38e1d74981246a147cd9c1
+pythondata-cpu-vexriscv,abc--maxlut 5,routed,5,3744,1703,10,4,95.09,18.377,pass,896288db79e0f8f5613c57ec512ec49c52fa8cb5786d3b8abf7feaaa3d778135
+pythondata-cpu-vexriscv,cmp,pack only,,4284,1703,10,4,,,unchecked,
+pythondata-cpu-vexriscv,narrow,routed,1,3605,1703,10,4,86.53,17.418,pass,26489887292ac63005dfb44c7ff002834a3f6c47106d6b5c307807c22126d56e
+pythondata-cpu-vexriscv,narrow,routed,2,3605,1703,10,4,91.84,21.087,pass,c2764bba47d8f7e5fbbec74b2316e98cc936fabd0099258ff9787ac2993078af
+pythondata-cpu-vexriscv,narrow,routed,3,3605,1703,10,4,88.26,22.259,pass,b233129fd02107e5e105e7999a5031649f363c882f323002c4b855b005c55c9c
+pythondata-cpu-vexriscv,narrow,routed,4,3605,1703,10,4,91.78,19.444,pass,1b1396cb6fc46b7be897f26f4bc71d61fa22cff86dbae62a60dd8523614a7fae
+pythondata-cpu-vexriscv,narrow,routed,5,3605,1703,10,4,93.99,34.866,pass,a26938eb4edce458df7768c0d8e94f8e073571e73558700efd5c53262d8dc036
+pythondata-cpu-vexriscv,narrowcmp,pack only,,3614,1703,10,4,,,unchecked,
+pythondata-cpu-vexriscv,std,routed,1,4153,1703,10,4,93.79,19.564,reference,fe22fbf9ec47c5cf5085a7a5167d9f61c1a4d9e31ebc44da2b57dd24777f3875
+pythondata-cpu-vexriscv,std,routed,2,4153,1703,10,4,94.06,23.016,reference,c8cd4896f95b4c90d25f8d571d8cfb1b3f7cabc8dd45c84bccedf167a0a4a371
+pythondata-cpu-vexriscv,std,routed,3,4153,1703,10,4,99.92,26.184,reference,9ae2ecfe04305fbda54c93fb2887335ccf6f573e2c653b869d9800aa1654d1da
+pythondata-cpu-vexriscv,std,routed,4,4153,1703,10,4,95.69,23.524,reference,7700e8400ca48779f4b7904e45239a4ad869b698920c1a5545755385a39e077d
+pythondata-cpu-vexriscv,std,routed,5,4153,1703,10,4,97.59,21.326,reference,9cdcb0aec215c3b6568180fd9fc0e50ceebbe5e43b982925ee64cf2ac513fe4c
+jpeg_idct_85,std,reference,1,4948,2940,0,33,74.15,,reference,c7a79c03479bd972db4110145ef27a441c763e78e5a520a3ded26cb270077bfc
+jpeg_idct_85,abc--maxlut 5,pack only,,4948,2940,0,33,,,unchecked,
+jpeg_idct_85,narrow,pack only,,4973,2940,0,33,,,unchecked,

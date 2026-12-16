@@ -1,0 +1,7 @@
+standard,pads,drive_ma,pull_modes,slew_modes,input_pulldown,frames_compared,verdict,fasm_sha256
+LVCMOS12,8,4 8 12,4,2,True,True,Verified,dddd97d1d52c2c0cb7c8dd13327c711a7f63581d2d257735316f0bc40c2d3a15
+LVCMOS15,8,4 8 12 16,4,2,True,True,Verified,9cd9e6dde5af62836684d02f212f2c8370a4c1f94bf77279e665da5e0141e704
+LVCMOS18,8,4 8 12 16 24,4,2,True,True,Verified,e0bcf36db334a1a57636acb705304e019d9ac1bf0832ccee6180b74eb7b0441e
+LVCMOS25,8,4 8 12 16,4,2,True,True,Verified,ee0b74accf989b575631dd06ee51a75c7bf48d6bbe78ee72c598c069a7e1ef51
+LVCMOS33,8,4 8 12 16,4,2,True,True,Verified,306a584d7543aea5e6dd77513bdf150a1a6737661f3a02471bbcb03ae3614622
+LVTTL,8,4 8 12 16 24,4,2,True,True,Verified,2515426c3a35f0257bf1d37daebaf0f80cf5e44f7f2ff90c9191a8714026343e

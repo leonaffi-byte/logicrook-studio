@@ -1,0 +1,6 @@
+design,part,target_mhz,mapping,seed,sites,logical_luts,pairs,local_register_pairs,mhz,simulation,formal,bitstream_match,readback_bits,fasm_sha256,bit_without_timestamp_sha256
+counter,xc7a35tcpg236-1,100.0,Standard + dual LUTs,1,22,43,21,13,344.35,pass,pass,True,1889,8884751a78529c084c09f13da9abb91a1b93c121b1af5975a46f7c2cca6a9151,a2f935d9c71865e596945f845944aa0f201e0d72686f23b9531ad50020043e7e
+crc8,xc7a35tcpg236-1,50.0,Standard + shared XOR + dual LUTs,1,316,520,200,140,369.14,pass,pass,True,25973,1f1adf4a60b69fc5b7e7a90ccef3ba303204bbf83bbb85f104766ff6736cb489,172f430205a748173e80e7939efc435f413f3381acf1a68235b1ec1a2cbc77d7
+acc8,xc7a35tcpg236-1,50.0,Standard + dual LUTs,1,427,706,11,6,340.02,pass,pass,True,27045,781d83670fb12830aa42b462741dc5222ff71aa7aaea0723955d239dbf25218e,549e575ff629ca9ac8e40b5b9d9b4e8318dd131fa5a3686536b70cfe32b0fe85
+fir,xc7a35tcpg236-1,50.0,Standard + dual LUTs,1,277,422,73,8,214.41,pass,pass,True,27988,c3a5f8051a4200073ff9475b3eb67ac9aaf8478e131e9fe8a670efd4b3c554be,913f7d603679b353a4d2b151588c98f6d1e7e18bbf43f4d3600f85f327235baa
+multi_rv,xc7a35tcpg236-1,50.0,Prefer 5-input LUTs + dual LUTs,1,1066,1492,108,40,126.37,pass,pass,True,67199,33dba1a11a3db37cf3440e541dc18c188ac115e122a200fc5eff5c21c2827cf6,e797434b9f0ea84175f87fd7b5412b97fee1e38d4c67592203976a2b36620ff1

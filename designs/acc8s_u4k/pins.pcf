@@ -1,0 +1,7 @@
+set_io sdi 16
+set_io sdo[3] 32
+set_io sdo[2] 34
+set_io rst 37
+set_io sdo[0] 42
+set_io sdo[1] 43
+set_io clk 44

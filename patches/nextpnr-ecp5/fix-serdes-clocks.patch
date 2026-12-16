@@ -1,0 +1,87 @@
+--- a/ecp5/bitstream.cc
++++ b/ecp5/bitstream.cc
+@@ -1493,7 +1493,7 @@
+             } else if (ci->type == id_PCSCLKDIV) {
+                 Loc loc = ctx->getBelLocation(ci->bel);
+                 std::string tname = ctx->get_tile_by_type_loc(loc.y + 1, loc.x, "BMID_0H");
+-                cc.tiles[tname].add_enum("PCSCLKDIV" + std::to_string(loc.z),
++                cc.tiles[tname].add_enum("PCSCLKDIV" + std::to_string(loc.z) + ".GSR",
+                                          str_or_default(ci->params, id_GSR, "ENABLED"));
+             } else if (ci->type == id_DTR) {
+                 cc.tiles[ctx->get_tile_by_type("DTR")].add_enum("DTR.MODE", "DTR");
+--- a/ecp5/globals.cc
++++ b/ecp5/globals.cc
+@@ -548,21 +548,33 @@
+             if (out != nullptr && !bool_or_default(out->attrs, id_ECP5_IS_GLOBAL, false))
+                 insert_dcc(out);
+         }
+-        // A DLLDEL output reaches flip-flops only over the clock network: a global when it clocks only fabric cells
+-        std::vector<CellInfo *> dlldel_cells;
+-        for (auto &cell : ctx->cells)
+-            if (cell.second->type == id_DLLDELD)
+-                dlldel_cells.push_back(cell.second.get());
+-        for (auto ci : dlldel_cells) {
+-            NetInfo *z = ci->getPort(id_Z);
+-            if (z == nullptr || bool_or_default(z->attrs, id_ECP5_IS_GLOBAL, false) || z->users.entries() == 0)
+-                continue;
+-            bool fabric_only = true;
+-            for (auto &usr : z->users)
+-                fabric_only = fabric_only && (is_clock_port(usr) || is_logic_port(usr));
+-            if (fabric_only)
+-                insert_dcc(z);
++        // Clock outputs of hard blocks (DLLDEL, PCS clock divider) reach flip-flops only over the clock network: a global
++        // when they clock fabric cells, whatever the number of loads
++        std::vector<NetInfo *> hard_clocks;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            std::vector<IdString> outs;
++            if (ci->type == id_DLLDELD)
++                outs = {id_Z};
++            else if (ci->type == id_PCSCLKDIV)
++                outs = {id_CDIV1, id_CDIVX};
++            for (auto port : outs) {
++                NetInfo *net = ci->getPort(port);
++                if (net == nullptr || bool_or_default(net->attrs, id_ECP5_IS_GLOBAL, false))
++                    continue;
++                bool clocks_fabric = false, other = false;
++                for (auto &usr : net->users) {
++                    if (is_clock_port(usr) && usr.cell->type != id_DCUA)
++                        clocks_fabric = true;
++                    else if (!is_logic_port(usr) && usr.cell->type != id_DCUA)
++                        other = true;
++                }
++                if (clocks_fabric && !other)
++                    hard_clocks.push_back(net);
++            }
+         }
++        for (auto net : hard_clocks)
++            insert_dcc(net);
+     }
+ 
+     void route_globals()
+--- a/ecp5/pack.cc
++++ b/ecp5/pack.cc
+@@ -1429,7 +1429,9 @@
+                     log_error("EXTREFB REFCLKO must not be unconnected\n");
+                 for (auto user : refo->users) {
+                     if (user.cell->type != id_DCUA)
+-                        continue;
++                        log_error("EXTREFB '%s': REFCLKO drives '%s' (%s); the routing database reaches only the DCU's "
++                                  "reference clock inputs from it\n",
++                                  ctx->nameOf(ci), ctx->nameOf(user.cell), user.cell->type.c_str(ctx));
+                     if (dcu != nullptr && dcu != user.cell)
+                         log_error("EXTREFB REFCLKO must only drive a single DCUA\n");
+                     dcu = user.cell;
+@@ -1471,6 +1473,12 @@
+                     // DCU0 -> CLKDIV z=0; DCU1 -> CLKDIV z=1
+                     ci->constr_abs_z = true;
+                     ci->constr_z = (loc.x >= 69) ? 1 : 0;
++                    // and the bel itself (one per z), so that a DCC it drives is placed against it in promote_globals
++                    for (BelId b : ctx->getBels())
++                        if (ctx->getBelType(b) == id_PCSCLKDIV && ctx->getBelLocation(b).z == ci->constr_z) {
++                            ci->attrs[id_BEL] = ctx->getBelName(b).str(ctx);
++                            break;
++                        }
+                 }
+             }
+         }

@@ -1,0 +1,77 @@
+Load the XC7 primitive and RAM libraries on demand
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557).
+The native driver enables this only after checking the extra declarations
+and probing the synthesizer. Keep hierarchy and memory_libmap authoritative.
+Unpatched callers and all other families keep the existing sequence.
+
+diff --git a/techlibs/xilinx/synth_xilinx.cc b/techlibs/xilinx/synth_xilinx.cc
+--- a/techlibs/xilinx/synth_xilinx.cc
++++ b/techlibs/xilinx/synth_xilinx.cc
+@@ -325,8 +325,25 @@
+ 		log_pop();
+ 	}
+ 
++	// Extra declarations are black boxes. If the elaborated design has
++	// no unresolved cell types after cells_sim, hierarchy needs none of
++	// them. Keep the full check even when the extra library is skipped.
++	bool needs_extra_library() const
++	{
++		for (auto module : active_design->modules()) {
++			if (module->name.begins_with("$abstract"))
++				return true;
++			for (auto cell : module->cells())
++				if (cell->type.isPublic() && !active_design->module(cell->type))
++					return true;
++		}
++		return false;
++	}
++
+ 	void script() override
+ 	{
++		bool fast = !help_mode && family == "xc7" && active_design &&
++	                    active_design->scratchpad_get_bool("fpgaflow.xc7.fast");
+ 		std::string lut_size_s = std::to_string(lut_size);
+ 		if (help_mode)
+ 			lut_size_s = "[46]";
+@@ -336,7 +353,15 @@
+ 			read_args += " -lib -specify +/xilinx/cells_sim.v";
+ 			run("read_verilog" + read_args);
+ 
+-			run("read_verilog -lib +/xilinx/cells_xtra.v");
++			if (!fast || needs_extra_library()) {
++				if (fast && active_design->scratchpad_get_bool("fpgaflow.xc7.precompiled"))
++					run("read_rtlil xc7_xtra.il");
++				else
++					run("read_verilog -lib +/xilinx/cells_xtra.v");
++			} else {
++				active_design->scratchpad_set_bool("fpgaflow.xc7.resolved", true);
++				log("All XC7 cell types resolved without extra declarations.\n");
++			}
+ 
+ 			run(stringf("hierarchy -check %s", top_opt));
+ 		}
+@@ -543,8 +568,21 @@
+ 					params += " -no-auto-huge";
+ 			}
+ 			run("memory_libmap" + params);
+-			run("techmap -map " + lutrams_map);
+-			run("techmap -map " + brams_map);
++			// Inspect mapped cell types after memory_libmap has resolved
++			// attributes and selected the implementation for each memory.
++			bool lutram = true, blockram = true;
++			if (fast) {
++				lutram = blockram = false;
++				for (auto module : active_design->modules())
++					for (auto cell : module->cells()) {
++						lutram |= cell->type.begins_with("$__XILINX_LUTRAM_");
++						blockram |= cell->type.begins_with("$__XILINX_BLOCKRAM_");
++					}
++			}
++			if (lutram)
++				run("techmap -map " + lutrams_map);
++			if (blockram)
++				run("techmap -map " + brams_map);
+ 			if (family == "xcup") {
+ 				run("techmap -map +/xilinx/urams_map.v");
+ 			}

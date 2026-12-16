@@ -1,0 +1,10 @@
+cov_dot_lifcl acc_ctl.0 ESCAPED | EQUIV PASS (137 proven; 90 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 148 named nets); R19C5_ACC54_0.ACC54_0.RESET.SYNC;R19C5_ACC54_0.ACC54_0.RESET.ASYNC;
+cov_dot_lifcl acc_reg.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: s_FD1P3IX_Q_D_MULTADDSUB9X9WIDE_Z: REGOUT: netlist BYPASS, bitstream REGISTER
+cov_dot_lifcl acc_reg.2 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: s_FD1P3IX_Q_D_MULTADDSUB9X9WIDE_Z: REGM9AS1: netlist BYPASS, bitstream REGISTER
+cov_dot_lifcl base | EQUIV PASS (137 proven; 90 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 148 named nets)
+cov_dot_lifcl dsp_in.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: s_FD1P3IX_Q_D_MULTADDSUB9X9WIDE_Z: REGA3: netlist BYPASS, bitstream REGISTER
+cov_mac_lifcl acc_ctl.1 ESCAPED | EQUIV PASS (127 proven; 68 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 139 named nets); R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.INV;R19C5_ACC54_0.ACC54_0.RSTCTRLMUX.RSTCTRL;
+cov_mac_lifcl acc_reg.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: acc_FD1P3IX_Q_D_MULTADDSUB18X18_Z: REGOUT: netlist BYPASS, bitstream REGISTER
+cov_mac_lifcl acc_reg.3 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: acc_FD1P3IX_Q_D_MULTADDSUB18X18_Z: REGLD2: netlist BYPASS, bitstream REGISTER
+cov_mac_lifcl base | EQUIV PASS (127 proven; 68 flip-flops, 0 EBR, 1 multipliers, 0 LUT RAM bits, 0 clock gates, 0 PLLs, 0 oscillators, 0 pads with an enable, 139 named nets)
+cov_mac_lifcl dsp_out.0 CAUGHT | EQUIV FAIL: STATIC FAIL 1 differences, first: acc_FD1P3IX_Q_D_MULTADDSUB18X18_Z: REGP1: netlist BYPASS, bitstream REGISTER

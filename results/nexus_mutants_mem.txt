@@ -1,0 +1,148 @@
+# design kind place outcome ...   caught 87, escaped 12, n/a 45, not planted 0, pack fail 0, error 0
+cov_lramsp_lifcl base 0 CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl lram_init 0 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 1 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 2 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 3 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 4 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 5 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 6 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 7 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_init 8 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lramsp_lifcl lram_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC; | CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl lram_ctl 1 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0000000000000000, bitstream 1011 1101101010001011
+cov_lramsp_lifcl lram_ctl 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.RSTBMUX.INV;R18C86_LRAM0.LRAM0.RSTBMUX.RSTB; | CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl lram_ctl 4 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 0100010001001100
+cov_lramsp_lifcl lram_ctl 5 CAUGHT trace CHECK FAIL: first difference at cycle 7: RTL 7 0000000000000000, bitstream 7 0100010001001100
+cov_lramsp_lifcl lram_ctl 3 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.WEBMUX.INV;R18C86_LRAM0.LRAM0.WEBMUX.WEB; | CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl lram_ctl 6 CAUGHT trace CHECK FAIL: first difference at cycle 13: RTL 13 0000000000000000, bitstream 13 0100010001001100
+cov_lramsp_lifcl lram_ctl 7 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC; | CHECK PASS (20001 cycles, 4828 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl lram_ctl 8 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0000000000000000, bitstream 1011 1101101010001011
+cov_lramsp_lifcl lram_fix 0 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 1 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: GSR is ENABLED: not modelled (only DISABLED, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 2 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 4 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 3 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 5 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 7 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: not modelled (only RESET_AB_DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 6 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: SP_EN is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lramsp_lifcl lram_fix 8 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl base 0 CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_init 0 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 1 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 2 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 3 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 4 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 5 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 6 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 7 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_init 8 n/a mutate_nexus.py: nothing to mutate for lram_init
+cov_lrampdp_lifcl lram_ctl 1 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0000111111101100, bitstream 1011 0000000000000000
+cov_lrampdp_lifcl lram_ctl 2 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.RSTAMUX.INV;R18C86_LRAM0.LRAM0.RSTAMUX.RSTA; | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_ctl 0 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC; | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_ctl 3 CAUGHT trace CHECK FAIL: first difference at cycle 19: RTL 19 0010001000100010, bitstream 19 0000000000000000
+cov_lrampdp_lifcl lram_ctl 4 CAUGHT trace CHECK FAIL: first difference at cycle 77: RTL 77 0010110000110100, bitstream 77 0010001000100010
+cov_lrampdp_lifcl lram_ctl 5 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 0010001000100010
+cov_lrampdp_lifcl lram_ctl 6 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0000000000000000, bitstream 18 0010001000100010
+cov_lrampdp_lifcl lram_ctl 8 CAUGHT trace CHECK FAIL: first difference at cycle 1011: RTL 1011 0000111111101100, bitstream 1011 0000000000000000
+cov_lrampdp_lifcl lram_ctl 7 ESCAPED netlist=differs trace=same cycles_differ=0 | R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.SYNC;R18C86_LRAM0.LRAM0.ASYNC_RST_RELEASE.ASYNC; | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lrampdp_lifcl lram_fix 1 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: ECC_BYTE_SEL is ECC_EN: not modelled (only BYTE_EN, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix 2 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: GSR is ENABLED: not modelled (only DISABLED, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix 0 CAUGHT trace CHECK FAIL: first difference at cycle 2: RTL 2 0000000000000000, bitstream 2 xxxxxxxxxxxxxxxx
+cov_lrampdp_lifcl lram_fix 3 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_A is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix 4 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: OUT_REGMODE_B is OUT_REG: not modelled (only NO_REG, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix 5 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: UNALIGNED_READ is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix 6 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: DATA_PRESERVE is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix 7 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: SP_EN is ENABLE: not modelled (only DISABLE, as nextpnr writes it for what Yosys maps)
+cov_lrampdp_lifcl lram_fix 8 CAUGHT refused CHECK FAIL: LRAM R18C86 LRAM0: RST_AB_EN is RESET_AB_ENABLE: not modelled (only RESET_AB_DISABLE, as nextpnr writes it for what Yosys maps)
+cov_ebrsp_lifcl base 0 CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_init 1 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 0 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 2 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 3 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 4 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 5 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 6 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 8 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_init 7 n/a mutate_nexus.py: nothing to mutate for ebr_init
+cov_ebrsp_lifcl ebr_reset 1 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 2 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 3 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 5 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 4 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 6 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 8 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_reset 7 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_clk 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_clk 1 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_clk 2 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_clk 3 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_clk 4 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_clk 5 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_clk 8 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_ce 0 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_ce 1 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_ce 2 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_clk 7 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_ce 3 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_clk 6 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_ce 4 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_ce 5 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_ce 6 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_ce 7 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_ce 8 n/a mutate_nexus.py: nothing to mutate for ebr_ce
+cov_ebrsp_lifcl ebr_we 1 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_we 0 ESCAPED netlist=differs trace=differs cycles_differ=0 | R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.INV;R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.WEB; | CHECK PASS (20001 cycles, 4047 output changes, 100.0 % of output bits known in RTL)
+cov_ebrsp_lifcl ebr_we 2 ESCAPED netlist=differs trace=differs cycles_differ=0 | R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.INV;R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.WEB; | CHECK PASS (20001 cycles, 4047 output changes, 100.0 % of output bits known in RTL)
+cov_ebrsp_lifcl ebr_we 3 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_we 5 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_we 4 ESCAPED netlist=differs trace=differs cycles_differ=0 | R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.INV;R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.WEB; | CHECK PASS (20001 cycles, 4047 output changes, 100.0 % of output bits known in RTL)
+cov_ebrsp_lifcl ebr_we 6 ESCAPED netlist=differs trace=differs cycles_differ=0 | R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.INV;R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.WEB; | CHECK PASS (20001 cycles, 4047 output changes, 100.0 % of output bits known in RTL)
+cov_ebrsp_lifcl ebr_we 7 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 1 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_we 8 ESCAPED netlist=differs trace=differs cycles_differ=0 | R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.INV;R10C2_EBR0.EBR0.DP16K_MODE.WEBMUX.WEB; | CHECK PASS (20001 cycles, 4047 output changes, 100.0 % of output bits known in RTL)
+cov_ebrsp_lifcl ebr_cs 3 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 2 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 4 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 6 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 5 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 7 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_cs 8 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 1 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 2 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 3 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 4 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 6 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 5 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 7 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_outreg 8 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_mode 0 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 1 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 2 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 3 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 4 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 5 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 6 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 7 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_mode 8 CAUGHT trace CHECK FAIL: first difference at cycle 18: RTL 18 0111001010111001, bitstream 18 0000000000000000
+cov_ebrsp_lifcl ebr_widthw 0 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthw 1 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthw 2 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthw 3 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthw 4 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthw 5 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthw 6 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthr 0 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthr 1 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthr 2 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthr 3 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthr 4 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthw 7 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']
+cov_ebrsp_lifcl ebr_widthr 5 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthr 6 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthr 7 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthr 8 n/a mutate_nexus.py: nothing to mutate for ebr_widthr
+cov_ebrsp_lifcl ebr_widthw 8 CAUGHT refused CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told: ['DP16K_MODE', 'PDP16K_MODE']

@@ -1,0 +1,9 @@
+set_io q 18
+set_io sin 19
+set_io scsn 20
+set_io miso 27
+set_io sck 32
+set_io mosi 35
+set_io rst 37
+set_io csn 42
+set_io clk 44

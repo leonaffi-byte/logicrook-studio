@@ -1,0 +1,14 @@
+diff --git a/ice40/chipdb.py b/ice40/chipdb.py
+index 36bc898e..23eab3c4 100644
+--- a/ice40/chipdb.py
++++ b/ice40/chipdb.py
+@@ -714,6 +714,9 @@ with open(args.filename, "r") as f:
+             continue
+ 
+         if mode[0] == "extra_cell":
++            # LM4K: IceStorm's table has the PLL's SDO on neigh_op_bnr_3; iCEcube2's builds read neigh_op_bnr_4 (tests/parts, lm_plldyn_lm4k)
++            if dev_name == "lm4k" and line[0] == "SDO" and line[3] == "neigh_op_bnr_3":
++                line[3] = "neigh_op_bnr_4"
+             if line[0] == "LOCKED":
+                 for pkg in line[1:]:
+                     extra_cells[mode[1]].append((("LOCKED_" + pkg), (0, 0, "LOCKED")))

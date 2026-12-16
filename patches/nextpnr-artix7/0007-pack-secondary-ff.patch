@@ -1,0 +1,47 @@
+Keep compatible single-use LUT6_2 outputs beside both flip-flops
+
+diff --git a/himbaechel/uarch/xilinx/pack.cc b/himbaechel/uarch/xilinx/pack.cc
+--- a/himbaechel/uarch/xilinx/pack.cc
++++ b/himbaechel/uarch/xilinx/pack.cc
+@@ -546,6 +546,41 @@
+             }
+         }
+     }
++    // A split LUT6_2 may feed two local registers. Pack the secondary
++    // register after the main one so an incompatible control set never
++    // displaces the O6 register. O5 cannot leave the site when 5FF.Q
++    // needs the shared OUTMUX, so require an exclusive D connection.
++    int secondary = 0;
++    for (auto &cell : ctx->cells) {
++        CellInfo *ff = cell.second.get();
++        if (ff->type != id_SLICE_FFX || ff->cluster != ClusterId() || !ff->constr_children.empty() ||
++            ff->attrs.count(id_BEL) || ff->attrs.count(id_X_FF_AS_LATCH))
++            continue;
++        NetInfo *d = ff->getPort(id_D);
++        if (d == nullptr || d->users.entries() != 1 || d->driver.port != id_O5 || d->driver.cell == nullptr)
++            continue;
++        CellInfo *lo = d->driver.cell;
++        if (lo->type != id_SLICE_LUTX || lo->cluster == ClusterId() || lo->constr_abs_z ||
++            lo->constr_z != BEL_5LUT - BEL_6LUT || lo->constr_x || lo->constr_y)
++            continue;
++        CellInfo *hi = ctx->cells.at(lo->cluster).get();
++        if (hi->type != id_SLICE_LUTX || hi->constr_abs_z || hi->constr_children.size() != 2 ||
++            hi->constr_children.front() != lo)
++            continue;
++        CellInfo *main_ff = hi->constr_children.back();
++        if (main_ff->type != id_SLICE_FFX || main_ff->getPort(id_D) != hi->getPort(id_O6) ||
++            main_ff->constr_z != BEL_FF - BEL_6LUT || !can_add_ff_to_cluster(lo, ff))
++            continue;
++        hi->constr_children.push_back(ff);
++        ff->cluster = hi->cluster;
++        ff->constr_x = 0;
++        ff->constr_y = 0;
++        ff->constr_abs_z = false;
++        ff->constr_z = BEL_FF2 - BEL_6LUT;
++        ++secondary;
++    }
++    if (secondary)
++        log_info("Constrained %d secondary LUTFF pairs.\n", secondary);
+     log_info("Constrained %d LUTFF pairs.\n", pairs);
+ }
+ 

@@ -1,0 +1,33 @@
+Include individual path segments in the optional model comparison.
+Only log these after the untimed image netlist and report are final.
+
+diff --git a/common/kernel/command.cc b/common/kernel/command.cc
+--- a/common/kernel/command.cc
++++ b/common/kernel/command.cc
+@@ -745,6 +745,26 @@
+             }
+             log_info("Unverified Gowin model %s  MHz %.6f  path_ns %.6f  cells_ns %.6f  routing_ns %.6f\n",
+                      model.c_str(), double(clock.second.achieved), total, logic, routing);
++
++            // Encode identifiers so spaces, escapes and hierarchy separators
++            // survive log transport without introducing extra fields or lines.
++            auto encode = [&](IdString id) {
++                static constexpr char hex[] = "0123456789abcdef";
++                std::string value;
++                for (unsigned char c : id.str(ctx.get())) {
++                    value.push_back(hex[c >> 4]);
++                    value.push_back(hex[c & 15]);
++                }
++                return value.empty() ? std::string("-") : value;
++            };
++            log_info("Unverified Gowin path %s %u %s\n", model.c_str(), unsigned(path.segments.size()),
++                     encode(clock.first).c_str());
++            for (const auto &seg : path.segments) {
++                log_info("Unverified Gowin step %s %s %.6f %s %s %s %s %s\n", model.c_str(),
++                         CriticalPath::Segment::type_to_str(seg.type).c_str(), double(ctx->getDelayNS(seg.delay)),
++                         encode(seg.from.first).c_str(), encode(seg.from.second).c_str(), encode(seg.to.first).c_str(),
++                         encode(seg.to.second).c_str(), encode(seg.net).c_str());
++            }
+         }
+     }
+ 

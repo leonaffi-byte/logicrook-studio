@@ -1,0 +1,1 @@
+hierarchy -top top; flatten; setattr -set BEL "X22/Y13/MULT18_0" c:m0.m; setattr -set BEL "X23/Y13/MULT18_1" c:m1.m;

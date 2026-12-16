@@ -1,0 +1,13 @@
+top,part,simulation,formal,native_reference_match,readback,SLICE_LUTX,RAMB18E1,fasm_sha256
+bram,xc7a12tcpg238-1,pass,pass,True,True,0,1,809737fe76044ae91dc497492f1b15c88d13d99825276ee03d922537525cc345
+bram,xc7a15tftg256-3,pass,pass,True,True,0,1,0fc49fbcf9205a498dab3d088d5715dbc0635916afeb2e3065bc80b93213627b
+bram,xc7a25tcsg325-2L,pass,pass,True,True,0,1,033509370c740a608fa52ec8b660cd457f15970dc655de13940c2907a70790f7
+bram,xc7a75tfgg676-2,pass,pass,True,True,0,1,42d772cdfc1bfdb7c7eb748544e8d56dcbb3e0988ce0fc8dacb59490ee565701
+lram,xc7a12tcpg238-1,pass,pass,True,True,8,0,fe839fffa62047fa79ad047fdf29d91651d62267104b802b596d1be5e340c0e2
+lram,xc7a15tftg256-3,pass,pass,True,True,8,0,a795a815c32f16464b4b3b34d9c2e11a08ee8986cd3b56267a02154f6f51e9fe
+lram,xc7a25tcsg325-2L,pass,pass,True,True,8,0,368d3799c568c389730cca3bf74188d0cda61ac25d6e9ca780e10426f25ec634
+lram,xc7a75tfgg676-2,pass,pass,True,True,8,0,e676b7bb8741f84191532714e298820e96a5b171883e7ecbb8b454f534c076f8
+srl,xc7a12tcpg238-1,pass,pass,True,True,1,0,6e8aae005fef1b0f0466de2373e8aba49714353a8996782e9fab50e78866f8a9
+srl,xc7a15tftg256-3,pass,pass,True,True,1,0,4bccf25e8d8a6782357f10f9ecfa45d62757e5c25b5cb33417ac7625ed8fb99b
+srl,xc7a25tcsg325-2L,pass,pass,True,True,1,0,c1bc6a0821ce2b2826bfa35eb3d546774a797e3f532ac63767c1f5ac47f2e641
+srl,xc7a75tfgg676-2,pass,pass,True,True,1,0,8fb7024cd9f9853ebb5497e16e226be306f743cc600151145ad7e0a37b7bc3f1

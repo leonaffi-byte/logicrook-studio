@@ -1,0 +1,3 @@
+cov_dcs_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=612.37 median=599.74 worst=582.07 | CHECK PASS (20001 cycles, 20000 output changes, 100.0 % of output bits known in RTL)
+cov_dcsdef_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=604.23 median=591.47 worst=578.70 | CHECK PASS (20001 cycles, 19927 output changes, 100.0 % of output bits known in RTL)
+cov_ebrsp_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=271.52 median=271.23 worst=266.88 | CHECK FAIL: EBR CIB_R11C3:EBR_1: its mode cannot be told (['DP16K_MODE', 'PDP16K_MODE']): not modelled

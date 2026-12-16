@@ -1,0 +1,27 @@
+{
+  "catalog": "31a31ffd8a9e0fc2d6c42de56b12a9eb239342d6dcc87bd19c1f18895af0d9dd",
+  "graphs": {
+    "chipdb-xc7a100t.bin": "6c9edb5db04337a1503a0b4596156d2cf965dd2e11122737eb5747e692a6323f",
+    "chipdb-xc7a200t.bin": "968f89076054de916d0cafa9d26c00bb7903ecd6ea124a3f2b32041b5c46d88a",
+    "chipdb-xc7a25t.bin": "8cb39f2755f0d314bdf50e42865bc8ce144b15a8a7ef0bd10a32fc9b7a721142",
+    "chipdb-xc7a50t.bin": "5089ba6b9780a58314c23d669e06329dde1ad04fb341d49dc707672297be34ca",
+    "chipdb-xc7k160t.bin": "af67fa68ed4edce66803bc1bc9cafffc7b40e88fd45e5e8598fc7c03e1de9f12",
+    "chipdb-xc7k325t.bin": "8d5cada711b11a24967c819f1e00fcbc8fc761b82eef7e32bb7fbd21d4c5d2f5",
+    "chipdb-xc7k355t.bin": "69ea6c11957065c71d504b0a0724a51401b8f14462bc30427098e03a749307ca",
+    "chipdb-xc7k410t.bin": "5d90533bc6d23a1ce5c86cbc2831fd05d363cee4427b956f5857051f450cc489",
+    "chipdb-xc7k480t.bin": "db2e74a014bf49c41ab4aabbb24192fe59b87a30cf94f014c42344e78b73c0b0",
+    "chipdb-xc7k70t.bin": "769c195f058e8600060778497f180d27b2056882f844b3740f1adba47323aade",
+    "chipdb-xc7s100.bin": "d42d82a5061022e38868177992fc09790a29db562cc42fc8265fd102ae2db97b",
+    "chipdb-xc7s15.bin": "4dfa81f9bbcc571817476c48679619aa48364dfde1a4ba62f5ba0ac5ccbc69d5",
+    "chipdb-xc7s25.bin": "91efb8928341d1d096e6d9405c49b15cc4a44ee4c24b3e7f723c38607ff4ca23",
+    "chipdb-xc7s50.bin": "87578f0e6f886815be9ff4cf4e8e858be926bef00f8a870c5690280897eaa004",
+    "chipdb-xc7z010.bin": "dcd08bafbac41d63a0149cbf34e2db3e867ccb69ad7cf5423ab4c80846b43bda",
+    "chipdb-xc7z015.bin": "6c4d31cbeaa33c220ad3e773ee52cec3c4d5049a28cd1b291f1f47b49e31ad37",
+    "chipdb-xc7z020.bin": "2570ab2dc9dd00ffba622f52145814ceb831d2aa48467624fbf2dc3a21ee8761",
+    "chipdb-xc7z030.bin": "683ec90aa08e56eb64a20cb74db5de3f2c0fa0dbc5e8cdf580c0012df01787f8",
+    "chipdb-xc7z045.bin": "49b007f43605597c1e12d76079d1f147865f1b8a0621eda56cfb1a51f4e7de76",
+    "chipdb-xc7z100.bin": "2eea148e2b92744496c13c908b9abf37fbb8446ef4c49bfa1828e97855a557f0"
+  },
+  "router": "e80f43da88e90231c433138bde645b732ea9e88969e177fc58f8be888bec4c68",
+  "sources": "09e42b9037fdf8decec93184bd8b56f89510c3207ee5ad59ff5b8d9efe5ffcfc"
+}

@@ -1,0 +1,143 @@
+diff --git a/himbaechel/uarch/xilinx/xilinx.h b/himbaechel/uarch/xilinx/xilinx.h
+--- a/himbaechel/uarch/xilinx/xilinx.h
++++ b/himbaechel/uarch/xilinx/xilinx.h
+@@ -150,6 +150,8 @@
+     struct ProductTiming
+     {
+         bool areg, breg, creg, cascade, comb, output;
++        // Standalone multiplies without MREG or with an extra PREG.
++        bool input_stage = false, output_stage = false, m_to_p = false;
+     };
+     dict<IdString, ProductTiming> product_timing;
+     void index_product_timing();
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -1726,20 +1726,57 @@
+             str_or_default(cell->params, ctx->id("USE_DPORT"), "") != "FALSE" ||
+             str_or_default(cell->params, ctx->id("USE_SIMD"), "") != "ONE48")
+             continue;
+-        int opmode = 0;
+-        const auto vcc = str_or_default(cell->attrs, ctx->id("DSP_VCC_PINS"), "");
+-        const auto gnd = str_or_default(cell->attrs, ctx->id("DSP_GND_PINS"), "");
+-        for (int i = 0; i < 7; ++i) {
+-            auto pin = "OPMODE" + std::to_string(i);
++        const auto vcc = str_or_default(cell->attrs, ctx->id("DSP_VCC_PINS"), "") + " ";
++        const auto gnd = str_or_default(cell->attrs, ctx->id("DSP_GND_PINS"), "") + " ";
++        // Constant inputs can have been folded into attributes and inverted
++        // during packing. A dynamic control is outside this data-path model.
++        auto fixed_pin = [&](const std::string &pin, const std::string &invert) {
+             auto net = cell->getPort(ctx->id(pin));
+-            bool high = net ? net->name == ctx->id("$PACKER_VCC_NET") : vcc.find(" " + pin) != std::string::npos;
+-            bool low = net ? net->name == ctx->id("$PACKER_GND_NET") : gnd.find(" " + pin) != std::string::npos;
+-            if (!high && !low) {
+-                opmode = -1;
+-                break;
++            const std::string token = " " + pin + " ";
++            bool high = net ? net->name == ctx->id("$PACKER_VCC_NET") : vcc.find(token) != std::string::npos;
++            bool low = net ? net->name == ctx->id("$PACKER_GND_NET") : gnd.find(token) != std::string::npos;
++            if (high == low)
++                return -1;
++            return int(high != (!invert.empty() && cell_param_is_one(cell, invert.c_str())));
++        };
++        auto fixed_mode = [&](std::string bus, int width, bool invertible = true) {
++            int value = 0;
++            for (int i = 0; i < width; ++i) {
++                std::string idx = std::to_string(i);
++                int bit = fixed_pin(bus + idx, invertible ? "IS_" + bus + "[" + idx + "]_INVERTED" : "");
++                if (bit < 0)
++                    return -1;
++                value |= bit << i;
+             }
+-            if (high != cell_param_is_one(cell, ("IS_OPMODE[" + std::to_string(i) + "]_INVERTED").c_str()))
+-                opmode |= 1 << i;
++            return value;
++        };
++        int opmode = fixed_mode("OPMODE", 7);
++        if (opmode < 0 || fixed_mode("ALUMODE", 4) != 0 || fixed_mode("INMODE", 5) != 0 ||
++            fixed_mode("CARRYINSEL", 3, false) != 0 || fixed_pin("CARRYIN", "IS_CARRYIN_INVERTED") != 0)
++            continue;
++        // A and B may have different register depths. For an unregistered
++        // operand the path goes directly to P, while the registered operand
++        // launches a separate clock-to-Q path at that same output.
++        if (opmode == 0x05 && param("AREG") >= 0 && param("BREG") >= 0 &&
++            param("AREG") <= 2 && param("BREG") <= 2 && param("CREG") == 0 &&
++            str_or_default(cell->params, ctx->id("A_INPUT"), "") == "DIRECT" &&
++            str_or_default(cell->params, ctx->id("B_INPUT"), "") == "DIRECT" &&
++            str_or_default(cell->params, ctx->id("USE_PATTERN_DETECT"), "NO_PATDET") == "NO_PATDET" &&
++            !cell->getPort(ctx->id("PCOUT0"))) {
++            bool a = param("AREG") > 0, b = param("BREG") > 0;
++            if (param("MREG") == 0 && param("PREG") == 0 && (a || b)) {
++                auto &t = product_timing[cell->name];
++                t = {a, b, false, false, false, false};
++                t.input_stage = true;
++                continue;
++            }
++            if (param("PREG") == 1 && (param("MREG") == 0 || param("MREG") == 1)) {
++                auto &t = product_timing[cell->name];
++                t = {a, b, false, false, false, false};
++                t.output_stage = true;
++                t.m_to_p = param("MREG") == 1;
++                continue;
++            }
+         }
+         if (param("MREG") == 0 && param("PREG") == 0 && param("CREG") == 0 && param("AREG") == 0 &&
+             param("BREG") == 0 && (opmode == 0x35 || opmode == 0x05) && cell->getPort(ctx->id("PCOUT0"))) {
+@@ -1792,6 +1829,8 @@
+         count = 0;
+         if (port == id_CLK)
+             return TMG_CLOCK_INPUT;
++        if (t.input_stage && ((!t.areg && dsp_bus_bit(n, "A") >= 0) || (!t.breg && dsp_bus_bit(n, "B") >= 0)))
++            return TMG_COMB_INPUT;
+         if (t.comb) {
+             if (dsp_bus_bit(n, "A") >= 0 || dsp_bus_bit(n, "B") >= 0 || (t.creg && dsp_bus_bit(n, "C") >= 0))
+                 return TMG_COMB_INPUT;
+@@ -1821,16 +1860,18 @@
+ 
+ bool XilinxImpl::getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const
+ {
+-    if (cell->type == id_DSP48E1_DSP48E1 && product_timing.count(cell->name) && product_timing.at(cell->name).comb) {
++    if (cell->type == id_DSP48E1_DSP48E1 && product_timing.count(cell->name) &&
++        (product_timing.at(cell->name).comb || product_timing.at(cell->name).input_stage)) {
++        const auto &timing = product_timing.at(cell->name);
+         const auto &f = fromPort.str(ctx), &t = toPort.str(ctx);
+         const bool pc = dsp_bus_bit(t, "PCOUT") >= 0;
+         const int out = dsp_bus_bit(t, pc ? "PCOUT" : "P");
+         // High input bits cannot change lower bits of a multiply or sum.
+         if (out < 0 || dsp_bus_bit(f, "A") > out || dsp_bus_bit(f, "B") > out || dsp_bus_bit(f, "C") > out)
+             return false;
+-        if (dsp_bus_bit(f, "A") >= 0)
++        if (!timing.areg && dsp_bus_bit(f, "A") >= 0)
+             delay = DelayQuad(0, pc ? 2970 : 2823);
+-        else if (dsp_bus_bit(f, "B") >= 0)
++        else if (!timing.breg && dsp_bus_bit(f, "B") >= 0)
+             delay = DelayQuad(0, pc ? 2838 : 2690);
+         else if (dsp_bus_bit(f, "C") >= 0 && product_timing.at(cell->name).creg)
+             delay = DelayQuad(0, pc ? 1474 : 1325);
+@@ -2098,16 +2139,21 @@
+         TimingClockingInfo result;
+         result.clock_port = id_CLK;
+         result.edge = RISING_EDGE;
+-        if (t.output && dsp_bus_bit(n, "PCIN") >= 0)
++        bool to_p = t.output || (t.output_stage && !t.m_to_p);
++        if (t.input_stage && dsp_bus_bit(n, "P") >= 0)
++            result.clockToQ = DelayQuad(0, t.areg ? 2952 : 2813);
++        else if (t.input_stage && dsp_bus_bit(n, "PCOUT") >= 0)
++            result.clockToQ = DelayQuad(0, t.areg ? 3098 : 2960);
++        else if (t.output && dsp_bus_bit(n, "PCIN") >= 0)
+             result.setup = DelayPair(0, 1025);
+-        else if (t.output && dsp_bus_bit(n, "P") >= 0)
++        else if ((t.output || t.output_stage) && dsp_bus_bit(n, "P") >= 0)
+             result.clockToQ = DelayQuad(0, 329);
+-        else if (t.output && dsp_bus_bit(n, "PCOUT") >= 0)
++        else if ((t.output || t.output_stage) && dsp_bus_bit(n, "PCOUT") >= 0)
+             result.clockToQ = DelayQuad(0, 435);
+         else if (dsp_bus_bit(n, "A") >= 0)
+-            result.setup = DelayPair(0, t.areg ? 254 : (t.output ? 2739 : 1416));
++            result.setup = DelayPair(0, t.areg ? 254 : (to_p ? 2739 : 1416));
+         else if (dsp_bus_bit(n, "B") >= 0)
+-            result.setup = DelayPair(0, t.breg ? 324 : (t.output ? 2608 : 1285));
++            result.setup = DelayPair(0, t.breg ? 324 : (to_p ? 2608 : 1285));
+         else if (dsp_bus_bit(n, "C") >= 0)
+             result.setup = DelayPair(0, 168);
+         else if (dsp_bus_bit(n, "PCOUT") >= 0)

@@ -1,0 +1,21 @@
+--- a/MachXO2/tiledata/CFG3/bits.db
++++ b/MachXO2/tiledata/CFG3/bits.db
+@@ -107,3 +107,4 @@
+ 
+ .fixed_conn S1W3_SEDSTDBY_SED S1W3_SEDSTDBY_OSC
+ 
++.fixed_conn S1W2_JF5 S1W3_JSEDCLKOUT_SED
+--- a/MachXO3/tiledata/CFG3/bits.db
++++ b/MachXO3/tiledata/CFG3/bits.db
+@@ -107,3 +107,4 @@
+ 
+ .fixed_conn S1W3_SEDSTDBY_SED S1W3_SEDSTDBY_OSC
+ 
++.fixed_conn S1W2_JF5 S1W3_JSEDCLKOUT_SED
+--- a/MachXO3D/tiledata/CFG3/bits.db
++++ b/MachXO3D/tiledata/CFG3/bits.db
+@@ -107,3 +107,4 @@
+ 
+ .fixed_conn S1W3_SEDSTDBY_SED S1W3_SEDSTDBY_OSC
+ 
++.fixed_conn S1W2_JF5 S1W3_JSEDCLKOUT_SED

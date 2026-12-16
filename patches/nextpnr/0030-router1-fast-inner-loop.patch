@@ -1,0 +1,260 @@
+--- a/common/route/router1.cc
++++ b/common/route/router1.cc
+@@ -243,6 +243,55 @@
+     inline bool uses(WireId w, PipId p) const { return net->wires.count(w) && net->wires.at(w).pip == p; }
+ #endif
+ };
++
++struct WireScores
++{
++#ifdef ROUTER1_FLAT_TABLES
++    const WireIndexer *wi = nullptr;
++    std::vector<int> val;
++    std::vector<uint32_t> stamp;
++    uint32_t gen = 1;
++    void init(const WireIndexer *indexer)
++    {
++        wi = indexer;
++        val.assign(wi->num_wires, 0);
++        stamp.assign(wi->num_wires, 0);
++    }
++    inline void inc(WireId w)
++    {
++        int i = wi->idx(w);
++        if (stamp[i] != gen) {
++            stamp[i] = gen;
++            val[i] = 1;
++        } else {
++            val[i]++;
++        }
++    }
++    inline int get(WireId w) const
++    {
++        int i = wi->idx(w);
++        return stamp[i] == gen ? val[i] : 0;
++    }
++    void clear()
++    {
++        if (++gen == 0) {
++            std::fill(stamp.begin(), stamp.end(), 0);
++            gen = 1;
++        }
++    }
++#else
++    dict<WireId, int> data;
++    void init(const WireIndexer *) {}
++    inline void inc(WireId w) { data[w]++; }
++    inline int get(WireId w) const
++    {
++        auto it = data.find(w);
++        return it == data.end() ? 0 : it->second;
++    }
++    void clear() { data.clear(); }
++#endif
++};
++
+ struct Router1
+ {
+     Context *ctx;
+@@ -259,8 +308,23 @@
+ 
+     WireQueue queue;
+ 
+-    dict<WireId, int> wireScores;
++    WireScores wireScores;
+     dict<NetInfo *, int, hash_ptr_ops> netScores;
++#ifdef ROUTER1_FLAT_TABLES
++    std::vector<delay_t> wire_delay_cache;
++    inline delay_t fast_wire_delay(WireId w)
++    {
++        int i = wire_indexer.idx(w);
++        delay_t d = wire_delay_cache[i];
++        if (d == INT_MIN) {
++            d = ctx->getWireDelay(w).maxDelay();
++            wire_delay_cache[i] = d;
++        }
++        return d;
++    }
++#else
++    inline delay_t fast_wire_delay(WireId w) { return ctx->getWireDelay(w).maxDelay(); }
++#endif
+ 
+     int arcs_with_ripup = 0;
+     int arcs_without_ripup = 0;
+@@ -275,6 +339,10 @@
+     Router1(Context *ctx, const Router1Cfg &cfg) : ctx(ctx), cfg(cfg), tmg(ctx)
+     {
+         wire_indexer.init(ctx);
++        wireScores.init(&wire_indexer);
++#ifdef ROUTER1_FLAT_TABLES
++        wire_delay_cache.assign(wire_indexer.num_wires, INT_MIN);
++#endif
+         timing_driven = ctx->setting<bool>("timing_driven");
+         tmg.setup_only = false;
+         tmg.with_clock_skew = true;
+@@ -494,7 +562,7 @@
+                 log("        unbind wire %s\n", ctx->nameOfWire(w));
+ 
+             ctx->unbindWire(w);
+-            wireScores[w]++;
++            wireScores.inc(w);
+         }
+ 
+         ripup_flag = true;
+@@ -528,7 +596,7 @@
+                 log("      unbind wire %s\n", ctx->nameOfWire(w));
+ 
+             ctx->unbindWire(w);
+-            wireScores[w]++;
++            wireScores.inc(w);
+         }
+ 
+         ripup_flag = true;
+@@ -562,7 +630,7 @@
+                 log("      unbind wire %s\n", ctx->nameOfWire(w));
+ 
+             ctx->unbindWire(w);
+-            wireScores[w]++;
++            wireScores.inc(w);
+         }
+ 
+         ripup_flag = true;
+@@ -813,7 +881,7 @@
+             QueuedWire qw;
+             qw.wire = src_wire;
+             qw.pip = PipId();
+-            qw.delay = ctx->getWireDelay(qw.wire).maxDelay();
++            qw.delay = fast_wire_delay(qw.wire);
+             qw.penalty = 0;
+             qw.bonus = 0;
+             if (cfg.useEstimate) {
+@@ -826,24 +894,30 @@
+             visited.set(qw.wire, qw);
+         }
+ 
++        const delay_t delay_eps = ctx->getDelayEpsilon();
++        const double ripup_scale = timing_driven ? std::max(0.05, (1.0 - crit)) : 1.0;
++        const delay_t reuse_bonus = cfg.reuseBonus * (1.0 - crit);
++
+         while (visitCnt++ < maxVisitCnt && !queue.empty()) {
+             QueuedWire qw = queue.top();
+             queue.pop();
+ 
+             for (auto pip : ctx->getPipsDownhill(qw.wire)) {
+-                delay_t next_delay = qw.delay + ctx->getPipDelay(pip).maxDelay();
++                WireId next_wire = ctx->getPipDstWire(pip);
++                bool reused = net_pips.uses(next_wire, pip);
++                if (!reused && !ripup && (!ctx->checkWireAvail(next_wire) || !ctx->checkPipAvail(pip)))
++                    continue;
++
++                delay_t next_delay = qw.delay + ctx->getPipDelay(pip).maxDelay() + fast_wire_delay(next_wire);
+                 delay_t next_penalty = qw.penalty;
+                 delay_t next_bonus = qw.bonus;
+                 delay_t penalty_delta = 0;
+ 
+-                WireId next_wire = ctx->getPipDstWire(pip);
+-                next_delay += ctx->getWireDelay(next_wire).maxDelay();
+-
+                 WireId conflictWireWire = WireId(), conflictPipWire = WireId();
+                 NetInfo *conflictWireNet = nullptr, *conflictPipNet = nullptr;
+ 
+-                if (net_pips.uses(next_wire, pip)) {
+-                    next_bonus += cfg.reuseBonus * (1.0 - crit);
++                if (reused) {
++                    next_bonus += reuse_bonus;
+                 } else {
+                     if (!ctx->checkWireAvail(next_wire)) {
+                         if (!ripup)
+@@ -905,19 +979,11 @@
+                     if (conflictWireNet == conflictPipNet)
+                         conflictWireNet = nullptr;
+ 
+-                    if (conflictWireWire != WireId()) {
+-                        auto scores_it = wireScores.find(conflictWireWire);
+-                        if (scores_it != wireScores.end())
+-                            penalty_delta += scores_it->second * cfg.wireRipupPenalty;
+-                        penalty_delta += cfg.wireRipupPenalty;
+-                    }
++                    if (conflictWireWire != WireId())
++                        penalty_delta += (wireScores.get(conflictWireWire) + 1) * cfg.wireRipupPenalty;
+ 
+-                    if (conflictPipWire != WireId()) {
+-                        auto scores_it = wireScores.find(conflictPipWire);
+-                        if (scores_it != wireScores.end())
+-                            penalty_delta += scores_it->second * cfg.wireRipupPenalty;
+-                        penalty_delta += cfg.wireRipupPenalty;
+-                    }
++                    if (conflictPipWire != WireId())
++                        penalty_delta += (wireScores.get(conflictPipWire) + 1) * cfg.wireRipupPenalty;
+ 
+                     if (conflictWireNet != nullptr) {
+                         auto scores_it = netScores.find(conflictWireNet);
+@@ -936,7 +1002,7 @@
+                     }
+                 }
+ 
+-                next_penalty += penalty_delta * (timing_driven ? std::max(0.05, (1.0 - crit)) : 1);
++                next_penalty += penalty_delta * ripup_scale;
+ 
+                 delay_t next_score = next_delay + next_penalty;
+                 NPNR_ASSERT(next_score >= 0);
+@@ -944,7 +1010,7 @@
+                 if ((best_score >= 0) && (next_score - next_bonus - cfg.estimatePrecision > best_score))
+                     continue;
+ 
+-                if (!visited.better_or_unvisited(next_wire, next_score, ctx->getDelayEpsilon()))
++                if (!visited.better_or_unvisited(next_wire, next_score, delay_eps))
+                     continue;
+ 
+                 QueuedWire next_qw;
+@@ -1008,7 +1074,7 @@
+ 
+                 if (pip != PipId())
+                     accumulated_path_delay += ctx->getPipDelay(pip).maxDelay();
+-                accumulated_path_delay += ctx->getWireDelay(cursor).maxDelay();
++                accumulated_path_delay += fast_wire_delay(cursor);
+             }
+ 
+             if (pip == PipId())
+@@ -1115,7 +1181,7 @@
+             QueuedWire qw;
+             qw.wire = dst_wire;
+             qw.pip = PipId();
+-            qw.delay = ctx->getWireDelay(qw.wire).maxDelay();
++            qw.delay = fast_wire_delay(qw.wire);
+             qw.penalty = 0;
+             qw.bonus = 0;
+             qw.randtag = ctx->rng();
+@@ -1135,7 +1201,7 @@
+                 delay_t penalty_delta = 0;
+ 
+                 WireId next_wire = ctx->getPipSrcWire(pip);
+-                next_delay += ctx->getWireDelay(next_wire).maxDelay();
++                next_delay += fast_wire_delay(next_wire);
+ 
+                 WireId conflictWireWire = WireId(), conflictPipWire = WireId();
+                 NetInfo *conflictWireNet = nullptr, *conflictPipNet = nullptr;
+@@ -1205,19 +1271,11 @@
+                     if (conflictWireNet == conflictPipNet)
+                         conflictWireNet = nullptr;
+ 
+-                    if (conflictWireWire != WireId()) {
+-                        auto scores_it = wireScores.find(conflictWireWire);
+-                        if (scores_it != wireScores.end())
+-                            penalty_delta += scores_it->second * cfg.wireRipupPenalty;
+-                        penalty_delta += cfg.wireRipupPenalty;
+-                    }
++                    if (conflictWireWire != WireId())
++                        penalty_delta += (wireScores.get(conflictWireWire) + 1) * cfg.wireRipupPenalty;
+ 
+-                    if (conflictPipWire != WireId()) {
+-                        auto scores_it = wireScores.find(conflictPipWire);
+-                        if (scores_it != wireScores.end())
+-                            penalty_delta += scores_it->second * cfg.wireRipupPenalty;
+-                        penalty_delta += cfg.wireRipupPenalty;
+-                    }
++                    if (conflictPipWire != WireId())
++                        penalty_delta += (wireScores.get(conflictPipWire) + 1) * cfg.wireRipupPenalty;
+ 
+                     if (conflictWireNet != nullptr) {
+                         auto scores_it = netScores.find(conflictWireNet);

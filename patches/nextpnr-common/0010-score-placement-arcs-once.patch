@@ -1,0 +1,149 @@
+Score placement arcs as their endpoints are visited
+
+Applies after 0009 at nextpnr 9691ce8c. All moved cells are bound
+before cost evaluation. Keep the encounter order and stamp checks
+and delay committing new costs until a move succeeds. Store only
+the weighted length of each two-pin net between timing updates.
+Check it against a full bounding box in debug mode.
+
+diff --git a/common/place/placer1.cc b/common/place/placer1.cc
+--- a/common/place/placer1.cc
++++ b/common/place/placer1.cc
+@@ -336,6 +336,10 @@
+                     if (ignore_net(net))
+                         continue;
+                     auto &incr = net_bounds.at(i), gold = get_net_bounds(net);
++                    if (pairs[i].sink != nullptr) {
++                        NPNR_ASSERT(pairs[i].cost == gold.hpwl(cfg));
++                        continue;
++                    }
+                     NPNR_ASSERT(incr.x0 == gold.x0);
+                     NPNR_ASSERT(incr.x1 == gold.x1);
+                     NPNR_ASSERT(incr.y0 == gold.y0);
+@@ -949,7 +953,7 @@
+             if (ni->users.entries() == 1 && !ni->driver.cell->isPseudo()) {
+                 const CellInfo *sink = (*ni->users.begin()).cell;
+                 if (!sink->isPseudo() && sink->bel != BelId())
+-                    pairs[n] = PairNet{ni->driver.cell, sink};
++                    pairs[n] = PairNet{ni->driver.cell, sink, net_bounds[n].hpwl(cfg)};
+             }
+             bool tmg_on = false;
+             if (cfg.timing_driven && int(ni->users.entries()) < cfg.timingFanoutThresh && ni->driver.cell != nullptr) {
+@@ -1002,12 +1006,12 @@
+         };
+ 
+         std::vector<decltype(NetInfo::udata)> bounds_changed_nets_x, bounds_changed_nets_y;
+-        std::vector<std::pair<decltype(NetInfo::udata), store_index<PortRef>>> changed_arcs;
+ 
+         std::vector<BoundChangeType> already_bounds_changed_x, already_bounds_changed_y;
+ 
+         std::vector<BoundingBox> new_net_bounds;
+         std::vector<std::pair<size_t, double>> new_arc_costs;
++        std::vector<std::pair<decltype(NetInfo::udata), wirelen_t>> new_pair_costs;
+ 
+         wirelen_t wirelen_delta = 0;
+         double timing_delta = 0;
+@@ -1029,16 +1033,18 @@
+                 new_net_bounds[bc] = p->net_bounds[bc];
+                 already_bounds_changed_y[bc] = NO_CHANGE;
+             }
+-            if (!changed_arcs.empty()) {
++            if (!new_arc_costs.empty()) {
+                 if (++p->cur_arc_stamp == 0) {
+                     std::fill(p->flat_arc_stamp.begin(), p->flat_arc_stamp.end(), 0);
+                     p->cur_arc_stamp = 1;
+                 }
+-                changed_arcs.clear();
+             }
+             bounds_changed_nets_x.clear();
+             bounds_changed_nets_y.clear();
+             new_arc_costs.clear();
++            for (const auto &pair : new_pair_costs)
++                already_bounds_changed_x[pair.first] = NO_CHANGE;
++            new_pair_costs.clear();
+             wirelen_delta = 0;
+             timing_delta = 0;
+         }
+@@ -1068,13 +1074,12 @@
+                 if ((moved_x || moved_y) && mc.already_bounds_changed_x[nid] == MoveChangeData::NO_CHANGE) {
+                     const CellInfo *other = (cell == pair.driver) ? pair.sink : pair.driver;
+                     Loc loc = ctx->getBelLocation(other->bel);
+-                    curr_bounds.x0 = std::min(curr_loc.x, loc.x);
+-                    curr_bounds.x1 = std::max(curr_loc.x, loc.x);
+-                    curr_bounds.y0 = std::min(curr_loc.y, loc.y);
+-                    curr_bounds.y1 = std::max(curr_loc.y, loc.y);
+-                    curr_bounds.nx0 = curr_bounds.nx1 = 1 + (curr_loc.x == loc.x);
+-                    curr_bounds.ny0 = curr_bounds.ny1 = 1 + (curr_loc.y == loc.y);
+-                    mc.bounds_changed_nets_x.push_back(nid);
++                    // No extremum counts are needed for a two-pin net. The
++                    // full bounds are rebuilt at the next timing update.
++                    wirelen_t cost = wirelen_t(cfg.hpwl_scale_x * std::abs(curr_loc.x - loc.x) +
++                                              cfg.hpwl_scale_y * std::abs(curr_loc.y - loc.y));
++                    mc.new_pair_costs.emplace_back(nid, cost);
++                    mc.wirelen_delta += cost - pair.cost;
+                     mc.already_bounds_changed_x[nid] = MoveChangeData::PAIR_UPDATED;
+                 }
+             }
+@@ -1194,14 +1199,15 @@
+                         const size_t fidx = base + usr.index.idx();
+                         if (flat_arc_weight[fidx] != 0.0 && flat_arc_stamp[fidx] != stamp) {
+                             flat_arc_stamp[fidx] = stamp;
+-                            mc.changed_arcs.emplace_back(nid, usr.index);
++                            score_arc(mc, fidx, pn, usr.value);
+                         }
+                     }
+                 } else if (fp.port_type == 2) {
+                     const size_t fidx = base + fp.user_idx.idx();
+                     if (flat_arc_weight[fidx] != 0.0 && flat_arc_stamp[fidx] != stamp) {
+                         flat_arc_stamp[fidx] = stamp;
+-                        mc.changed_arcs.emplace_back(nid, fp.user_idx);
++                        NetInfo *pn = net_by_udata[nid];
++                        score_arc(mc, fidx, pn, pn->users.at(fp.user_idx));
+                     }
+                 }
+             }
+@@ -1225,18 +1231,15 @@
+         for (const auto &bc : md.bounds_changed_nets_y)
+             if (md.already_bounds_changed_x[bc] == MoveChangeData::NO_CHANGE)
+                 md.wirelen_delta += md.new_net_bounds[bc].hpwl(cfg) - net_bounds[bc].hpwl(cfg);
+-
+-        if (cfg.timing_driven) {
+-            for (const auto &tc : md.changed_arcs) {
+-                const size_t fidx = net_arc_offset[tc.first] + tc.second.idx();
+-                const double w = flat_arc_weight[fidx];
+-                const double old_cost = flat_arc_tcost[fidx];
+-                NetInfo *ni = net_by_udata[tc.first];
+-                const double new_cost = ctx->getDelayNS(ctx->predictArcDelay(ni, ni->users.at(tc.second))) * w;
+-                md.new_arc_costs.emplace_back(fidx, new_cost);
+-                md.timing_delta += (new_cost - old_cost);
+-            }
+-        }
++    }
++
++    // All moved cells are bound before scoring. Evaluate every active arc
++    // in encounter order, once per move, keeping the old costs until commit.
++    void score_arc(MoveChangeData &md, size_t idx, NetInfo *net, const PortRef &sink)
++    {
++        const double cost = ctx->getDelayNS(ctx->predictArcDelay(net, sink)) * flat_arc_weight[idx];
++        md.new_arc_costs.emplace_back(idx, cost);
++        md.timing_delta += cost - flat_arc_tcost[idx];
+     }
+ 
+     void commit_cost_changes(MoveChangeData &md)
+@@ -1245,6 +1248,8 @@
+             net_bounds[bc] = md.new_net_bounds[bc];
+         for (const auto &bc : md.bounds_changed_nets_y)
+             net_bounds[bc] = md.new_net_bounds[bc];
++        for (const auto &pair : md.new_pair_costs)
++            pairs[pair.first].cost = pair.second;
+         for (const auto &tc : md.new_arc_costs)
+             flat_arc_tcost[tc.first] = tc.second;
+         curr_wirelen_cost += md.wirelen_delta;
+@@ -1327,6 +1332,7 @@
+     {
+         const CellInfo *driver = nullptr;
+         const CellInfo *sink = nullptr;
++        wirelen_t cost = 0;
+     };
+     std::vector<PairNet> pairs;
+     std::vector<double> flat_arc_tcost;

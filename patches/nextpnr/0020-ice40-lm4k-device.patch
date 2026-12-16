@@ -1,0 +1,222 @@
+diff --git a/ice40/CMakeLists.txt b/ice40/CMakeLists.txt
+index 52347a1a..92c3c55b 100644
+--- a/ice40/CMakeLists.txt
++++ b/ice40/CMakeLists.txt
+@@ -40,7 +40,7 @@ add_nextpnr_architecture(${family}
+     MAIN_SOURCE  main.cc
+ )
+ 
+-set(ALL_ICE40_DEVICES 384 1k 5k u4k 8k ul1k)
++set(ALL_ICE40_DEVICES 384 1k 5k u4k 8k ul1k lm4k)
+ set(ICE40_DEVICES ${ALL_ICE40_DEVICES} CACHE STRING
+     "Include support for these iCE40 devices (available: ${ALL_ICE40_DEVICES})")
+ message(STATUS "Enabled iCE40 devices: ${ICE40_DEVICES}")
+@@ -59,6 +59,10 @@ foreach (device ${ICE40_DEVICES})
+     elseif (device STREQUAL "ul1k")
+         set(timing_opts
+             --slow ${ICEBOX_DATADIR}/timings_ul1k.txt)
++    elseif (device STREQUAL "lm4k")
++        # no open timing data for this die: LP8K's tables, an unverified estimate (nextpnr warns)
++        set(timing_opts
++            --slow ${ICEBOX_DATADIR}/timings_lp8k.txt)
+     elseif (device STREQUAL "384")
+         set(timing_opts
+             --slow ${ICEBOX_DATADIR}/timings_lp384.txt)
+diff --git a/ice40/arch.cc b/ice40/arch.cc
+index 3b1d97f7..f39cb210 100644
+--- a/ice40/arch.cc
++++ b/ice40/arch.cc
+@@ -60,6 +60,8 @@ static const ChipInfoPOD *get_chip_info(ArchArgs::ArchArgsTypes chip)
+         chipdb = "ice40/chipdb-5k.bin";
+     } else if (chip == ArchArgs::UL1K) {
+         chipdb = "ice40/chipdb-ul1k.bin";
++    } else if (chip == ArchArgs::LM4K) {
++        chipdb = "ice40/chipdb-lm4k.bin";
+     } else if (chip == ArchArgs::LP8K || chip == ArchArgs::HX8K || chip == ArchArgs::LP4K || chip == ArchArgs::HX4K) {
+         chipdb = "ice40/chipdb-8k.bin";
+     } else {
+@@ -158,6 +160,8 @@ std::string Arch::getChipName() const
+         return "Lattice iCE5LP4K";
+     } else if (args.type == ArchArgs::UL1K) {
+         return "Lattice iCE40UL1K";
++    } else if (args.type == ArchArgs::LM4K) {
++        return "Lattice iCE40LM4K";
+     } else if (args.type == ArchArgs::LP4K) {
+         return "Lattice iCE40LP4K";
+     } else if (args.type == ArchArgs::LP8K) {
+@@ -193,6 +197,8 @@ IdString Arch::archArgsToId(ArchArgs args) const
+         return id_u4k;
+     if (args.type == ArchArgs::UL1K)
+         return id_ul1k;
++    if (args.type == ArchArgs::LM4K)
++        return id_lm4k;
+     if (args.type == ArchArgs::LP4K)
+         return id_lp4k;
+     if (args.type == ArchArgs::LP8K)
+@@ -725,7 +731,7 @@ bool Arch::place()
+             cfg.timing_mx = 60;
+             cfg.timing_my = 60;
+         } else if (args.type == ArchArgs::LP384 || args.type == ArchArgs::LP1K || args.type == ArchArgs::LP4K ||
+-                   args.type == ArchArgs::LP8K) {
++                   args.type == ArchArgs::LP8K || args.type == ArchArgs::LM4K) {
+             cfg.timing_c = 1600;
+             cfg.timing_mx = 90;
+             cfg.timing_my = 90;
+@@ -1236,7 +1242,7 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
+                 bool has_ld = get_cell_delay_internal(cell, port, id_O, dlut);
+                 NPNR_ASSERT(has_ld);
+                 if (args.type == ArchArgs::LP1K || args.type == ArchArgs::LP4K || args.type == ArchArgs::LP8K ||
+-                    args.type == ArchArgs::LP384) {
++                    args.type == ArchArgs::LP384 || args.type == ArchArgs::LM4K) {
+                     info.setup = DelayPair(30 + dlut.maxDelay());
+                 } else if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U4K ||
+                            args.type == ArchArgs::U1K || args.type == ArchArgs::U2K ||
+@@ -1267,7 +1273,8 @@ TimingClockingInfo Arch::getPortClockingInfo(const CellInfo *cell, IdString port
+         }
+     } else if (cell->type == id_SB_IO) {
+         delay_t io_setup = 80, io_clktoq = 140;
+-        if (args.type == ArchArgs::LP1K || args.type == ArchArgs::LP8K || args.type == ArchArgs::LP384) {
++        if (args.type == ArchArgs::LP1K || args.type == ArchArgs::LP8K || args.type == ArchArgs::LP384 ||
++            args.type == ArchArgs::LM4K) {
+             io_setup = 115;
+             io_clktoq = 210;
+         } else if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U4K ||
+diff --git a/ice40/arch.h b/ice40/arch.h
+index 5dd3ebae..c5ab690b 100644
+--- a/ice40/arch.h
++++ b/ice40/arch.h
+@@ -374,7 +374,8 @@ struct ArchArgs
+         U1K,
+         U2K,
+         U4K,
+-        UL1K
++        UL1K,
++        LM4K
+     } type = NONE;
+     std::string package;
+ };
+diff --git a/ice40/arch_pybindings.cc b/ice40/arch_pybindings.cc
+index 4102fcc8..f5d9c0a6 100644
+--- a/ice40/arch_pybindings.cc
++++ b/ice40/arch_pybindings.cc
+@@ -57,6 +57,7 @@ void arch_wrap_python(py::module &m)
+             .value("U2K", ArchArgs::U2K)
+             .value("U4K", ArchArgs::U4K)
+             .value("UL1K", ArchArgs::UL1K)
++            .value("LM4K", ArchArgs::LM4K)
+             .export_values();
+ 
+     py::class_<BelId>(m, "BelId").def_readwrite("index", &BelId::index);
+diff --git a/ice40/bitstream.cc b/ice40/bitstream.cc
+index f689151f..60e2e28c 100644
+--- a/ice40/bitstream.cc
++++ b/ice40/bitstream.cc
+@@ -343,6 +343,9 @@ void write_asc(const Context *ctx, std::ostream &out)
+     case ArchArgs::UL1K:
+         out << ".device ul1k" << std::endl;
+         break;
++    case ArchArgs::LM4K:
++        out << ".device lm4k" << std::endl;
++        break;
+     default:
+         NPNR_ASSERT_FALSE("unsupported device type\n");
+     }
+@@ -893,7 +896,7 @@ void write_asc(const Context *ctx, std::ostream &out)
+             } else if (ctx->args.type == ArchArgs::UP5K || ctx->args.type == ArchArgs::UP3K) {
+                 setColBufCtrl = (y == 4 || y == 5 || y == 14 || y == 15 || y == 26 || y == 27);
+             } else if (ctx->args.type == ArchArgs::U4K || ctx->args.type == ArchArgs::U1K ||
+-                       ctx->args.type == ArchArgs::U2K) {
++                       ctx->args.type == ArchArgs::U2K || ctx->args.type == ArchArgs::LM4K) {
+                 setColBufCtrl = (y == 4 || y == 5 || y == 16 || y == 17);
+             } else if (ctx->args.type == ArchArgs::UL1K) {
+                 setColBufCtrl = (y == 2 || y == 3 || y == 10 || y == 11);
+@@ -1060,6 +1063,9 @@ void read_config(Context *ctx, std::istream &in, chipconfig_t &config)
+                 case ArchArgs::UL1K:
+                     expected = "ul1k";
+                     break;
++                case ArchArgs::LM4K:
++                    expected = "lm4k";
++                    break;
+                 default:
+                     log_error("unsupported device type\n");
+                 }
+diff --git a/ice40/constids.inc b/ice40/constids.inc
+index 53afe5bd..47d518c9 100644
+--- a/ice40/constids.inc
++++ b/ice40/constids.inc
+@@ -631,6 +631,7 @@ X(u1k)
+ X(u2k)
+ X(u4k)
+ X(ul1k)
++X(lm4k)
+ X(up3k)
+ X(up5k)
+ X(noglobal)
+diff --git a/ice40/delay.cc b/ice40/delay.cc
+index 5aa63f9e..ae19d388 100644
+--- a/ice40/delay.cc
++++ b/ice40/delay.cc
+@@ -60,8 +60,9 @@ struct model_params_t
+         if (args.type == ArchArgs::HX1K || args.type == ArchArgs::HX4K || args.type == ArchArgs::HX8K)
+             return model_hx8k;
+ 
++        // LM4K: LP8K's, an unverified estimate like its timing tables (see ice40/CMakeLists.txt)
+         if (args.type == ArchArgs::LP384 || args.type == ArchArgs::LP1K || args.type == ArchArgs::LP4K ||
+-            args.type == ArchArgs::LP8K)
++            args.type == ArchArgs::LP8K || args.type == ArchArgs::LM4K)
+             return model_lp8k;
+ 
+         if (args.type == ArchArgs::UP3K || args.type == ArchArgs::UP5K || args.type == ArchArgs::U1K ||
+diff --git a/ice40/main.cc b/ice40/main.cc
+index 741632f7..81bc9e85 100644
+--- a/ice40/main.cc
++++ b/ice40/main.cc
+@@ -74,6 +74,8 @@ po::options_description Ice40CommandHandler::getArchOptions()
+         specific.add_options()("u4k", "set device type to iCE5LP4K");
+     if (Arch::is_available(ArchArgs::UL1K))
+         specific.add_options()("ul1k", "set device type to iCE40UL1K (experimental)");
++    if (Arch::is_available(ArchArgs::LM4K))
++        specific.add_options()("lm4k", "set device type to iCE40LM4K (timing is LP8K's: an unverified estimate)");
+     specific.add_options()("package", po::value<std::string>(), "set device package");
+     specific.add_options()("pcf", po::value<std::string>(), "PCF constraints file to ingest");
+     specific.add_options()("asc", po::value<std::string>(), "asc bitstream file to write");
+@@ -104,7 +106,7 @@ void Ice40CommandHandler::validate()
+     conflicting_options(vm, "read", "json");
+     if ((vm.count("lp384") + vm.count("lp1k") + vm.count("lp4k") + vm.count("lp8k") + vm.count("hx1k") +
+          vm.count("hx4k") + vm.count("hx8k") + vm.count("up3k") + vm.count("up5k") + vm.count("u1k") + vm.count("u2k") +
+-         vm.count("u4k") + vm.count("ul1k")) > 1)
++         vm.count("u4k") + vm.count("ul1k") + vm.count("lm4k")) > 1)
+         log_error("Only one device type can be set\n");
+ }
+ 
+@@ -207,6 +209,11 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         chipArgs.package = "cm36a";
+     }
+ 
++    if (vm.count("lm4k")) {
++        chipArgs.type = ArchArgs::LM4K;
++        chipArgs.package = "cm49";
++    }
++
+     if (vm.count("package"))
+         chipArgs.package = vm["package"].as<std::string>();
+     else
+@@ -262,6 +269,9 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         if (arch_type == "ul1k") {
+             chipArgs.type = ArchArgs::UL1K;
+         }
++        if (arch_type == "lm4k") {
++            chipArgs.type = ArchArgs::LM4K;
++        }
+         if (chipArgs.type == ArchArgs::NONE)
+             log_error("Unsupported FPGA type '%s'.\n", arch_type.c_str());
+     }
+@@ -276,6 +286,8 @@ std::unique_ptr<Context> Ice40CommandHandler::createContext(dict<std::string, Pr
+         chipArgs.package = "tq144";
+     }
+ 
++    if (chipArgs.type == ArchArgs::LM4K)
++        log_warning("iCE40LM4K: all timing here is LP8K's, an unverified estimate; fmax figures are not valid for this part\n");
+     auto ctx = std::unique_ptr<Context>(new Context(chipArgs));
+     for (auto &val : values)
+         ctx->settings[ctx->id(val.first)] = val.second;

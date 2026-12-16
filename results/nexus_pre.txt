@@ -1,0 +1,3 @@
+cov_preadd9_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=184.67 median=183.14 worst=180.64 | CHECK PASS (20001 cycles, 19998 output changes, 100.0 % of output bits known in RTL)
+cov_preadd_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=201.57 median=200.99 worst=200.56 | CHECK PASS (20001 cycles, 19994 output changes, 100.0 % of output bits known in RTL)
+cov_preaddsgn_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=191.94 median=186.94 worst=183.39 | CHECK PASS (20001 cycles, 19966 output changes, 100.0 % of output bits known in RTL)

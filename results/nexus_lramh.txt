@@ -1,0 +1,2 @@
+cov_lrampdp_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=97.56 median=97.34 worst=97.11 | CHECK PASS (20001 cycles, 4436 output changes, 100.0 % of output bits known in RTL)
+cov_lramsp_lifcl LIFCL-40-9BG400C | SUMMARY n=4 best=97.13 median=96.67 worst=95.05 | CHECK FAIL: LRAM R18C86 LRAM0: EBR_SP_EN is ENABLE: only the settings nextpnr writes are modelled

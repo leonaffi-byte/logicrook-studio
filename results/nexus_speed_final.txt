@@ -1,0 +1,21 @@
+acc8_lifcl base: best 296.65 (seed 2) median 285.71 n=8 ratio 1.000
+acc8_lifcl c1: best 318.57 (seed 3) median 302.57 n=8 ratio 1.074
+acc8_lfd2nx base: best 297.53 (seed 2) median 288.14 n=8 ratio 1.000
+acc8_lfd2nx c1: best 320.10 (seed 7) median 303.35 n=8 ratio 1.076
+crc8_lifcl base: best 423.91 (seed 4) median 402.92 n=8 ratio 1.000
+crc8_lifcl c1: best 466.64 (seed 6) median 451.77 n=8 ratio 1.101
+crc8_lfd2nx base: best 422.48 (seed 3) median 410.60 n=8 ratio 1.000
+crc8_lfd2nx c1: best 464.90 (seed 8) median 457.14 n=8 ratio 1.100
+uart_lifcl base: best 273.82 (seed 5) median 268.38 n=8 ratio 1.000
+uart_lifcl c1: best 283.21 (seed 8) median 277.51 n=8 ratio 1.034
+uart_lfd2nx base: best 272.55 (seed 1) median 261.61 n=8 ratio 1.000
+uart_lfd2nx c1: best 297.00 (seed 3) median 285.92 n=8 ratio 1.090
+uart_lifcl17 base: best 273.15 (seed 6) median 260.64 n=8 ratio 1.000
+uart_lifcl17 c1: best 293.94 (seed 4) median 286.69 n=8 ratio 1.076
+fir_lifcl base: best 193.31 (seed 4) median 169.26 n=8 ratio 1.000
+fir_lifcl c1: best 228.57 (seed 5) median 223.19 n=8 ratio 1.182
+fir_lfd2nx base: best 201.45 (seed 6) median 190.31 n=8 ratio 1.000
+fir_lfd2nx c1: best 227.53 (seed 2) median 221.47 n=8 ratio 1.129
+
+geomean base: 1.000 min 1.000 max 1.000 over 9
+geomean c1: 1.095 min 1.034 max 1.182 over 9

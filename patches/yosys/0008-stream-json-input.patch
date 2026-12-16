@@ -1,0 +1,183 @@
+Reduce Yosys JSON netlist input overhead
+
+Based on Yosys 0.70 (28ba3cb926fe376fa05ebfc1b921747d011d4557).
+Read from the existing input stream buffer, preserve all dictionary
+entries, and only retain a separate ordered key vector for port lists.
+These keys determine positional port IDs during json_import.
+
+diff --git a/frontends/json/jsonparse.cc b/frontends/json/jsonparse.cc
+--- a/frontends/json/jsonparse.cc
++++ b/frontends/json/jsonparse.cc
+@@ -30,14 +30,14 @@
+ 	dict<string, JsonNode*> data_dict;
+ 	vector<string> data_dict_keys;
+ 
+-	JsonNode(std::istream &f)
++	JsonNode(std::streambuf &input, bool keep_order = false)
+ 	{
+ 		type = 0;
+ 		data_number = 0;
+ 
+ 		while (1)
+ 		{
+-			int ch = f.get();
++			int ch = input.sbumpc();
+ 
+ 			if (ch == EOF)
+ 				log_error("Unexpected EOF in JSON file.\n");
+@@ -51,7 +51,7 @@
+ 
+ 				while (1)
+ 				{
+-					ch = f.get();
++					ch = input.sbumpc();
+ 
+ 					if (ch == EOF)
+ 						log_error("Unexpected EOF in JSON string.\n");
+@@ -60,7 +60,7 @@
+ 						break;
+ 
+ 					if (ch == '\\') {
+-						ch = f.get();
++						ch = input.sbumpc();
+ 
+ 						switch (ch) {
+ 							case EOF: log_error("Unexpected EOF in JSON string.\n"); break;
+@@ -75,7 +75,7 @@
+ 							case 'u':
+ 								int val = 0;
+ 								for (int i = 0; i < 4; i++) {
+-									ch = f.get();
++									ch = input.sbumpc();
+ 									val <<= 4;
+ 									if (ch >= '0' && '9' >= ch) {
+ 										val += ch - '0';
+@@ -115,7 +115,7 @@
+ 
+ 				while (1)
+ 				{
+-					ch = f.get();
++					ch = input.sbumpc();
+ 
+ 					if (ch == EOF)
+ 						break;
+@@ -124,7 +124,8 @@
+ 						goto parse_real;
+ 
+ 					if (ch < '0' || '9' < ch) {
+-						f.unget();
++						if (input.sungetc() == EOF)
++							log_error("Cannot put back character in JSON file.\n");
+ 						break;
+ 					}
+ 
+@@ -143,13 +144,14 @@
+ 
+ 				while (1)
+ 				{
+-					ch = f.get();
++					ch = input.sbumpc();
+ 
+ 					if (ch == EOF)
+ 						break;
+ 
+ 					if (ch < '0' || '9' < ch) {
+-						f.unget();
++						if (input.sungetc() == EOF)
++							log_error("Cannot put back character in JSON file.\n");
+ 						break;
+ 					}
+ 
+@@ -165,7 +167,7 @@
+ 
+ 				while (1)
+ 				{
+-					ch = f.get();
++					ch = input.sbumpc();
+ 
+ 					if (ch == EOF)
+ 						log_error("Unexpected EOF in JSON file.\n");
+@@ -176,8 +178,9 @@
+ 					if (ch == ']')
+ 						break;
+ 
+-					f.unget();
+-					data_array.push_back(new JsonNode(f));
++					if (input.sungetc() == EOF)
++						log_error("Cannot put back character in JSON file.\n");
++					data_array.push_back(new JsonNode(input));
+ 				}
+ 
+ 				break;
+@@ -189,7 +192,7 @@
+ 
+ 				while (1)
+ 				{
+-					ch = f.get();
++					ch = input.sbumpc();
+ 
+ 					if (ch == EOF)
+ 						log_error("Unexpected EOF in JSON file.\n");
+@@ -200,12 +203,13 @@
+ 					if (ch == '}')
+ 						break;
+ 
+-					f.unget();
+-					JsonNode key(f);
++					if (input.sungetc() == EOF)
++						log_error("Cannot put back character in JSON file.\n");
++					JsonNode key(input);
+ 
+ 					while (1)
+ 					{
+-						ch = f.get();
++						ch = input.sbumpc();
+ 
+ 						if (ch == EOF)
+ 							log_error("Unexpected EOF in JSON file.\n");
+@@ -213,17 +217,20 @@
+ 						if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == ':')
+ 							continue;
+ 
+-						f.unget();
++						if (input.sungetc() == EOF)
++							log_error("Cannot put back character in JSON file.\n");
+ 						break;
+ 					}
+ 
+-					JsonNode *value = new JsonNode(f);
++					// Only port order is significant outside the dictionary.
++					JsonNode *value = new JsonNode(input, key.data_string == "ports");
+ 
+ 					if (key.type != 'S')
+ 						log_error("Unexpected non-string key in JSON dict.\n");
+ 
+ 					data_dict[key.data_string] = value;
+-					data_dict_keys.push_back(key.data_string);
++					if (keep_order)
++						data_dict_keys.push_back(std::move(key.data_string));
+ 				}
+ 
+ 				break;
+@@ -242,6 +249,8 @@
+ 	}
+ };
+ 
++// NEW_ID includes the source line in the netlist. Keep the upstream numbering.
++#line 245
+ Const json_parse_attr_param_value(JsonNode *node)
+ {
+ 	Const value;
+@@ -655,7 +664,11 @@
+ 		}
+ 		extra_args(f, filename, args, argidx);
+ 
+-		JsonNode root(*f);
++		// Use the stream buffer directly without constructing a sentry per byte.
++		std::istream::sentry ready(*f, true);
++		if (!ready)
++			log_error("Unexpected EOF in JSON file.\n");
++		JsonNode root(*f->rdbuf());
+ 
+ 		if (root.type != 'D')
+ 			log_error("JSON root node is not a dictionary.\n");

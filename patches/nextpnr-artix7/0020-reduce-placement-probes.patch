@@ -1,0 +1,445 @@
+Reduce repeated work during Xilinx placement
+
+Preserve the order of candidate sites, including occupied-site random
+draws. Reuse bounds for one radius, skip known failures and rule out
+impossible LUT pairs before binding a standalone cell to an empty site.
+The full validator still checks every accepted placement. During placement
+track the three position-local guards separately from the existing dirty
+flags, invalidating the entire slice on carry changes.
+
+Build with -DFPGAFLOW_VERIFY_PLACEMENT to try every early LUT rejection,
+check distinct inputs against std::set and repeat tile validation with
+all position guards enabled.
+
+diff --git a/common/place/placer_heap.cc b/common/place/placer_heap.cc
+--- a/common/place/placer_heap.cc
++++ b/common/place/placer_heap.cc
+@@ -1223,6 +1223,10 @@
+                 }
+             }
+ 
++            // The solver location and region stay fixed until a move succeeds.
++            // Refresh the bounds only when the search expands. Keep both RNG
++            // calls before the radius update, including the last draw per box.
++            auto box = search_box(ci);
+             while (!placed) {
+                 if (p->cfg.cell_placement_timeout > 0 && total_iters_for_cell > p->cfg.cell_placement_timeout)
+                     log_error("Unable to find legal placement for cell '%s' of type '%s' after %d attempts, check "
+@@ -1230,8 +1234,8 @@
+                               "utilisation. Use `--placer-heap-cell-placement-timeout` to change the number of "
+                               "attempts.\n",
+                               ctx->nameOf(ci), ci->type.c_str(ctx), total_iters_for_cell);
+-                int nx, ny;
+-                std::tie(nx, ny) = pick_random_loc_for_cell(ci);
++                int nx = ctx->rng(box.x1 - box.x0 + 1) + box.x0;
++                int ny = ctx->rng(box.y1 - box.y0 + 1) + box.y0;
+ 
+                 iter++;
+                 iter_at_radius++;
+@@ -1256,6 +1260,7 @@
+                         radius = std::min(std::max(p->max_x, p->max_y), radius + 1);
+                     }
+                 notempty:
++                    box = search_box(ci);
+                     iter_at_radius = 0;
+                     iter = 0;
+                 }
+@@ -1347,7 +1352,7 @@
+         cell_udata_t dont_solve = std::numeric_limits<cell_udata_t>::max();
+         std::priority_queue<std::pair<int, IdString>> remaining;
+ 
+-        std::pair<int, int> pick_random_loc_for_cell(CellInfo *ci)
++        BoundingBox search_box(CellInfo *ci)
+         {
+             // Determine a search radius around the solver location (which increases over time) that is clamped to
+             // the region constraint for the cell (if applicable)
+@@ -1369,10 +1374,12 @@
+                     std::swap(y0, y1);
+             }
+ 
+-            // Pick a random X and Y location within our search radius / search box
+-            int nx = ctx->rng(x1 - x0 + 1) + x0;
+-            int ny = ctx->rng(y1 - y0 + 1) + y0;
+-            return std::make_pair(nx, ny);
++            BoundingBox box;
++            box.x0 = x0;
++            box.x1 = x1;
++            box.y0 = y0;
++            box.y1 = y1;
++            return box;
+         }
+ 
+         void try_place_cell(CellInfo *ci, int nx, int ny, int ctrl_set_group = -1)
+@@ -1381,7 +1388,16 @@
+             // Only memoize the unfiltered search. A control-set group can
+             // exclude a different set of sites on every probe.
+             uint64_t slot = ctrl_set_group == -1 ? 1 : 0;
+-            for (auto sz : fb->at(nx).at(ny)) {
++            const auto &bels = fb->at(nx).at(ny);
++            if (slot && bels.size() < 64 && tile.failed == ((uint64_t(1) << bels.size()) - 1)) {
++                // Every slot already failed. Replay the same occupied-site
++                // tiebreaks without walking the entire tile again.
++                if (radius <= ripup_radius)
++                    for (uint64_t bits = tile.occupied; bits; bits &= bits - 1)
++                        ctx->rng(20000);
++                return;
++            }
++            for (auto sz : bels) {
+                 // Slots beyond the first 64 are uncached.
+                 const uint64_t bit = slot;
+                 slot <<= 1;
+@@ -1418,9 +1434,21 @@
+                         }
+                         ctx->unbindBel(bound->bel);
+                     }
++                    // Reject impossible pairings before a provisional binding.
++                    const bool reject = !bound && p->cfg.reject_site && p->cfg.reject_site(sz, ci);
++#ifndef FPGAFLOW_VERIFY_PLACEMENT
++                    if (reject) {
++                        tile.failed |= bit;
++                        continue;
++                    }
++#endif
+                     // Provisionally bind the bel
+                     ctx->bindBel(sz, ci, STRENGTH_WEAK);
+-                    if (!ctx->isBelLocationValid(sz)) {
++                    const bool valid = ctx->isBelLocationValid(sz);
++#ifdef FPGAFLOW_VERIFY_PLACEMENT
++                    NPNR_ASSERT(!reject || !valid);
++#endif
++                    if (!valid) {
+                         tile.failed |= bit;
+                         // New location is not legal; unbind the cell (and rebind the cell we ripped up if
+                         // applicable)
+diff --git a/himbaechel/uarch/xilinx/xilinx_place.cc b/himbaechel/uarch/xilinx/xilinx_place.cc
+--- a/himbaechel/uarch/xilinx/xilinx_place.cc
++++ b/himbaechel/uarch/xilinx/xilinx_place.cc
+@@ -17,6 +17,7 @@
+  *
+  */
+ 
++#include <algorithm>
+ #include <boost/algorithm/string.hpp>
+ #include <regex>
+ 
+@@ -39,6 +40,79 @@
+ #else
+ #define DBG()
+ #endif
++
++static bool can_share_lut(const XilinxCellTags *lut6, const XilinxCellTags *lut5)
++{
++    // Both LUTs must operate in the same mode.
++    if (lut6->lut.is_memory != lut5->lut.is_memory || lut6->lut.is_srl != lut5->lut.is_srl)
++        return false;
++    // SRL16E pairs are exempt from the input/output sharing
++    // checks below: their address pins are constant-tied and
++    // shared by construction (Vivado packs two SRL16Es per
++    // slot routinely).  (Port of nextpnr-xilinx.)
++    if (lut6->lut.is_srl)
++        return true;
++    if (lut6->lut.input_count == 6 || lut6->lut.output_count == 2)
++        return false;
++    // The pair shares A1-A5 (A6 is tied high), so together they may read at most
++    // 5 distinct nets: fixup_placement gives each one a pin.  Counted as distinct
++    // nets, not as matching pin pairs, which a net on two pins of one LUT counts
++    // twice (a 6-net pair then passed here and failed connectPort there).
++    if (lut6->lut.input_count + lut5->lut.input_count > 5) {
++        // At most five distinct inputs can share the two LUTs.
++        // Stop at the sixth instead of building an ordered set.
++        const NetInfo *nets[5];
++        int count = 0;
++        auto add_inputs = [&](const XilinxCellTags *tags) {
++            for (int j = 0; j < tags->lut.input_count; j++) {
++                const NetInfo *net = tags->lut.input_sigs[j];
++                if (!net || std::find(nets, nets + count, net) != nets + count)
++                    continue;
++                if (count == 5)
++                    return false;
++                nets[count++] = net;
++            }
++            return true;
++        };
++        const bool fits = add_inputs(lut6) && add_inputs(lut5);
++#ifdef FPGAFLOW_VERIFY_PLACEMENT
++        std::set<const NetInfo *> reference;
++        for (auto tags : {lut6, lut5})
++            for (int j = 0; j < tags->lut.input_count; j++)
++                if (tags->lut.input_sigs[j])
++                    reference.insert(tags->lut.input_sigs[j]);
++        NPNR_ASSERT(fits == (reference.size() <= 5));
++#endif
++        return fits;
++    }
++    return true;
++}
++
++static bool exceeds_5lut(const CellInfo *cell, const XilinxCellTags *tags)
++{
++    return !tags->lut.is_memory && !tags->lut.is_srl &&
++           (tags->lut.input_count > 5 || tags->lut.output_count == 2 || cell->getPort(id_A6) != nullptr);
++}
++
++// A standalone LUT cannot displace its partner. Do the same input-sharing
++// check as full tile validation before modifying placement or the tile cache.
++bool XilinxImpl::reject_lut_site(BelId bel, const CellInfo *cell) const
++{
++    const int z = ctx->getBelLocation(bel).z;
++    const auto &lts = tile_status.at(bel.tile).lts;
++    const auto *tags = get_tags(cell);
++    if ((z & 0xf) == BEL_5LUT) {
++        if (exceeds_5lut(cell, tags))
++            return true;
++        const auto *other = lts ? get_tags(lts->cells[(z & ~0xf) | BEL_6LUT]) : nullptr;
++        return other && !can_share_lut(other, tags);
++    }
++    if ((z & 0xf) == BEL_6LUT && lts) {
++        const auto *other = get_tags(lts->cells[(z & ~0xf) | BEL_5LUT]);
++        return other && !can_share_lut(tags, other);
++    }
++    return false;
++}
+ 
+ bool XilinxImpl::xc7_logic_tile_valid(IdString tile_type, const LogicTileStatus &lts) const
+ {
+@@ -53,8 +127,12 @@
+     // polarity of the write clock: the half-slice clock inverter is shared with the flipflops
+     bool wclk_inv = false;
+ 
+-    // SLICEM-only guard, run UNCONDITIONALLY (not behind the per-eight dirty
+-    // cache in the loop below).  A distributed-RAM / SRL LUT (is_memory /
++    // Net users, port connections and tags are stable only during placement.
++    // Check every position after netlist edits and on the first visit. A
++    // failed check leaves the pending mask intact for rollback and retry.
++    const unsigned pending = placing ? lts.pending_guards : 0xff;
++    // SLICEM-only guard, independent of the per-eight dirty
++    // cache in the loop below.  A distributed-RAM / SRL LUT (is_memory /
+     // is_srl) is legal only in a SLICEM.  The dirty-gated loop leaves this
+     // unchecked whenever a tile is validated while clean, so the placer /
+     // legaliser can strand a memory/SRL LUT in a SLICEL -- surfacing much
+@@ -63,6 +141,8 @@
+     // and 5LUT bels.  (Port of nextpnr-xilinx arch_place.cc.)
+     if (!is_slicem) {
+         for (int i = 0; i < 8; i++) {
++            if (!(pending & (1u << i)))
++                continue;
+             auto l6 = get_tags(lts.cells[(i << 4) | BEL_6LUT]);
+             auto l5 = get_tags(lts.cells[(i << 4) | BEL_5LUT]);
+             bool l6_needs_slicem = l6 != nullptr && (l6->lut.is_memory || l6->lut.is_srl);
+@@ -72,8 +152,8 @@
+         }
+     }
+     // A 5LUT bel has neither an A6 input nor a second output; a cell there
+-    // must not use either.  Enforce UNCONDITIONALLY -- the dirty-gated loop
+-    // below caches past this, letting the legaliser strand a 6-input LUT on
++    // must not use either. The dirty-gated loop
++    // below can cache past this, letting the legaliser strand a 6-input LUT on
+     // a 5LUT ("No wire found for port A6/O6").  Memory/SRL LUTs are exempt:
+     // they legitimately draw many ports (address + DI + WE) and the SLICEM
+     // guard above already constrains them.  Reject only what the 5LUT bel
+@@ -84,21 +164,18 @@
+     // called O6, and fixup_placement() renames it to O5 after placement).
+     //  (Port of nextpnr-xilinx arch_place.cc.)
+     for (int i = 0; i < 8; i++) {
++        if (!(pending & (1u << i)))
++            continue;
+         CellInfo *l5c = lts.cells[(i << 4) | BEL_5LUT];
+         if (l5c == nullptr)
+             continue;
+         auto l5 = get_tags(l5c);
+         if (l5 == nullptr)
+             continue;
+-        bool is_memory_or_srl = l5->lut.is_memory || l5->lut.is_srl;
+-        if (is_memory_or_srl)
+-            continue;
+-        bool needs_a6_or_second_output =
+-                l5->lut.input_count > 5 || l5->lut.output_count == 2 || l5c->getPort(id_A6) != nullptr;
+-        if (needs_a6_or_second_output)
++        if (exceeds_5lut(l5c, l5))
+             return false;
+     }
+-    // Per-position site-exit (OUTMUX) budget, run UNCONDITIONALLY.  Each
++    // Per-position site-exit (OUTMUX) budget. Each
+     // letter position has exactly ONE selectable output pin ([A-D]MUX: O5,
+     // XOR = carry O, CY = carry CO, A5Q, ...) besides the dedicated O6 pin
+     // and the FF's Q.  The packer/legaliser could co-locate a 5LUT with
+@@ -113,6 +190,8 @@
+         auto cy_tags = get_tags(cy);
+         for (int k = 0; k < 4; k++) {
+             int eighth = h * 4 + k;
++            if (!(pending & (1u << eighth)))
++                continue;
+             CellInfo *l6c = lts.cells[(eighth << 4) | BEL_6LUT];
+             CellInfo *l5c = lts.cells[(eighth << 4) | BEL_5LUT];
+             CellInfo *ff1c = lts.cells[(eighth << 4) | BEL_FF];
+@@ -180,6 +259,9 @@
+         }
+     }
+ 
++    if (placing)
++        lts.pending_guards = 0;
++
+     // Check eight-tiles (mostly LUT-related validity)
+     for (int i = 0; i < 8; i++) {
+         if (lts.eights[i].dirty) {
+@@ -213,45 +295,9 @@
+                     }
+                 }
+                 if (lut5) {
+-                    // Can't mix memory and non-memory
+-                    if (lut6->lut.is_memory != lut5->lut.is_memory || lut6->lut.is_srl != lut5->lut.is_srl) {
++                    if (!can_share_lut(lut6, lut5)) {
+                         DBG();
+                         return false;
+-                    }
+-                    // SRL16E pairs are exempt from the input/output sharing
+-                    // checks below: their address pins are constant-tied and
+-                    // shared by construction (Vivado packs two SRL16Es per
+-                    // slot routinely).  (Port of nextpnr-xilinx.)
+-                    bool srl_pair = lut6->lut.is_srl && lut5->lut.is_srl;
+-                    // If all 6 inputs or 2 outputs are used, 5LUT can't also be present
+-                    bool lut6_uses_whole_lut = lut6->lut.input_count == 6 || lut6->lut.output_count == 2;
+-                    bool lut6_excludes_lut5 = !srl_pair && lut6_uses_whole_lut;
+-                    if (lut6_excludes_lut5) {
+-                        DBG();
+-                        return false;
+-                    }
+-                    // The pair shares A1-A5 (A6 is tied high), so together they may read at most
+-                    // 5 distinct nets: fixup_placement gives each one a pin.  Counted as distinct
+-                    // nets, not as matching pin pairs, which a net on two pins of one LUT counts
+-                    // twice (a 6-net pair then passed here and failed connectPort there).
+-                    const bool must_share_inputs = !srl_pair && (lut6->lut.input_count + lut5->lut.input_count) > 5;
+-                    if (must_share_inputs) {
+-                        std::set<const NetInfo *> nets;
+-                        for (int j = 0; j < lut6->lut.input_count; j++) {
+-                            const bool pin_has_net = lut6->lut.input_sigs[j] != nullptr;
+-                            if (pin_has_net)
+-                                nets.insert(lut6->lut.input_sigs[j]);
+-                        }
+-                        for (int k = 0; k < lut5->lut.input_count; k++) {
+-                            const bool pin_has_net = lut5->lut.input_sigs[k] != nullptr;
+-                            if (pin_has_net)
+-                                nets.insert(lut5->lut.input_sigs[k]);
+-                        }
+-                        const bool more_than_five_nets = nets.size() > 5;
+-                        if (more_than_five_nets) {
+-                            DBG();
+-                            return false;
+-                        }
+                     }
+                 }
+             }
+@@ -638,6 +684,7 @@
+     }
+     for (CellInfo *ci : cells) {
+         LogicTileStatus without = lts;
++        without.pending_guards = 0xff;
+         for (auto &slot : without.cells) {
+             const bool slot_holds_this_cell = slot == ci;
+             if (slot_holds_this_cell)
+@@ -698,7 +745,15 @@
+     if (is_logic_tile(bel)) {
+         if (!tile_status.at(bel.tile).lts)
+             return true;
+-        const bool tile_is_valid = xc7_logic_tile_valid(bel_tile_type(bel), *tile_status.at(bel.tile).lts);
++        const auto &tile = *tile_status.at(bel.tile).lts;
++#ifdef FPGAFLOW_VERIFY_PLACEMENT
++        auto reference = tile;
++        reference.pending_guards = 0xff;
++#endif
++        const bool tile_is_valid = xc7_logic_tile_valid(bel_tile_type(bel), tile);
++#ifdef FPGAFLOW_VERIFY_PLACEMENT
++        NPNR_ASSERT(tile_is_valid == xc7_logic_tile_valid(bel_tile_type(bel), reference));
++#endif
+         const bool explain_the_illegal_tile = !tile_is_valid && explain_invalid;
+         if (explain_the_illegal_tile)
+             explain_invalid_logic_tile(bel);
+diff --git a/himbaechel/uarch/xilinx/xilinx.cc b/himbaechel/uarch/xilinx/xilinx.cc
+--- a/himbaechel/uarch/xilinx/xilinx.cc
++++ b/himbaechel/uarch/xilinx/xilinx.cc
+@@ -393,6 +393,13 @@
+     }
+ 
+     ts.cells[z] = cell;
++
++    // LUT and FF connections affect one position. The carry cell is
++    // visible at all four positions in the corresponding slice.
++    if ((z & 0xf) == BEL_CARRY4)
++        ts.pending_guards |= 0xf << ((z >> 4) & 4);
++    else
++        ts.pending_guards |= 1 << (z >> 4);
+ 
+     // determine which sections to mark as dirty
+     switch (z & 0xF) {
+@@ -1173,6 +1180,10 @@
+     init_clock_tree();
+     assign_cell_tags();
+     index_control_sets();
++    for (auto &ts : tile_status)
++        if (ts.lts)
++            ts.lts->pending_guards = 0xff;
++    placing = true;
+     cell_tags_set = true;
+     for (auto &cell : ctx->cells) {
+         CellInfo *ci = cell.second.get();
+@@ -1183,6 +1194,7 @@
+ 
+ void XilinxImpl::postPlace()
+ {
++    placing = false;
+     // "-o timing-opt=R[,N]": the timing-driven placement optimisation of common/place/timing_opt.cc (upstream; the iCE40 flow
+     // runs it behind --opt-timing) on the LUTs and flops of the critical paths, moving a cell up to R tiles, N rounds (default
+     // 30), with the measured delay matrix giving its estimates.  Off unless asked for, until it is measured on xc7
+@@ -1257,6 +1269,9 @@
+         return tags->lut.is_memory ? 100 : 1;
+     };
+ 
++    cfg.reject_site = [this](BelId bel, const CellInfo *ci) {
++        return ci->type == id_SLICE_LUTX && reject_lut_site(bel, ci);
++    };
+     cfg.ff_bel_bucket = id_SLICE_FFX;
+     cfg.ff_control_set_groups.resize(2);
+     for (int z = 0; z < 8; z++) {
+diff --git a/himbaechel/uarch/xilinx/xilinx.h b/himbaechel/uarch/xilinx/xilinx.h
+--- a/himbaechel/uarch/xilinx/xilinx.h
++++ b/himbaechel/uarch/xilinx/xilinx.h
+@@ -107,6 +107,10 @@
+         // z -> cell
+         CellInfo *cells[128];
+ 
++        // The independent SLICEM, 5LUT and OUTMUX guards apply to every
++        // letter position. A set bit means that position still needs checking.
++        mutable uint8_t pending_guards = 0xff;
++
+         // Eight-tile valid and dirty status
+         struct EigthTileStatus
+         {
+@@ -167,6 +171,7 @@
+ 
+     bool isBelLocationValid(BelId bel, bool explain_invalid = false) const override;
+     bool getCellDelay(const CellInfo *cell, IdString fromPort, IdString toPort, DelayQuad &delay) const override;
++    bool reject_lut_site(BelId bel, const CellInfo *cell) const;
+     bool xc7_logic_tile_valid(IdString tileType, const LogicTileStatus &lts) const;
+     void explain_invalid_logic_tile(BelId bel) const;
+     // A tile is explained once: the final check of the placer asks every bel of it in turn
+@@ -291,6 +296,7 @@
+     std::vector<TileStatus> tile_status;
+ 
+     bool cell_tags_set = false;
++    bool placing = false;
+ 
+     // Improved delay predictions where sites are located far from their associated interconnect
+     dict<WireId, Loc> source_locs, sink_locs;
+diff --git a/common/place/placer_heap.h b/common/place/placer_heap.h
+--- a/common/place/placer_heap.h
++++ b/common/place/placer_heap.h
+@@ -67,6 +67,9 @@
+     // this is an optional callback to prioritise certain cells/clusters for legalisation
+     std::function<float(Context *, CellInfo *)> get_cell_legalisation_weight = [](Context *, CellInfo *) { return 1; };
+ 
++    // Optional necessary condition before a single-cell trial binding.
++    std::function<bool(BelId, const CellInfo *)> reject_site;
++
+     bool disableCtrlSet;
+ 
+     /*

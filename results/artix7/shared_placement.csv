@@ -1,0 +1,14 @@
+part,placed,reference_match,dsp_boundary,frames_matched,idcode
+xc7a12tcpg238-1,112,True,40,3060,0x037c3093
+xc7a12tcsg325-1,150,True,,,
+xc7a15tcpg236-1,106,True,45,5408,0x0362e093
+xc7a15tcsg324-1,210,True,,,
+xc7a15tcsg325-1,150,True,,,
+xc7a15tfgg484-1,250,True,,,
+xc7a15tftg256-1,170,True,,,
+xc7a25tcpg238-1,112,True,80,3060,0x037c2093
+xc7a25tcsg325-1,150,True,,,
+xc7a75tcsg324-1,210,True,,,
+xc7a75tfgg484-1,285,True,180,9448,0x03632093
+xc7a75tfgg676-1,300,True,,,
+xc7a75tftg256-1,170,True,,,

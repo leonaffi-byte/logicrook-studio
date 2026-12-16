@@ -1,0 +1,1217 @@
+//! A small interactive Icarus bench, independent of the programming target.
+//! Only one batch may be in flight, so pausing cannot leave a backlog of steps.
+use super::*;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::process::Stdio;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+const DEMO: &str = r#"module virtual_top(
+    input wire clk, rst,
+    input wire [7:0] sw,
+    input wire [1:0] btn,
+    output wire [7:0] led
+);
+    reg [7:0] count;
+    always @(posedge clk) begin
+        if (rst || btn[0]) count <= 0;
+        else if (!btn[1]) count <= count + 1'b1;
+    end
+    assign led = count ^ sw;
+endmodule
+"#;
+
+#[path = "virtual_fpga/adapter.rs"]
+mod adapter;
+#[path = "virtual_fpga/panel.rs"]
+mod panel;
+use adapter::Adapter;
+use panel::{low_mask, Panel};
+
+const FRAME: usize = 16 + 8 * 7;
+struct Scratch(PathBuf);
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for file in [
+            "source.sv",
+            "source.vhd",
+            "panel.sv",
+            "panel.vvp",
+            "capture.vcd",
+        ] {
+            let _ = fs::remove_file(self.0.join(file));
+        }
+        let _ = fs::remove_dir(&self.0);
+    }
+}
+
+struct Session {
+    child: Child,
+    replies: Receiver<[u8; FRAME]>,
+    serial: Receiver<u8>,
+    bus: Receiver<String>,
+    video: Receiver<Vec<u8>>,
+    _dir: Scratch,
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        self.child.stdin.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+impl Session {
+    #[cfg(test)]
+    fn start(root: &Path, source: &str, bench: &str) -> Result<Self, String> {
+        Self::compile(root, source, bench, &Adapter::default())
+    }
+
+    fn compile(root: &Path, source: &str, bench: &str, adapter: &Adapter) -> Result<Self, String> {
+        let tc = engine::NativeToolchain::detect(root);
+        let simulator = |name| engine::panel_simulator(tc.as_ref(), name);
+        let (Some(mut compile), Some(mut runtime)) = (simulator("iverilog"), simulator("vvp")) else {
+            return Err("Install Icarus Verilog and put iverilog and vvp on PATH to run a virtual FPGA.".into());
+        };
+        let id = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        // The wall clock can return the same instant to concurrent panels.
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let folder = std::env::temp_dir().join(format!(
+            "fpgaflow-panel-{}-{id}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir(&folder).map_err(|e| e.to_string())?;
+        let dir = Scratch(folder);
+        let (vhdl, verilog): (Vec<_>, Vec<_>) = adapter
+            .files
+            .iter()
+            .partition(|path| Adapter::is_vhdl(path));
+        if adapter.vhdl {
+            let mut cmd = simulator("ghdl").ok_or("Install GHDL for VHDL simulation.")?;
+            fs::write(dir.0.join("source.vhd"), source).map_err(|e| e.to_string())?;
+            cmd.current_dir(&dir.0)
+                .args(["--synth", "--std=08", "--out=verilog"])
+                .args(vhdl)
+                .args(["source.vhd", "-e", &adapter.top]);
+            let file = fs::File::create(dir.0.join("source.sv")).map_err(|e| e.to_string())?;
+            let result = engine::run_proc_stdout_to(cmd, file, None, Some(Duration::from_secs(30)));
+            if !result.success() {
+                return Err(format!(
+                    "GHDL could not synthesize {}. Check the entity and dependency order.\n{}",
+                    adapter.top,
+                    result.output.chars().take(2000).collect::<String>()
+                ));
+            }
+        } else {
+            if !vhdl.is_empty() {
+                return Err("Load the VHDL top file first for VHDL dependencies.".into());
+            }
+            fs::write(dir.0.join("source.sv"), source).map_err(|e| e.to_string())?;
+        }
+        fs::write(dir.0.join("panel.sv"), bench).map_err(|e| e.to_string())?;
+        for path in &verilog {
+            if let Some(folder) = path.parent() {
+                compile.arg("-I").arg(folder);
+            }
+        }
+        compile.current_dir(&dir.0).args([
+            "-g2012",
+            "-s",
+            "fpgaflow_panel",
+            "-o",
+            "panel.vvp",
+            "panel.sv",
+            "source.sv",
+        ]);
+        for path in verilog {
+            if !matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("vh" | "svh")
+            ) {
+                compile.arg(path);
+            }
+        }
+        let mut log = String::new();
+        let outcome = engine::run_proc(compile, None, Some(Duration::from_secs(15)), &mut |s| {
+            if log.len() < 3000 {
+                log.push_str(s);
+                log.push('\n');
+            }
+        });
+        if !outcome.success() {
+            return Err(format!(
+                "Cannot compile this panel. Check its ports and syntax.\n{log}"
+            ));
+        }
+        if adapter.custom
+            && log
+                .lines()
+                .any(|s| s.contains("expects") && s.contains("got") && s.contains("bit"))
+        {
+            return Err(format!(
+                "Port widths differ. Check the board selection and the top module.\n{log}"
+            ));
+        }
+        let mut child = runtime
+            .current_dir(&dir.0)
+            .arg("panel.vvp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        let output = child.stdout.take().unwrap();
+        let (send, replies) = mpsc::sync_channel(1);
+        let (tx, serial) = mpsc::sync_channel(512);
+        let (events, bus) = mpsc::sync_channel(64);
+        let (frames, video) = mpsc::sync_channel(2);
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(output);
+            loop {
+                let mut line = Vec::new();
+                match reader.by_ref().take(8192).read_until(b'\n', &mut line) {
+                    Ok(0) | Err(_) => break,
+                    _ => {}
+                }
+                if let Some(value) = line.strip_prefix(b"BUS:") {
+                    let _ = events.try_send(
+                        String::from_utf8_lossy(value)
+                            .trim()
+                            .chars()
+                            .take(140)
+                            .collect(),
+                    );
+                }
+                if let Some(value) = line.strip_prefix(b"VIDEO:") {
+                    if let Some(pixels) = value.get(..6144).and_then(|s| {
+                        s.chunks_exact(2)
+                            .map(|pair| {
+                                u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()
+                            })
+                            .collect::<Option<Vec<_>>>()
+                    }) {
+                        let _ = frames.try_send(pixels);
+                    } else {
+                        let _ = events.try_send("Video includes unknown pixels".into());
+                    }
+                }
+                if let Some(value) = line.strip_prefix(b"UART:") {
+                    if let Some(byte) = value
+                        .get(..2)
+                        .and_then(|s| std::str::from_utf8(s).ok())
+                        .and_then(|s| u8::from_str_radix(s, 16).ok())
+                    {
+                        let _ = tx.try_send(byte);
+                    }
+                }
+                if let Some(value) = line.strip_prefix(b"FPGAFlow:") {
+                    if let Some(bits) = value.get(..FRAME) {
+                        if bits.iter().all(|ch| b"01xz".contains(ch))
+                            && send.send(bits.try_into().unwrap()).is_err()
+                        {
+                            break;
+                        }
+                    }
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            replies,
+            serial,
+            bus,
+            video,
+            _dir: dir,
+        })
+    }
+    #[cfg(test)]
+    fn step(&mut self, n: u32, sw: u16, btn: u16) -> Result<(), String> {
+        self.drive(n, sw, btn, 0, None)
+    }
+
+    fn drive(
+        &mut self,
+        n: u32,
+        sw: u16,
+        btn: u16,
+        gpio: u8,
+        byte: Option<u8>,
+    ) -> Result<(), String> {
+        let stream = self.child.stdin.as_mut().ok_or("Simulator input closed.")?;
+        writeln!(
+            stream,
+            "{n} {sw} {btn} {gpio} {}",
+            byte.map_or(-1, i32::from)
+        )
+        .and_then(|_| stream.flush())
+        .map_err(|e| e.to_string())
+    }
+}
+
+pub(super) struct VirtualFpga {
+    pub open: bool,
+    source: String,
+    starting: Option<Receiver<Result<Session, String>>>,
+    session: Option<Session>,
+    pending: Option<(Instant, u32)>,
+    next: Instant,
+    run: bool,
+    step: bool,
+    cycles: u64,
+    batch: u32,
+    sw: u16,
+    btn: u16,
+    inputs: Option<(u16, u16, u8)>,
+    adapter: Adapter,
+    gpio: u8,
+    tx_byte: u8,
+    send: bool,
+    bus: std::collections::VecDeque<String>,
+    video: Option<egui::TextureHandle>,
+    layout: Panel,
+    search: String,
+    starter: bool,
+    serial_text: String,
+    packet: Vec<u8>,
+    record: bool,
+    pub trace: Option<PathBuf>,
+    edits: std::collections::HashMap<&'static str, (String, bool, Adapter)>,
+    pressed: u16,
+    led: [u8; FRAME],
+    error: String,
+}
+impl Default for VirtualFpga {
+    fn default() -> Self {
+        Self {
+            open: false,
+            source: DEMO.into(),
+            layout: Panel::new(None),
+            search: String::new(),
+            starter: false,
+            serial_text: String::new(),
+            packet: Vec::new(),
+            record: false,
+            trace: None,
+            edits: Default::default(),
+            pressed: 0,
+            starting: None,
+            session: None,
+            pending: None,
+            next: Instant::now(),
+            run: false,
+            step: false,
+            cycles: 0,
+            batch: 1,
+            sw: 0,
+            btn: 0,
+            inputs: None,
+            adapter: Adapter::default(),
+            gpio: 0,
+            tx_byte: 65,
+            send: false,
+            bus: Default::default(),
+            video: None,
+            led: [b'-'; FRAME],
+            error: String::new(),
+        }
+    }
+}
+impl VirtualFpga {
+    pub(super) fn select(&mut self, board: Option<workspace::BoardPreset>) {
+        let next = Panel::new(board);
+        if self.layout.id() == next.id() {
+            return;
+        }
+        self.reset();
+        self.sw = 0;
+        self.search.clear();
+        self.edits.insert(
+            self.layout.id(),
+            (
+                std::mem::take(&mut self.source),
+                self.starter,
+                std::mem::take(&mut self.adapter),
+            ),
+        );
+        self.layout = next;
+        self.gpio = 0;
+        (self.source, self.starter, self.adapter) = self
+            .edits
+            .remove(self.layout.id())
+            .unwrap_or_else(|| (self.layout.demo(), false, Adapter::default()));
+    }
+
+    fn reset(&mut self) {
+        self.starting = None;
+        self.session = None;
+        self.serial_text.clear();
+        self.packet.clear();
+        self.bus.clear();
+        self.video = None;
+        self.send = false;
+        self.pending = None;
+        self.next = Instant::now();
+        self.run = false;
+        self.step = false;
+        self.cycles = 0;
+        self.led = [b'-'; FRAME];
+        self.inputs = None;
+        self.btn = 0;
+        self.pressed = 0;
+        self.error.clear();
+    }
+    // Studio uses the project name as the top. CLI starters use "demo".
+    // Match the simple module declaration emitted by generate_project_files.
+    fn project_top(text: &str) -> Option<&str> {
+        let declaration = text
+            .lines()
+            .find_map(|line| line.trim_start().strip_prefix("module "))?;
+        let name = declaration
+            .trim_start()
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()?;
+        name.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            .then_some(name)
+    }
+
+    fn uart_enabled(&self) -> bool {
+        (self.starter && self.source.contains("uart_tx") && self.source.contains("CLKS_PER_BIT"))
+            || self.adapter.maps("uart_tx")
+    }
+
+    fn update(&mut self, root: &Path, ctx: &egui::Context) -> Result<(), String> {
+        if self.session.is_none() && self.starting.is_none() && (self.run || self.step) {
+            let top = if self.starter {
+                Some(
+                    Self::project_top(&self.source)
+                        .ok_or("Expected a module declaration with clk and led ports.")?,
+                )
+            } else {
+                None
+            };
+            let (tx, rx) = mpsc::channel();
+            self.starting = Some(rx);
+            let source = self.source.clone();
+            let adapter = self.adapter.clone();
+            let bench = if adapter.custom {
+                adapter.bench(&self.layout, self.record)?
+            } else {
+                self.layout
+                    .instrument(top, self.uart_enabled(), self.record)
+            };
+            let root = root.to_owned();
+            std::thread::spawn(move || {
+                let _ = tx.send(Session::compile(&root, &source, &bench, &adapter));
+            });
+        }
+        let now = Instant::now();
+        if let Some(rx) = &self.starting {
+            match rx.try_recv() {
+                Ok(result) => {
+                    self.starting = None;
+                    self.session = Some(result?);
+                }
+                Err(TryRecvError::Empty) => {
+                    ctx.request_repaint_after(Duration::from_millis(25));
+                    return Ok(());
+                }
+                Err(_) => return Err("Compiler exited unexpectedly.".into()),
+            }
+        }
+        let Some(session) = &mut self.session else {
+            return Ok(());
+        };
+        for event in session.bus.try_iter() {
+            if self.bus.len() == 32 {
+                self.bus.pop_front();
+            }
+            self.bus.push_back(event);
+        }
+        if let Some(frame) = session.video.try_iter().last() {
+            let mut rgb = Vec::with_capacity(frame.len() * 3);
+            for pixel in frame {
+                let scale = |x: u8| (x as u16 * 255 / 7) as u8;
+                rgb.extend([scale(pixel >> 5), scale((pixel >> 2) & 7), (pixel & 3) * 85]);
+            }
+            let image = egui::ColorImage::from_rgb([64, 48], &rgb);
+            self.video =
+                Some(ctx.load_texture("virtual_video", image, egui::TextureOptions::NEAREST));
+        }
+        for byte in session.serial.try_iter() {
+            if self.packet.len() < fpgaflow_studio::scope::FRAME_LEN {
+                self.packet.push(byte);
+            }
+            match byte {
+                13 => continue,
+                10 | 32..=126 => self.serial_text.push(byte as char),
+                _ => self.serial_text.push_str(&format!("<{byte:02x}>")),
+            }
+        }
+        if self.serial_text.len() > 2048 {
+            self.serial_text.drain(..self.serial_text.len() - 2048);
+        }
+        if let Some((t, count)) = self.pending {
+            match session.replies.try_recv() {
+                Ok(led) => {
+                    self.led = led;
+                    self.cycles += count as u64;
+                    self.pending = None;
+                }
+                Err(TryRecvError::Empty) if t.elapsed() < Duration::from_secs(3) => {}
+                Err(TryRecvError::Empty) => {
+                    return Err("Simulator stopped responding. Check for a zero-delay loop.".into())
+                }
+                Err(_) => {
+                    return Err(
+                        "Simulation ended. Remove $finish from the interactive module.".into(),
+                    )
+                }
+            }
+        }
+        if self.pending.is_none() {
+            let change = self.inputs != Some((self.sw, self.btn, self.gpio));
+            let count = if self.step {
+                1
+            } else if self.run && now >= self.next {
+                self.batch
+            } else {
+                0
+            };
+            if count > 0 || change {
+                let pressed = self.btn | self.pressed;
+                session.drive(
+                    count,
+                    self.sw ^ low_mask(&self.layout.switches),
+                    pressed ^ low_mask(&self.layout.buttons),
+                    self.gpio,
+                    (count > 0 && std::mem::take(&mut self.send)).then_some(self.tx_byte),
+                )?;
+                if count > 0 {
+                    self.pressed = 0;
+                }
+                self.inputs = Some((self.sw, pressed, self.gpio));
+                self.pending = Some((now, count));
+                if count > 0 {
+                    self.next = now + Duration::from_millis(100);
+                    self.step = false;
+                }
+            }
+        }
+        if self.pending.is_some() || self.run {
+            ctx.request_repaint_after(Duration::from_millis(16));
+        }
+        Ok(())
+    }
+    fn chooser(&mut self, ui: &mut egui::Ui) {
+        let mut selected = self.layout.board;
+        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("virtual_board")
+                .width(275.)
+                .height(320.)
+                .selected_text(self.layout.name())
+                .show_ui(ui, |ui| {
+                    let filter = ui.add(
+                        egui::TextEdit::singleline(&mut self.search)
+                            .hint_text("Search boards or chips")
+                            .desired_width(270.),
+                    );
+                    if filter.changed() {
+                        ui.scroll_to_rect(filter.rect, Some(Align::Min));
+                    }
+                    if ui
+                        .selectable_label(self.layout.board.is_none(), "Generic FPGA")
+                        .clicked()
+                    {
+                        selected = None;
+                    }
+                    let query = self.search.to_lowercase();
+                    let popular: Vec<_> = workspace::popular_boards().map(|x| x.0).collect();
+                    let mut boards = workspace::virtual_boards()
+                        .filter(|b| {
+                            let text = format!("{} {} {} {}", b.id, b.name, b.device, b.package)
+                                .to_lowercase();
+                            query.split_whitespace().all(|s| text.contains(s))
+                        })
+                        .collect::<Vec<_>>();
+                    boards.sort_by_key(|b| {
+                        (
+                            popular.iter().position(|id| *id == b.board).unwrap_or(99),
+                            b.name,
+                        )
+                    });
+                    for b in boards {
+                        if ui
+                            .selectable_label(b.id == self.layout.id(), b.name)
+                            .on_hover_text(b.summary)
+                            .clicked()
+                        {
+                            selected = Some(*b);
+                        }
+                    }
+                });
+            if let Some(b) = self.layout.board {
+                ui.label(theme::muted(format!(
+                    "{}   /   {} MHz   /   CLK {}",
+                    b.device,
+                    b.clk_mhz,
+                    b.clk_n
+                        .map_or_else(|| b.clk_pin.to_owned(), |n| format!("{} / {n}", b.clk_pin))
+                )));
+            }
+        });
+        if let Some(b) = self.layout.board.filter(|b| b.flow == "simulation") {
+            ui.label(theme::small(format!("No hardware build. {}", b.summary)));
+        }
+        if selected.map(|b| b.id) != self.layout.board.map(|b| b.id) {
+            self.select(selected);
+        }
+        ui.add_space(6.);
+    }
+
+    fn display(&self, ui: &mut egui::Ui) {
+        if self.layout.anodes.is_empty() || self.starter {
+            return;
+        }
+        let p = pal();
+        ui.horizontal(|ui| {
+            for i in (0..self.layout.anodes.len()).rev() {
+                let (rect, response) = ui.allocate_exact_size(Vec2::new(25., 42.), Sense::hover());
+                response.on_hover_text(format!(
+                    "an[{i}]  {}   /   seg A-G  {}",
+                    self.layout.anodes[i],
+                    self.layout.segments.join(" ")
+                ));
+                let strokes = [
+                    (5., 3., 19., 3.),
+                    (21., 5., 21., 18.),
+                    (21., 23., 21., 36.),
+                    (5., 38., 19., 38.),
+                    (3., 23., 3., 36.),
+                    (3., 5., 3., 18.),
+                    (5., 20., 19., 20.),
+                ];
+                for (j, (x, y, u, v)) in strokes.into_iter().enumerate() {
+                    let color = match self.led[FRAME - 1 - 7 * i - j] {
+                        b'1' => Color32::from_rgb(248, 92, 64),
+                        b'x' | b'z' => p.warning,
+                        _ => p.border,
+                    };
+                    ui.painter().line_segment(
+                        [rect.min + Vec2::new(x, y), rect.min + Vec2::new(u, v)],
+                        theme::stroke(3., color),
+                    );
+                }
+            }
+            ui.label(theme::muted("Active-low scan"));
+        });
+        ui.add_space(6.);
+    }
+
+    fn signals(&mut self, ui: &mut egui::Ui) {
+        let p = pal();
+        let switches = if self.starter {
+            0
+        } else {
+            self.layout.switches.len()
+        };
+        let pins = switches.max(self.layout.leds.len());
+        let cols = if pins > 8 && ui.available_width() < 16. * 38. {
+            8
+        } else {
+            pins
+        };
+        let width = (ui.available_width() / cols as f32).min(74.);
+        let rows = pins.div_ceil(cols);
+        for row in (0..rows).rev() {
+            let offset = row * cols;
+            let count = cols.min(pins - offset);
+            let height = if offset < switches { 104. } else { 47. };
+            let (strip, _) =
+                ui.allocate_exact_size(Vec2::new(ui.available_width(), height), Sense::hover());
+            let left = strip.center().x - width * count as f32 / 2.;
+            for (col, bit) in (offset..offset + count).rev().enumerate() {
+                let x = left + (col as f32 + 0.5) * width;
+                let at = |y| egui::pos2(x, strip.top() + y);
+                let label = |pos, text: String| {
+                    ui.painter().text(
+                        pos,
+                        Align2::CENTER_CENTER,
+                        text,
+                        egui::FontId::monospace(12.),
+                        p.text,
+                    );
+                };
+                if let Some(pin) = self.layout.leds.get(bit) {
+                    let lit = self.led[15 - bit];
+                    let channel = self.layout.rgb.as_bytes().get(bit).copied();
+                    let color = match channel {
+                        Some(b'R') => Color32::from_rgb(255, 81, 71),
+                        Some(b'B') => Color32::from_rgb(70, 157, 255),
+                        _ => p.success,
+                    };
+                    let center = at(14.);
+                    let dark = Color32::from_rgb(17, 31, 38);
+                    let shade = match lit {
+                        b'1' => color,
+                        b'0' | b'-' => dark,
+                        _ => p.warning,
+                    };
+                    if lit == b'1' {
+                        ui.painter()
+                            .circle_filled(center, 12., color.gamma_multiply(0.24));
+                    }
+                    ui.painter()
+                        .circle(center, 7., shade, theme::stroke(1., p.border_strong));
+                    let name = match channel {
+                        Some(c @ (b'R' | b'G' | b'B')) => (c as char).to_string(),
+                        _ if pin.starts_with('Q') && self.layout.board.is_some_and(|b| b.flow == "simulation") => pin.to_string(),
+                        _ => format!("L{bit}"),
+                    };
+                    label(at(33.), name);
+                    let area = egui::Rect::from_center_size(at(20.), Vec2::new(width, 40.));
+                    let polarity = if self.layout.low() { "low" } else { "high" };
+                    ui.interact(area, ui.id().with(("led", bit)), Sense::hover())
+                        .on_hover_text(format!(
+                            "led[{bit}]  {pin}   /   active {polarity}   /   light {}",
+                            lit as char
+                        ));
+                }
+                if bit < switches {
+                    let pin = self.layout.switches[bit];
+                    let area = egui::Rect::from_center_size(at(72.), Vec2::new(width - 1., 58.));
+                    let response = ui
+                        .interact(area, ui.id().with(("switch", bit)), Sense::click())
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if response.clicked() {
+                        self.sw ^= 1 << bit;
+                    }
+                    let enabled = self.sw & (1 << bit) != 0;
+                    let level = enabled ^ pin.starts_with('!');
+                    let edge = if response.hovered() || response.has_focus() {
+                        p.accent
+                    } else {
+                        p.border_strong
+                    };
+                    let track = egui::Rect::from_center_size(at(63.), Vec2::new(21., 36.));
+                    ui.painter().rect(
+                        track,
+                        4.,
+                        Color32::from_rgb(10, 22, 28),
+                        theme::stroke(1., edge),
+                    );
+                    let slider = egui::Rect::from_center_size(
+                        at(if enabled { 55. } else { 71. }),
+                        Vec2::new(15., 14.),
+                    );
+                    ui.painter().rect_filled(
+                        slider,
+                        2.,
+                        if enabled {
+                            p.success
+                        } else {
+                            Color32::from_rgb(186, 199, 210)
+                        },
+                    );
+                    ui.painter().hline(
+                        slider.left() + 3.0..=slider.right() - 3.0,
+                        slider.center().y,
+                        theme::stroke(1., Color32::from_gray(90)),
+                    );
+                    label(at(92.), format!("S{bit}"));
+                    response.widget_info(|| {
+                        egui::WidgetInfo::selected(
+                            egui::WidgetType::Checkbox,
+                            true,
+                            enabled,
+                            format!("Switch {bit}"),
+                        )
+                    });
+                    response.on_hover_text(format!(
+                        "sw[{bit}]  {}   /   pin level {}",
+                        pin.trim_start_matches('!'),
+                        level as u8
+                    ));
+                }
+            }
+        }
+        self.btn = 0;
+        if self.starter {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            for (bit, pin) in self.layout.buttons.iter().enumerate() {
+                let label = self
+                    .layout
+                    .labels
+                    .get(bit)
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("B{bit}"));
+                let response = ui
+                    .add_sized([58., 30.], egui::Button::new(label))
+                    .on_hover_text(format!(
+                        "btn[{bit}]  {}   /   active {}. Press while paused to advance one clock.",
+                        pin.trim_start_matches('!'),
+                        if pin.starts_with('!') { "low" } else { "high" }
+                    ));
+                if response.is_pointer_button_down_on() {
+                    self.btn |= 1 << bit;
+                }
+                if response.clicked() && !self.run {
+                    self.pressed |= 1 << bit;
+                    self.step = true;
+                }
+            }
+            if switches > 0 {
+                ui.monospace(format!("0x{:04X}", self.sw));
+                if theme::ghost_button(ui, "", "Clear switches").clicked() {
+                    self.sw = 0;
+                }
+            }
+        });
+    }
+
+    pub(super) fn set_running(&mut self, running: bool) {
+        self.run = running;
+        self.step = false;
+        self.error.clear();
+    }
+
+    pub(super) fn cycles(&self) -> u64 {
+        self.cycles
+    }
+
+    fn panel(&mut self, ui: &mut egui::Ui) {
+        let p = pal();
+        self.chooser(ui);
+        ui.horizontal_wrapped(|ui| {
+            let act = if self.run { "Pause" } else { "Run" };
+            if theme::primary_button(ui, "", act).clicked() {
+                self.set_running(!self.run);
+            }
+            if ui.add_enabled(!self.run && !self.step, egui::Button::new("Step  +1")).clicked() {
+                self.step = true;
+                self.error.clear();
+            }
+            if theme::button(ui, "", "Reset").clicked() { self.reset(); }
+            egui::ComboBox::from_id_salt("virtual_batch")
+                .selected_text(format!("{} cycles/s",10 * self.batch))
+                .show_ui(ui,|ui| {
+                    for n in [1,10,100,1000,10000] {
+                        ui.selectable_value(&mut self.batch,n,format!("{} cycles/s",10*n));
+                    }
+                }).response.on_hover_text("Target playback speed. LEDs sample the end of each batch. Step advances exactly one clock.");
+            ui.label(theme::muted(format!("{} cycles", self.cycles())));
+        });
+        ui.horizontal_wrapped(|ui| {
+            let idle = self.starting.is_none() && self.session.is_none();
+            ui.add_enabled(idle, egui::Checkbox::new(&mut self.record,"Record waveform"))
+                .on_hover_text("Enable before running. Records internal DUT signals up to about 16 MiB. Reset discards the temporary trace.");
+            if self.record {
+                let paused = !self.run && self.session.is_some() && self.pending.is_none();
+                if ui.add_enabled(paused, egui::Button::new("Save VCD and open")).clicked() {
+                    if let Some(path) = rfd::FileDialog::new().set_file_name("board.vcd")
+                        .add_filter("Waveform", &["vcd"]).save_file() {
+                        let src = self.session.as_ref().unwrap()._dir.0.join("capture.vcd");
+                        match fs::copy(src,&path) {
+                            Ok(_) => {
+                                self.trace = Some(path);
+                                self.open = false;
+                                self.reset();
+                            }
+                            Err(e) => self.error = e.to_string(),
+                        }
+                    }
+                }
+                if !paused { ui.label(theme::muted("Run, then pause to save")); }
+            }
+        });
+        ui.add_space(10.);
+        egui::Frame::none()
+            .fill(p.surface)
+            .stroke(theme::stroke(1., p.border))
+            .rounding(10.)
+            .inner_margin(14.)
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    let (name, color) = if self.starting.is_some() {
+                        ("Compiling", p.warning)
+                    } else if self.run {
+                        ("Running", p.success)
+                    } else if self.session.is_some() {
+                        ("Paused", p.accent)
+                    } else {
+                        ("Ready", p.text_muted)
+                    };
+                    theme::dot(ui, color, 4.);
+                    ui.label(theme::strong(name));
+                    ui.label(theme::muted("Icarus Verilog  /  Simulation only"));
+                    if self.layout.low() {
+                        ui.label(theme::muted("Active-low LEDs"));
+                    }
+                });
+                ui.add_space(8.);
+                self.display(ui);
+                self.signals(ui);
+            });
+        ui.add_space(6.);
+        if self.source == self.layout.demo() && !self.starter {
+            let mut help = String::from("Run or step the counter.");
+            if !self.layout.switches.is_empty() {
+                help.push_str(" Switches flip bits.");
+            }
+            for (bit, action) in ["clears", "holds"]
+                .iter()
+                .enumerate()
+                .take(self.layout.buttons.len())
+            {
+                let label = self
+                    .layout
+                    .labels
+                    .get(bit)
+                    .map(|s| s.to_string())
+                    .unwrap_or_else(|| format!("B{bit}"));
+                help += &format!(" {label} {action}.");
+            }
+            ui.label(theme::small(help));
+        }
+        self.instruments(ui);
+        if self.uart_enabled() {
+            ui.horizontal(|ui| {
+                ui.label(theme::strong("UART TX   8N1"));
+                if ui.small_button("Clear").clicked() {
+                    self.serial_text.clear();
+                    self.packet.clear();
+                }
+                if self.packet.starts_with(b"FFS1")
+                    && self.packet.len() == fpgaflow_studio::scope::FRAME_LEN
+                {
+                    if let Err(e) = fpgaflow_studio::scope::to_vcd(&self.packet) {
+                        ui.colored_label(p.danger, e);
+                    } else if ui.small_button("Save capture and open").clicked() {
+                        if let Some(path) = rfd::FileDialog::new()
+                            .set_file_name("capture.ffs")
+                            .add_filter("LogicRook capture", &["ffs"])
+                            .save_file()
+                        {
+                            match fs::write(&path, &self.packet) {
+                                Ok(()) => {
+                                    self.trace = Some(path);
+                                    self.open = false;
+                                    self.reset();
+                                }
+                                Err(e) => self.error = e.to_string(),
+                            }
+                        }
+                    }
+                }
+            });
+            if self.serial_text.is_empty() {
+                ui.label(theme::small(
+                    "Waiting for a byte. For the Hello project choose 100000 cycles/s.",
+                ));
+            } else {
+                egui::ScrollArea::vertical()
+                    .max_height(76.)
+                    .id_salt("virtual_uart")
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        ui.monospace(&self.serial_text);
+                    });
+            }
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(p.danger, &self.error);
+        }
+        ui.add_space(10.);
+        ui.horizontal_wrapped(|ui| {
+            theme::section_label(
+                ui,
+                if self.adapter.vhdl {
+                    "VHDL source"
+                } else {
+                    "Verilog source"
+                },
+            );
+            if theme::button(ui, "", "Load file").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("HDL", &["sv", "v", "vhd", "vhdl"])
+                    .pick_file()
+                {
+                    match fs::read_to_string(&path) {
+                        Ok(text) => self.load_top(&path, text),
+                        Err(err) => self.error = err.to_string(),
+                    }
+                }
+            }
+            if theme::button(ui, "", "Save copy").clicked() {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name(if self.adapter.vhdl {
+                        format!("{}.vhd", self.adapter.top)
+                    } else {
+                        format!(
+                            "{}.v",
+                            Self::project_top(&self.source).unwrap_or("virtual_top")
+                        )
+                    })
+                    .save_file()
+                {
+                    if let Err(err) = fs::write(path, &self.source) {
+                        self.error = err.to_string();
+                    }
+                }
+            }
+            if theme::ghost_button(ui, "", "Restore demo").clicked() {
+                self.reset();
+                self.adapter = Adapter::default();
+                self.source = self.layout.demo();
+                self.starter = false;
+                self.sw = 0;
+            }
+        });
+        self.connections(ui);
+        let ports = self
+            .layout
+            .ports()
+            .iter()
+            .map(|(key, n, _)| {
+                if *n == 1 {
+                    key.to_string()
+                } else {
+                    format!("{key}[{}:0]", n - 1)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        ui.label(theme::small(if self.adapter.custom {format!("Panel signals  {ports}. rst and rst_n pulse for one startup clock.")} else if self.starter { format!("Project top with clk and led[{}:0]. Use the matching board. Lower DIV_BITS in this scratch copy for faster blinking.", self.layout.leds.len()-1) } else { format!("virtual_top with {ports}. Editing resets the simulator.") }));
+        egui::ScrollArea::vertical()
+            .max_height(300.)
+            .id_salt("virtual_editor")
+            .show(ui, |ui| {
+                if ui
+                    .add(
+                        egui::TextEdit::multiline(&mut self.source)
+                            .code_editor()
+                            .desired_width(f32::INFINITY)
+                            .desired_rows(13),
+                    )
+                    .changed()
+                {
+                    self.reset();
+                }
+            });
+        ui.label(theme::small(
+            "Run only trusted HDL. Save a copy to keep edits after closing Studio.",
+        ));
+    }
+
+    pub fn show(&mut self, ctx: &egui::Context, root: &Path) {
+        if !self.open {
+            return;
+        }
+        let mut open = true;
+        let shown = egui::Window::new("Virtual FPGA")
+            .open(&mut open)
+            .default_width(720.)
+            .default_height(710.)
+            .min_width(370.)
+            .vscroll(true)
+            .collapsible(false)
+            .show(ctx, |ui| self.panel(ui));
+        if !open {
+            self.reset();
+            self.open = false;
+        } else if shown.is_some() {
+            if let Err(e) = self.update(root, ctx) {
+                self.reset();
+                self.error = e;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn starts_with_an_unclocked_demo() {
+        let demo = VirtualFpga::default();
+        assert!(!demo.run && !demo.open && demo.session.is_none());
+        assert_eq!(demo.cycles, 0);
+    }
+    #[test]
+    #[ignore = "requires the native Icarus toolchain"]
+    fn interactive_verilog() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let bench = Panel::new(None).bench(false);
+        let mut session = Session::start(root, DEMO, &bench).unwrap();
+        for (n, sw, btn, bits) in [
+            (1, 0, 0, b"00000001"),
+            (0, 128, 0, b"10000001"),
+            (100, 1, 2, b"00000000"),
+            (1, 0, 1, b"00000000"),
+            (255, 0, 0, b"11111111"),
+        ] {
+            session.step(n, sw, btn).unwrap();
+            assert_eq!(
+                &session
+                    .replies
+                    .recv_timeout(Duration::from_secs(2))
+                    .unwrap()[8..16],
+                bits
+            );
+        }
+        let path = session._dir.0.clone();
+        drop(session);
+        assert!(!path.exists());
+        assert!(Session::start(root, "module unrelated; endmodule", &bench).is_err());
+    }
+
+    fn exercise(session: &mut Session, n: u32, sw: u16, btn: u16) -> [u8; FRAME] {
+        session.step(n, sw, btn).unwrap();
+        session
+            .replies
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap()
+    }
+
+    #[test]
+    fn profiles_are_consistent_and_edits_survive_switching_boards() {
+        let mut simulator = VirtualFpga::default();
+        let mut ids = std::collections::HashSet::new();
+        for (key, _, _) in workspace::popular_boards() {
+            assert!(workspace::virtual_boards().any(|b| b.board == key), "{key}");
+        }
+        for b in workspace::virtual_boards() {
+            let p = Panel::new(Some(*b));
+            assert!(ids.insert(b.id));
+            assert_eq!(b.flow == "simulation", !workspace::BOARD_PRESETS.iter().any(|h| h.id == b.id));
+            assert!((1..=16).contains(&p.leds.len()));
+            assert!(p.buttons.len() <= 16 && p.switches.len() <= 16);
+            assert!(p.labels.is_empty() || p.labels.len() == p.buttons.len());
+            assert!(
+                p.segments.is_empty() && p.anodes.is_empty()
+                    || (p.segments.len() == 7 && [4, 8].contains(&p.anodes.len()))
+            );
+            let mut seen = std::collections::HashSet::new();
+            seen.insert(b.clk_pin);
+            if let Some(pin) = b.clk_n {
+                assert!(seen.insert(pin));
+            }
+            for pin in p
+                .leds
+                .iter()
+                .chain(&p.switches)
+                .chain(&p.buttons)
+                .chain(&p.segments)
+                .chain(&p.anodes)
+            {
+                assert!(
+                    seen.insert(pin.trim_start_matches('!')),
+                    "duplicate {pin} {}",
+                    b.id
+                );
+            }
+            simulator.select(Some(*b));
+            simulator.source = format!("draft {}", b.id);
+        }
+        for row in include_str!("../../lib/virtual_io.tsv").lines().skip(1) {
+            for id in row.split('\t').next().unwrap().split(',') {
+                assert!(ids.contains(id));
+            }
+        }
+        for b in workspace::virtual_boards() {
+            simulator.select(Some(*b));
+            assert_eq!(simulator.source, format!("draft {}", b.id));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the native Icarus toolchain"]
+    fn all_virtual_boards() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for b in workspace::virtual_boards() {
+            let panel = Panel::new(Some(*b));
+            let mut session = Session::start(root, &panel.demo(), &panel.bench(false))
+                .unwrap_or_else(|e| panic!("{} {e}", b.id));
+            let sw = low_mask(&panel.switches);
+            let btn = low_mask(&panel.buttons);
+            let frame = exercise(&mut session, 1, sw, btn);
+            assert_eq!(&frame[..16], b"0000000000000001", "{}", b.id);
+            if !panel.anodes.is_empty() {
+                assert_eq!(&frame[FRAME - 7..], b"0000110", "{} glyph 1", b.id);
+            }
+            if !panel.switches.is_empty() {
+                let bit = 1 << (panel.switches.len().min(panel.leds.len()) - 1);
+                let frame = exercise(&mut session, 0, sw ^ bit, btn);
+                assert_eq!(
+                    &frame[..16],
+                    format!("{:016b}", bit ^ 1).as_bytes(),
+                    "{} sw",
+                    b.id
+                );
+            }
+            if !panel.buttons.is_empty() {
+                let frame = exercise(&mut session, 1, sw, btn ^ 1);
+                assert_eq!(&frame[..16], b"0000000000000000", "{} clear", b.id);
+            }
+            if panel.buttons.len() > 1 {
+                let frame = exercise(&mut session, 1, sw, btn ^ 2);
+                assert_eq!(&frame[..16], b"0000000000000000", "{} hold", b.id);
+            }
+            if b.flow == "simulation" {
+                continue;
+            }
+            let files = workspace::generate_project_files(
+                "demo",
+                &b.target(),
+                workspace::ProjectTemplate::Blinky,
+                workspace::ProjectLang::Verilog,
+            );
+            let (_, source) = files.iter().find(|(name, _)| name == "demo.v").unwrap();
+            let mut starter = Session::start(root, source, &panel.bench(true)).unwrap();
+            let frame = exercise(&mut starter, 20, 0, 0);
+            assert_eq!(&frame[..16], b"0000000000000000", "{} project", b.id);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the native Icarus toolchain"]
+    fn serial_monitor_and_recording() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        for id in ["tang9", "basys3", "icestick"] {
+            let b = workspace::BOARD_PRESETS
+                .iter()
+                .find(|b| b.id == id)
+                .unwrap();
+            let panel = Panel::new(Some(*b));
+            let files = workspace::generate_project_files(
+                "my_serial_project",
+                &b.target(),
+                workspace::ProjectTemplate::UartHello,
+                workspace::ProjectLang::Verilog,
+            );
+            let (_, source) = files
+                .iter()
+                .find(|(name, _)| name == "my_serial_project.v")
+                .unwrap();
+            let mut session = Session::start(
+                root,
+                source,
+                &panel.instrument(VirtualFpga::project_top(source), true, true),
+            )
+            .unwrap();
+            let cycles = (b.clk_mhz * 1e6 / 115200.).round() as u32;
+            exercise(&mut session, cycles * 75 + 30, 0, 0);
+            assert_eq!(
+                session.serial.try_iter().take(7).collect::<Vec<_>>(),
+                b"Hello\r\n",
+                "{id}"
+            );
+            let vcd = fs::read_to_string(session._dir.0.join("capture.vcd")).unwrap();
+            assert!(vcd.contains("uart_tx") && vcd.contains("$enddefinitions"));
+        }
+    }
+}

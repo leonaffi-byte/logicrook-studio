@@ -1,0 +1,226 @@
+--- a/machxo2/arch.cc
++++ b/machxo2/arch.cc
+@@ -156,6 +156,19 @@
+     pip2net.resize(n_pips, nullptr);
+ 
+     lutperm_allowed.resize(chip_info->width * chip_info->height * 4);
++
++    // no route through a PLL: its CLKI-to-output arcs (the bypass, a setting of the PLL) are not routing
++    pip_blocked_fixed.resize(n_pips, false);
++    for (BelId bel : getBels()) {
++        if (getBelType(bel) != id_EHXPLLJ)
++            continue;
++        pool<WireId> outs;
++        for (IdString p : {id_CLKOP, id_CLKOS, id_CLKOS2, id_CLKOS3})
++            outs.insert(getBelPinWire(bel, p));
++        for (PipId pip : getPipsDownhill(getBelPinWire(bel, id_CLKI)))
++            if (outs.count(getPipDstWire(pip)))
++                pip_blocked_fixed.at(get_pip_vecidx(pip)) = true;
++    }
+ }
+ 
+ void Arch::list_devices()
+@@ -782,7 +795,8 @@
+             return TMG_GEN_CLOCK;
+         else
+             return TMG_IGNORE;
+-    } else if (cell->type == id_DCMA || cell->type == id("ECLKSYNCA") || cell->type == id("ECLKBRIDGECS")) {
++    } else if (cell->type == id_DCMA || cell->type == id("ECLKSYNCA") || cell->type == id("ECLKBRIDGECS") ||
++               cell->type == id_PLLREFCS || cell->type == id_DLLDELC) {
+         return TMG_IGNORE; // clock muxes and buffers: ideal, as a DCC
+     } else if (cell->type == id("PCNTR") || cell->type == id("START") || cell->type == id_TSALL ||
+                cell->type == id("DQSDLLC")) {
+--- a/machxo2/arch.h
++++ b/machxo2/arch.h
+@@ -446,6 +446,7 @@
+     };
+     std::vector<LutPermRule> lutperm_allowed;
+     bool disable_router_lutperm = false;
++    std::vector<bool> pip_blocked_fixed; // by get_pip_vecidx: arcs the router must not use (a PLL's CLKI-to-output bypass)
+ 
+     // For fast, incremental validity checking of split SLICE
+ 
+@@ -817,6 +818,8 @@
+     }
+     bool is_pip_blocked(PipId pip) const
+     {
++        if (pip_blocked_fixed.at(get_pip_vecidx(pip)))
++            return true;
+         auto &pip_data = tile_info(pip)->pip_data[pip.index];
+         int lp = pip_data.lutperm_flags;
+         if (is_lutperm_pip(lp)) {
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -1028,9 +1028,9 @@
+         tg.config.add_word("MFG_GMC_RESET", int_to_bitvector(int_or_default(ci->attrs, id_MFG_GMC_RESET, 0), 1));
+         tg.config.add_word("MFG_LF_RESET", int_to_bitvector(int_or_default(ci->attrs, id_MFG_LF_RESET, 0), 1));
+         tg.config.add_word("MFG_LF_RESGRND", int_to_bitvector(int_or_default(ci->attrs, id_MFG_LF_RESGRND, 0), 1));
+-        tg.config.add_word("MFG_GMCREF_SEL", int_to_bitvector(int_or_default(ci->attrs, id_MFG_GMCREF_SEL, 0), 2));
++        tg.config.add_word("MFG_GMCREF_SEL", int_to_bitvector(int_or_default(ci->attrs, id_MFG_GMCREF_SEL, 2), 2));
+         tg.config.add_word("MFG_ENABLE_FILTEROPAMP",
+-                           int_to_bitvector(int_or_default(ci->attrs, id_MFG_ENABLE_FILTEROPAMP, 0), 1));
++                           int_to_bitvector(int_or_default(ci->attrs, id_MFG_ENABLE_FILTEROPAMP, 1), 1));
+ 
+         tg.config.add_enum("CLOCK_ENABLE_PORTS", str_or_default(ci->params, id_DDRST_ENA, "DISABLED"));
+         tg.config.add_enum("PLL_EXPERT", str_or_default(ci->params, id_PLL_EXPERT, "DISABLED"));
+@@ -1170,6 +1170,13 @@
+                 write_sed(ci);
+             } else if (ci->type == ctx->id("DQSDLLC")) {
+                 write_dqsdll(ci);
++            } else if (ci->type == id_PLLREFCS) {
++                // no setting: the PLL's reference clock muxes, set by the routing
++            } else if (ci->type == id_DLLDELC) {
++                // the vendor flow writes this for every DLLDELC, whatever its parameters; the delay comes from the DQSDLLC
++                std::string bel = ctx->tile_info(ci->bel)->bel_data[ci->bel.index].name.get();
++                cc.tiles[edge_tile(ci)].add_word(bel + ".DEL_VAL", str_to_bitvector("0b1111000", 7));
++                cc.tiles[edge_tile(ci)].add_enum(bel + ".DEL_ADJ", "MINUS");
+             } else {
+                 NPNR_ASSERT_FALSE("unsupported cell type");
+             }
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -1493,6 +1493,95 @@
+     }
+ 
+     // Miscellaneous packer tasks
++    // PLLREFCS with the PLL its PLLCSOUT feeds, DLLDELC with the DQSDLLC its DQSDEL comes from: placed in pairs (the left PLL and the
++    // bottom DLL where nothing is constrained, as the vendor flow)
++    std::string bel_short(BelId b) { return ctx->tile_info(b)->bel_data[b.index].name.get(); }
++    BelId bel_in_tile(Loc l, IdString type)
++    {
++        for (BelId b : ctx->getBelsByTile(l.x, l.y))
++            if (ctx->getBelType(b) == type)
++                return b;
++        return BelId();
++    }
++    void pack_pairs()
++    {
++        pool<BelId> taken;
++        for (auto &cell : ctx->cells) {
++            CellInfo *ci = cell.second.get();
++            if (ci->type == id_EHXPLLJ) {
++                // the vendor flow's rules: the feedback output without a phase shift; no CLKFB on an internal feedback path
++                std::string path = str_or_default(ci->params, id_FEEDBK_PATH, "CLKOP");
++                if (path == "CLKOP" || path == "CLKOS" || path == "CLKOS2" || path == "CLKOS3") {
++                    int div = int_or_default(ci->params, ctx->id(path + "_DIV"), 8);
++                    int cph = int_or_default(ci->params, ctx->id(path + "_CPHASE"), 0);
++                    if (cph != div - 1)
++                        log_error("PLL '%s': output %s with %d degree phase shift should not be used as the feedback signal "
++                                  "(FEEDBK_PATH = %s); %s_CPHASE must be %s_DIV - 1 (%d)\n",
++                                  ci->name.c_str(ctx), path.c_str(), (cph - (div - 1)) * 360 / div, path.c_str(), path.c_str(),
++                                  path.c_str(), div - 1);
++                } else if (path.compare(0, 4, "INT_") == 0) {
++                    NetInfo *fb = ci->getPort(id_CLKFB);
++                    if (fb != nullptr && !net_is_const(fb, id_GND) && !net_is_const(fb, id_VCC))
++                        log_error("PLL '%s': CLKFB is connected, but FEEDBK_PATH %s is an internal feedback path; leave CLKFB "
++                                  "unconnected\n", ci->name.c_str(ctx), path.c_str());
++                }
++            } else if (ci->type == id_PLLREFCS) {
++                NetInfo *o = ci->getPort(ctx->id("PLLCSOUT"));
++                CellInfo *pll = nullptr;
++                if (o != nullptr)
++                    for (auto &u : o->users)
++                        if (u.cell->type == id_EHXPLLJ && u.port == id_CLKI)
++                            pll = u.cell;
++                if (pll == nullptr)
++                    log_error("PLLREFCS '%s': PLLCSOUT must drive the CLKI of an EHXPLLJ (the only place it reaches)\n",
++                              ci->name.c_str(ctx));
++                BelId pb;
++                if (pll->attrs.count(id_BEL)) {
++                    pb = ctx->getBelByNameStr(pll->attrs.at(id_BEL).as_string());
++                } else {
++                    for (BelId b : ctx->getBels())
++                        if (ctx->getBelType(b) == id_EHXPLLJ && !taken.count(b) && (pb == BelId() || bel_short(b) == "LPLL"))
++                            pb = b;
++                    if (pb == BelId())
++                        log_error("PLLREFCS '%s': no free PLL for '%s'\n", ci->name.c_str(ctx), pll->name.c_str(ctx));
++                    pll->attrs[id_BEL] = ctx->getBelName(pb).str(ctx);
++                }
++                taken.insert(pb);
++                BelId rb = bel_in_tile(ctx->getBelLocation(pb), id_PLLREFCS);
++                if (rb == BelId())
++                    log_error("PLLREFCS '%s': no PLLREFCS next to the PLL of '%s'\n", ci->name.c_str(ctx), pll->name.c_str(ctx));
++                ci->attrs[id_BEL] = ctx->getBelName(rb).str(ctx);
++            } else if (ci->type == id_DLLDELC) {
++                NetInfo *d = ci->getPort(id_DQSDEL);
++                CellInfo *dll = (d != nullptr && d->driver.cell != nullptr && d->driver.cell->type == ctx->id("DQSDLLC"))
++                                        ? d->driver.cell
++                                        : nullptr;
++                if (dll == nullptr)
++                    log_error("DLLDELC '%s': DQSDEL must come from a DQSDLLC\n", ci->name.c_str(ctx));
++                std::string side = "B";
++                if (dll->attrs.count(id_BEL)) {
++                    side = bel_short(ctx->getBelByNameStr(dll->attrs.at(id_BEL).as_string())).substr(0, 1);
++                } else {
++                    for (BelId b : ctx->getBels())
++                        if (ctx->getBelType(b) == ctx->id("DQSDLLC") && bel_short(b) == side + "DQSDLL")
++                            dll->attrs[id_BEL] = ctx->getBelName(b).str(ctx);
++                    if (!dll->attrs.count(id_BEL))
++                        log_error("DLLDELC '%s': no DQSDLL on the bottom side\n", ci->name.c_str(ctx));
++                }
++                BelId db;
++                for (BelId b : ctx->getBels())
++                    if (ctx->getBelType(b) == id_DLLDELC && !taken.count(b) && bel_short(b).substr(0, 1) == side) {
++                        db = b;
++                        break;
++                    }
++                if (db == BelId())
++                    log_error("DLLDELC '%s': no free DLLDEL on the side of its DQSDLLC\n", ci->name.c_str(ctx));
++                taken.insert(db);
++                ci->attrs[id_BEL] = ctx->getBelName(db).str(ctx);
++            }
++        }
++    }
++
+     void pack_misc()
+     {
+         for (auto &cell : ctx->cells) {
+@@ -1691,14 +1780,14 @@
+                     double period_in_div = period_in * int_or_default(ci->params, id_CLKI_DIV, 1);
+                     std::string path = str_or_default(ci->params, id_FEEDBK_PATH, "CLKOP");
+                     int feedback_div = int_or_default(ci->params, id_CLKFB_DIV, 1);
+-                    if (path == "CLKOP" || path == "INT_OP")
+-                        feedback_div *= int_or_default(ci->params, id_CLKOP_DIV, 1);
+-                    else if (path == "CLKOS" || path == "INT_OS")
+-                        feedback_div *= int_or_default(ci->params, id_CLKOS_DIV, 1);
+-                    else if (path == "CLKOS2" || path == "INT_OS2")
+-                        feedback_div *= int_or_default(ci->params, id_CLKOS2_DIV, 1);
+-                    else if (path == "CLKOS3" || path == "INT_OS3")
+-                        feedback_div *= int_or_default(ci->params, id_CLKOS3_DIV, 1);
++                    if (path == "CLKOP" || path == "INT_DIVA")
++                        feedback_div *= int_or_default(ci->params, id_CLKOP_DIV, 8);
++                    else if (path == "CLKOS" || path == "INT_DIVB")
++                        feedback_div *= int_or_default(ci->params, id_CLKOS_DIV, 8);
++                    else if (path == "CLKOS2" || path == "INT_DIVC")
++                        feedback_div *= int_or_default(ci->params, id_CLKOS2_DIV, 8);
++                    else if (path == "CLKOS3" || path == "INT_DIVD")
++                        feedback_div *= int_or_default(ci->params, id_CLKOS3_DIV, 8);
+                     else {
+                         log_info("     Unable to determine output frequencies for PLL '%s' with FEEDBK_PATH=%s\n",
+                                  ci->name.c_str(ctx), path.c_str());
+@@ -1711,13 +1800,13 @@
+                                  "800MHz]\n",
+                                  vco_freq, ci->name.c_str(ctx));
+                     set_constraint(ci, id_CLKOP,
+-                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOP_DIV, 1)));
++                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOP_DIV, 8)));
+                     set_constraint(ci, id_CLKOS,
+-                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOS_DIV, 1)));
++                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOS_DIV, 8)));
+                     set_constraint(ci, id_CLKOS2,
+-                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOS2_DIV, 1)));
++                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOS2_DIV, 8)));
+                     set_constraint(ci, id_CLKOS3,
+-                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOS3_DIV, 1)));
++                                   simple_clk_contraint(vco_period * int_or_default(ci->params, id_CLKOS3_DIV, 8)));
+                 } else if (ci->type == id_OSCH || ci->type == id_OSCJ) {
+                     static std::string const osc_freq[] = {
+                             "2.08",  "2.15",  "2.22",  "2.29",  "2.38",  "2.46",  "2.56",  "2.66",  "2.77",  "2.89",
+@@ -2120,6 +2209,7 @@
+         pack_latches();
+         pack_iologic();
+         pack_ebr();
++        pack_pairs();
+         pack_misc();
+         pack_constants();
+         pack_dram();

@@ -1,0 +1,20 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -241,6 +241,17 @@
+         std::vector<std::string> tiles;
+         Loc loc = ctx->getBelLocation(bel);
+ 
++        if (std::string(ctx->chip_info->device_name.get()).rfind("LCMXO2-640", 0) == 0) {
++            // LCMXO2-640: the settings tiles in the row above the bel, the CIB tiles at it
++            static const std::set<std::string> e2 = {"EBR2_640", "EBR2_640_END"}, c2 = {"CIB_EBR2_640", "CIB_EBR2_640_END"};
++            tiles.push_back(ctx->get_tile_by_type_loc(loc.y - 1, loc.x, "EBR0_640"));
++            tiles.push_back(ctx->get_tile_by_type_loc(loc.y - 1, loc.x + 1, "EBR1_640"));
++            tiles.push_back(ctx->get_tile_by_type_loc(loc.y - 1, loc.x + 2, e2));
++            tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x, "CIB_EBR0_640"));
++            tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x + 1, "CIB_EBR1_640"));
++            tiles.push_back(ctx->get_tile_by_type_loc(loc.y, loc.x + 2, c2));
++            return tiles;
++        }
+         static const std::set<std::string> ebr0 = {"EBR0", "EBR0_END", "EBR0_10K", "EBR0_END_10K"};
+         static const std::set<std::string> ebr1 = {"EBR1", "EBR1_10K"};
+         static const std::set<std::string> ebr2 = {"EBR2", "EBR2_END", "EBR2_10K", "EBR2_END_10K"};

@@ -1,0 +1,29 @@
+--- a/machxo2/bitstream.cc
++++ b/machxo2/bitstream.cc
+@@ -291,7 +291,12 @@
+                 cc.tiles[ctx->get_tile_by_type("CENTER8")].add_arc(sink, source);
+             } else if (tile_type == "CENTER8") {
+                 cc.tiles[ctx->get_tile_by_type("CENTER7")].add_arc(sink, source);
+-            } // other dies (256, 640): the mux is in one tile
++            } else if (tile_type == "CENTER3" || tile_type == "CENTER_B_CIB_256" || tile_type == "CENTER4_640") {
++                // LCMXO2-256/640: the halves are CENTER3 and CENTER_B_CIB_256 (256) / CENTER4_640 (640), same sources in both
++                bool d640 = std::string(ctx->chip_info->device_name.get()).rfind("LCMXO2-640", 0) == 0;
++                std::string other = tile_type != "CENTER3" ? "CENTER3" : d640 ? "CENTER4_640" : "CENTER_B_CIB_256";
++                cc.tiles[ctx->get_tile_by_type(other)].add_arc(sink, source);
++            }
+         }
+     }
+ 
+--- a/machxo2/pack.cc
++++ b/machxo2/pack.cc
+@@ -547,7 +547,9 @@
+                 packed_cells.insert(ci->name);
+                 if (trio != nullptr) {
+                     // a top-level port without an IO_TYPE: the bitstream writer gives it its bank's (default_io_types)
+-                    if (!ci->attrs.count(id_IO_TYPE) && trio->name == ctx->id(ci->name.str(ctx) + "$tr_io"))
++                    // (a buffer made here from a port carries the cell's default IO_TYPE: unset when the port had none)
++                    if (!ci->attrs.count(id_IO_TYPE) &&
++                        (trio->name == ctx->id(ci->name.str(ctx) + "$tr_io") || !trio->attrs.count(id_IO_TYPE)))
+                         trio->attrs[ctx->id("IO_TYPE_UNSET")] = std::string("1");
+                     for (const auto &attr : ci->attrs)
+                         trio->attrs[attr.first] = attr.second;

@@ -1,0 +1,57 @@
+{
+  "multi_rv": {
+    "top": "multi_rv",
+    "sources": {
+      "multi_rv.v": "38bfceec1e9d3b54c01433ea9f05add47e7d361448e99650452b90e45dbd33fc"
+    }
+  },
+  "aes": {
+    "top": "aes",
+    "repository": "secworks/aes",
+    "commit": "422caf0c7099b00fff748d903e5494812d4a1dde",
+    "sources": {
+      "src/rtl/aes.v": "be8a81ac98ce21a69a2ad2570596096bead46ca6b90cdc6aabbeac09345a370d",
+      "src/rtl/aes_core.v": "3ae164050d8b6b4ce57d48ee46dc214f1bae79689865fd437d2c31340a6e93cf",
+      "src/rtl/aes_decipher_block.v": "5357ff6203286d3447db92b250f877499b54d86cce33773a0092f33ec28b7067",
+      "src/rtl/aes_encipher_block.v": "482da51f6585fa175377f236d1ce751bb346068526e7c1c88c6ac12bc32bb20e",
+      "src/rtl/aes_inv_sbox.v": "86c724af21c554618b49bf32e83fcb736e4f0282deee13670cb2fc3f2fe8adfa",
+      "src/rtl/aes_key_mem.v": "300f2f749ddc67bbe6973abcd988010425a91f9ab77a53fa4e22cbf4afa26979",
+      "src/rtl/aes_sbox.v": "0b7ef082cd5dd4700d570d0bb8cbe7f033338f90f8d94765762fc75251d08763"
+    }
+  },
+  "jpeg_idct": {
+    "top": "jpeg_idct",
+    "repository": "ultraembedded/core_jpeg",
+    "commit": "bb03cce45d0b7459d395486e9e1db3de1b416bd2",
+    "sources": {
+      "src_v/jpeg_idct.v": "5b6a77e6e8ac4271aac6f271518355e1ef46d6ce573b1aa9c13ea7b0a58dc646",
+      "src_v/jpeg_idct_fifo.v": "73eb166196d1a98c4455315dbeae698d50d4f4ea6527c3ff0a1fb73db31f0044",
+      "src_v/jpeg_idct_ram.v": "4c1c888340daef8ad479e998e0aa029049d4e52355b7909fc7bf625b85c5da55",
+      "src_v/jpeg_idct_ram_dp.v": "89f1d8477dfe2959350258c71133a7efe38eea8cd13807f034c027ee010e0836",
+      "src_v/jpeg_idct_transpose.v": "853194d4999aeefa5d82f5bed4c2f856d9fc8d16c02ebf383f409b507af178a2",
+      "src_v/jpeg_idct_transpose_ram.v": "c3a94b4db1d8a842e2c9fef9ced268b3a63660e8fe876dcc7ae9cedf14e3baa0",
+      "src_v/jpeg_idct_x.v": "61644de7c6b5718b05b381b1f268889a59e2a075041af86ff2f629f6912058af",
+      "src_v/jpeg_idct_y.v": "c9240d1005ff81b2a4d93bb9378091ca518841dd8738db09bc2032c6cd900813"
+    }
+  },
+  "pythondata-cpu-vexriscv": {
+    "top": "VexRiscv",
+    "repository": "litex-hub/pythondata-cpu-vexriscv",
+    "commit": "642ecfed1c84460555d6d803d660cc60cfc1ecb6",
+    "sources": {
+      "pythondata_cpu_vexriscv/verilog/VexRiscv_Full.v": "1ee38dc4b0f3a2ce08de9df1f8e2bb8fceb628a89adb7f624f38ae44cebe9fcc"
+    }
+  },
+  "sha512": {
+    "top": "sha512",
+    "repository": "secworks/sha512",
+    "commit": "24b048915205a86a1900084c277a87c4eaa7290d",
+    "sources": {
+      "src/rtl/sha512.v": "175837285a5eb7f8a620f632342629186478d9f0b7f3f959afa48c38d2ea00b1",
+      "src/rtl/sha512_core.v": "4f01ed075906c1ea065c5565ad36f3da72c3c2a482c3defebd3dedc1d5b296ac",
+      "src/rtl/sha512_h_constants.v": "6ab74a4fb77354a648c567cc6677cfaf8d6aab2c8e91d73e585b601cf920807e",
+      "src/rtl/sha512_k_constants.v": "b87e10a1065135f931884a68ae30acf9f78b38e4f050cbbd1ad0b056048923d1",
+      "src/rtl/sha512_w_mem.v": "51aca3c6157670bf3586550a94c33f8dfc52570972cf5c3d1a288a594f8ee46d"
+    }
+  }
+}
