@@ -41,7 +41,7 @@ TOPICS = {
                  "Create and reopen a copy. Confirm top, source list and target."),
     "editor": ("editor", "@editor.rs:CodeEditor @explorer.rs:FileList @commands.rs:Palette @search.rs:ProjectSearch @main.rs:handle_shortcuts",
                "Search unsaved text, run a command and undo Replace all."),
-    "layout": ("editor", "@theme.rs:apply_with_contrast @workspace.rs:StudioSettings @main.rs:editor_side_panels README.md",
+    "layout": ("editor", "@theme.rs:apply_with_contrast @workspace.rs:StudioSettings @main.rs:editor_side_panels @main.rs:draw_logo gui/assets/brand/README.md scripts/build_icons.py docs/guide/tools/template.html README.md",
                "Compare narrow and wide layouts, focus and contrast."),
     "lint": ("editor", "@core.rs:spawn_lint @main.rs:start_lint @bin/fpgaflow.rs:cmd_lint",
              "Introduce a syntax error in a copy. Follow the first diagnostic."),

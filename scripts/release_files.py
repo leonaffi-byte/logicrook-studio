@@ -23,6 +23,8 @@ def include_handbook(stage):
     # designs, results and related sources must remain usable without Git.
     html = (guide / "index.html").read_text(encoding="utf-8")
     paths = {guide / "index.html", ROOT / "README.md", ROOT / "docs/roadmap.md"}
+    # The source README uses picture/srcset for its light and dark wordmarks.
+    paths.update((ROOT / "gui/assets/brand").glob("logo-*.svg"))
     for href in re.findall(r'(?:src|href)="([^"#]+)', html):
         if re.match(r"^(https?:|mailto:|data:)", href):
             continue

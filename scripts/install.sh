@@ -160,11 +160,16 @@ case "$OS" in
         mkdir -p "$DESKTOP_DIR"
         # Exec: the path quoted as the Desktop Entry spec says ("..." with \ " ` $ escaped, then \ doubled for the string value)
         q="$(printf '%s' "$PREFIX/fpgaflow-studio" | sed -e 's/[\\"`$]/\\&/g' -e 's/\\/\\\\/g')"
+        icon=""
+        if [ -f "$PREFIX/logicrook.png" ]; then
+            icon="Icon=$(printf '%s' "$PREFIX/logicrook.png" | sed 's/\\/\\\\/g')"
+        fi
         cat > "$DESKTOP_DIR/fpgaflow-studio.desktop" << EOF
 [Desktop Entry]
 Name=LogicRook Studio
 Comment=Open-source FPGA flow for Lattice iCE40, ECP5, MachXO2/3/3D and Nexus
 Exec="$q"
+$icon
 Type=Application
 Categories=Development;Electronics;IDE;
 Terminal=false

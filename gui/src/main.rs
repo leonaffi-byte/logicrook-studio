@@ -27,7 +27,7 @@ use crate::widgets::LineKind;
 use crate::wizards::{GeneratedFile, WizardContext, WizardsHub};
 use crate::workspace::{NewProjectWizard, ProgEvent, ProgrammerState, StudioSettings};
 use eframe::egui;
-use egui::{Align, Align2, Color32, Layout, Margin, RichText, Rounding, Sense, Vec2};
+use egui::{Align, Align2, Color32, Layout, Margin, RichText, Sense, Vec2};
 use console::LogBuf;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -4158,27 +4158,27 @@ fn vsep(ui: &mut egui::Ui) {
     ui.painter().vline(r.center().x, r.y_range(), theme::stroke(1.0, pal().border));
 }
 
-/// The application mark: a chip with pins on an accent tile.
+/// The transparent Clock Edge mark sits directly on the active theme.
 fn draw_logo(ui: &mut egui::Ui, size: f32) {
-    let p = pal();
-    let (r, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(r, Rounding::same(size * 0.24), p.accent);
-    let core = r.shrink(size * 0.27);
-    let w = (size * 0.07).max(1.2);
-    painter.rect_stroke(core, Rounding::same(size * 0.06), theme::stroke(w, p.on_accent));
-    let n = 3;
-    for i in 0..n {
-        let t = (i as f32 + 1.0) / (n as f32 + 1.0);
-        let x = core.left() + core.width() * t;
-        let y = core.top() + core.height() * t;
-        let l = size * 0.12;
-        painter.line_segment([egui::pos2(x, core.top()), egui::pos2(x, core.top() - l)], theme::stroke(w, p.on_accent));
-        painter.line_segment([egui::pos2(x, core.bottom()), egui::pos2(x, core.bottom() + l)], theme::stroke(w, p.on_accent));
-        painter.line_segment([egui::pos2(core.left(), y), egui::pos2(core.left() - l, y)], theme::stroke(w, p.on_accent));
-        painter.line_segment([egui::pos2(core.right(), y), egui::pos2(core.right() + l, y)], theme::stroke(w, p.on_accent));
-    }
-    painter.rect_filled(core.shrink(core.width() * 0.3), Rounding::same(1.0), p.on_accent);
+    let (key, png) = if pal().dark {
+        ("clock-edge-dark", include_bytes!("../assets/brand/mark-dark.png").as_slice())
+    } else {
+        ("clock-edge-light", include_bytes!("../assets/brand/mark-light.png").as_slice())
+    };
+    let id = egui::Id::new(key);
+    let cached = ui.ctx().data(|data| data.get_temp::<egui::TextureHandle>(id));
+    let texture = cached.unwrap_or_else(|| {
+        let icon = eframe::icon_data::from_png_bytes(png).expect("Clock Edge mark");
+        let pixels = egui::ColorImage::from_rgba_unmultiplied(
+            [icon.width as usize, icon.height as usize],
+            &icon.rgba,
+        );
+        let handle = ui.ctx().load_texture(key, pixels, egui::TextureOptions::LINEAR);
+        ui.ctx().data_mut(|data| data.insert_temp(id, handle.clone()));
+        handle
+    });
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    ui.painter().image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
 }
 
 #[derive(Clone, Copy)]
@@ -4248,38 +4248,7 @@ fn nav_item(ui: &mut egui::Ui, page: Page, active: bool, collapsed: bool, badge:
 }
 
 fn make_icon_data() -> egui::IconData {
-    // 64x64 accent tile with a white chip outline, matching draw_logo().
-    let sz = 64usize;
-    let mut rgba = vec![0u8; sz * sz * 4];
-    let (ar, ag, ab) = (61u8, 132u8, 255u8);
-    let radius = 15.0f32;
-    for y in 0..sz {
-        for x in 0..sz {
-            let i = (y * sz + x) * 4;
-            let fx = x as f32 + 0.5;
-            let fy = y as f32 + 0.5;
-            // rounded-rect coverage
-            let dx = (fx - 32.0).abs() - (32.0 - radius);
-            let dy = (fy - 32.0).abs() - (32.0 - radius);
-            let outside = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() - radius;
-            let a = (0.5 - outside).clamp(0.0, 1.0);
-            let mut c = (ar, ag, ab);
-            let inr = |v: f32, lo: f32, hi: f32| v >= lo && v <= hi;
-            let core = inr(fx, 18.0, 46.0) && inr(fy, 18.0, 46.0);
-            let border = core && !(inr(fx, 22.0, 42.0) && inr(fy, 22.0, 42.0));
-            let center = inr(fx, 27.0, 37.0) && inr(fy, 27.0, 37.0);
-            let pin = |v: f32| [25.0f32, 32.0, 39.0].iter().any(|p| (v - p).abs() <= 2.0);
-            let pins = (pin(fx) && (inr(fy, 11.0, 18.0) || inr(fy, 46.0, 53.0))) || (pin(fy) && (inr(fx, 11.0, 18.0) || inr(fx, 46.0, 53.0)));
-            if border || center || pins {
-                c = (255, 255, 255);
-            }
-            rgba[i] = c.0;
-            rgba[i + 1] = c.1;
-            rgba[i + 2] = c.2;
-            rgba[i + 3] = (a * 255.0) as u8;
-        }
-    }
-    egui::IconData { rgba, width: sz as u32, height: sz as u32 }
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/brand/app.png")).expect("Clock Edge app icon")
 }
 
 fn main() -> eframe::Result<()> {

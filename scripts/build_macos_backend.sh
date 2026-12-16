@@ -207,6 +207,8 @@ cat > "$APP_DIR/Contents/Info.plist" << EOF
     <string>LogicRook Studio</string>
     <key>CFBundleDisplayName</key>
     <string>LogicRook Studio</string>
+    <key>CFBundleIconFile</key>
+    <string>LogicRook.icns</string>
     <key>CFBundleIdentifier</key>
     <string>io.fpgaflow.studio</string>
     <key>CFBundleVersion</key>
@@ -226,6 +228,7 @@ cat > "$APP_DIR/Contents/Info.plist" << EOF
 EOF
 
 cp -f "$ROOT/lib/devices.tsv" "$OUT_DIR/lib/devices.tsv"
+cp -f "$ROOT/gui/assets/brand/app.icns" "$APP_DIR/Contents/Resources/LogicRook.icns"
 cp -f "$ROOT/lib/devices.tsv" "$APP_DIR/Contents/Resources/devices.tsv"
 cp -f "$ROOT/LICENSE" "$OUT_DIR/LICENSE"
 cp -f "$ROOT/THIRD_PARTY_LICENSES.md" "$OUT_DIR/THIRD_PARTY_LICENSES.md"

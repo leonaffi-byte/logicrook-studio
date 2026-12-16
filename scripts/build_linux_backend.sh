@@ -148,6 +148,7 @@ cp -f "$ROOT/gui/target/release/fpgaflow"        "$OUT_DIR/fpgaflow"
 cp -f "$ROOT/gui/target/release/fpgaflow"        "$TC/bin/fpgaflow"
 
 cp -f "$ROOT/lib/devices.tsv" "$OUT_DIR/lib/devices.tsv"
+cp -f "$ROOT/gui/assets/brand/app.png" "$OUT_DIR/logicrook.png"
 cp -f "$ROOT/LICENSE" "$OUT_DIR/LICENSE"
 cp -f "$ROOT/THIRD_PARTY_LICENSES.md" "$OUT_DIR/THIRD_PARTY_LICENSES.md"
 

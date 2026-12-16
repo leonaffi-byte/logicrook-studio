@@ -187,7 +187,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 
 **Verify** — Compare narrow and wide layouts, focus and contrast.
 
-**Code and related references** — [`gui/src/theme.rs`](../../gui/src/theme.rs) · `apply_with_contrast`, [`gui/src/workspace.rs`](../../gui/src/workspace.rs) · `StudioSettings`, [`gui/src/main.rs`](../../gui/src/main.rs) · `editor_side_panels`, [`README.md`](../../README.md)
+**Code and related references** — [`gui/src/theme.rs`](../../gui/src/theme.rs) · `apply_with_contrast`, [`gui/src/workspace.rs`](../../gui/src/workspace.rs) · `StudioSettings`, [`gui/src/main.rs`](../../gui/src/main.rs) · `editor_side_panels`, [`gui/src/main.rs`](../../gui/src/main.rs) · `draw_logo`, [`gui/assets/brand/README.md`](../../gui/assets/brand/README.md), [`scripts/build_icons.py`](../../scripts/build_icons.py), [`docs/guide/tools/template.html`](../../docs/guide/tools/template.html), [`README.md`](../../README.md)
 
 - Primary · [Editor and shortcuts](editor.md)
 - Primary · [Editor and shortcuts / Arrange the workspace](editor.md#arrange-the-workspace)

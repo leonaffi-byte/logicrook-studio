@@ -1,5 +1,6 @@
 """Build a local, searchable reader and a Markdown change map from the same pages."""
 import argparse
+import tomllib
 from html import escape
 from pathlib import Path
 import re
@@ -140,7 +141,9 @@ def render(pages):
                    f'{"".join(outline)}</aside></article>')
         articles.append(section)
     require(not destinations - anchors, f"Missing sections {destinations - anchors}")
-    return read(TOOLS / "template.html").replace("<!-- NAV -->", "\n".join(nav)).replace(
+    version = tomllib.loads(read(ROOT / "gui/Cargo.toml"))["package"]["version"]
+    template = read(TOOLS / "template.html").replace("<!-- VERSION -->", escape(version))
+    return template.replace("<!-- NAV -->", "\n".join(nav)).replace(
         "<!-- ARTICLES -->", "\n".join(articles))
 
 

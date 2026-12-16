@@ -1,4 +1,9 @@
-# LogicRook Studio
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="gui/assets/brand/logo-dark.svg">
+    <img alt="LogicRook Studio" src="gui/assets/brand/logo-light.svg" width="340">
+  </picture>
+</h1>
 
 **Open-source FPGA development for Windows, Linux and macOS.** Design in Verilog, SystemVerilog or VHDL, run a virtual board, inspect waveforms and build a bitstream. Studio and the native `fpgaflow` CLI use the same build engine.
 

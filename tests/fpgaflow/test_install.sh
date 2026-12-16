@@ -12,6 +12,7 @@ P="fpgaflow-studio-0.0.0-test"
 mkdir -p "$T/pkg/$P/lib" "$T/rel"
 printf '#!/bin/sh\necho stand-in\n' > "$T/pkg/$P/fpgaflow"; cp "$T/pkg/$P/fpgaflow" "$T/pkg/$P/fpgaflow-studio"; chmod +x "$T/pkg/$P/fpgaflow"*
 echo x > "$T/pkg/$P/lib/devices.tsv"
+cp "$ROOT/gui/assets/brand/app.png" "$T/pkg/$P/logicrook.png"
 tar -C "$T/pkg" -czf "$T/rel/$P.tar.gz" "$P"
 sums() { (cd "$T/rel" && if command -v sha256sum > /dev/null; then sha256sum "$P.tar.gz"; else shasum -a 256 "$P.tar.gz"; fi) > "$T/rel/SHA256SUMS.txt"; }
 sums
@@ -33,6 +34,10 @@ bash "$I" --prefix "$T/inst" --from-archive "$T/rel/$P.tar.gz" > "$T/o" 2>&1 || 
 [ -x "$T/inst/fpgaflow" ] && [ -f "$T/inst/lib/devices.tsv" ] || fail "install: wrong layout: $(cd "$T/inst" 2> /dev/null && find . -maxdepth 2 | tr '\n' ' ')"
 [ -f "$T/inst/.fpgaflow-install" ] || fail "install: no marker"
 grep -q "matches SHA256SUMS" "$T/o" || fail "install: the archive was not verified"
+if [ "$(uname -s)" = Linux ]; then
+    grep -Fxq "Icon=$T/inst/logicrook.png" "$XDG_DATA_HOME/applications/fpgaflow-studio.desktop" || fail "wrong desktop icon"
+    cmp -s "$T/inst/logicrook.png" "$ROOT/gui/assets/brand/app.png" || fail "application icon missing"
+fi
 # a second install replaces the first (the marker makes the prefix ours)
 echo stale > "$T/inst/stale"
 bash "$I" --prefix "$T/inst" --from-archive "$T/rel/$P.tar.gz" > "$T/o" 2>&1 || fail "reinstall: exit status $?: $(tail -2 "$T/o")"
