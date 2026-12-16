@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Exact, local rewrites of the Yosys LUT graph before OpenXC7 packing.
 //! Keep synth.json intact for simulation, equivalence, and synthesis reuse.
 use super::*;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Expand Himbaechel's packed cell and port names into Yosys Xilinx primitives.
 //! Only read the winning routed design. Never fill a missing wire from the gold netlist.
 use super::*;

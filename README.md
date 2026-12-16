@@ -5,15 +5,23 @@
   </picture>
 </h1>
 
-**Open-source FPGA development for Windows, Linux and macOS.** Design in Verilog, SystemVerilog or VHDL, run a virtual board, inspect waveforms and build a bitstream. Studio and the native `fpgaflow` CLI use the same build engine.
+**LogicRook Studio is a one-stop, open-source FPGA development environment for hobbyists and professionals.**
 
-The desktop executable is `fpgaflow-studio`. LogicRook keeps the original CLI, project format, settings paths and `FPGAFLOW_*` environment variables for compatibility.
+Try your first design on a virtual board, or take an existing project from HDL to a bitstream on Windows, Linux or macOS. Write Verilog, SystemVerilog or VHDL, choose from 100 reusable IP cores, inspect waveforms and trace a timing problem back to the design. The desktop app and the `fpgaflow` command line share a build engine, so you can repeat a build in a script.
 
-[Get started](docs/guide/first-build.md) · [Install](docs/install.md) · [Boards](results/boards/README.md) · [IP library](results/ip/README.md) · [Handbook](docs/guide/README.md) · [Contribute](CONTRIBUTING.md)
+We want FPGA design to be easy to learn and fast to iterate. Our goal is state-of-the-art performance for build time, clock frequency and logic use. You can measure all three on your own designs.
+
+[Get started](docs/guide/first-build.md) · [Install](docs/install.md) · [Compare FPGA tools](docs/comparison.md) · [Boards](results/boards/README.md) · [IP library](results/ip/README.md) · [Handbook](docs/guide/README.md) · [Contribute](CONTRIBUTING.md)
 
 > **1.0.0-beta.1** has been tested in software. Physical board operation and programming have not been validated. Read the [release notes](RELEASE.md) for the limits of each preview.
 
 ![Virtual Basys 3 in LogicRook Studio showing switches, LEDs and a seven-segment display](docs/guide/images/virtual-board.png)
+
+## How LogicRook fits into the FPGA toolchain
+
+LogicRook brings the work of the Yosys, nextpnr, device database and simulator communities into one workspace. You can start with a switch and an LED on one of 88 virtual panels, then compare timing and area across builds of the same project. For designs that depend on vendor IP or on-chip debugging, the manufacturer's tools are often the best place to finish.
+
+In our [December 14 ECP5 benchmark](results/external-ecp5-2026-12-14/README.md), LogicRook used **34.1% less build time** than the stock OSS CAD Suite flow across four designs (271.5 vs 411.7 seconds, summed medians). Both flows met the clock target on three designs. [Compare workflows, results and trade-offs](docs/comparison.md) for open-source tools and vendor suites including Vivado, Quartus Prime, Radiant, Diamond and GOWIN EDA.
 
 ## Try it without hardware
 
@@ -25,7 +33,7 @@ cd logicrook-studio
 cargo run --locked --manifest-path gui/Cargo.toml --bin fpgaflow-studio
 ```
 
-Studio checks for a full toolchain at startup. You can use the virtual board with just the simulators even if the synthesis tools are missing.
+The desktop executable is `fpgaflow-studio`. LogicRook keeps the original CLI, project format, settings paths and `FPGAFLOW_*` environment variables for compatibility. Studio checks for a full toolchain at startup. You can use the virtual board with just the simulators even if the synthesis tools are missing.
 
 1. Launch Studio and open **Virtual FPGA**. Choose **Digilent Basys 3**.
 2. Click **Step +1**. The first LED lights and the rightmost display shows 1. Change S15 to flip the high bit.
@@ -366,5 +374,6 @@ is represented by stand-ins. What each check proves and what it does not, with m
 
 ## License
 
-ISC ([`LICENSE`](LICENSE)). Bundled and invoked third-party tools, fonts and libraries keep their own licences:
-[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). The [license inventory](licenses/README.md) records dependencies and outstanding binary checks.
+The Studio application, command line and build engine use the [Mozilla Public License 2.0](LICENSE). The [100-core IP library](results/ip/README.md) and its exported HDL use the [ISC license](lib/ip/LICENSE). You can use the cores in commercial designs. Keep their notices in copies. Your own HDL stays yours.
+
+See [which license applies to each file](licenses/README.md) and the [third-party notices](THIRD_PARTY_LICENSES.md) for dependencies, examples and exceptions.

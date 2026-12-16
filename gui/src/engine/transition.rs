@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Inductive proof by checking the entire transition function, combinationally.
 //! A wire name only proposes a pairing. Accept it only if it is bijective and
 //! the initial state, clock polarities, clock functions, next state and outputs

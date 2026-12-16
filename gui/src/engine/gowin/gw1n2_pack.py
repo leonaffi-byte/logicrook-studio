@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 """LogicRook's experimental GW1N-1P5C adapter for pinned Project Apicula.
 
 Invoked by preload.py after the verified die and route are ready. Use the

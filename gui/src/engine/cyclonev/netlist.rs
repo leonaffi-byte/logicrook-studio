@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Reconstruct only the logical netlist that Mistral actually routed.
 //! The QSF and RBF checks are separate. Never look up disconnected input
 //! values in synthesis JSON. They may have changed during packing.

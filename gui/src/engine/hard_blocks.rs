@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Prove the logic around identical hard blocks without expanding the memories
 //! or multipliers. Each pair gets independent, arbitrary shared output bits.
 //! Every input, including clocks and enables, becomes a SAT proof obligation.

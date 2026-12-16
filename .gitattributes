@@ -2,7 +2,10 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.tsv text eol=lf
+LICENSE text eol=lf
+licenses/ISC.txt text eol=lf
 lib/ip/*.v text eol=lf
+lib/ip/pipelined/*.v text eol=lf
 *.cfg text eol=lf
 bin/fpgaflow text eol=lf
 tools/icebox_vlog text eol=lf

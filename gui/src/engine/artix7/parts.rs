@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! OpenXC7 stores one chipdb per fabric. The orderable part still controls
 //! the resource ceilings, the package pins and the bitstream IDCODE.
 use std::path::{Path, PathBuf};

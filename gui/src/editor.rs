@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! HDL source editor: tabs, syntax highlighting, find & replace, outline, go-to, autocomplete
 //! and testbench generation.
 //!

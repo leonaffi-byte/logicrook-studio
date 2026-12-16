@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Reassemble distributed RAM only when the actual LUTs, enables, addresses,
 //! muxes and placements implement the primitive. Never copy the reference RAM.
 use super::*;

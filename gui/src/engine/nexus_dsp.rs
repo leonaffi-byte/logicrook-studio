@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Recover a Nexus MULT18X18 only when its seven packed components form
 //! the dedicated, unshifted product path used by nextpnr. Reconstruct it
 //! from the routed signals alone. The SAT comparison still has to prove

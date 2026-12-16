@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Two carry lanes can share intermediate logic in one LUT6_2.
 //! For S = A xor B, DI = A, a lane emits S xor CI and selects S ? CI : DI.
 //! Replacing DI with B is exact. When S is zero the two values agree.

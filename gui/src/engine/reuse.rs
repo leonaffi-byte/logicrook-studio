@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Reuse only a complete, verified native run. A hit materializes independent
 //! files in the new run directory. Normal run pruning also bounds the cache.
 use super::*;

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 # fpgaflow   the one command of this project (Linux, WSL works): every Lattice family through one interface. It wraps scripts/ and tools/
 # and adds no flow of its own. Claims about a device come from one table, lib/devices.tsv; what the checks prove: docs/checks.md.
 #

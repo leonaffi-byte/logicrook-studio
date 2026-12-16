@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Expand Artix-7 IOB33 low-voltage bank features, as in the pinned
 //! Project X-Ray fasm2frames. Visit only package-listed tiles, including
 //! unbonded mates on two-site tiles. Never add a tag to an occupied half.

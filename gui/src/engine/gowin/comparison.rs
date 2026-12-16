@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Experimental comparisons run after routing. The result is never a grade,
 //! a placement score, a clock limit, or input to a timing verdict.
 use crate::core::{GowinChecks, GowinModel, GowinPath, GowinStep};

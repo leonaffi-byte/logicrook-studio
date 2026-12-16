@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Simulation libraries for hard IP that remains after Yosys flattens the logic.
 //! Use the same behavioural models as the source-tree checks. Icarus treats
 //! library modules as dependencies, so unused modules never become test tops.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 """Reuse a complete Linux CLI build in the same output directory.
 
 The receipt is only a digest. Paths are selected by the engine, never supplied

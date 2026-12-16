@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Project files are grouped once per scan. Only visible rows create widgets.
 use super::*;
 

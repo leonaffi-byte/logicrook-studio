@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Optional patched nextpnr. Only pair it with a matching OpenXC7 distribution.
 use super::*;
 use crate::chipdb::sha256_hex;

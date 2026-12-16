@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Keyboard-accessible launch point for Studio commands and project files.
 use super::*;
 

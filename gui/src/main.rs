@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// SPDX-License-Identifier: MPL-2.0
 
 use fpgaflow_studio::{analysis, chip_planner, chipdb, core, db_panel, editor, engine, theme, waveform, widgets, wizards, workspace};
 
@@ -3884,7 +3885,7 @@ impl StudioApp {
                         });
                     });
                     ui.add_space(12.0);
-                    ui.label(theme::muted("An integrated design environment for Lattice FPGAs built on Yosys, nextpnr, Project IceStorm, Project Trellis, Project Oxide, Icarus Verilog and GHDL."));
+                    ui.label(theme::muted("One workspace for FPGA design, simulation, implementation and verification. Built for hobbyists and professionals with Yosys, nextpnr, Icarus Verilog, GHDL and the open FPGA community."));
                     ui.add_space(12.0);
                     egui::Grid::new("about").num_columns(2).spacing(Vec2::new(18.0, 6.0)).show(ui, |ui| {
                         theme::kv_row(ui, "Toolchain", theme::muted(self.root.join("toolchain").display().to_string()));
@@ -3893,7 +3894,7 @@ impl StudioApp {
                         theme::kv_row(ui, "Icons", theme::muted("Phosphor Icons (MIT)"));
                     });
                     ui.add_space(10.0);
-                    ui.label(theme::faint("See LICENSE and THIRD_PARTY_LICENSES.md for the licences of the bundled tools."));
+                    ui.label(theme::faint("Studio uses MPL 2.0. The IP library uses ISC. See LICENSE and THIRD_PARTY_LICENSES.md for details."));
                 }
             }
         });

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Chip database packs: the per-family device data (nextpnr chip databases and the IceStorm, Trellis
 //! and Oxide bitstream databases) that is installed apart from the application.
 //!

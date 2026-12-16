@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Narrow GateMate EVB flow using an external OSS CAD Suite installation.
 pub(super) mod netlist;
 use super::{find_exe, NativeToolchain, ParsedConstraints};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Synthetic trace for comparing parser and checksum throughput between builds.
 use fpgaflow_studio::{chipdb::sha256_hex, waveform::parse_vcd_str};
 use std::{fmt::Write, hint::black_box, time::Instant};

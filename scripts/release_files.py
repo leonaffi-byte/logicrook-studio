@@ -3,6 +3,7 @@ import argparse
 import csv
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -110,6 +111,21 @@ def main():
         parser.error("Use a separate release staging directory")
     for name in ("LICENSE", "THIRD_PARTY_LICENSES.md", "RELEASE.md"):
         copy(ROOT / name, stage / name)
+    copy(ROOT / "lib/ip/LICENSE", stage / "licenses/IP-ISC.txt")
+    # A GitHub release can be built from a fork. Never put a local remote URL
+    # (possibly a private path) in a redistributable notice.
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    location = "Local build. Include the corresponding Studio source with any distribution."
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        project = os.environ["GITHUB_REPOSITORY"]
+        server = os.environ["GITHUB_SERVER_URL"]
+        location = (f"Get the corresponding Studio source at {server}/{project}/tree/{revision}\n"
+                    "or in the fpgaflow-source archive alongside the release.")
+    (stage / "SOURCE.txt").write_text(
+        "LogicRook Studio is distributed under the Mozilla Public License 2.0.\n"
+        f"Revision {revision}\n{location}\n"
+        "Keep the included ISC notice with copies of the IP library.\n"
+        "See THIRD_PARTY_LICENSES.md for the upstream components.\n", encoding="utf-8")
     for p in (ROOT / "gui/assets/fonts").glob("*-OFL.txt"):
         copy(p, stage / "licenses" / p.name)
     copy(ROOT / "designs/vox_ul1k/LICENSE", stage / "licenses/VoxLink-MIT.txt")

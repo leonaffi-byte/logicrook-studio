@@ -2,11 +2,11 @@
 
 LogicRook Studio (`fpgaflow-studio`, `fpgaflow`) includes and/or invokes modified builds of the following open-source EDA tools and FPGA device databases. Each upstream component retains its original copyright and license.
 
-The [license inventory](licenses/README.md) records source revisions, lockfile checksums, supplemental notices and pending binary checks. The ISC license for original code does not replace any upstream terms.
+The [license inventory](licenses/README.md) records source revisions, lockfile checksums, supplemental notices and pending binary checks. Each component keeps the terms of its copyright holders.
 
 ## License scope and upstream exceptions
 
-The [ISC license](LICENSE) applies to original project files, including the designs written for this project, whether or not a license line appears in each file. The following third-party components retain their own licenses. See the additional asset, font, board and tool notices below.
+The Studio application and CLI use [MPL-2.0](LICENSE). The portable IP library, its generated HDL and original example designs use [ISC](licenses/ISC.txt). The [license inventory](licenses/README.md) describes the file boundaries and preserves the previous ISC notice. The following third-party components retain their own licenses. See the additional asset, font, board and tool notices below.
 
 - designs/*/picorv32.v: PicoRV32, ISC, Copyright (C) 2015 Claire Xenia Wolf (header in the file).
 - designs/vox_ul1k: VoxLink, MIT (designs/vox_ul1k/LICENSE, origin in SOURCE.txt).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use crate::{
     graph::{Block, Graph, Link, PORTS},
     ip::CATALOG,

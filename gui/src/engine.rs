@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 pub mod artix7;
 pub mod gowin;
 mod gatemate;

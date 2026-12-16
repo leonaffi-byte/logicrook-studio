@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Build the counter example first, then point FPGAFLOW_XC7_RUN to its output.
 use fpgaflow_studio::chip_planner::{load_package, ChipPlanner};
 use std::path::PathBuf;

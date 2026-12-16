@@ -20,6 +20,10 @@ To cache Rust dependencies use `cargo vendor --locked --manifest-path gui/Cargo.
 
 Review the [license inventory](../licenses/README.md) when updating dependencies. The offline check compares both Cargo lockfiles and the core source pins. It checks that the recorded notices exist. Binary provenance, platform licensing and source offers still require review.
 
+## Distributing Studio and its IP
+
+Keep [MPL-2.0](../LICENSE), the original [ISC notice](../licenses/ISC.txt), the [IP license](../lib/ip/LICENSE) and all third-party notices in the distribution. The workflow archives the matching Studio tree as `fpgaflow-source-<version>.tar.gz` alongside the separate core upstream archive. Check that `SOURCE.txt` in each bundle points to the same public revision, that recipients can obtain the covered source and that the source archive is in the checksum list. For local builds, provide the exact source including local changes and update the source location before distribution. See [Mozilla's distribution guidance](https://www.mozilla.org/en-US/MPL/2.0/FAQ/).
+
 ## Checks before making a tag
 
 1. Set the application version in `gui/Cargo.toml`, update the matching entry in `gui/Cargo.lock`, review [release notes](../RELEASE.md) and update the workflow input default. The version must match the database manifest. Confirm the project name and public repository URL.

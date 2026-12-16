@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Dense XOR equations often contain sets of inputs that always occur
 //! together. Encode each set as one column, then search for short sums of
 //! columns expressible by individual LUTs. Each output uses one more LUT.

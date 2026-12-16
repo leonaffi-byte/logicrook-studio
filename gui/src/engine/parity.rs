@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Share XOR terms across wide parity equations (e.g. parallel CRCs).
 //! Only private, exclusively parity-driven intermediates are disposable.
 //! A plan that exceeds its search budget or doesn't save LUTs is discarded.

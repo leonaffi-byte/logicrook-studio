@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Check copies only. The bitstream packer still consumes the exact nextpnr JSON.
 //! nextpnr pack_bsram.cc preserves the x9 lane order but renames SPX9
 //! to SP and splits AD/BLKSEL/DI/DO into scalar pins. See Gowin UG285.

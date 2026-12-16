@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Try two independent LUT outputs per physical site in the area search.
 //! A tied-high I5 selects the upper 32 INIT bits for O6. O5 always reads
 //! the low 32 bits. Both halves must use exactly the same input ordering.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Share OpenXC7's measured device delay matrix between independent designs.
 //! The router receives a private copy per seed and never writes the shared file.
 use super::*;

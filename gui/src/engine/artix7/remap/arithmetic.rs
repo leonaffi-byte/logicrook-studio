@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Carry logic with a single observable result, and registered increments.
 //! Never change the verification reference or add a cycle of latency.
 use super::*;

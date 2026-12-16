@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Translate the selected GateMate logic and routing cells to CC primitives
 //! for Yosys. The bitstream path retains the unmodified nextpnr output.
 //! See himbaechel/uarch/gatemate/{pack_cpe,gatemate,bitstream}.cc.

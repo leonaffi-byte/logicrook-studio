@@ -48,6 +48,8 @@ Choose **Add to project**, review any overwrite prompt and inspect the file. Ins
 ## Add a core or a memory image
 <!-- topics: ip constraints projects simulation -->
 
+Studio and the code that generates modules use [MPL 2.0](../../LICENSE). The 100 reusable cores, configured Verilog and VHDL outputs, and the three pipelined alternatives use [ISC](../../lib/ip/LICENSE). Keep the included notice with the HDL when copying or sharing it. You can use the cores in proprietary hardware projects.
+
 Open **IP catalog** and choose **Library** to browse 100 modules. Search by name, function or category. Select a result and check the Verilog preview, including bus widths, signedness and reset polarity. **Add to project** adds the displayed source. Instantiate it in the top module and connect its ports. Source files already in your project stay separate from the catalog.
 
 ![IP library with the debouncer selected and its generated Verilog preview](images/ip-library.png)

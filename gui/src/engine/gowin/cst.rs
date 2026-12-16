@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Single-ended CST subset. Reject unsupported directives before routing.
 use super::*;
 

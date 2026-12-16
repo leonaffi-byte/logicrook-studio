@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! The three original 7-series templates now live in the shared IP catalog.
 use fpgaflow_studio::ip::CATALOG;
 

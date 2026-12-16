@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Composite widgets used by the application shell: the build-flow step list, the seed chart,
 //! utilization bars and log-line helpers.
 

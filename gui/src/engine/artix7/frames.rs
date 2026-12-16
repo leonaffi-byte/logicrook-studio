@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Convert the subset of FASM emitted by nextpnr-xilinx to full Artix-7
 //! frames. This path consumes the user's Project X-Ray database directly.
 //! Return an error for anything that needs the reference assembler. The

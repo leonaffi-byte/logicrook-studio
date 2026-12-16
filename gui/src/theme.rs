@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! LogicRook Studio design system.
 //!
 //! Every colour, font and recurring widget in the application comes from this module, so the
@@ -102,38 +103,38 @@ const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
 
 pub const DARK: Palette = Palette {
     dark: true,
-    bg: rgb(19, 31, 47),
-    rail: rgb(2, 5, 11),
-    chrome: rgb(28, 42, 62),
-    // Keep Files, Results and Output distinct in hue as well as luminance.
-    console: rgb(8, 66, 73),
-    divider: rgb(210, 227, 248),
-    inspector: rgb(84, 71, 124),
-    panel: rgb(57, 99, 143),
-    surface: rgb(44, 64, 91),
-    surface_alt: rgb(52, 71, 96),
-    elevated: rgb(42, 57, 76),
-    input: rgb(10, 18, 30),
-    code_bg: rgb(2, 4, 9),
-    border: rgb(89, 111, 139),
-    border_strong: rgb(168, 190, 218),
-    text: rgb(241, 246, 253),
-    text_muted: rgb(215, 225, 239),
-    text_faint: rgb(207, 224, 243),
-    accent: rgb(178, 229, 255),
-    accent_hover: rgb(207, 241, 255),
-    accent_soft: rgba(66, 142, 245, 64),
-    selected: rgb(26, 79, 139),
-    on_accent: rgb(9, 27, 52),
+    bg: rgb(28, 33, 40),
+    rail: rgb(7, 10, 14),
+    chrome: rgb(36, 42, 50),
+    // Separate the panes by luminance and reserve saturated colours for information.
+    console: rgb(50, 60, 66),
+    divider: rgb(218, 225, 232),
+    inspector: rgb(74, 79, 89),
+    panel: rgb(89, 97, 108),
+    surface: rgb(53, 63, 74),
+    surface_alt: rgb(62, 72, 84),
+    elevated: rgb(48, 55, 65),
+    input: rgb(16, 20, 26),
+    code_bg: rgb(2, 3, 6),
+    border: rgb(97, 110, 124),
+    border_strong: rgb(162, 178, 195),
+    text: rgb(240, 244, 248),
+    text_muted: rgb(221, 227, 234),
+    text_faint: rgb(213, 221, 231),
+    accent: rgb(192, 224, 252),
+    accent_hover: rgb(215, 236, 255),
+    accent_soft: rgba(117, 169, 224, 54),
+    selected: rgb(46, 78, 112),
+    on_accent: rgb(14, 26, 40),
     success: rgb(128, 245, 191),
     success_soft: rgba(57, 213, 152, 34),
     warning: rgb(255, 215, 131),
     warning_soft: rgba(255, 184, 63, 34),
     danger: rgb(255, 209, 216),
     danger_soft: rgba(255, 93, 112, 32),
-    info: rgb(167, 231, 255),
+    info: rgb(188, 225, 250),
     info_soft: rgba(88, 166, 255, 34),
-    neutral_soft: rgba(164, 182, 204, 32),
+    neutral_soft: rgba(172, 181, 194, 30),
     cat_logic: rgb(156, 234, 255),
     cat_ff: rgb(153, 243, 180),
     cat_io: rgb(255, 219, 115),
@@ -202,14 +203,14 @@ pub const LIGHT: Palette = Palette {
 // The softer option keeps the same text and status colours. Only workspace
 // surfaces change, so selections and verification results keep their meaning.
 const STANDARD_DARK: Palette = Palette {
-    rail: rgb(12, 18, 29),
-    bg: rgb(22, 33, 48),
-    chrome: rgb(33, 46, 64),
-    panel: rgb(49, 77, 106),
-    inspector: rgb(60, 59, 93),
-    console: rgb(18, 52, 61),
-    code_bg: rgb(12, 18, 28),
-    divider: rgb(165, 186, 213),
+    rail: rgb(14, 17, 22),
+    bg: rgb(30, 34, 41),
+    chrome: rgb(38, 44, 53),
+    panel: rgb(63, 72, 84),
+    inspector: rgb(53, 59, 68),
+    console: rgb(34, 44, 50),
+    code_bg: rgb(13, 17, 22),
+    divider: rgb(175, 187, 202),
     ..DARK
 };
 
@@ -602,6 +603,7 @@ impl Pane {
     }
 
     pub fn ink(self, p: &Palette) -> Color32 {
+        if p.dark { return p.text_muted; }
         match self {
             Self::Files => p.accent,
             Self::Results => p.cat_bram,
@@ -1290,6 +1292,16 @@ mod tests {
         }
         let (a, b) = (luminance(a), luminance(b));
         (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    #[test]
+    fn dark_panes_keep_a_neutral_base() {
+        for p in [DARK, STANDARD_DARK] {
+            for color in [p.panel, p.inspector, p.console, p.rail, p.bg, p.chrome, p.surface, p.elevated] {
+                let rgb = [color.r(), color.g(), color.b()];
+                assert!(rgb.iter().max().unwrap() - rgb.iter().min().unwrap() <= 22, "{color:?}");
+            }
+        }
     }
 
     #[test]

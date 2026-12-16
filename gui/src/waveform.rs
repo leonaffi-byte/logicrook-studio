@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Waveform viewer.
 //!
 //! * [`parse_vcd_str`] / [`parse_vcd_file`] turn an IEEE 1364 value change dump into

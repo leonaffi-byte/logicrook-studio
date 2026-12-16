@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! fpgaflow: the command-line front end of the native build engine. Lattice iCE40, ECP5,
 //! MachXO2/3/3D and Nexus: Verilog/VHDL and a pin file to a bitstream, a timing figure, a
 //! simulation check and a formal check.
@@ -307,7 +308,7 @@ Usage: fpgaflow ip [SEARCH]
        fpgaflow ip --export-all NEW_DIRECTORY
        fpgaflow ip --export-pipelined ID NEW_DIRECTORY
 
-Exports editable Verilog. Use Studio to adjust configurable defaults.
+Exports ISC-licensed Verilog with the notice in each file. Use Studio to adjust configurable defaults.
 ";
 
 fn cmd_ip(args: &[String]) -> i32 {

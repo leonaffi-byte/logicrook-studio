@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Chip planner (device floorplan with placement, connections and the critical path) and pin
 //! planner (port-to-package-pin assignment merged back into the constraints file).
 //!

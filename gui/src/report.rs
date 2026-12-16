@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Build results reflow with the workspace. Defer commands until after drawing
 //! so the report and its seed logs can stay borrowed for the entire frame.
 use super::{icon, pal, theme, widgets, workspace, BuildReport, Effort, Status, StudioApp, Verdict};

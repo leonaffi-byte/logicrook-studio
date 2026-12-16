@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Check Apicula's uncompressed GW1/GW2 .fs output before accepting an untimed build.
 //! See apycula/bslib.py and Bitstream_GW1_2 in apycula/gowin_pack.py.
 //! This checks the file, not the physical part, speed grade or board wiring.

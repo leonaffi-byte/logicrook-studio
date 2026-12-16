@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Check the Nexus pseudo-dual-port memories produced by brams_map_nexus.v
 //! against nextpnr's OXIDE_EBR packing. Only the verification copies use
 //! NX_EBR. The routed design and the configuration sent to the packer stay intact.

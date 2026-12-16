@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Convert nextpnr's *routed* carry chain to the behavioral cells in
 //! Yosys gowin/cells_sim.v. Keep the packer's input byte-for-byte intact.
 use super::*;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Electrical pin values go to the DUT. The UI shows pressed and illuminated states.
 use super::{workspace::BoardPreset, DEMO};
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Gowin parts and external OSS CAD Suite integration. A printed part
 //! number is not always unique across silicon revisions.
 use super::*;

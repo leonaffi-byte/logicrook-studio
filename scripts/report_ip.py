@@ -11,6 +11,18 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "results/ip"
 
 
+# Historical trials used identical RTL before the inline ISC footer was added.
+# Accept only the exact license suffix, never arbitrary comments or RTL edits.
+ISC = (ROOT / "lib/ip/LICENSE").read_text(encoding="utf-8")
+NOTICE = ("\n// SPDX-License-Identifier: ISC\n" +
+          "".join(("// " + s).rstrip() + "\n" for s in ISC.splitlines())).encode()
+
+
+def measured_hashes(rtl):
+    assert rtl.endswith(NOTICE), "Exported HDL needs its ISC notice"
+    return {hashlib.sha256(content).hexdigest() for content in (rtl, rtl[:-len(NOTICE)])}
+
+
 def read(file):
     with (OUT / file).open(encoding="utf-8", newline="") as stream:
         return list(csv.DictReader(stream))
@@ -47,7 +59,7 @@ The [route records](routed.csv) compare 24 designs over three seeds each. Each t
                 assert item["formal"] == item["simulation"] == "pass"
                 assert item["vectors"] == "2048" and item["timing"] == "met"
                 path = ROOT / "lib/ip" / ("pipelined" if item == b else "") / (core+".v")
-                assert item["rtl_sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+                assert item["rtl_sha256"] in measured_hashes(path.read_bytes())
                 assert float(item["median_mhz"]) == sorted(float(item[f"seed_{i}_mhz"]) for i in range(1,4))[1]
             assert int(a["stages"])+1 == int(b["stages"])
             assert a["pins_sha256"] == b["pins_sha256"] and a["area_unit"] == b["area_unit"]
@@ -83,12 +95,12 @@ def generate(cli):
         for line in listing.splitlines():
             key, category, description = line.split(None, 2)
             rtl = (destination / (key + ".v")).read_bytes()
-            digest = hashlib.sha256(rtl).hexdigest()
+            digests = measured_hashes(rtl)
             row = reports[key]
-            assert row["sha256"] == digest, f"Stale measurements for {key}"
+            assert row["sha256"] in digests, f"Stale measurements for {key}"
             assert row["simulation"] == row["generic_synthesis"] == "pass"
             for family in families:
-                assert mapping[key, family]["sha256"] == digest
+                assert mapping[key, family]["sha256"] in digests
                 # Bit replication is pure routing. It can need zero primitive cells.
                 assert mapping[key, family]["cells"] or key == "rgb565_expand"
             if category == "Configurable":
@@ -99,6 +111,8 @@ def generate(cli):
             summary[category].append(f"| [{key}]({path}) | {description} |")
     assert len(listing.splitlines()) == len(reports)
     index = """# Portable IP library
+
+**The exported HDL uses the [ISC license](../../lib/ip/LICENSE).** You can use the 100 cores and the three pipelined variants in commercial hardware. Keep the copyright and permission notice when copying the code. LogicRook Studio and its generator implementation use [MPL 2.0](../../LICENSE).
 
 Open **IP catalog** in Studio or run the CLI. See [how to configure and use a core](../../docs/guide/design.md#add-a-core-or-a-memory-image).
 
@@ -111,7 +125,7 @@ Each of the 100 names below exports a distinct Verilog module. The first eight u
 
 ## Measurements
 
-[Simulation and generic synthesis](checks.csv) lists the SHA-256 for each exported module. [Family mapping](mapping.csv) lists primitive counts for standalone Yosys synthesis for iCE40, ECP5, GW1N and Xilinx 7-series. These are technology mapping results before placement. LUTs, carry cells, DSPs and memories have different capacities on different families. Counts cannot establish a speedup, timing closure or operation on hardware.
+[Simulation and generic synthesis](checks.csv) records the SHA-256 of each tested module. Measurements made before the inline ISC notice was added retain their original hashes. The report builder verifies the exact notice and checks the measured RTL byte for byte. [Family mapping](mapping.csv) lists primitive counts for standalone Yosys synthesis for iCE40, ECP5, GW1N and Xilinx 7-series. These are technology mapping results before placement. LUTs, carry cells, DSPs and memories have different capacities on different families. Counts cannot establish a speedup, timing closure or operation on hardware.
 
 For example, the default dual-port RAM uses one SB_RAM40_4K on iCE40, one DP16KD on ECP5, one DPX9B on GW1N and one RAMB18E1 on 7-series. A blank cell list for rgb565_expand means the tool implemented the bit replication as direct wiring. The iCE40 pass targets the generic family and does not enable device-specific DSP options.
 

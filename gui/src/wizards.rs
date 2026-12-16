@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Design wizards: clocking (PLL), IP cores, pin and timing constraints, and memory
 //! initialisation files.
 //!
@@ -1379,7 +1380,7 @@ pub fn generate_ip(cfg: &IpConfig) -> Result<IpOutput, String> {
             )
         }
     };
-    Ok(IpOutput { code, notes })
+    Ok(IpOutput { code: crate::ip::with_ip_notice(code, vhdl), notes })
 }
 
 const FIFO_V: &str = r#"// @NAME@: synchronous FIFO, @W@-bit x @DEPTH@ words.
@@ -3805,7 +3806,7 @@ impl WizardsHub {
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(theme::title("IP cores"));
-                ui.label(theme::muted("Configure reusable HDL and check the generated ports before adding it."));
+                ui.label(theme::muted("Configure ISC-licensed HDL and check its ports before adding it."));
                 ui.add_space(8.0);
                 for k in IpKind::ALL {
                     if list_item(ui, self.ip.kind == k, k.label(), k.desc()) && self.ip.kind != k {
@@ -5005,6 +5006,9 @@ mod tests {
                 assert!(!g.code.contains('@') || g.code.contains("@(posedge"), "placeholder left in {k:?} {hdl:?}");
                 assert!(!g.code.contains("@NAME@") && !g.code.contains("@W@"));
                 assert!(g.code.contains(k.default_name()));
+                let prefix = if hdl == Hdl::Vhdl { "--" } else { "//" };
+                assert!(g.code.contains(&format!("{prefix} SPDX-License-Identifier: ISC")));
+                assert!(g.code.contains("Permission to use, copy, modify"));
             }
         }
         let bad = IpConfig { kind: IpKind::Uart, clk_mhz: 1.0, baud: 3_000_000, ..Default::default() };

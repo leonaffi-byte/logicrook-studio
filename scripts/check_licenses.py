@@ -13,6 +13,14 @@ def load(name):
 
 
 def check():
+    with (ROOT / "gui/Cargo.toml").open("rb") as file:
+        studio_license = tomllib.load(file)["package"]["license"]
+    if studio_license != "MPL-2.0" or not (ROOT / "LICENSE").read_bytes().startswith(
+            b"Mozilla Public License Version 2.0"):
+        raise SystemExit("Check the Studio license and Cargo metadata")
+    ip_license = (ROOT / "lib/ip/LICENSE").read_bytes()
+    if not ip_license.startswith(b"ISC License") or ip_license != (ROOT / "licenses/ISC.txt").read_bytes():
+        raise SystemExit("The original ISC notice and IP library license must match")
     locked = {}
     for location in ("gui/Cargo.lock", "patches/prjoxide/Cargo.lock"):
         with (ROOT / location).open("rb") as file:

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use fpgaflow_studio::{core::*, engine};
 use std::{
     path::Path,

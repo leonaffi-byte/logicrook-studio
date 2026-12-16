@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Shorten dense XOR networks before Gowin Fast build placement.
 //! Keep synth.json as the independent simulation and equivalence reference.
 use super::*;

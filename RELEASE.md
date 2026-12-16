@@ -2,6 +2,10 @@
 
 This is a software-tested beta for designing and simulating FPGA projects. The desktop app and native CLI share the build engine. No physical FPGA was used for these results. Treat timing as an estimate and check the exact board revision, oscillator, bank voltages and constraints before using a generated image.
 
+The dark theme now separates the editor, files and results with neutral shades of charcoal and slate. Blue highlights the current selection. [Compare the workflows](docs/comparison.md) with other open-source and vendor tools.
+
+Studio and its command line now use [MPL-2.0](LICENSE). The IP library and exported cores remain [ISC](lib/ip/LICENSE). Earlier ISC releases keep their original terms. See [license scope](licenses/README.md).
+
 ## Start with the source
 
 Use the [source quick start](README.md#try-it-without-hardware) for the first public beta. The instructions below also cover platform archives produced by the release workflow when available.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Bounded output and simulation logs. Filtering and copying operate on the
 //! original messages, while the viewport only lays out visible display rows.
 use crate::{

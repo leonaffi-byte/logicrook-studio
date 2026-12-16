@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Translate nextpnr's ECP5 DP16KD pins to the same ECP5_EBR model used
 //! for decoded bitstreams. Keep the raw routed JSON intact for inspection.
 use serde_json::{json, Value};

@@ -76,6 +76,7 @@ jobs:
           bash ./scripts/build_linux_backend.sh --package
           python3 -B scripts/archive_upstreams.py --src "$HOME/fpgaflow-src" --output "$RUNNER_TEMP/fpgaflow-core-upstreams-$VERSION.tar.gz"
           cp "$RUNNER_TEMP/fpgaflow-core-upstreams-$VERSION.tar.gz" dist/releases/
+          git archive --format=tar.gz --prefix="logicrook-studio-$VERSION/" -o "dist/releases/fpgaflow-source-$VERSION.tar.gz" HEAD
           ./dist/linux-x86_64/fpgaflow build designs/crc8_hx1k --seeds 2 --freq 50
       - name: Verify the app-only bundle with a chip database pack installed from its file
         env:
@@ -98,6 +99,7 @@ jobs:
             dist/releases/fpgaflow-db-*.tar.gz
             dist/releases/fpgaflow-db.json
             dist/releases/fpgaflow-core-upstreams-*.tar.gz
+            dist/releases/fpgaflow-source-*.tar.gz
           if-no-files-found: error
 
   build-macos:

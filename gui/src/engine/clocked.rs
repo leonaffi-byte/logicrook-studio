@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Evaluate a fully initialized single-clock gate model at each sampled edge.
 //! The RTL still runs in Icarus. Only accept the flattened Yosys model
 //! used to write gate_check.v, with a single direct rising-edge clock.

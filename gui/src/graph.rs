@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! A versioned, feed-forward design using default catalog interfaces.
 //! The graph format intentionally excludes raw HDL and expressions.
 use crate::ip::CATALOG;

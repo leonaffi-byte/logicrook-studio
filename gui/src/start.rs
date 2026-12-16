@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Studio's project launcher and the small example set shipped with the executable.
 use super::*;
 

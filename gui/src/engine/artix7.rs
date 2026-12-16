@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! 7-series backend for the OpenXC7 distribution (Himbaechel architecture).
 //! The XC7 tools are installed separately from the Lattice bundle.
 use super::*;

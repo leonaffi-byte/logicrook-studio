@@ -27,4 +27,4 @@ For new boards, link a redistributable source for the exact revision, check pin 
 
 ## Dependencies and publication
 
-The project uses the [ISC license](LICENSE) for original code. Retain upstream notices and document new dependencies and provenance in [third-party notices](THIRD_PARTY_LICENSES.md). The [release procedure](docs/releasing.md) describes how to reproduce the pinned sources, check the archives and prepare a draft. Never include private history or credentials when starting a public mirror.
+Contribute under the [terms for the files you change](licenses/README.md). Mark new Studio and CLI implementation files with `SPDX-License-Identifier: MPL-2.0`. Keep reusable IP and exported HDL under [ISC](lib/ip/LICENSE), including the full notice in each export. Test both the generator and its output when changing a wizard. Retain upstream notices and document new dependencies and provenance in [third-party notices](THIRD_PARTY_LICENSES.md). The [release procedure](docs/releasing.md) describes how to reproduce the pinned sources, check the archives and prepare a draft. Never include private history or credentials when starting a public mirror.

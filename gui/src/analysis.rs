@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Timing analyzer and netlist summary view.
 //!
 //! The final iCE40 path comes from icetime (`timing.txt`). The nextpnr log (`best.log`) provides per-clock

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Extract shared clock enables from banks of feedback multiplexers.
 //! Each five-input LUT becomes a LUT3. Two lanes then fit one LUT6_2.
 use super::*;

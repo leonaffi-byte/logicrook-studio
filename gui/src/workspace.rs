@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Project workspace services: persistent settings, build history, the new-project wizard
 //! (board presets + self-checking templates), example projects, project configuration,
 //! report export and device programming.

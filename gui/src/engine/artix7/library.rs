@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Optional black-box library prepared by scripts/prepare_artix7_library.py.
 //! Only use a verified private copy with the original synthesis executable.
 use super::*;

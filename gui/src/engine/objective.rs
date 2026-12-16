@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Compare ECP5 packed mappings and Artix-7 physical placements.
 //! Independent Artix mappings and seeds share the placement worker limit.
 use super::*;

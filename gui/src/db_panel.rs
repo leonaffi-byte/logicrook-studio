@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Chip databases in the studio: the Settings tab that lists, installs and removes the packs of
 //! each family, and the prompt shown when a build needs a family that is not installed.
 //! Downloads and installs run on worker threads; the app calls [`DbManager::poll`] every frame.

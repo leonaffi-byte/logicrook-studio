@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! MachXO and ECP5 pack each distributed 16x4 RAM into a RAMW write
 //! decoder plus four independently addressed 16x1 LUTs. Match each LUT
 //! by name, but prove all of its inputs from the actual routed wiring.

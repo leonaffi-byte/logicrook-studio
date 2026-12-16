@@ -1,7 +1,25 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Shared, offline IP catalog. Configurable entries use the same default
 //! generator as the parameter editor. Fixed modules have one source on disk.
 use crate::wizards::{generate_ip, IpConfig, IpKind};
 use std::sync::LazyLock;
+
+/// Original HDL from the IP catalog is offered separately under ISC.
+pub const IP_LICENSE: &str = include_str!("../../lib/ip/LICENSE");
+
+pub(crate) fn with_ip_notice(mut source: String, vhdl: bool) -> String {
+    let prefix = if vhdl { "--" } else { "//" };
+    source.push_str(&format!("\n{prefix} SPDX-License-Identifier: ISC\n"));
+    for line in IP_LICENSE.lines() {
+        source.push_str(prefix);
+        if !line.is_empty() {
+            source.push(' ');
+            source.push_str(line);
+        }
+        source.push('\n');
+    }
+    source
+}
 
 pub struct Entry {
     pub id: &'static str,
@@ -99,6 +117,11 @@ mod tests {
             assert!(e.code.contains(&format!("module {}", e.id)), "{}", e.id);
             assert!(e.code.contains("endmodule"));
             assert!(e.matches(e.id));
+            let notice = with_ip_notice(String::new(), false);
+            assert!(e.code.ends_with(&notice), "Missing ISC notice for {}", e.id);
+            if let Some((alt, _)) = e.pipeline() {
+                assert!(alt.ends_with(&notice), "Missing pipeline notice for {}", e.id);
+            }
         }
         assert!(CATALOG.iter().any(|e| e.matches("decoder quadrature")));
     }

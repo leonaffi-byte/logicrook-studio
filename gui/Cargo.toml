@@ -3,9 +3,9 @@ name = "fpgaflow-studio"
 version = "1.0.0-beta.1"
 publish = false
 edition = "2021"
-license = "ISC"
+license = "MPL-2.0"
 repository = "https://github.com/leonaffi-byte/logicrook-studio"
-description = "LogicRook Studio, a standalone native cross-platform FPGA IDE and toolchain orchestrator for Lattice, Xilinx 7-series and Gowin FPGAs"
+description = "LogicRook Studio is an all-in-one FPGA IDE for hobbyists and professionals, with virtual boards, reusable IP, simulation and optimized builds."
 
 [[bin]]
 name = "fpgaflow-studio"

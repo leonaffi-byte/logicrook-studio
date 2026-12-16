@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Mistral preview. Explicit assignments for the tested FPGA-side board I/O.
 pub(super) mod netlist;
 use super::{find_exe, CheckPorts, ParsedConstraints};

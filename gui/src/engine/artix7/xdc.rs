@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Data-only XDC reader. No Tcl evaluation: unsupported commands must not
 //! silently disappear from a physical build.
 use super::*;

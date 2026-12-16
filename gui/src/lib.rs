@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 pub mod analysis;
 pub mod chip_planner;
 pub mod chipdb;

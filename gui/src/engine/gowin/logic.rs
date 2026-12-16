@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Pick a routing strategy from the mapped cells. Router2 is faster on
 //! substantial logic networks. Fast build can include timed multipliers.
 use super::*;

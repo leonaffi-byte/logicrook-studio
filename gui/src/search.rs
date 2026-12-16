@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Project-wide search. Keep one snapshot while the dialog is open, including
 //! unsaved tabs. File I/O, case folding and line matching run off the UI thread.
 use super::*;

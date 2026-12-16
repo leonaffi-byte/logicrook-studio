@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Optional named-port adapter for a user's DUT. No expressions or raw HDL
 //! are interpolated from the port map.
 use super::*;

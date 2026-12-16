@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # constraints.py   reads PCF, LPF, PDC and a clock subset of SDC into one list of pins and clocks, checks it, and writes the file the
 # family's nextpnr reads. Nothing is dropped silently: every statement ends as a pin, a clock, a pass-through setting, a note
 # ("dropped", it has no effect on this flow) or an error (it stops the build). A statement that is not known at all is an error,

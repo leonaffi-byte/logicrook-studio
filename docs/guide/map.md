@@ -45,9 +45,9 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 
 ## Setup
 
-**Verify** — Launch from a clean release and run doctor.
+**Verify** — Run doctor from a clean release. Check the comparison against the named device tables and benchmark revision.
 
-**Code and related references** — [`gui/src/main.rs`](../../gui/src/main.rs) · `settings_dialog`, [`gui/src/engine.rs`](../../gui/src/engine.rs) · `NativeToolchain`, [`scripts/package_release.sh`](../../scripts/package_release.sh), [`docs/install.md`](../../docs/install.md)
+**Code and related references** — [`gui/src/main.rs`](../../gui/src/main.rs) · `settings_dialog`, [`gui/src/engine.rs`](../../gui/src/engine.rs) · `NativeToolchain`, [`scripts/package_release.sh`](../../scripts/package_release.sh), [`docs/install.md`](../../docs/install.md), [`docs/comparison.md`](../../docs/comparison.md), [`results/external-ecp5-2026-12-14/README.md`](../../results/external-ecp5-2026-12-14/README.md)
 
 - Primary · [Setup and devices](setup.md)
 - Primary · [Setup and devices / Install a release](setup.md#install-a-release)
@@ -263,7 +263,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 
 **Verify** — Test every exported core. Check library filters, PLL input, generated HDL, overwrite prompts and memory preview.
 
-**Code and related references** — [`gui/src/ip.rs`](../../gui/src/ip.rs) · `CATALOG`, [`gui/src/graph.rs`](../../gui/src/graph.rs) · `Graph`, [`gui/src/graph_ui.rs`](../../gui/src/graph_ui.rs) · `Editor`, [`lib/ip/ports.json`](../../lib/ip/ports.json), [`scripts/graph_ports.py`](../../scripts/graph_ports.py), [`tests/ip/check_graph.py`](../../tests/ip/check_graph.py), [`lib/ip/index.rs`](../../lib/ip/index.rs), [`tests/ip/check_catalog.py`](../../tests/ip/check_catalog.py), [`tests/ip/vectors.json`](../../tests/ip/vectors.json), [`tests/ip/map_catalog.py`](../../tests/ip/map_catalog.py), [`tests/ip/route_catalog.py`](../../tests/ip/route_catalog.py), [`lib/ip/pipelined/fir_smoother.v`](../../lib/ip/pipelined/fir_smoother.v), [`lib/ip/pipelined/signed_product.v`](../../lib/ip/pipelined/signed_product.v), [`lib/ip/pipelined/population_count.v`](../../lib/ip/pipelined/population_count.v), [`scripts/report_ip.py`](../../scripts/report_ip.py), [`gui/src/bin/fpgaflow.rs`](../../gui/src/bin/fpgaflow.rs) · `cmd_ip`, [`gui/src/wizards.rs`](../../gui/src/wizards.rs) · `WizardsHub`, [`gui/src/main.rs`](../../gui/src/main.rs) · `page_ip`, [`gui/src/main.rs`](../../gui/src/main.rs) · `overwrite_dialog`
+**Code and related references** — [`gui/src/ip.rs`](../../gui/src/ip.rs) · `CATALOG`, [`lib/ip/LICENSE`](../../lib/ip/LICENSE), [`licenses/README.md`](../../licenses/README.md), [`gui/src/graph.rs`](../../gui/src/graph.rs) · `Graph`, [`gui/src/graph_ui.rs`](../../gui/src/graph_ui.rs) · `Editor`, [`lib/ip/ports.json`](../../lib/ip/ports.json), [`scripts/graph_ports.py`](../../scripts/graph_ports.py), [`tests/ip/check_graph.py`](../../tests/ip/check_graph.py), [`lib/ip/index.rs`](../../lib/ip/index.rs), [`tests/ip/check_catalog.py`](../../tests/ip/check_catalog.py), [`tests/ip/vectors.json`](../../tests/ip/vectors.json), [`tests/ip/map_catalog.py`](../../tests/ip/map_catalog.py), [`tests/ip/route_catalog.py`](../../tests/ip/route_catalog.py), [`lib/ip/pipelined/fir_smoother.v`](../../lib/ip/pipelined/fir_smoother.v), [`lib/ip/pipelined/signed_product.v`](../../lib/ip/pipelined/signed_product.v), [`lib/ip/pipelined/population_count.v`](../../lib/ip/pipelined/population_count.v), [`scripts/report_ip.py`](../../scripts/report_ip.py), [`gui/src/bin/fpgaflow.rs`](../../gui/src/bin/fpgaflow.rs) · `cmd_ip`, [`gui/src/wizards.rs`](../../gui/src/wizards.rs) · `WizardsHub`, [`gui/src/main.rs`](../../gui/src/main.rs) · `page_ip`, [`gui/src/main.rs`](../../gui/src/main.rs) · `overwrite_dialog`
 
 - Primary · [Constraints and IP](design.md)
 - Primary · [Constraints and IP / Generate a PLL](design.md#generate-a-pll)

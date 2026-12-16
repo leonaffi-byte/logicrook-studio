@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 use crate::editor::Diagnostic;
 use serde::Deserialize;
 use std::collections::HashMap;

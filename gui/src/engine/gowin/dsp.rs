@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Decode each side of a Gowin product independently. The proof uses the
 //! actual routed pins, including clock and reset for registered outputs.
 use serde_json::{json, Map, Value};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! FFS1 is one framed, little-endian, 256-sample capture over UART.
 use crate::workspace::{generate_project_files, BoardPreset, ProjectLang, ProjectTemplate};
 use std::fmt::Write;

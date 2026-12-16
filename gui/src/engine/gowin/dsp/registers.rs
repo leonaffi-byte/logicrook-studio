@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! Pack a complete bank of synchronous registers into a standalone multiplier.
 //! The reference remains the original synthesis JSON. The routed model below
 //! reconstructs registers solely from the packed product's own ports.

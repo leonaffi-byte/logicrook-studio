@@ -22,7 +22,7 @@ Open a source in Files. **Ctrl+F** finds text in the active file. Use **F3** and
 
 *The preview shows the differences among Files, the editor, Results and Output. Use the two size controls independently if only the code is too small.*
 
-- In **Settings → Appearance**, choose Dark or Light. In Dark, select **High** for more separation between panes or **Standard** for softer backgrounds. The sun or moon button switches theme directly.
+- In **Settings → Appearance**, choose Dark or Light. Dark uses charcoal and slate panes. Select **High** for more separation between panes or **Standard** for softer backgrounds. Bright colors highlight active selections, signal values and build status. The sun or moon button switches theme directly.
 - **Ctrl+1** and **Ctrl+2** toggle Files and Results. At narrow widths they switch between the side panes. Widen the window to see both. Drag a divider or double-click to restore that pane's size.
 - **F11** focuses the editor. Press it again to restore the layout. **Ctrl+J** still toggles the console in focus mode. **Reset editor layout** restores the panes, rail and console dimensions while keeping open files and output.
 - **Alt+Z** wraps long source lines visually. It leaves saved text and line numbers intact. Console wrapping is independent.

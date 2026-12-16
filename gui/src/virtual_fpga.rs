@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 //! A small interactive Icarus bench, independent of the programming target.
 //! Only one batch may be in flight, so pausing cannot leave a backlog of steps.
 use super::*;
