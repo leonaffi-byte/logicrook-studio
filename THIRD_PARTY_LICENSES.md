@@ -4,6 +4,25 @@ LogicRook Studio (`fpgaflow-studio`, `fpgaflow`) includes and/or invokes modifie
 
 The [license inventory](licenses/README.md) records source revisions, lockfile checksums, supplemental notices and pending binary checks. The ISC license for original code does not replace any upstream terms.
 
+## License scope and upstream exceptions
+
+The [ISC license](LICENSE) applies to original project files, including the designs written for this project, whether or not a license line appears in each file. The following third-party components retain their own licenses. See the additional asset, font, board and tool notices below.
+
+- designs/*/picorv32.v: PicoRV32, ISC, Copyright (C) 2015 Claire Xenia Wolf (header in the file).
+- designs/vox_ul1k: VoxLink, MIT (designs/vox_ul1k/LICENSE, origin in SOURCE.txt).
+- tools/icebox_vlog.py: from Project IceStorm (ISC, Claire Xenia Wolf) with the ice40ul series and SB_MAC16 changes.
+- lib/ecp5/*.v, tools/machxo_slice_sim.v, tools/machxo_ebr_sim.v: built from the behaviour of Yosys' cell models and memory maps (Yosys: ISC, Claire Xenia Wolf and contributors).
+- patches/nextpnr, patches/nextpnr-ecp5, patches/nextpnr-machxo2, patches/nextpnr-nexus, patches/ul1k/nextpnr-ul1k.patch,
+  tools/machxo_nextpnr_dcc.patch: changes to nextpnr (ISC), distributable under its licence.
+- patches/icestorm, patches/ul1k/icestorm-ul1k.patch: changes to Project IceStorm (ISC), distributable under its licence.
+- patches/yosys: changes to Yosys (ISC), distributable under its licence.
+- patches/trellis-db: a change to the Project Trellis database (CC0).
+- lib/ice40/extra_packages.txt and the iCE40LM timing of patches/icestorm/0001: data from Project Combine
+  (https://github.com/prjunnamed/prjcombine, 0BSD or Apache-2.0), converted by tools/pc2ice.py.
+
+Not in this tree, fetched by scripts/install_deps.sh under their own licences: Yosys, nextpnr, Project IceStorm, Project Trellis (ISC; a few files MIT),
+Project Oxide (ISC), the Trellis and Oxide databases (CC0). Not distributed here: bitstreams and logs made with vendor tools.
+
 ## Source examples and patches
 
 - [VoxLink](designs/vox_ul1k/SOURCE.txt) by Michal Varsanyi uses the [MIT license](designs/vox_ul1k/LICENSE). Retain its license with the Verilog and derived copies.
