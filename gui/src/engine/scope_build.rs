@@ -586,6 +586,22 @@ mod tests {
 
     #[test]
     #[ignore = "requires the native toolchain"]
+    fn every_memory_shape_is_checked() {
+        // Together these use each width of ECP5 block RAM, with and without unused bits.
+        for (board, depth, msb) in [
+            ("ice40hx8k", 256, 24), ("ulx3s", 256, 24), ("ulx3s", 256, 9), ("ulx3s", 1024, 0), ("ulx3s", 1024, 1),
+            ("ulx3s", 1024, 20), ("ulx3s", 4096, 4), ("ulx3s", 4096, 8), ("ulx3s", 4096, 24),
+        ] {
+            let p = Project::counter(board);
+            let (code, report, log) = p.build(Some(settings(board, depth, &[("count", msb, 0)])));
+            assert_eq!(code, EXIT_OK, "{board} {depth} x {}: {log}", msb + 1);
+            let report = report.unwrap();
+            assert_eq!((report.check_state.as_str(), report.formal_state.as_str()), ("pass", "pass"), "{log}");
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
     fn vhdl_debug_build() {
         let target = preset("icestick").target();
         let p = Project::new("vhdl", generate_project_files("demo", &target, ProjectTemplate::Counter, ProjectLang::Vhdl));

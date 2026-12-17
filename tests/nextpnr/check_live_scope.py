@@ -3,10 +3,12 @@
 The frame format is implemented here on its own. Nothing is shared with the Rust client."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import csv
 import hashlib
 import json
 from pathlib import Path
 import random
+import re
 import shutil
 import subprocess
 
@@ -21,6 +23,12 @@ CODES = {"x": 0, "0": 1, "1": 2, "r": 3, "f": 4, "e": 5}
 GAP_BITS = 4200
 # Trace line 0 is cycle 1, and probes pass two registers before they are stored.
 LATENCY = 1 + 2
+# Logic and block RAM as the build report names them.
+BOARDS = {"icestick": ("ICESTORM_LC", "ICESTORM_RAM"),
+          "ice40hx8k": ("ICESTORM_LC", "ICESTORM_RAM"),
+          "ulx3s": ("TRELLIS_COMB", "DP16KD")}
+# The whole counter project. 30 bits also need the widest block RAM mode of ECP5.
+PROBES = [("count", 5, 0), ("count", 6, 6), ("count", 24, 7), ("por_cnt", 3, 0), ("rst", 0, 0)]
 
 
 def crc16(data):
@@ -82,17 +90,20 @@ class Session:
     def capture_bytes(self):
         return 7 + 3 + self.depth * ((self.width + 7) // 8)
 
-    def run(self, args):
+    def run(self, args, routed=()):
+        """routed holds the sources and defines of a routed netlist to run beside the core."""
+        sources, extra = routed or ([], {})
         work = args.work / self.name
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True)
         (work / "host.txt").write_text("\n".join(self.script) + "\n")
         defines = dict(WIDTH=self.width, DEPTH_LOG2=self.depth_log2, CPB=self.cpb, PERIOD=self.period,
-                       HASH=f"64'h{self.hash[::-1].hex()}")
-        subprocess.run([args.iverilog, "-g2001", "-Wall", "-Wno-timescale", "-s", "live_scope_tb", "-o", "sim.vvp",
-                        *[f"-D{k}={v}" for k, v in defines.items()], BENCH, CORE],
+                       HASH=f"64'h{self.hash[::-1].hex()}", **extra)
+        flags = ["-g2012", "-Wno-timescale"] if routed else ["-g2001", "-Wall", "-Wno-timescale"]
+        subprocess.run([args.iverilog, *flags, "-s", "live_scope_tb", "-o", "sim.vvp",
+                        *[f"-D{k}={v}" for k, v in defines.items()], BENCH, CORE, *sources],
                        cwd=work, check=True, timeout=60)
-        run = subprocess.run([args.vvp, "-n", "sim.vvp"], cwd=work, check=True, timeout=600,
+        run = subprocess.run([args.vvp, "-n", "sim.vvp"], cwd=work, check=True, timeout=3600 if routed else 600,
                              text=True, stdout=subprocess.PIPE)
         lines = [line.split(None, 1) for line in run.stdout.splitlines() if line.strip()]
         errors = [value for key, value in lines if key == "E"]
@@ -340,22 +351,185 @@ def check_cli(args):
     print("The command line decodes both file formats like the core sent them")
 
 
+def netlist_hash(path):
+    """Cells, placement, connections and routes. Source paths depend on where the tools are installed."""
+    top = json.loads(path.read_bytes())["modules"]["top"]
+    cells = {name: [cell["type"], cell["parameters"], cell["connections"], cell["attributes"].get("NEXTPNR_BEL")]
+             for name, cell in top["cells"].items()}
+    nets = {name: [net["bits"], net["attributes"].get("ROUTING")] for name, net in top["netnames"].items()}
+    return hashlib.sha256(json.dumps([cells, nets], sort_keys=True).encode()).hexdigest()
+
+
+def swap_probes(project, args):
+    """The routed iCE40 netlist with the first two probes exchanged where the analyzer reads them."""
+    design = json.loads((project / "post_route.json").read_bytes())
+    [top] = design["modules"].values()
+    first, second = (top["netnames"][f"ff_scope_probe[{i}]"]["bits"] for i in (0, 1))
+    changed = 0
+    for name, cell in top["cells"].items():
+        if name.startswith("ff_scope_core.newer"):
+            for pin, bits in cell["connections"].items():
+                if cell["port_directions"][pin] == "input" and bits in (first, second):
+                    cell["connections"][pin] = second if bits == first else first
+                    changed += 1
+    assert changed == 2, changed
+    work = project / "swapped"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    (work / "swapped.json").write_text(json.dumps(design))
+    shutil.copyfile(project / "io_stubs.v", work / "io_stubs.v")
+    script = ("read_json swapped.json; hierarchy -auto-top; rename -top demo; "
+              "read_verilog -defer -overwrite -DICE40_SIM +/ice40/cells_sim.v; read_verilog -overwrite io_stubs.v; "
+              "hierarchy -top demo; setattr -mod -unset whitebox *; setattr -mod -unset lib_whitebox *; "
+              "proc; flatten -noscopeinfo; opt -fast; write_verilog -noattr swapped.v")
+    subprocess.run([args.yosys, "-q", "-p", script], cwd=work, check=True, timeout=120, stdout=subprocess.DEVNULL)
+    return work / "swapped.v"
+
+
+def build_board(board, args):
+    """A normal and a debug build of the same project, or their saved results when auditing."""
+    logic, ram = BOARDS[board]
+    project, fresh = args.work / board / "counter", args.work / board / "fresh"
+    shutil.rmtree(fresh, ignore_errors=True)
+    fresh.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([args.cli, "boards", "--create", board, fresh, "counter"],
+                   check=True, timeout=30, stdout=subprocess.DEVNULL)
+    mhz = float(re.search(r"FREQ=(\S+)", (fresh / "design.cfg").read_text())[1])
+    (fresh / "scope.json").write_text(json.dumps(dict(
+        version=1, board=board, clock="clk", clock_hz=round(mhz * 1e6), depth=256, pre=0,
+        probes=[dict(name=n, msb=m, lsb=l, trigger="x" * (m - l + 1)) for n, m, l in PROBES])))
+    if args.audit:
+        for path in fresh.iterdir():
+            assert path.read_bytes() == (project / path.name).read_bytes(), path.name
+        shutil.rmtree(fresh)
+    else:
+        fresh.rename(project)
+    rows = []
+    for kind in ("reference", "debug"):
+        out = project / kind
+        if not args.audit:
+            with (project / f"{kind}.log").open("wb") as log:
+                subprocess.run([args.cli, "build", project, "--seeds", "1", "--rebuild", "-o", out,
+                                *(["--scope"] if kind == "debug" else [])],
+                               check=True, stdout=log, stderr=subprocess.STDOUT, timeout=900)
+            build = Path(json.loads((out / "flow.json").read_bytes())["bitstream"]).parent
+            assert (build / "post_pnr.json").read_bytes() == (out / "post_pnr.json").read_bytes()
+            for name in ("post_pnr.v", "post_route.json", "io_stubs.v"):
+                shutil.copyfile(build / name, out / name)
+        report = json.loads((out / "flow.json").read_bytes())
+        assert report["verdict"] == "Verified" and report["selected_seed"] == 1 and not report["reused"]
+        assert report["timing"]["state"] == "met" and report["check"]["state"] == report["formal"]["state"] == "pass"
+        assert bool(report.get("scope")) == (kind == "debug")
+        [image] = [p for p in out.glob("design.*") if p.suffix in (".bin", ".bit")]
+        assert hashlib.sha256(image.read_bytes()).hexdigest() == report["sha256"]
+        used = {r["name"]: r["used"] for r in report["utilization"]}
+        rows.append(dict(board=board, kind=kind, device=report["device"], seed=1,
+                         clock=report["timing"]["targets"]["clock"], mhz=report["timing"]["fmax"],
+                         logic=logic, count=used[logic], bram=ram, blocks=used.get(ram, 0),
+                         simulation="pass", formal="pass", sha256=report["sha256"],
+                         netlist_sha256=netlist_hash(out / "post_pnr.json")))
+    return project, mhz, rows
+
+
+def capture_routed(name, project, netlist, mhz, args):
+    """Two captures with different triggers from one routed image, at the divider of the real board."""
+    out = project / "debug"
+    scope_hash = json.loads((out / "flow.json").read_bytes())["scope"]["hash"]
+    saved = json.loads((project / ".scope" / f"{scope_hash}.json").read_bytes())
+    assert [(p["name"], p["msb"], p["lsb"]) for p in saved["probes"]] == PROBES and saved["depth"] == 256
+    digest = hashlib.sha256(json.dumps(saved, separators=(",", ":")).encode()).digest()[:8]
+    assert digest.hex() == scope_hash
+    width = sum(m - l + 1 for _, m, l in PROBES)
+    period = round(1e6 / mhz)
+    assert saved["period_ps"] == period
+
+    work = args.work / name
+    work.mkdir(parents=True, exist_ok=True)
+    source = (project / "demo.v").read_text()
+    assert source.count("module demo ") == 1
+    (work / "rtl.v").write_text(source.replace("module demo ", "module demo_rtl "))
+    model = netlist.read_text(encoding="utf-8")
+    libraries = [ROOT / "lib/ecp5/ebr_sim.v"] if "ECP5_EBR" in model else []
+    signals = [f"rtl.{n}[{m}:{l}]" if n != "rst" else "rtl.rst" for n, m, l in PROBES]
+    leds = int(re.search(r"output wire \[(\d+):0\] led", source)[1]) + 1
+    extra = dict(LEDS=leds, PROBES="{" + ",".join([f"{32 - width}'d0", *signals[::-1]]) + "}")
+
+    s = Session(f"{name}/simulation", width, 8, round(mhz * 1e6 / 115200), period, digest)
+    rising = "x" * 6 + "r" + "x" * 23  # count[6] rises
+    value = "1011011" + "x" * 23  # the low bits of count are 0x6d
+    s.send(frame(IDENTIFY), 22)
+    s.send(configure(40, rising), 9).send(frame(ARM), 9).wait(s.capture_bytes)
+    s.send(configure(255, value), 9).send(frame(ARM), 9).wait(s.capture_bytes)
+    got = s.run(args, ([work / "rtl.v", *libraries, netlist], extra))
+    assert got[0] == (0x81, bytes([1, width, 8]) + period.to_bytes(4, "little") + digest)
+    assert got[1:3] == got[4:6] == [ack(CONFIGURE, IDLE), ack(ARM, ARMED)] and len(got) == 7 and s.final == IDLE
+    for reply, pre, trigger, armed in ((got[3], 40, rising, s.armed[0]), (got[6], 255, value, s.armed[1])):
+        samples = s.samples(reply[1], pre)
+        assert reply[0] == 0x90 and samples == s.predict(armed, pre, trigger)
+        counts = [sample & 0x1FFFFFF for sample in samples]
+        assert counts == list(range(counts[0], counts[0] + 256)) and counts[pre] & 0x7F == (0x40 if pre == 40 else 0x6D)
+    return s.cpb, len((args.work / s.name / "device.bin").read_bytes())
+
+
+def check_routed(args):
+    def one(board):
+        project, mhz, rows = build_board(board, args)
+        divider, received = capture_routed(f"{board}/routed", project, project / "debug/post_pnr.v", mhz, args)
+        for row in rows:
+            debug = row["kind"] == "debug"
+            row.update(probes=30 if debug else 0, samples=256 if debug else 0,
+                       clocks_per_bit=divider if debug else 0, routed_bytes=received if debug else 0)
+        print(f"PASS {board}: {received} bytes from the routed netlist equal the RTL", flush=True)
+        return rows
+    with ThreadPoolExecutor(args.jobs) as pool:
+        rows = [row for pair in pool.map(one, BOARDS) for row in pair]
+    result = args.work / "live.csv"
+    if args.audit:
+        saved = list(csv.DictReader(result.read_text(encoding="utf-8").splitlines()))
+        assert saved == [{k: str(v) for k, v in row.items()} for row in rows], "the saved table differs"
+    else:
+        with result.open("w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(rows)
+    # The comparison must notice a wrong connection.
+    project = args.work / "icestick/counter"
+    try:
+        capture_routed("icestick/swapped", project, swap_probes(project / "debug", args), 12.0, args)
+    except AssertionError as error:
+        assert "routed outputs differ" in str(error), error
+        print(f"PASS swapped probes are noticed: {str(error)[:110]}")
+    else:
+        raise SystemExit("FAIL: swapped probes were not noticed")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rtl", action="store_true", help="Simulate the capture core")
+    parser.add_argument("--routed", action="store_true",
+                        help="Build the counter for three boards and capture from the routed netlists. Needs --cli and an empty --work")
+    parser.add_argument("--audit", action="store_true", help="Repeat the --routed checks on the results saved in --work")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--iverilog", default="iverilog")
     parser.add_argument("--vvp", default="vvp")
+    parser.add_argument("--yosys", default="fpgaflow-synth")
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--cli", type=Path, help="Check the capture command of this fpgaflow executable")
     args = parser.parse_args()
     args.work = args.work.resolve()
     if not args.rtl and not args.cli:
         parser.error("choose --rtl or --cli")
+    if args.cli:
+        args.cli = args.cli.resolve()
+    if args.routed or args.audit:
+        if not args.cli:
+            parser.error("--routed and --audit need --cli")
+        if args.routed and any((args.work / board).exists() for board in BOARDS):
+            parser.error(f"{args.work} already holds results. Use --audit or another folder")
+        return check_routed(args)
     if args.rtl:
         check_rtl(args)
     if args.cli:
-        args.cli = args.cli.resolve()
         check_cli(args)
 
 
