@@ -530,7 +530,7 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
 pub fn parse_vcd_file(path: &Path) -> Result<VcdData, String> {
     let bytes = fs::read(path).map_err(|e| format!("cannot read the file ({e})"))?;
     if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ffs")) {
-        return parse_vcd_str(&crate::scope::to_vcd(&bytes)?, Some(path.to_path_buf()));
+        return parse_vcd_str(&crate::scope::protocol::ffs_to_vcd(&bytes)?, Some(path.to_path_buf()));
     }
     let text = String::from_utf8_lossy(&bytes);
     parse_vcd_str(&text, Some(path.to_path_buf()))
