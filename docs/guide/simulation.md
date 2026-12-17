@@ -69,8 +69,86 @@ These are digital models. The RAM has no DDR controller and the video sink expec
 
 Before the first step, enable **Record waveform**. If the checkbox is unavailable, press **Reset**. Press **Run**, operate the switches, then **Pause**. Use **Save VCD and open** to keep the capture and inspect the internal signals in the waveform viewer. Choose a new filename. Recording stops around 16 MiB. Reset, closing the panel, editing HDL or changing the board discards an unsaved recording.
 
+## Look inside a running design
+<!-- topics: analyzer waveforms -->
+
+The **Analyzer** page adds a logic analyzer to your design. You pick signals by name, choose a trigger and read the capture as a waveform. You can change the trigger and capture again without a new build. Your source files stay as they are. It works with iCE40 and ECP5 and needs the native toolchain. No physical board has been used to test it.
+
+### Try it on the virtual board
+
+1. Create the [RISC-V project](projects.md#run-firmware-without-a-board) for **Lattice HX8K Breakout** and open **Verify → Analyzer**. Studio reads the design and lists its signals.
+2. Expand **core**. Tick **cpu_state**, **mem_valid** and **mem_addr**. One capture holds up to 32 bits, so Studio takes only the low bits of mem_addr. Change the two numbers beside a probe to choose other bits.
+3. Set **mem_valid** to **Rising edge**. Leave the other triggers empty. Check that **Clock** is clk at 12 MHz. Keep 1024 samples with 256 before the trigger.
+4. Choose **Virtual board** and press **Connect**. Studio simulates the design together with the analyzer. Press **Arm**. The capture opens as a waveform with a trigger mark at sample 256.
+5. Select **Setup**, change mem_valid to **Falling edge** and press **Arm** again. The signals, zoom and position of the waveform stay the same.
+
+**Trigger now** captures without waiting for the trigger. **Stop** cancels the wait. After you change probes, clock or depth, the virtual board asks you to connect again. **Show board** opens the panel with the LEDs and switches.
+
+For a bus, type a value such as 0x1F, 31 or 0b01x. An x ignores a bit, and every condition must hold on the same clock. Edges need a one-bit probe. To catch an edge on one bit of a bus, probe that bit separately.
+
+### Capture from a real board
+
+1. Choose the board in **Capture**. The iCEstick, HX8K Breakout and ULX3S presets have passed every check in software. The iCEBreaker and ECP5 Evaluation Board presets are untested. For another iCE40 or ECP5 board, choose **Other board** and enter its two UART pins from the schematic.
+2. Enter the real frequency of the capture clock. Studio does not take it from the timing target. It sets the serial speed and the time scale.
+3. Press **Debug build**. This is a separate image with the analyzer inside, and it goes through the normal simulation and formal checks. Reports and history name it as a debug image.
+4. Load the image with **Program the board**. Back on the Analyzer page, choose the serial port, then **Connect** and **Arm**.
+
+A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1190 of 1280 logic cells. Eight probes took 798. See the [measured cost on three boards](../../results/scope/README.md#live-analyzer). Use fewer probes if the image does not fit. The normal **Build** never includes the analyzer.
+
+The capture clock can come from a PLL. Studio has no simulation model for an iCE40 PLL, so a design with one is reported as not fully verified, with or without the analyzer. It cannot run on the virtual board.
+
+All probes are recorded on one clock. A probe from another clock can show values that never existed together, and Studio warns about it.
+
+Captures are saved as .ffs files in **.scope/captures** in the project. The other files in .scope tell Studio which probes a loaded image has. Keep them for as long as you use the image.
+
+### Edit the settings as text
+
+Studio saves the setup in **scope.json** in the project folder. The [command line](cli.md#capture-with-the-live-analyzer) reads the same file.
+
+```json
+{
+  "version": 1,
+  "board": "ice40hx8k",
+  "clock": "clk",
+  "clock_hz": 12000000,
+  "depth": 1024,
+  "pre": 256,
+  "take_uart": true,
+  "probes": [
+    { "name": "core.cpu_state", "msb": 7, "lsb": 0, "trigger": "xxxxxxxx" },
+    { "name": "core.mem_valid", "msb": 0, "lsb": 0, "trigger": "r" }
+  ]
+}
+```
+
+This example is for the RISC-V project. Its own serial port uses the same pins, so the analyzer takes them over in the debug image.
+
+| Entry | Meaning |
+|---|---|
+| board | A preset ID from **fpgaflow boards**. It supplies the UART pins. |
+| pins | Replaces the preset pins, for example { "tx": "8", "rx": "9", "io": "LVCMOS33" }. TX is the output of the FPGA. iCE40 ignores io. |
+| clock, clock_hz | The capture clock and its real frequency in Hz. It must be at least 0.92 MHz. |
+| depth, pre | 256, 1024 or 4096 samples, and how many of them come before the trigger. |
+| take_uart | Set to true to disconnect the design's own serial port in the debug image and use its pins. |
+| probes | Signal names with the bit numbers of the source. All probes together have 1 to 32 bits. |
+| trigger | One letter per bit, msb first. x ignores the bit, 0 is low, 1 is high. One-bit probes also accept r for rising, f for falling and e for either edge. |
+
+### When a capture does not work
+
+| Message | What to do |
+|---|---|
+| No response | Check that the debug image is loaded, the port is the right one and the capture clock runs at the frequency you entered. |
+| This image was not built from this project | Make a debug build in this project and load it. The probe list in .scope is needed to name the signals. |
+| The board runs an image with other probes, clock or depth | Make a new debug build and load it, or restore the earlier setup. |
+| The analyzer needs a pin that the design uses | Press **Let the analyzer use the UART** to disconnect the design's port in the debug image, or choose other UART pins. |
+| The debug image needs too many block RAMs | Use the depth suggested in the message or fewer probes. |
+| A signal is missing from the list | Press the refresh button after changing the source. Names with unusual characters are not listed. |
+| Waiting for the trigger | Use **Trigger now** to see the current values, then correct the trigger. |
+
 ## Capture signals with the logic analyzer
 <!-- topics: waveforms boards -->
+
+This starter project places a small eight-probe analyzer in your source code. It works on every UART preset, including Gowin and AMD boards. On iCE40 and ECP5 the [Analyzer page](#look-inside-a-running-design) is easier.
 
 1. To try an existing trace, download the [example from simulation](../../results/scope/icestick.ffs) and drop it into Studio. Expand **scope**. Add probes, trigger, overrun and any individual bits. The bus starts at 0x10 and reaches 0x50 at the trigger.
 2. To capture your own, create an **iCEstick** project named lab and select **Logic analyzer**. The example samples an eight-bit counter. Run its testbench to check the entire 267-byte packet. For the virtual board, select iCEstick, load lab.v and keep ff_scope.v beside it. The panel attaches the second file automatically.

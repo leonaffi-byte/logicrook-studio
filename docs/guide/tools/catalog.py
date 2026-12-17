@@ -55,6 +55,8 @@ TOPICS = {
            "Test every exported core. Check library filters, PLL input, generated HDL, overwrite prompts and memory preview."),
     "simulation": ("simulation", "@main.rs:start_sim @engine.rs:run_native_sim @bin/fpgaflow.rs:cmd_sim docs/guide/counter/counter_tb.v",
                    "Check generated stimulus, explicit PASS and deliberate FAIL."),
+    "analyzer": ("simulation", "@scope_ui.rs:Analyzer @scope_ui/setup.rs @scope/settings.rs:Settings @scope/client.rs @scope/protocol.rs @scope/signals.rs @scope/instrument.rs:wrapper @engine/scope_build.rs @virtual_fpga/scope.rs @bin/fpgaflow.rs:cmd_scope lib/debug/ff_live_scope.v tests/virtual/live_scope_tb.v tests/nextpnr/check_live_scope.py results/scope/live.csv",
+                 "Simulate the core, run the RISC-V capture on the virtual board twice without reconnecting, repeat the routed captures and check both output formats."),
     "waveforms": ("simulation", "@waveform.rs:WaveformViewer @main.rs:open_waveform @engine/gowin/bsram.rs:normalize @engine/gowin/sp9.v @scope.rs:to_vcd lib/debug/ff_scope.v tests/nextpnr/check_scope.py tests/nextpnr/check_scope_port.py scripts/read_scope.py results/scope/uart.csv",
                   "Load VCD, inspect A and B and reload a saved layout."),
     "build": ("build", "@main.rs:build_at_effort @engine.rs:prepare_build @engine/routing.rs:seed_count @widgets.rs:LiveBuild",

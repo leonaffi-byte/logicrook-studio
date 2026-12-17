@@ -139,7 +139,11 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <td><a href="#projects/run-firmware-without-a-board">PicoRV32 starter and Zynq register example</a></td>
 </tr>
 <tr>
-<td>Record eight internal signals around a trigger</td>
+<td>Watch internal signals of a running design</td>
+<td><a href="#simulation/look-inside-a-running-design">Analyzer</a></td>
+</tr>
+<tr>
+<td>Add a small analyzer to your source on any UART board</td>
 <td><a href="#simulation/capture-signals-with-the-logic-analyzer">Logic analyzer</a></td>
 </tr>
 <tr>
@@ -1239,7 +1243,125 @@ endmodule
 <p>These are digital models. The RAM has no DDR controller and the video sink expects a pixel stream. They cannot validate a board connector, voltage or video cable.</p>
 <h3 id="simulation/inspect-the-circuit-at-a-clock-edge">Inspect the circuit at a clock edge</h3>
 <p>Before the first step, enable <strong>Record waveform</strong>. If the checkbox is unavailable, press <strong>Reset</strong>. Press <strong>Run</strong>, operate the switches, then <strong>Pause</strong>. Use <strong>Save VCD and open</strong> to keep the capture and inspect the internal signals in the waveform viewer. Choose a new filename. Recording stops around 16 MiB. Reset, closing the panel, editing HDL or changing the board discards an unsaved recording.</p>
+<h2 id="simulation/look-inside-a-running-design">Look inside a running design</h2>
+<p>The <strong>Analyzer</strong> page adds a logic analyzer to your design. You pick signals by name, choose a trigger and read the capture as a waveform. You can change the trigger and capture again without a new build. Your source files stay as they are. It works with iCE40 and ECP5 and needs the native toolchain. No physical board has been used to test it.</p>
+<h3 id="simulation/try-it-on-the-virtual-board">Try it on the virtual board</h3>
+<ol>
+<li>Create the <a href="#projects/run-firmware-without-a-board">RISC-V project</a> for <strong>Lattice HX8K Breakout</strong> and open <strong>Verify → Analyzer</strong>. Studio reads the design and lists its signals.</li>
+<li>Expand <strong>core</strong>. Tick <strong>cpu_state</strong>, <strong>mem_valid</strong> and <strong>mem_addr</strong>. One capture holds up to 32 bits, so Studio takes only the low bits of mem_addr. Change the two numbers beside a probe to choose other bits.</li>
+<li>Set <strong>mem_valid</strong> to <strong>Rising edge</strong>. Leave the other triggers empty. Check that <strong>Clock</strong> is clk at 12 MHz. Keep 1024 samples with 256 before the trigger.</li>
+<li>Choose <strong>Virtual board</strong> and press <strong>Connect</strong>. Studio simulates the design together with the analyzer. Press <strong>Arm</strong>. The capture opens as a waveform with a trigger mark at sample 256.</li>
+<li>Select <strong>Setup</strong>, change mem_valid to <strong>Falling edge</strong> and press <strong>Arm</strong> again. The signals, zoom and position of the waveform stay the same.</li>
+</ol>
+<p><strong>Trigger now</strong> captures without waiting for the trigger. <strong>Stop</strong> cancels the wait. After you change probes, clock or depth, the virtual board asks you to connect again. <strong>Show board</strong> opens the panel with the LEDs and switches.</p>
+<p>For a bus, type a value such as 0x1F, 31 or 0b01x. An x ignores a bit, and every condition must hold on the same clock. Edges need a one-bit probe. To catch an edge on one bit of a bus, probe that bit separately.</p>
+<h3 id="simulation/capture-from-a-real-board">Capture from a real board</h3>
+<ol>
+<li>Choose the board in <strong>Capture</strong>. The iCEstick, HX8K Breakout and ULX3S presets have passed every check in software. The iCEBreaker and ECP5 Evaluation Board presets are untested. For another iCE40 or ECP5 board, choose <strong>Other board</strong> and enter its two UART pins from the schematic.</li>
+<li>Enter the real frequency of the capture clock. Studio does not take it from the timing target. It sets the serial speed and the time scale.</li>
+<li>Press <strong>Debug build</strong>. This is a separate image with the analyzer inside, and it goes through the normal simulation and formal checks. Reports and history name it as a debug image.</li>
+<li>Load the image with <strong>Program the board</strong>. Back on the Analyzer page, choose the serial port, then <strong>Connect</strong> and <strong>Arm</strong>.</li>
+</ol>
+<p>A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1190 of 1280 logic cells. Eight probes took 798. See the <a href="../../results/scope/README.md#live-analyzer">measured cost on three boards</a>. Use fewer probes if the image does not fit. The normal <strong>Build</strong> never includes the analyzer.</p>
+<p>The capture clock can come from a PLL. Studio has no simulation model for an iCE40 PLL, so a design with one is reported as not fully verified, with or without the analyzer. It cannot run on the virtual board.</p>
+<p>All probes are recorded on one clock. A probe from another clock can show values that never existed together, and Studio warns about it.</p>
+<p>Captures are saved as .ffs files in <strong>.scope/captures</strong> in the project. The other files in .scope tell Studio which probes a loaded image has. Keep them for as long as you use the image.</p>
+<h3 id="simulation/edit-the-settings-as-text">Edit the settings as text</h3>
+<p>Studio saves the setup in <strong>scope.json</strong> in the project folder. The <a href="#cli/capture-with-the-live-analyzer">command line</a> reads the same file.</p>
+<pre><code class="language-json">{
+  &quot;version&quot;: 1,
+  &quot;board&quot;: &quot;ice40hx8k&quot;,
+  &quot;clock&quot;: &quot;clk&quot;,
+  &quot;clock_hz&quot;: 12000000,
+  &quot;depth&quot;: 1024,
+  &quot;pre&quot;: 256,
+  &quot;take_uart&quot;: true,
+  &quot;probes&quot;: [
+    { &quot;name&quot;: &quot;core.cpu_state&quot;, &quot;msb&quot;: 7, &quot;lsb&quot;: 0, &quot;trigger&quot;: &quot;xxxxxxxx&quot; },
+    { &quot;name&quot;: &quot;core.mem_valid&quot;, &quot;msb&quot;: 0, &quot;lsb&quot;: 0, &quot;trigger&quot;: &quot;r&quot; }
+  ]
+}
+</code></pre>
+<p>This example is for the RISC-V project. Its own serial port uses the same pins, so the analyzer takes them over in the debug image.</p>
+<table>
+<thead>
+<tr>
+<th>Entry</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>board</td>
+<td>A preset ID from <strong>fpgaflow boards</strong>. It supplies the UART pins.</td>
+</tr>
+<tr>
+<td>pins</td>
+<td>Replaces the preset pins, for example { &quot;tx&quot;: &quot;8&quot;, &quot;rx&quot;: &quot;9&quot;, &quot;io&quot;: &quot;LVCMOS33&quot; }. TX is the output of the FPGA. iCE40 ignores io.</td>
+</tr>
+<tr>
+<td>clock, clock_hz</td>
+<td>The capture clock and its real frequency in Hz. It must be at least 0.92 MHz.</td>
+</tr>
+<tr>
+<td>depth, pre</td>
+<td>256, 1024 or 4096 samples, and how many of them come before the trigger.</td>
+</tr>
+<tr>
+<td>take_uart</td>
+<td>Set to true to disconnect the design's own serial port in the debug image and use its pins.</td>
+</tr>
+<tr>
+<td>probes</td>
+<td>Signal names with the bit numbers of the source. All probes together have 1 to 32 bits.</td>
+</tr>
+<tr>
+<td>trigger</td>
+<td>One letter per bit, msb first. x ignores the bit, 0 is low, 1 is high. One-bit probes also accept r for rising, f for falling and e for either edge.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="simulation/when-a-capture-does-not-work">When a capture does not work</h3>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No response</td>
+<td>Check that the debug image is loaded, the port is the right one and the capture clock runs at the frequency you entered.</td>
+</tr>
+<tr>
+<td>This image was not built from this project</td>
+<td>Make a debug build in this project and load it. The probe list in .scope is needed to name the signals.</td>
+</tr>
+<tr>
+<td>The board runs an image with other probes, clock or depth</td>
+<td>Make a new debug build and load it, or restore the earlier setup.</td>
+</tr>
+<tr>
+<td>The analyzer needs a pin that the design uses</td>
+<td>Press <strong>Let the analyzer use the UART</strong> to disconnect the design's port in the debug image, or choose other UART pins.</td>
+</tr>
+<tr>
+<td>The debug image needs too many block RAMs</td>
+<td>Use the depth suggested in the message or fewer probes.</td>
+</tr>
+<tr>
+<td>A signal is missing from the list</td>
+<td>Press the refresh button after changing the source. Names with unusual characters are not listed.</td>
+</tr>
+<tr>
+<td>Waiting for the trigger</td>
+<td>Use <strong>Trigger now</strong> to see the current values, then correct the trigger.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="simulation/capture-signals-with-the-logic-analyzer">Capture signals with the logic analyzer</h2>
+<p>This starter project places a small eight-probe analyzer in your source code. It works on every UART preset, including Gowin and AMD boards. On iCE40 and ECP5 the <a href="#simulation/look-inside-a-running-design">Analyzer page</a> is easier.</p>
 <ol>
 <li>To try an existing trace, download the <a href="../../results/scope/icestick.ffs">example from simulation</a> and drop it into Studio. Expand <strong>scope</strong>. Add probes, trigger, overrun and any individual bits. The bus starts at 0x10 and reaches 0x50 at the trigger.</li>
 <li>To capture your own, create an <strong>iCEstick</strong> project named lab and select <strong>Logic analyzer</strong>. The example samples an eight-bit counter. Run its testbench to check the entire 267-byte packet. For the virtual board, select iCEstick, load lab.v and keep ff_scope.v beside it. The panel attaches the second file automatically.</li>
@@ -1293,7 +1415,7 @@ endmodule
 <h2 id="simulation/compare-source-and-routed-behavior">Compare source and routed behavior</h2>
 <p>Run a deterministic test at RTL, save its waveform, build the same revision and run <strong>Post-route</strong>. Compare external ports after reset using the same inputs. Synthesis can rename or remove internal signals. If the post-route option is unavailable, make a fresh build and check for <code>post_pnr.v</code> in the actual build folder. A report export may contain only a subset of the working files.</p>
 <p>The automatic <strong>Post-route simulation check</strong> during a build is a different job. It compares outputs from two models under the same stimuli. A user-written testbench can check whether either model satisfies the intended specification. See <a href="#analysis/interpret-the-verdict">how Studio assigns a verdict</a>.</p>
-<footer><a href="#design">← Constraints and IP</a><a href="#build">Build and optimization →</a></footer></div><aside><h2>On this page</h2><a href="#simulation/try-a-virtual-board">Try a virtual board</a><a href="#simulation/capture-signals-with-the-logic-analyzer">Capture signals with the logic analyzer</a><a href="#simulation/choose-a-model">Choose a model</a><a href="#simulation/read-a-waveform">Read a waveform</a><a href="#simulation/compare-source-and-routed-behavior">Compare source and routed behavior</a></aside></article>
+<footer><a href="#design">← Constraints and IP</a><a href="#build">Build and optimization →</a></footer></div><aside><h2>On this page</h2><a href="#simulation/try-a-virtual-board">Try a virtual board</a><a href="#simulation/look-inside-a-running-design">Look inside a running design</a><a href="#simulation/capture-signals-with-the-logic-analyzer">Capture signals with the logic analyzer</a><a href="#simulation/choose-a-model">Choose a model</a><a href="#simulation/read-a-waveform">Read a waveform</a><a href="#simulation/compare-source-and-routed-behavior">Compare source and routed behavior</a></aside></article>
 <article data-page="build"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 08 of 14</div><h1 id="build">Build and optimization</h1>
 <p>The build converts saved HDL and constraints to an implementation and runs checks. Tune a single variable at a time. Save the baseline report before changing a setting.</p>
 <h2 id="build/follow-the-stages">Follow the stages</h2>
@@ -1982,6 +2104,41 @@ fpgaflow build fir_ecp5 --objective balanced --effort default -o out
 <p>For <a href="#projects/write-a-self-checking-test">the counter exercise</a> use <code>fpgaflow sim counter --vcd count.vcd</code> from the parent folder. Automatic discovery finds the single testbench. Check for <code>PASS</code> and that the VCD exists. A generated-stimulus run can exit successfully without validating any expected value.</p>
 <p>When using <code>--tb</code>, pass the design source files separately and give an absolute path to a testbench outside that list. In this version a relative explicit testbench can fail in the simulation working directory. Naming a directory and also naming a testbench it contains can compile the same module twice.</p>
 <p>For VHDL use <code>--vhdl --top-tb ENTITY --stop 100us</code>. For a routed Verilog model use <code>--post BUILD_DIR</code> with a working directory containing <code>post_pnr.v</code>. <code>--timeout S</code> limits wall time, default 600 seconds. Zero removes that limit. <code>--vcd FILE</code> copies a waveform when available. Verify the destination independently in automation.</p>
+<h2 id="cli/capture-with-the-live-analyzer">Capture with the live analyzer</h2>
+<p>List the signals, describe the probes in <a href="#simulation/edit-the-settings-as-text">scope.json</a> and make a debug build. Replace COM5 with your port. The analyzer has not been tested on a physical board.</p>
+<pre><code class="language-text">fpgaflow scope signals lab-rv
+fpgaflow build lab-rv --scope -o lab-rv-debug
+fpgaflow scope ports
+fpgaflow scope capture lab-rv --port COM5 -o first.vcd
+fpgaflow scope capture lab-rv --port COM5 --trigger core.mem_valid=f --pre 100 -o second.ffs
+</code></pre>
+<p>Load the image from the output folder before the first capture. <strong>capture</strong> starts with the trigger in scope.json, and <strong>--trigger</strong> and <strong>--pre</strong> replace parts of it without a build. <strong>--now</strong> does not wait for the trigger. The output ends in .vcd or .ffs, and an existing file is never replaced. <strong>--raw</strong> decodes bytes that another program recorded from the analyzer.</p>
+<table>
+<thead>
+<tr>
+<th>Code of scope capture</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>The capture was saved.</td>
+</tr>
+<tr>
+<td>1</td>
+<td>No capture before the timeout, or a problem with the port or the board.</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Refused, for example because of unknown probes or an existing output file.</td>
+</tr>
+<tr>
+<td>130</td>
+<td>Cancelled with Ctrl+C.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="cli/interpret-build-exit-codes">Interpret build exit codes</h2>
 <table>
 <thead>
@@ -2020,7 +2177,7 @@ fpgaflow build fir_ecp5 --objective balanced --effort default -o out
 </tbody>
 </table>
 <p>Read the code immediately after the process returns using <code>$LASTEXITCODE</code> in PowerShell or <code>$?</code> in a POSIX shell. This table is for <strong>build</strong>. Simulation, lint and doctor have their own success conditions.</p>
-<footer><a href="#delivery">← Export and programming</a><a href="#help">Troubleshooting →</a></footer></div><aside><h2>On this page</h2><a href="#cli/choose-the-executable">Choose the executable</a><a href="#cli/list-boards-and-create-a-project">List boards and create a project</a><a href="#cli/build-a-block-diagram">Build a block diagram</a><a href="#cli/export-ip-from-the-library">Export IP from the library</a><a href="#cli/repeat-the-fir-build">Repeat the FIR build</a><a href="#cli/run-a-specific-simulation">Run a specific simulation</a><a href="#cli/interpret-build-exit-codes">Interpret build exit codes</a></aside></article>
+<footer><a href="#delivery">← Export and programming</a><a href="#help">Troubleshooting →</a></footer></div><aside><h2>On this page</h2><a href="#cli/choose-the-executable">Choose the executable</a><a href="#cli/list-boards-and-create-a-project">List boards and create a project</a><a href="#cli/build-a-block-diagram">Build a block diagram</a><a href="#cli/export-ip-from-the-library">Export IP from the library</a><a href="#cli/repeat-the-fir-build">Repeat the FIR build</a><a href="#cli/run-a-specific-simulation">Run a specific simulation</a><a href="#cli/capture-with-the-live-analyzer">Capture with the live analyzer</a><a href="#cli/interpret-build-exit-codes">Interpret build exit codes</a></aside></article>
 <article data-page="help"><div class="copy"><div class="eyebrow">Reference &nbsp; / &nbsp; 12 of 14</div><h1 id="help">Troubleshooting and glossary</h1>
 <p>Start with the first failing stage. Keep a copy of the project, exact target, tool version and report before experimenting. A clean copy of a built-in example helps separate installation problems from project-specific errors.</p>
 <h2 id="help/installation-and-project-problems">Installation and project problems</h2>
@@ -2078,6 +2235,10 @@ fpgaflow build fir_ecp5 --objective balanced --effort default -o out
 <tr>
 <td>Waveform empty or full of <code>x</code></td>
 <td>Check dump scope, time range, clock edges and reset. Confirm the intended testbench was compiled once. <a href="#simulation/read-a-waveform">Inspect signals</a>.</td>
+</tr>
+<tr>
+<td>Analyzer does not connect or capture</td>
+<td>Follow the <a href="#simulation/when-a-capture-does-not-work">list of analyzer messages</a>.</td>
 </tr>
 <tr>
 <td>Stimulus only</td>
@@ -2447,11 +2608,20 @@ python docs/guide/tools/build.py --check
 <li>Recovery or definition · <a href="#help/simulation-and-implementation-problems">Troubleshooting / Simulation and implementation problems</a></li>
 </ul>
 <p><strong>Review images</strong> — <a href="images/ip-library.png">ip-library</a>, <a href="images/shortcuts.png">shortcuts</a>, <a href="images/simulation.png">simulation</a></p>
+<h2 id="map/analyzer">Analyzer</h2>
+<p><strong>Verify</strong> — Simulate the core, run the RISC-V capture on the virtual board twice without reconnecting, repeat the routed captures and check both output formats.</p>
+<p><strong>Code and related references</strong> — <a href="../../gui/src/scope_ui.rs"><code>gui/src/scope_ui.rs</code></a> · <code>Analyzer</code>, <a href="../../gui/src/scope_ui/setup.rs"><code>gui/src/scope_ui/setup.rs</code></a>, <a href="../../gui/src/scope/settings.rs"><code>gui/src/scope/settings.rs</code></a> · <code>Settings</code>, <a href="../../gui/src/scope/client.rs"><code>gui/src/scope/client.rs</code></a>, <a href="../../gui/src/scope/protocol.rs"><code>gui/src/scope/protocol.rs</code></a>, <a href="../../gui/src/scope/signals.rs"><code>gui/src/scope/signals.rs</code></a>, <a href="../../gui/src/scope/instrument.rs"><code>gui/src/scope/instrument.rs</code></a> · <code>wrapper</code>, <a href="../../gui/src/engine/scope_build.rs"><code>gui/src/engine/scope_build.rs</code></a>, <a href="../../gui/src/virtual_fpga/scope.rs"><code>gui/src/virtual_fpga/scope.rs</code></a>, <a href="../../gui/src/bin/fpgaflow.rs"><code>gui/src/bin/fpgaflow.rs</code></a> · <code>cmd_scope</code>, <a href="../../lib/debug/ff_live_scope.v"><code>lib/debug/ff_live_scope.v</code></a>, <a href="../../tests/virtual/live_scope_tb.v"><code>tests/virtual/live_scope_tb.v</code></a>, <a href="../../tests/nextpnr/check_live_scope.py"><code>tests/nextpnr/check_live_scope.py</code></a>, <a href="../../results/scope/live.csv"><code>results/scope/live.csv</code></a></p>
+<ul>
+<li>Primary · <a href="#simulation">Simulation and waveforms</a></li>
+<li>Primary · <a href="#simulation/look-inside-a-running-design">Simulation and waveforms / Look inside a running design</a></li>
+<li>Automation · <a href="#cli/capture-with-the-live-analyzer">Command line / Capture with the live analyzer</a></li>
+</ul>
 <h2 id="map/waveforms">Waveforms</h2>
 <p><strong>Verify</strong> — Load VCD, inspect A and B and reload a saved layout.</p>
 <p><strong>Code and related references</strong> — <a href="../../gui/src/waveform.rs"><code>gui/src/waveform.rs</code></a> · <code>WaveformViewer</code>, <a href="../../gui/src/main.rs"><code>gui/src/main.rs</code></a> · <code>open_waveform</code>, <a href="../../gui/src/engine/gowin/bsram.rs"><code>gui/src/engine/gowin/bsram.rs</code></a> · <code>normalize</code>, <a href="../../gui/src/engine/gowin/sp9.v"><code>gui/src/engine/gowin/sp9.v</code></a>, <a href="../../gui/src/scope.rs"><code>gui/src/scope.rs</code></a> · <code>to_vcd</code>, <a href="../../lib/debug/ff_scope.v"><code>lib/debug/ff_scope.v</code></a>, <a href="../../tests/nextpnr/check_scope.py"><code>tests/nextpnr/check_scope.py</code></a>, <a href="../../tests/nextpnr/check_scope_port.py"><code>tests/nextpnr/check_scope_port.py</code></a>, <a href="../../scripts/read_scope.py"><code>scripts/read_scope.py</code></a>, <a href="../../results/scope/uart.csv"><code>results/scope/uart.csv</code></a></p>
 <ul>
 <li>Primary · <a href="#simulation">Simulation and waveforms</a></li>
+<li>Primary · <a href="#simulation/look-inside-a-running-design">Simulation and waveforms / Look inside a running design</a></li>
 <li>Primary · <a href="#simulation/capture-signals-with-the-logic-analyzer">Simulation and waveforms / Capture signals with the logic analyzer</a></li>
 <li>Primary · <a href="#simulation/read-a-waveform">Simulation and waveforms / Read a waveform</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
@@ -2625,6 +2795,7 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#cli/export-ip-from-the-library">Command line / Export IP from the library</a></li>
 <li>Primary · <a href="#cli/repeat-the-fir-build">Command line / Repeat the FIR build</a></li>
 <li>Primary · <a href="#cli/run-a-specific-simulation">Command line / Run a specific simulation</a></li>
+<li>Primary · <a href="#cli/capture-with-the-live-analyzer">Command line / Capture with the live analyzer</a></li>
 <li>Primary · <a href="#cli/interpret-build-exit-codes">Command line / Interpret build exit codes</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
 <li>Related procedure · <a href="#setup/install-a-release">Setup and devices / Install a release</a></li>
@@ -2656,7 +2827,7 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#maintain/capture-real-screens">Updating the guide / Capture real screens</a></li>
 <li>Primary · <a href="#maintain/release-checks">Updating the guide / Release checks</a></li>
 </ul>
-<footer><a href="#maintain">← Updating the guide</a></footer></div><aside><h2>On this page</h2><a href="#map/processors">Processors</a><a href="#map/boards">Boards</a><a href="#map/panel">Panel</a><a href="#map/setup">Setup</a><a href="#map/databases">Databases</a><a href="#map/devices">Devices</a><a href="#map/xilinx">Xilinx</a><a href="#map/gowin">Gowin</a><a href="#map/artix">Artix</a><a href="#map/projects">Projects</a><a href="#map/editor">Editor</a><a href="#map/layout">Layout</a><a href="#map/lint">Lint</a><a href="#map/console">Console</a><a href="#map/pins">Pins</a><a href="#map/constraints">Constraints</a><a href="#map/ip">Ip</a><a href="#map/simulation">Simulation</a><a href="#map/waveforms">Waveforms</a><a href="#map/build">Build</a><a href="#map/objectives">Objectives</a><a href="#map/cache">Cache</a><a href="#map/reports">Reports</a><a href="#map/verification">Verification</a><a href="#map/timing">Timing</a><a href="#map/chip">Chip</a><a href="#map/export">Export</a><a href="#map/program">Program</a><a href="#map/cli">Cli</a><a href="#map/maintenance">Maintenance</a></aside></article></main>
+<footer><a href="#maintain">← Updating the guide</a></footer></div><aside><h2>On this page</h2><a href="#map/processors">Processors</a><a href="#map/boards">Boards</a><a href="#map/panel">Panel</a><a href="#map/setup">Setup</a><a href="#map/databases">Databases</a><a href="#map/devices">Devices</a><a href="#map/xilinx">Xilinx</a><a href="#map/gowin">Gowin</a><a href="#map/artix">Artix</a><a href="#map/projects">Projects</a><a href="#map/editor">Editor</a><a href="#map/layout">Layout</a><a href="#map/lint">Lint</a><a href="#map/console">Console</a><a href="#map/pins">Pins</a><a href="#map/constraints">Constraints</a><a href="#map/ip">Ip</a><a href="#map/simulation">Simulation</a><a href="#map/analyzer">Analyzer</a><a href="#map/waveforms">Waveforms</a><a href="#map/build">Build</a><a href="#map/objectives">Objectives</a><a href="#map/cache">Cache</a><a href="#map/reports">Reports</a><a href="#map/verification">Verification</a><a href="#map/timing">Timing</a><a href="#map/chip">Chip</a><a href="#map/export">Export</a><a href="#map/program">Program</a><a href="#map/cli">Cli</a><a href="#map/maintenance">Maintenance</a></aside></article></main>
 <dialog aria-label="Full size screenshot"><div><span id="pictureLabel"></span><button id="close">Close</button></div><img id="large" alt=""></dialog>
 <script>
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))

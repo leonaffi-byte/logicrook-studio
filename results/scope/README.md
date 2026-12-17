@@ -1,5 +1,32 @@
 # Logic analyzer measurements
 
+There are two analyzers. The [live analyzer](#live-analyzer) is attached to any iCE40 or ECP5 design by the Analyzer page. The [starter project](#starter-project) is an eight-probe analyzer in source form for every UART preset. Neither has captured from a physical board.
+
+## Live analyzer
+
+[Try it on the virtual board](../../docs/guide/simulation.md#look-inside-a-running-design). The [results](live.csv) compare a normal and a debug build of the counter project with seed 1. The debug build has 30 probes and 256 samples.
+
+| Board | Clock MHz | Normal to debug MHz | Logic use | Additional block RAM |
+|---|---:|---:|---|---|
+| iCEstick | 12 | 194.72 to 80.14 | 36 to 1190 logic cells | 2 ICESTORM_RAM |
+| HX8K Breakout | 12 | 172.15 to 73.83 | 39 to 1177 logic cells | 2 ICESTORM_RAM |
+| ULX3S | 25 | 298.60 to 93.95 | 43 to 1068 TRELLIS_COMB | 1 DP16KD |
+
+All six images met the clock and passed the 2,000-cycle comparison and the formal check. Each routed debug netlist then ran a complete serial session in Icarus at the divider of the real board: identify, set a trigger, arm, capture, set another trigger, arm and capture again. Its outputs equaled the RTL on every clock. A separate decoder checked all samples against the counter. The check also exchanges two probe wires in a copy of the iCEstick netlist and requires a failure.
+
+The cost grows mostly with the number of probes, because every probe has its own trigger. Clock estimates cover the whole design and cannot predict the effect on another design. The iCEBreaker and ECP5 Evaluation Board pins come from their documentation and are untested.
+
+Use an empty directory, a current CLI and the native toolchain with Icarus on the path. The routed run takes about 20 minutes.
+
+    python tests/nextpnr/check_live_scope.py --work core-run --rtl
+    python tests/nextpnr/check_live_scope.py --work core-run --cli gui/target/release/fpgaflow.exe
+    python tests/nextpnr/check_live_scope.py --work live-run --cli gui/target/release/fpgaflow.exe --routed
+    python tests/nextpnr/check_live_scope.py --work live-run --cli gui/target/release/fpgaflow.exe --audit
+
+The first command simulates the capture core alone. The second checks both file formats. The audit repeats the simulations on the saved netlists and compares the table. Refresh live.csv from live-run after changing the core.
+
+## Starter project
+
 [Try the analyzer](../../docs/guide/simulation.md#capture-signals-with-the-logic-analyzer) or open the [simulated iCEstick packet](icestick.ffs) in Studio.
 
 The [routed results](scope.csv) compare a counter driving LEDs and the TX pin with the same counter connected to the analyzer. Clock, reset logic, counter and board constraints match. A single seed measures this particular circuit. The reference does not serialize data. The difference includes the capture controller, buffer, trigger and UART. Clock estimates are for the entire design. They cannot predict the timing cost of attaching probes to a different design.

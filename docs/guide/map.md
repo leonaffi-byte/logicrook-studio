@@ -296,6 +296,16 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 
 **Review images** — [ip-library](images/ip-library.png), [shortcuts](images/shortcuts.png), [simulation](images/simulation.png)
 
+## Analyzer
+
+**Verify** — Simulate the core, run the RISC-V capture on the virtual board twice without reconnecting, repeat the routed captures and check both output formats.
+
+**Code and related references** — [`gui/src/scope_ui.rs`](../../gui/src/scope_ui.rs) · `Analyzer`, [`gui/src/scope_ui/setup.rs`](../../gui/src/scope_ui/setup.rs), [`gui/src/scope/settings.rs`](../../gui/src/scope/settings.rs) · `Settings`, [`gui/src/scope/client.rs`](../../gui/src/scope/client.rs), [`gui/src/scope/protocol.rs`](../../gui/src/scope/protocol.rs), [`gui/src/scope/signals.rs`](../../gui/src/scope/signals.rs), [`gui/src/scope/instrument.rs`](../../gui/src/scope/instrument.rs) · `wrapper`, [`gui/src/engine/scope_build.rs`](../../gui/src/engine/scope_build.rs), [`gui/src/virtual_fpga/scope.rs`](../../gui/src/virtual_fpga/scope.rs), [`gui/src/bin/fpgaflow.rs`](../../gui/src/bin/fpgaflow.rs) · `cmd_scope`, [`lib/debug/ff_live_scope.v`](../../lib/debug/ff_live_scope.v), [`tests/virtual/live_scope_tb.v`](../../tests/virtual/live_scope_tb.v), [`tests/nextpnr/check_live_scope.py`](../../tests/nextpnr/check_live_scope.py), [`results/scope/live.csv`](../../results/scope/live.csv)
+
+- Primary · [Simulation and waveforms](simulation.md)
+- Primary · [Simulation and waveforms / Look inside a running design](simulation.md#look-inside-a-running-design)
+- Automation · [Command line / Capture with the live analyzer](cli.md#capture-with-the-live-analyzer)
+
 ## Waveforms
 
 **Verify** — Load VCD, inspect A and B and reload a saved layout.
@@ -303,6 +313,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 **Code and related references** — [`gui/src/waveform.rs`](../../gui/src/waveform.rs) · `WaveformViewer`, [`gui/src/main.rs`](../../gui/src/main.rs) · `open_waveform`, [`gui/src/engine/gowin/bsram.rs`](../../gui/src/engine/gowin/bsram.rs) · `normalize`, [`gui/src/engine/gowin/sp9.v`](../../gui/src/engine/gowin/sp9.v), [`gui/src/scope.rs`](../../gui/src/scope.rs) · `to_vcd`, [`lib/debug/ff_scope.v`](../../lib/debug/ff_scope.v), [`tests/nextpnr/check_scope.py`](../../tests/nextpnr/check_scope.py), [`tests/nextpnr/check_scope_port.py`](../../tests/nextpnr/check_scope_port.py), [`scripts/read_scope.py`](../../scripts/read_scope.py), [`results/scope/uart.csv`](../../results/scope/uart.csv)
 
 - Primary · [Simulation and waveforms](simulation.md)
+- Primary · [Simulation and waveforms / Look inside a running design](simulation.md#look-inside-a-running-design)
 - Primary · [Simulation and waveforms / Capture signals with the logic analyzer](simulation.md#capture-signals-with-the-logic-analyzer)
 - Primary · [Simulation and waveforms / Read a waveform](simulation.md#read-a-waveform)
 - Overview · [Start here / Find a task](README.md#find-a-task)
@@ -506,6 +517,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Primary · [Command line / Export IP from the library](cli.md#export-ip-from-the-library)
 - Primary · [Command line / Repeat the FIR build](cli.md#repeat-the-fir-build)
 - Primary · [Command line / Run a specific simulation](cli.md#run-a-specific-simulation)
+- Primary · [Command line / Capture with the live analyzer](cli.md#capture-with-the-live-analyzer)
 - Primary · [Command line / Interpret build exit codes](cli.md#interpret-build-exit-codes)
 - Overview · [Start here / Find a task](README.md#find-a-task)
 - Related procedure · [Setup and devices / Install a release](setup.md#install-a-release)

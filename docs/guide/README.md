@@ -18,7 +18,8 @@ Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series 
 | Run a board without hardware and record a waveform | [Virtual board walkthrough](simulation.md#try-a-virtual-board) |
 | Find a development board or check the Top 50 | [Board presets](projects.md#find-a-development-board) |
 | Run C firmware on a virtual FPGA | [PicoRV32 starter and Zynq register example](projects.md#run-firmware-without-a-board) |
-| Record eight internal signals around a trigger | [Logic analyzer](simulation.md#capture-signals-with-the-logic-analyzer) |
+| Watch internal signals of a running design | [Analyzer](simulation.md#look-inside-a-running-design) |
+| Add a small analyzer to your source on any UART board | [Logic analyzer](simulation.md#capture-signals-with-the-logic-analyzer) |
 | Wire a counter to a display and export the Verilog | [Block diagram](design.md#wire-a-block-diagram) |
 | Choose, configure or export a module | [IP library](design.md#add-a-core-or-a-memory-image) |
 | Install the tools, choose a family or fix a missing database | [Setup and devices](setup.md) |
