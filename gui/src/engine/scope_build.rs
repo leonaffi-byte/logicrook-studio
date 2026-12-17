@@ -1,0 +1,456 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Debug builds: the normal pipeline, run on a copy of the design with the live analyzer attached.
+
+use super::*;
+use crate::core::ScopeBuild;
+use crate::scope::instrument::{
+    check_family, check_probes, elaborate_script, insert_script, taken_ports, wrapper, Taken, Target,
+    CORE_FILE, CORE_SOURCE, WRAPPER_FILE,
+};
+use crate::scope::settings::{hex, Settings, UartPins, DEPTHS};
+use crate::scope::signals::parse_design;
+use std::fmt::Write;
+
+/// The design with the analyzer attached, written to the build directory.
+const DESIGN_FILE: &str = "scope.il";
+
+pub(super) struct Attached {
+    pub top: String,
+    pub taken: Taken,
+    pub pins: UartPins,
+    pub depth: u32,
+    pub build: ScopeBuild,
+}
+
+/// What can be refused before any tool runs.
+pub(super) fn check_request(req: &BuildRequest, flow: &str) -> Result<(), Stop> {
+    let Some(s) = &req.scope else { return Ok(()) };
+    let check = || {
+        check_family(flow)?;
+        s.validate()?;
+        s.clks_per_bit()?;
+        s.pins()?;
+        match req.design_dir {
+            Some(_) if req.custom_files.is_empty() => Ok(()),
+            _ => Err("The live analyzer needs a project directory.".to_string()),
+        }
+    };
+    check().map_err(Stop::Refused)
+}
+
+pub(super) struct Source<'a> {
+    pub read_cmd: &'a str,
+    pub top_opt: &'a str,
+    pub flow: &'a str,
+    pub vhdl: bool,
+    pub port_pins: &'a BTreeMap<String, String>,
+}
+
+/// Checks the analyzer settings against the elaborated design, saves the probe map in the
+/// project, and writes the combined design for the normal synthesis scripts.
+pub(super) fn attach<R: Fn()>(
+    tc: &NativeToolchain,
+    synth_exe: &Path,
+    ctx: &Ctx<'_, R>,
+    req: &BuildRequest,
+    s: &Settings,
+    out_dir: &Path,
+    source: Source,
+    rep: &mut BuildReport,
+) -> Result<Attached, Stop> {
+    let refuse = |e: std::io::Error| Stop::Refused(format!("Cannot write the debug design: {e}"));
+    let mut run = |script: String| -> Result<(), Stop> {
+        let mut cmd = objective::synthesis_command(tc, synth_exe, out_dir);
+        cmd.args(["-q", "-p", &script]);
+        let result = ctx.run(cmd, None)?;
+        let _ = fs::write(out_dir.join("scope.log"), &result.output);
+        if result.success() {
+            return Ok(());
+        }
+        for line in error_lines(&result.output, 12) {
+            ctx.log(format!("  {line}"));
+        }
+        ctx.log(format!("Could not attach the live analyzer. Log: {}", out_dir.join("scope.log").display()));
+        rep.notes = vec!["Could not attach the live analyzer".into()];
+        Err(Stop::BuildFailed(Box::new(rep.clone()), "could not attach the live analyzer".into()))
+    };
+    ctx.log("Attaching the live analyzer…");
+    let Source { read_cmd, top_opt, flow, vhdl, port_pins } = source;
+    run(elaborate_script(read_cmd, top_opt, flow, "scope_signals.json").map_err(Stop::Refused)?)?;
+    let json = read_netlist(&out_dir.join("scope_signals.json")).map_err(Stop::Refused)?;
+    let design = parse_design(&json, vhdl).map_err(Stop::Refused)?;
+    let mut warnings = check_probes(&design, s).map_err(Stop::Refused)?;
+    let taken = taken_ports(&design, port_pins, s).map_err(Stop::Refused)?;
+    if req.freq > 0.0 && s.clock_hz as f64 > req.freq * 1.001e6 {
+        warnings.push(format!(
+            "Timing is checked for {:.2} MHz, but the capture clock runs at {:.2} MHz.",
+            req.freq,
+            s.clock_hz as f64 / 1e6
+        ));
+    }
+    let divider = s.clks_per_bit().map_err(Stop::Refused)?;
+    let text = wrapper(&design, s, &taken, divider).map_err(Stop::Refused)?;
+    fs::write(out_dir.join(WRAPPER_FILE), text).map_err(refuse)?;
+    fs::write(out_dir.join(CORE_FILE), CORE_SOURCE).map_err(refuse)?;
+
+    let project = req.design_dir.as_ref().ok_or_else(|| Stop::Refused("The live analyzer needs a project directory.".into()))?;
+    let map = s.map(&design.top);
+    let saved = map.save(project).map_err(Stop::Refused)?;
+    run(insert_script(read_cmd, top_opt, flow, &design, s, Target::Rtlil(DESIGN_FILE)).map_err(Stop::Refused)?)?;
+
+    let build = ScopeBuild {
+        hash: hex(&map.hash()),
+        map: saved,
+        taken: taken.inputs.iter().chain(&taken.outputs).cloned().collect(),
+        warnings,
+    };
+    ctx.log(format!("  {} probe bits on {}, {} samples, map {}", map.width(), s.clock, s.depth, build.hash));
+    if !build.taken.is_empty() {
+        ctx.log(format!("  The analyzer uses the pins of {}. The design does not reach them in this image.", build.taken.join(", ")));
+    }
+    for warning in &build.warnings {
+        ctx.log(format!("  Warning: {warning}"));
+    }
+    Ok(Attached { top: design.top, taken, pins: s.pins().map_err(Stop::Refused)?, depth: s.depth, build })
+}
+
+impl Attached {
+    pub fn read_cmd(&self) -> String {
+        format!("read_rtlil {DESIGN_FILE}")
+    }
+
+    pub fn constrain(&self, merged: &mut ParsedConstraints, native: &mut String, format: &str) {
+        for port in &self.build.taken {
+            let bit = format!("{port}[0]");
+            for name in [port, &bit] {
+                merged.pins.remove(name);
+                merged.io_types.remove(name);
+                merged.clocks.remove(name);
+            }
+        }
+        for (port, pin) in [("ff_scope_tx", &self.pins.tx), ("ff_scope_rx", &self.pins.rx)] {
+            merged.pins.insert(port.into(), pin.clone());
+            merged.io_types.insert(port.into(), self.pins.io.clone());
+        }
+        // Without native constraints the file is written from the merged set.
+        if !native.trim().is_empty() {
+            *native = swap_pins(format, native, &self.build.taken, &self.pins);
+        }
+    }
+
+    /// The comparison with the original RTL covers the user's ports only.
+    pub fn hide_ports(&self, ports: &mut CheckPorts) {
+        ports.inputs.retain(|(n, _)| n != "ff_scope_rx");
+        ports.outputs.retain(|(n, _)| n != "ff_scope_tx");
+    }
+
+    pub fn check_memory(&self, tc: &NativeToolchain, dev: &DeviceRow, module: &Value) -> Result<(), Stop> {
+        let (Some(limit), Some(cells)) = (block_rams(tc, dev), module["cells"].as_object()) else { return Ok(()) };
+        let (mut user, mut scope) = (0, 0);
+        for (name, cell) in cells {
+            let kind = cell["type"].as_str().unwrap_or("");
+            if kind.starts_with("SB_RAM40_4K") || matches!(kind, "DP16KD" | "PDPW16KD") {
+                *if name.starts_with("ff_scope_core.") { &mut scope } else { &mut user } += 1;
+            }
+        }
+        memory_verdict(&dev.device, user, scope, limit, self.depth).map_err(Stop::Refused)
+    }
+}
+
+fn block_rams(tc: &NativeToolchain, dev: &DeviceRow) -> Option<usize> {
+    if dev.flow == "ice40" {
+        let text = fs::read_to_string(tc.icebox_dir().join(format!("chipdb-{}.txt", dev.die_name()))).ok()?;
+        return Some(text.lines().filter(|l| l.starts_with(".ramb_tile ")).count());
+    }
+    let name = dev.nextpnr_name();
+    [("12k", 56), ("25k", 56), ("45k", 108), ("85k", 208)].into_iter()
+        .find(|(size, _)| name.ends_with(size))
+        .map(|(_, blocks)| blocks)
+}
+
+fn memory_verdict(device: &str, user: usize, scope: usize, limit: usize, depth: u32) -> Result<(), String> {
+    if user + scope <= limit {
+        return Ok(());
+    }
+    // Capture memory scales with the depth.
+    let fits = DEPTHS.into_iter().rev()
+        .find(|&d| d < depth && user + (scope * d as usize).div_ceil(depth as usize) <= limit);
+    let advice = match fits {
+        Some(depth) => format!("Use a depth of {depth} samples."),
+        None => "Probe fewer bits, or choose a larger device.".into(),
+    };
+    Err(format!(
+        "The debug image needs {} block RAMs, {scope} of them for the analyzer. {device} has {limit}. {advice}",
+        user + scope
+    ))
+}
+
+/// Removes the statements of taken ports and adds the analyzer's pins. Other text stays as written.
+fn swap_pins(format: &str, text: &str, taken: &[String], pins: &UartPins) -> String {
+    let names = |statement: &str| {
+        let mut words = statement.split(|c: char| c.is_whitespace() || "\";".contains(c));
+        words.any(|w| taken.iter().any(|t| w == t || w.strip_suffix("[0]") == Some(t)))
+    };
+    let mut out = String::new();
+    for line in text.lines() {
+        let code = line.split('#').next().unwrap_or("");
+        if !names(code) {
+            let _ = writeln!(out, "{line}");
+            continue;
+        }
+        for statement in code.split(';').filter(|s| !s.trim().is_empty() && !names(s)) {
+            let _ = writeln!(out, "{};", statement.trim());
+        }
+    }
+    for (port, pin) in [("ff_scope_tx", &pins.tx), ("ff_scope_rx", &pins.rx)] {
+        let _ = match format {
+            "pcf" => writeln!(out, "set_io {port} {pin}"),
+            _ => writeln!(out, "LOCATE COMP \"{port}\" SITE \"{pin}\";\nIOBUF PORT \"{port}\" IO_TYPE={};", pins.io),
+        };
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{read_devices, EXIT_OK, EXIT_REFUSED};
+    use crate::scope::settings::{Probe, ScopeMap, MAP_DIR};
+    use crate::workspace::{generate_project_files, processor_project, BoardPreset, ProjectLang, ProjectTemplate, BOARD_PRESETS};
+
+    #[test]
+    fn scope_check_bench() {
+        let taken = Taken { inputs: vec!["uart_rx".into()], outputs: vec!["uart_tx".into()] };
+        let tb = check_tb_with_reset("demo", Some("routed"), &[("clk".into(), 1)], &[("led".into(), 4)],
+            "clk", 32, 2, None, None, Some(&taken));
+        let (rtl, gate) = tb.split_once("demo u_rtl (").unwrap().1.split_once("routed u_gate (").unwrap();
+        let gate = gate.split_once(");\n").unwrap().0;
+        assert!(rtl.contains(".uart_rx(1'b1)") && rtl.contains(".uart_tx()") && !rtl.contains("ff_scope"), "{rtl}");
+        assert!(gate.contains(".ff_scope_rx(1'b1)") && gate.contains(".ff_scope_tx()") && !gate.contains("uart_"), "{gate}");
+        assert!(!tb.contains("reg [0:0] ff_scope_rx"));
+    }
+
+    #[test]
+    fn scope_constraints_replace_taken_ports() {
+        let taken = ["uart_tx".to_string()];
+        let pins = UartPins { tx: "B12".into(), rx: "B10".into(), io: "LVCMOS33".into() };
+        let pcf = "# uart pins\nset_io clk J3\nset_io -nowarn uart_tx B12\nset_io uart_tx2 A1\nset_frequency clk 12\n";
+        assert_eq!(swap_pins("pcf", pcf, &taken, &pins),
+            "# uart pins\nset_io clk J3\nset_io uart_tx2 A1\nset_frequency clk 12\nset_io ff_scope_tx B12\nset_io ff_scope_rx B10\n");
+        let lpf = "LOCATE COMP \"uart_tx\" SITE \"L4\"; IOBUF PORT \"uart_tx\" IO_TYPE=LVCMOS33;\n\
+                   LOCATE COMP \"clk\" SITE \"G2\"; LOCATE COMP \"uart_tx\" SITE \"L4\";";
+        let out = swap_pins("lpf", lpf, &taken, &pins);
+        assert!(!out.contains("\"uart_tx\"") && out.contains("LOCATE COMP \"clk\" SITE \"G2\";"), "{out}");
+        assert!(out.contains("\nLOCATE COMP \"ff_scope_rx\" SITE \"B10\";\nIOBUF PORT \"ff_scope_rx\" IO_TYPE=LVCMOS33;\n"), "{out}");
+    }
+
+    #[test]
+    fn scope_memory_budget() {
+        assert_eq!(memory_verdict("X", 8, 8, 16, 1024), Ok(()));
+        assert_eq!(memory_verdict("X", 0, 8, 16, 1024), Ok(()));
+        let err = memory_verdict("iCE40HX1K", 0, 32, 16, 4096).unwrap_err();
+        assert!(err.contains("32") && err.contains("16") && err.contains("depth of 1024"), "{err}");
+        let err = memory_verdict("iCE40HX1K", 14, 32, 16, 4096).unwrap_err();
+        assert!(err.contains("depth of 256"), "{err}");
+        let err = memory_verdict("iCE40HX1K", 16, 1, 16, 256).unwrap_err();
+        assert!(err.contains("fewer") && !err.contains("depth of"), "{err}");
+    }
+
+    // ---- With the real tools
+
+    struct Project {
+        base: PathBuf,
+        dir: PathBuf,
+    }
+
+    impl Project {
+        fn new(tag: &str, files: Vec<(String, String)>) -> Self {
+            static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let base = std::env::temp_dir().join(format!("ff scope build {tag} {} {id}", std::process::id()));
+            let _ = fs::remove_dir_all(&base);
+            let dir = base.join("my project");
+            fs::create_dir_all(&dir).unwrap();
+            for (name, text) in files {
+                fs::write(dir.join(name), text).unwrap();
+            }
+            Self { base, dir }
+        }
+
+        fn counter(board: &str) -> Self {
+            Self::new(board, generate_project_files("demo", &preset(board).target(), ProjectTemplate::Counter, ProjectLang::Verilog))
+        }
+
+        fn build(&self, scope: Option<Settings>) -> (i32, Option<BuildReport>, String) {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let tc = NativeToolchain::detect(root).unwrap();
+            let cfg = crate::core::parse_cfg(&self.dir.join("design.cfg"));
+            let req = BuildRequest {
+                // A debug build must ignore stored results without being told to.
+                force_rebuild: scope.is_none(),
+                root: root.into(),
+                wsl_distro: None,
+                design_dir: Some(self.dir.clone()),
+                custom_files: vec![],
+                device: String::new(),
+                package: String::new(),
+                top: String::new(),
+                freq: cfg["FREQ"].parse().unwrap(),
+                objective: Default::default(),
+                effort: "fast".into(),
+                seeds: 1,
+                route_top: None,
+                sim: "auto".into(),
+                auto_pins: false,
+                allow_unconstrained: false,
+                no_check: false,
+                no_formal: false,
+                scope,
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            run_native_build(&tc, &read_devices(root), req, tx, || {}, Arc::default(), Arc::default());
+            let mut log = String::new();
+            let mut done = None;
+            for event in rx {
+                match event {
+                    BuildEvent::Log(line) => log += &(line + "\n"),
+                    BuildEvent::Done(code, report) => done = Some((code, report)),
+                    _ => {}
+                }
+            }
+            let (code, report) = done.unwrap();
+            (code, report, log)
+        }
+    }
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.base);
+        }
+    }
+
+    fn preset(id: &str) -> &'static BoardPreset {
+        BOARD_PRESETS.iter().find(|b| b.id == id).unwrap()
+    }
+
+    fn settings(board: &str, depth: u32, probes: &[(&str, i64, i64)]) -> Settings {
+        Settings {
+            version: 1,
+            board: Some(board.into()),
+            pins: None,
+            clock: "clk".into(),
+            clock_hz: (preset(board).clk_mhz * 1e6) as u64,
+            depth,
+            pre: 0,
+            take_uart: false,
+            probes: probes.iter().map(|&(name, msb, lsb)| Probe {
+                name: name.into(), msb, lsb, trigger: "x".repeat((msb - lsb) as usize + 1),
+            }).collect(),
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn normal_build_is_unchanged() {
+        let p = Project::counter("icestick");
+        let (code, before, log) = p.build(None);
+        assert_eq!(code, EXIT_OK, "{log}");
+        let s = settings("icestick", 256, &[("count", 7, 0)]);
+        s.save(&p.dir).unwrap();
+        let (code, debug, log) = p.build(Some(s));
+        assert_eq!(code, EXIT_OK, "{log}");
+        let (code, after, log) = p.build(None);
+        assert_eq!(code, EXIT_OK, "{log}");
+        let (before, debug, after) = (before.unwrap(), debug.unwrap(), after.unwrap());
+        assert_eq!(after.sha256, before.sha256);
+        assert_ne!(debug.sha256, before.sha256);
+        assert!(after.scope.is_none());
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn debug_build_passes() {
+        for board in ["icestick", "ice40hx8k", "ulx3s"] {
+            let p = Project::counter(board);
+            let s = settings(board, 1024, &[("count", 7, 0), ("rst", 0, 0)]);
+            let (code, report, log) = p.build(Some(s.clone()));
+            assert_eq!(code, EXIT_OK, "{board}: {log}");
+            let report = report.unwrap();
+            assert_eq!((report.check_state.as_str(), report.formal_state.as_str()), ("pass", "pass"), "{log}");
+            assert!(!report.reused);
+            let scope = report.scope.unwrap();
+            assert!(scope.taken.is_empty() && scope.warnings.is_empty(), "{scope:?}");
+            assert_eq!(scope.map.parent().unwrap(), p.dir.join(MAP_DIR));
+            let map = s.map("demo");
+            assert_eq!(scope.hash, hex(&map.hash()));
+            assert_eq!(ScopeMap::find(&p.dir, &map.hash()).unwrap(), Some(map));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn vhdl_debug_build() {
+        let target = preset("icestick").target();
+        let p = Project::new("vhdl", generate_project_files("demo", &target, ProjectTemplate::Counter, ProjectLang::Vhdl));
+        let (code, report, log) = p.build(Some(settings("icestick", 256, &[("count", 7, 0)])));
+        assert_eq!(code, EXIT_OK, "{log}");
+        assert!(report.unwrap().scope.is_some());
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn uart_takeover() {
+        let p = Project::new("cpu", processor_project(preset("ice40hx8k"), "lab").unwrap());
+        let mut s = settings("ice40hx8k", 1024, &[("core.cpu_state", 6, 0), ("core.mem_valid", 0, 0)]);
+        let (code, _, log) = p.build(Some(s.clone()));
+        assert_eq!(code, EXIT_REFUSED);
+        assert!(log.contains("uart_tx") && log.contains("B12"), "{log}");
+        s.take_uart = true;
+        let (code, report, log) = p.build(Some(s));
+        assert_eq!(code, EXIT_OK, "{log}");
+        assert_eq!(report.unwrap().scope.unwrap().taken, ["uart_tx"]);
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn too_deep() {
+        let p = Project::counter("icestick");
+        let rtl = fs::read_to_string(p.dir.join("demo.v")).unwrap();
+        let (head, _) = rtl.rsplit_once("endmodule").unwrap();
+        fs::write(p.dir.join("demo.v"), format!("{head}    reg [31:0] wide = 1;\n    always @(posedge clk) wide <= {{wide[30:0], wide[31]}};\nendmodule\n")).unwrap();
+        let (code, _, log) = p.build(Some(settings("icestick", 4096, &[("wide", 31, 0)])));
+        assert_eq!(code, EXIT_REFUSED, "{log}");
+        assert!(log.contains("depth of 1024"), "{log}");
+        assert!(!log.contains("Place & route"), "{log}");
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn unwritable_map() {
+        let p = Project::counter("icestick");
+        fs::write(p.dir.join(MAP_DIR), "a plain file").unwrap();
+        let (code, _, log) = p.build(Some(settings("icestick", 256, &[("count", 7, 0)])));
+        assert_eq!(code, EXIT_REFUSED);
+        assert!(log.contains("probe map") && !log.contains("Synthesis (Yosys)"), "{log}");
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn missing_probe_stops_before_synthesis() {
+        let p = Project::counter("icestick");
+        let (code, _, log) = p.build(Some(settings("icestick", 256, &[("cuont", 7, 0)])));
+        assert_eq!(code, EXIT_REFUSED);
+        assert!(log.contains("Did you mean count?") && !log.contains("Synthesis (Yosys)"), "{log}");
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn other_family() {
+        let p = Project::counter("tang9");
+        let mut s = settings("icestick", 256, &[("count", 7, 0)]);
+        s.board = Some("tang9".into());
+        let (code, _, log) = p.build(Some(s));
+        assert_eq!(code, EXIT_REFUSED);
+        assert!(log.contains("The live analyzer supports iCE40 and ECP5 in this version."), "{log}");
+    }
+}

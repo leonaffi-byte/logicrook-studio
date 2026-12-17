@@ -22,6 +22,10 @@ fn read_models(flow: &str) -> Result<&'static str, String> {
     }
 }
 
+pub fn check_family(flow: &str) -> Result<(), String> {
+    read_models(flow).map(|_| ())
+}
+
 fn elaborate(read_cmd: &str, top_opt: &str, flow: &str) -> Result<String, String> {
     // The synthesis flows reject latches in the same way.
     Ok(format!("{read_cmd}; {}; {top_opt}; proc -latches error; flatten", read_models(flow)?))

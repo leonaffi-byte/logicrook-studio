@@ -394,6 +394,7 @@ mod tests {
             allow_unconstrained: false,
             no_check: false,
             no_formal: false,
+            scope: None,
         };
         let (tx, rx) = mpsc::channel();
         run_native_build(
