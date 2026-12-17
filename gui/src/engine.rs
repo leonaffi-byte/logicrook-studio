@@ -18,7 +18,7 @@ pub use reuse::copy_build_outputs;
 pub use reuse::prepare_existing_export;
 mod routing;
 mod scope_build;
-pub use scope_build::list_signals;
+pub use scope_build::{list_signals, simulation_source, Simulation, SIMULATED_BIT};
 pub use routing::seed_count;
 mod transition;
 

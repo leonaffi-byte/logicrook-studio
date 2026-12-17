@@ -11,6 +11,8 @@ pub(super) struct Adapter {
     pub ports: String,
     pub divider: u32,
     pub files: Vec<PathBuf>,
+    /// Inputs held high.
+    pub idle: Vec<String>,
 }
 
 pub(super) const GROUPS: &[(&str, &str)] = &[
@@ -82,6 +84,7 @@ impl Adapter {
             };
             ports.push(format!(".{port}({wire})"));
         }
+        ports.extend(self.idle.iter().map(|port| format!(".{port}(1'b1)")));
         if !used.contains("clk") {
             return Err("Include clk or map it with clk=your_clock.".into());
         }
@@ -191,7 +194,9 @@ impl VirtualFpga {
     }
 
     pub(super) fn instruments(&mut self, ui: &mut egui::Ui) {
-        if self.adapter.maps("uart_rx") {
+        if self.scope.is_some() {
+            ui.label(theme::strong("The live analyzer uses the UART. Reset runs the source below again."));
+        } else if self.adapter.maps("uart_rx") {
             ui.horizontal_wrapped(|ui| {
                 ui.label(theme::strong("UART RX"));
                 ui.add(egui::DragValue::new(&mut self.tx_byte).range(0..=255));
