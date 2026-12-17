@@ -513,7 +513,7 @@ impl Optimization {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct BuildRequest {
     pub force_rebuild: bool,
     pub root: PathBuf,

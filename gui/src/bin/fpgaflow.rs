@@ -12,12 +12,13 @@ use fpgaflow_studio::core::{
     EXIT_FAILED, EXIT_OK, EXIT_REFUSED,
 };
 use fpgaflow_studio::engine::{self, NativeToolchain};
-use fpgaflow_studio::scope::settings::Settings;
+use fpgaflow_studio::scope::{client, protocol::Capture, settings::{hex, Probe, ScopeMap, Settings}};
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+use std::time::Duration;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -35,6 +36,7 @@ Commands:
   build        synthesize, place & route, pack, time, and verify a design
   sim          simulate Verilog (Icarus) or VHDL-2008 (GHDL), with a VCD waveform
   lint         check HDL sources for errors and warnings
+  scope        list signals, or capture them from a board with the live analyzer
   constraints  translate pin/clock constraints between PCF, LPF, PDC and SDC
   devices      list the supported FPGA families and devices
   doctor       check the installed tools and databases
@@ -270,6 +272,202 @@ fn toolchain(root: &Path) -> NativeToolchain {
     })
 }
 
+const SCOPE_HELP: &str = "\
+Usage: fpgaflow scope signals PROJECT [--json]
+       fpgaflow scope ports
+       fpgaflow scope capture PROJECT (--port NAME | --raw FILE) [options] -o OUT
+
+signals  lists what can be probed, with the clock of each register output.
+ports    lists the serial ports of this computer.
+capture  records the probes of scope.json from a board running a debug build
+         (fpgaflow build PROJECT --scope). OUT ends in .ffs or .vcd. Existing files are kept.
+
+Options:
+  --port NAME             serial port, for example COM5 or /dev/ttyUSB1
+  --raw FILE              decode bytes recorded from the analyzer instead
+  --trigger NAME=PATTERN  one letter per bit, highest bit first. May be repeated.
+                          x ignore, 0 low, 1 high. One-bit probes also accept
+                          r rising, f falling, e either edge. Default: scope.json
+  --pre N                 samples before the trigger. Default: scope.json
+  --now                   capture at once, without waiting for the trigger
+  --timeout SECONDS       how long to wait for the capture (default 60)
+
+Exit status: 0 captured; 1 no capture in time or a device error; 2 refused; 130 cancelled.
+";
+
+fn cmd_scope(args: &[String]) -> i32 {
+    if wants_help(args) {
+        print!("{SCOPE_HELP}");
+        return EXIT_OK;
+    }
+    match args.split_first().map(|(command, rest)| (command.as_str(), rest)) {
+        Some(("signals", rest)) => scope_signals(rest),
+        Some(("ports", [])) => scope_ports(),
+        Some(("ports", _)) => usage_error("scope", "ports takes no arguments"),
+        Some(("capture", rest)) => scope_capture(rest),
+        _ => usage_error("scope", "use signals, ports or capture"),
+    }
+}
+
+fn scope_project(a: &Args) -> PathBuf {
+    match &a.positional[..] {
+        [dir] => PathBuf::from(dir),
+        _ => usage_error("scope", "give one project directory"),
+    }
+}
+
+fn scope_signals(args: &[String]) -> i32 {
+    let a = parse_args(args, &[], &["--json"], &[]).unwrap_or_else(|e| usage_error("scope", &e));
+    let project = scope_project(&a);
+    let root = repo_root();
+    let req = BuildRequest { root: root.clone(), design_dir: Some(project), ..Default::default() };
+    let design = engine::list_signals(&toolchain(&root), &devices(&root), &req, &AtomicBool::new(false))
+        .unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+    if a.flag("--json") {
+        println!("{}", serde_json::to_string_pretty(&design).unwrap_or_default());
+        return EXIT_OK;
+    }
+    let width = design.signals.iter().map(|s| s.name.len()).max().unwrap_or(0).clamp(6, 40);
+    println!("{:<width$}  {:<9}  {:<20}  Source", "Signal", "Range", "Clock");
+    for s in &design.signals {
+        let range = if s.width == 1 && s.lsb == 0 { String::new() } else { format!("[{}:{}]", s.msb, s.lsb) };
+        println!("{:<width$}  {:<9}  {:<20}  {}", s.name, range, s.clock.as_deref().unwrap_or("not checked"), s.src);
+    }
+    EXIT_OK
+}
+
+fn scope_ports() -> i32 {
+    let ports = client::ports().unwrap_or_else(|e| die(EXIT_FAILED, &e));
+    if ports.is_empty() {
+        println!("No serial ports found.");
+    }
+    for p in ports {
+        println!("{:<16} {}", p.name, p.detail);
+    }
+    EXIT_OK
+}
+
+/// Applies NAME=PATTERN to the probe with that name, or with that name and range.
+fn set_trigger(s: &mut Settings, text: &str) -> Result<(), String> {
+    let (name, pattern) = text.split_once('=').ok_or_else(|| format!("--trigger {text}: use NAME=PATTERN"))?;
+    let label = |p: &Probe| format!("{}[{}:{}]", p.name, p.msb, p.lsb);
+    let found: Vec<usize> = (0..s.probes.len())
+        .filter(|&i| s.probes[i].name == name || label(&s.probes[i]) == name)
+        .collect();
+    match found[..] {
+        [i] => s.probes[i].trigger = pattern.into(),
+        [] => {
+            let known: Vec<_> = s.probes.iter().map(|p| p.name.as_str()).collect();
+            return Err(format!("--trigger: {name} is not a probe in scope.json. Probes: {}", known.join(", ")));
+        }
+        _ => {
+            let known: Vec<_> = found.iter().map(|&i| label(&s.probes[i])).collect();
+            return Err(format!("--trigger: {name} has several probes. Use {}", known.join(" or ")));
+        }
+    }
+    Ok(())
+}
+
+fn scope_capture(args: &[String]) -> i32 {
+    let refuse = |e: String| -> ! { die(EXIT_REFUSED, &e) };
+    let a = parse_args(args, &["--port", "--raw", "--trigger", "--pre", "--timeout", "--out"], &["--now"], &[("-o", "--out")])
+        .unwrap_or_else(|e| usage_error("scope", &e));
+    let project = scope_project(&a);
+    let Some(out) = a.value("--out").map(PathBuf::from) else { usage_error("scope", "choose an output file with -o") };
+    let vcd = match out.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("vcd") => true,
+        Some("ffs") => false,
+        _ => usage_error("scope", "the output file must end in .ffs or .vcd"),
+    };
+    if out.exists() {
+        refuse(format!("{} already exists", out.display()));
+    }
+    let seconds: f64 = parse_num(&a, "--timeout").unwrap_or_else(|e| usage_error("scope", &e)).unwrap_or(60.0);
+    if !(seconds > 0.0 && seconds <= 1e6) {
+        usage_error("scope", "--timeout must be a positive number of seconds");
+    }
+    let wait = Duration::from_secs_f64(seconds);
+    let capture = match (a.value("--port"), a.value("--raw")) {
+        (None, Some(raw)) => {
+            if a.flag("--now") || a.value("--pre").is_some() || !a.all("--trigger").is_empty() {
+                usage_error("scope", "--raw decodes a finished recording. It takes no trigger options");
+            }
+            let link = client::FileLink::open(Path::new(raw)).unwrap_or_else(|e| refuse(e));
+            read_capture(link, &project, None, false, wait)
+        }
+        (Some(port), None) => {
+            let mut s = Settings::load(&project).unwrap_or_else(|e| refuse(e));
+            for trigger in a.all("--trigger") {
+                set_trigger(&mut s, &trigger).unwrap_or_else(|e| refuse(e));
+            }
+            if let Some(pre) = parse_num(&a, "--pre").unwrap_or_else(|e| usage_error("scope", &e)) {
+                s.pre = pre;
+            }
+            s.validate().unwrap_or_else(|e| refuse(e));
+            #[cfg(windows)]
+            exit_on_ctrl_c();
+            client::SerialLink::open(port).and_then(|link| read_capture(link, &project, Some(&s), a.flag("--now"), wait))
+        }
+        _ => usage_error("scope", "choose --port or --raw"),
+    };
+    let capture = capture.unwrap_or_else(|e| die(EXIT_FAILED, &e));
+    let data = if vcd { capture.to_vcd().into_bytes() } else { capture.to_ffs() };
+    use std::io::Write;
+    fs::OpenOptions::new().create_new(true).write(true).open(&out)
+        .and_then(|mut f| f.write_all(&data))
+        .unwrap_or_else(|e| die(EXIT_FAILED, &format!("Cannot write {}: {e}", out.display())));
+    println!(
+        "Captured {} samples of {} probe bits, {} at sample {}. Saved {}",
+        capture.samples.len(),
+        capture.map.width(),
+        if capture.forced { "started" } else { "triggered" },
+        capture.trigger,
+        out.display()
+    );
+    EXIT_OK
+}
+
+/// Without settings the link holds a recording, which needs no commands.
+fn read_capture(
+    link: impl client::Link, project: &Path, settings: Option<&Settings>, now: bool, wait: Duration,
+) -> Result<Capture, String> {
+    let mut device = client::Client::new(link, client::SERIAL_REPLY);
+    let id = device.identify()?;
+    let map = ScopeMap::find(project, &id.hash)?.unwrap_or_else(|| die(
+        EXIT_REFUSED,
+        &format!("{} has no probe map {}. {}", project.display(), hex(&id.hash), client::OTHER_PROJECT),
+    ));
+    if let Some(s) = settings {
+        client::check_image(&map, s).unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+        // An interrupted earlier run can leave the core armed.
+        device.stop()?;
+        device.start(s)?;
+        if now {
+            device.trigger_now()?;
+        } else {
+            println!("Waiting for the trigger");
+        }
+    }
+    if let Some(capture) = device.poll(&map, wait)? {
+        return Ok(capture);
+    }
+    if settings.is_some() {
+        device.stop()?;
+    }
+    Err(format!("No trigger within {} s. Check the trigger, or use --now.", wait.as_secs_f64()))
+}
+
+/// Windows has no exit status for Ctrl+C that a shell script can compare with 130.
+#[cfg(windows)]
+fn exit_on_ctrl_c() {
+    use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+    unsafe extern "system" fn handler(_: u32) -> i32 {
+        process::exit(core::EXIT_CANCELLED)
+    }
+    // SAFETY: the handler is a plain function that lives as long as the process.
+    unsafe { SetConsoleCtrlHandler(Some(handler), 1) };
+}
+
 const GRAPH_HELP: &str = "\
 Usage: fpgaflow graph --example NEW.json
        fpgaflow graph --check GRAPH.json
@@ -473,6 +671,7 @@ fn main() {
         "build" => cmd_build(rest),
         "sim" => cmd_sim(rest),
         "lint" => cmd_lint(rest),
+        "scope" => cmd_scope(rest),
         "constraints" => cmd_constraints(rest),
         "boards" => cmd_boards(rest),
         "ip" => cmd_ip(rest),
@@ -495,6 +694,7 @@ fn help_text(topic: &str) -> Option<&'static str> {
         "build" => BUILD_HELP,
         "sim" => SIM_HELP,
         "lint" => LINT_HELP,
+        "scope" => SCOPE_HELP,
         "constraints" => CONSTRAINTS_HELP,
         "boards" => BOARDS_HELP,
         "ip" => IP_HELP,

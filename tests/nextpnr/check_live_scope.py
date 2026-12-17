@@ -3,6 +3,8 @@
 The frame format is implemented here on its own. Nothing is shared with the Rust client."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
 from pathlib import Path
 import random
 import shutil
@@ -56,8 +58,9 @@ def configure(pre, trigger):
 
 
 class Session:
-    def __init__(self, name, width=8, depth_log2=8, cpb=8, period=83333):
+    def __init__(self, name, width=8, depth_log2=8, cpb=8, period=83333, map_hash=HASH):
         self.name, self.width, self.depth_log2, self.cpb, self.period = name, width, depth_log2, cpb, period
+        self.hash = map_hash
         self.depth = 1 << depth_log2
         self.script, self.expected = [], 0
 
@@ -85,7 +88,7 @@ class Session:
         work.mkdir(parents=True)
         (work / "host.txt").write_text("\n".join(self.script) + "\n")
         defines = dict(WIDTH=self.width, DEPTH_LOG2=self.depth_log2, CPB=self.cpb, PERIOD=self.period,
-                       HASH=f"64'h{HASH[::-1].hex()}")
+                       HASH=f"64'h{self.hash[::-1].hex()}")
         subprocess.run([args.iverilog, "-g2001", "-Wall", "-Wno-timescale", "-s", "live_scope_tb", "-o", "sim.vvp",
                         *[f"-D{k}={v}" for k, v in defines.items()], BENCH, CORE],
                        cwd=work, check=True, timeout=60)
@@ -266,6 +269,77 @@ def check_rtl(args):
     print(f"All {len(results)} core cases passed")
 
 
+def vcd_samples(text, period):
+    """One dictionary of probe values per clock, and the sample with the trigger mark."""
+    names, values, rows, scope, trigger, now = {}, {}, [], [], None, None
+    for line in text.splitlines():
+        word = line.split()
+        if line.startswith("$scope"):
+            scope.append(word[2])
+        elif line.startswith("$upscope"):
+            scope.pop()
+        elif line.startswith("$var"):
+            names[word[3]] = ".".join([*scope[1:], " ".join(word[4:-1])])
+        elif line.startswith("#"):
+            if now is not None:
+                rows.append(dict(values))
+            now = int(line[1:])
+            assert now == len(rows) * period, line
+        elif line[:1] in "01b":
+            value, key = (line[1:].split() if line[0] == "b" else (line[0], line[1:]))
+            values[names[key]] = int(value, 2)
+            if names[key] == "trigger" and value == "1":
+                trigger = len(rows)
+    return rows, trigger
+
+
+def check_cli(args):
+    """Replays core output through the command line and decodes both file formats here."""
+    probes = [("core.state", 6, 4, 3), ("core.valid", 0, 0, 1), ("data", 0, 7, 8)]
+    scope_map = {"version": 1, "top": "demo", "clock": "clk", "period_ps": 83333, "depth": 256,
+                 "probes": [{"name": n, "msb": m, "lsb": l} for n, m, l, _ in probes]}
+    digest = hashlib.sha256(json.dumps(scope_map, separators=(",", ":")).encode()).digest()[:8]
+    session = Session("command_line", 12, map_hash=digest)
+    trigger = "xxxr" + "x" * 8
+    session.send(frame(IDENTIFY), 22).send(configure(33, trigger), 9).send(frame(ARM), 9).wait(session.capture_bytes)
+    got = session.run(args)
+    samples = session.samples(got[3][1], 33)
+    assert samples == session.predict(session.armed[0], 33, trigger)
+
+    work = args.work / "command_line"
+    raw = work / "device.bin"
+    project = work / "my project"
+    (project / ".scope").mkdir(parents=True)
+
+    def run(out, code, project=project, raw=raw):
+        command = [args.cli, "scope", "capture", project, "--raw", raw, "-o", out]
+        result = subprocess.run(command, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+        assert result.returncode == code, f"exit {result.returncode}: {result.stdout}"
+        return result.stdout
+
+    assert "probe map" in run(work / "a.ffs", 2)
+    (project / ".scope" / f"{digest.hex()}.json").write_text(json.dumps(scope_map, indent=2))
+    run(work / "a.ffs", 0)
+    run(work / "a.vcd", 0)
+    run(work / "a.vcd", 2)
+
+    data = (work / "a.ffs").read_bytes()
+    size = int.from_bytes(data[4:8], "little")
+    assert data[:4] == b"FFS2" and json.loads(data[8:8 + size]) == scope_map
+    assert data[8 + size:-2] == got[3][1] and crc16(data[:-2]).to_bytes(2, "little") == data[-2:]
+
+    rows, marked = vcd_samples((work / "a.vcd").read_text(), 83333)
+    assert len(rows) == 256 and marked == 33
+    for row, sample in zip(rows, samples):
+        assert row["core.state [6:4]"] == sample & 7 and row["core.valid"] == sample >> 3 & 1
+        assert row["data [0:7]"] == sample >> 4
+    # A recording without a capture, and a damaged one.
+    (work / "short.bin").write_bytes(raw.read_bytes()[:60])
+    run(work / "b.ffs", 1, raw=work / "short.bin")
+    assert not (work / "b.ffs").exists()
+    print("The command line decodes both file formats like the core sent them")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rtl", action="store_true", help="Simulate the capture core")
@@ -273,11 +347,16 @@ def main():
     parser.add_argument("--iverilog", default="iverilog")
     parser.add_argument("--vvp", default="vvp")
     parser.add_argument("--jobs", type=int, default=8)
+    parser.add_argument("--cli", type=Path, help="Check the capture command of this fpgaflow executable")
     args = parser.parse_args()
     args.work = args.work.resolve()
-    if not args.rtl:
-        parser.error("choose --rtl")
-    check_rtl(args)
+    if not args.rtl and not args.cli:
+        parser.error("choose --rtl or --cli")
+    if args.rtl:
+        check_rtl(args)
+    if args.cli:
+        args.cli = args.cli.resolve()
+        check_cli(args)
 
 
 if __name__ == "__main__":

@@ -8,11 +8,100 @@ use crate::scope::instrument::{
     CORE_FILE, CORE_SOURCE, WRAPPER_FILE,
 };
 use crate::scope::settings::{hex, Settings, UartPins, DEPTHS};
-use crate::scope::signals::parse_design;
+use crate::scope::signals::{parse_design, Design};
 use std::fmt::Write;
 
 /// The design with the analyzer attached, written to the build directory.
 const DESIGN_FILE: &str = "scope.il";
+const SIGNALS_FILE: &str = "scope_signals.json";
+const LOG_FILE: &str = "scope.log";
+
+/// Returns whether Yosys accepted the script. Its errors are logged.
+fn run_script<R: Fn()>(
+    tc: &NativeToolchain, synth_exe: &Path, ctx: &Ctx<'_, R>, out_dir: &Path, script: &str,
+) -> Result<bool, Stop> {
+    let mut cmd = objective::synthesis_command(tc, synth_exe, out_dir);
+    cmd.args(["-q", "-p", script]);
+    let result = ctx.run(cmd, None)?;
+    let _ = fs::write(out_dir.join(LOG_FILE), &result.output);
+    if !result.success() {
+        for line in error_lines(&result.output, 12) {
+            ctx.log(format!("  {line}"));
+        }
+    }
+    Ok(result.success())
+}
+
+/// The signals of a project, without building it. Uses the project, device and top of `req`.
+pub fn list_signals(
+    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, cancel: &AtomicBool,
+) -> Result<Design, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let ctx = Ctx { tx: &tx, repaint: &|| {}, cancel };
+    let dir = new_run_dir("signals").map_err(|e| format!("Cannot create a working folder: {e}"))?;
+    let result = list_signals_in(tc, devices, req, &ctx, &dir);
+    let _ = fs::remove_dir_all(&dir);
+    result.map_err(|stop| {
+        let details = || rx.try_iter().filter_map(|e| match e {
+            BuildEvent::Log(line) if line.starts_with("  ") => Some(line.trim().to_string()),
+            _ => None,
+        });
+        match stop {
+            Stop::Refused(why) => why,
+            Stop::Cancelled => "Cancelled.".into(),
+            Stop::BuildFailed(_, why) => std::iter::once(why).chain(details()).collect::<Vec<_>>().join("\n"),
+        }
+    })
+}
+
+fn list_signals_in<R: Fn()>(
+    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, ctx: &Ctx<'_, R>, dir: &Path,
+) -> Result<Design, Stop> {
+    let project = req.design_dir.as_ref().ok_or_else(|| Stop::Refused("Choose a project directory.".into()))?;
+    let cfg = crate::core::parse_cfg(&project.join("design.cfg"));
+    let pick = |given: &str, key: &str| match given.trim() {
+        "" => cfg.get(key).cloned().unwrap_or_default(),
+        given => given.to_string(),
+    };
+    let (dev, _) = resolve_device(devices, &pick(&req.device, "DEVICE")).map_err(Stop::Refused)?;
+    check_family(&dev.flow).map_err(Stop::Refused)?;
+    let mut top = pick(&req.top, "TOP");
+    if !top.is_empty() && !valid_identifier(&top) {
+        return Err(Stop::Refused(format!("The top module name {top} is not valid.")));
+    }
+    let synth_exe = tc.synth.as_ref().ok_or_else(|| Stop::Refused("Yosys (fpgaflow-synth) is not installed in the toolchain".into()))?;
+    let src_dir = dir.join("src");
+    fs::create_dir_all(&src_dir).map_err(|e| Stop::Refused(format!("Cannot create {}: {e}", src_dir.display())))?;
+    let mut staging = reuse::Staging::default();
+    let sources = gather_sources(req, &cfg, &src_dir, &mut staging)?;
+    staging.finish(|| ());
+    copy_data_files(project, &[dir, &src_dir]);
+    let mut verilog = sources.hdl_v;
+    let failed = |why: &str| Stop::BuildFailed(Box::default(), why.into());
+    let vhdl = !sources.hdl_vhd.is_empty();
+    if vhdl {
+        let file = convert_vhdl(tc, ctx, &sources.hdl_vhd, &src_dir, &mut top)?;
+        verilog.push(file.ok_or_else(|| failed("GHDL could not read the design."))?);
+    }
+    if verilog.is_empty() {
+        return Err(Stop::Refused("no Verilog, SystemVerilog or VHDL sources found".into()));
+    }
+    let top_opt = if top.is_empty() { "hierarchy -auto-top".into() } else { format!("hierarchy -top {top}") };
+    let script = elaborate_script(&read_verilog_command(dir, &verilog), &top_opt, &dev.flow, SIGNALS_FILE).map_err(Stop::Refused)?;
+    if !run_script(tc, synth_exe, ctx, dir, &script)? {
+        return Err(failed("Yosys could not read the design."));
+    }
+    let json = read_netlist(&dir.join(SIGNALS_FILE)).map_err(Stop::Refused)?;
+    let mut design = parse_design(&json, vhdl).map_err(Stop::Refused)?;
+    for signal in &mut design.signals {
+        // Name the user's file, not the copy. Lines of converted VHDL would mislead.
+        signal.src = match signal.src.split('|').next() {
+            Some(place) if !vhdl => place.trim_start_matches("src/").into(),
+            _ => String::new(),
+        };
+    }
+    Ok(design)
+}
 
 pub(super) struct Attached {
     pub top: String,
@@ -60,24 +149,17 @@ pub(super) fn attach<R: Fn()>(
 ) -> Result<Attached, Stop> {
     let refuse = |e: std::io::Error| Stop::Refused(format!("Cannot write the debug design: {e}"));
     let mut run = |script: String| -> Result<(), Stop> {
-        let mut cmd = objective::synthesis_command(tc, synth_exe, out_dir);
-        cmd.args(["-q", "-p", &script]);
-        let result = ctx.run(cmd, None)?;
-        let _ = fs::write(out_dir.join("scope.log"), &result.output);
-        if result.success() {
+        if run_script(tc, synth_exe, ctx, out_dir, &script)? {
             return Ok(());
         }
-        for line in error_lines(&result.output, 12) {
-            ctx.log(format!("  {line}"));
-        }
-        ctx.log(format!("Could not attach the live analyzer. Log: {}", out_dir.join("scope.log").display()));
+        ctx.log(format!("Could not attach the live analyzer. Log: {}", out_dir.join(LOG_FILE).display()));
         rep.notes = vec!["Could not attach the live analyzer".into()];
         Err(Stop::BuildFailed(Box::new(rep.clone()), "could not attach the live analyzer".into()))
     };
     ctx.log("Attaching the live analyzer…");
     let Source { read_cmd, top_opt, flow, vhdl, port_pins } = source;
-    run(elaborate_script(read_cmd, top_opt, flow, "scope_signals.json").map_err(Stop::Refused)?)?;
-    let json = read_netlist(&out_dir.join("scope_signals.json")).map_err(Stop::Refused)?;
+    run(elaborate_script(read_cmd, top_opt, flow, SIGNALS_FILE).map_err(Stop::Refused)?)?;
+    let json = read_netlist(&out_dir.join(SIGNALS_FILE)).map_err(Stop::Refused)?;
     let design = parse_design(&json, vhdl).map_err(Stop::Refused)?;
     let mut warnings = check_probes(&design, s).map_err(Stop::Refused)?;
     let taken = taken_ports(&design, port_pins, s).map_err(Stop::Refused)?;

@@ -18,6 +18,7 @@ pub use reuse::copy_build_outputs;
 pub use reuse::prepare_existing_export;
 mod routing;
 mod scope_build;
+pub use scope_build::list_signals;
 pub use routing::seed_count;
 mod transition;
 
@@ -3441,6 +3442,60 @@ fn define_startup<R: Fn()>(netlist: &mut Value, top_name: &str, synth_json: &Pat
     Ok(())
 }
 
+/// Converts VHDL sources to one Verilog file. Finds the top entity if `top` is empty. Returns
+/// nothing after logging the errors if GHDL rejects the sources.
+fn convert_vhdl<R: Fn()>(
+    tc: &NativeToolchain, ctx: &Ctx<'_, R>, files: &[PathBuf], src_dir: &Path, top: &mut String,
+) -> Result<Option<PathBuf>, Stop> {
+    let Some(ghdl) = &tc.ghdl else {
+        return Err(Stop::Refused("VHDL sources need GHDL, which is not installed in the toolchain".into()));
+    };
+    if top.is_empty() {
+        for vf in files {
+            if let Ok(txt) = fs::read_to_string(vf) {
+                for l in txt.lines() {
+                    let tl = l.trim().to_lowercase();
+                    if let Some(r) = tl.strip_prefix("entity ") {
+                        if let Some(e) = r.split_whitespace().next() {
+                            if r.split_whitespace().nth(1) == Some("is") {
+                                *top = e.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !valid_identifier(top) {
+        return Err(Stop::Refused("VHDL: cannot tell the top entity; give the top name".into()));
+    }
+    ctx.log(format!("VHDL to Verilog (GHDL): entity {top}"));
+    let mut gc = tc.cmd(ghdl);
+    gc.current_dir(src_dir).args(["--synth", "--std=08", "--out=verilog"]);
+    for vf in files {
+        gc.arg(vf);
+    }
+    gc.args(["-e", top.as_str()]);
+    let gv = src_dir.join("ghdl_synth.v");
+    let gf = fs::File::create(&gv).map_err(|e| Stop::Refused(format!("cannot write {}: {}", gv.display(), e)))?;
+    let o = run_proc_stdout_to(gc, gf, Some(ctx.cancel), None);
+    if o.end == ProcEnd::Cancelled {
+        return Err(Stop::Cancelled);
+    }
+    if !o.success() {
+        for l in o.output.lines().filter(|l| !l.trim().is_empty()).take(8) {
+            ctx.log(format!("  {}", l));
+        }
+        return Ok(None);
+    }
+    Ok(Some(gv))
+}
+
+fn read_verilog_command(out_dir: &Path, files: &[PathBuf]) -> String {
+    let sv = files.iter().any(|p| p.to_string_lossy().to_lowercase().ends_with(".sv"));
+    format!("read_verilog {}-Isrc -Ifw {}", if sv { "-sv " } else { "" }, yosys_file_list(out_dir, files))
+}
+
 fn build_pipeline<R: Fn()>(
     tc: &NativeToolchain,
     devices: &[DeviceRow],
@@ -3711,49 +3766,11 @@ fn build_pipeline<R: Fn()>(
     ctx.stage("synth");
     let mut top_name_hint = cfg_top.clone();
     if !hdl_vhd.is_empty() {
-        let Some(ref ghdl) = tc.ghdl else {
-            return Err(Stop::Refused("VHDL sources need GHDL, which is not installed in the toolchain".into()));
-        };
-        if top_name_hint.is_empty() {
-            for vf in &hdl_vhd {
-                if let Ok(txt) = fs::read_to_string(vf) {
-                    for l in txt.lines() {
-                        let tl = l.trim().to_lowercase();
-                        if let Some(r) = tl.strip_prefix("entity ") {
-                            if let Some(e) = r.split_whitespace().next() {
-                                if r.split_whitespace().nth(1) == Some("is") {
-                                    top_name_hint = e.to_string();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if !valid_identifier(&top_name_hint) {
-            return Err(Stop::Refused("VHDL: cannot tell the top entity; give the top name".into()));
-        }
-        ctx.log(format!("VHDL to Verilog (GHDL): entity {}", top_name_hint));
-        let mut gc = tc.cmd(ghdl);
-        gc.current_dir(&src_dir).args(["--synth", "--std=08", "--out=verilog"]);
-        for vf in &hdl_vhd {
-            gc.arg(vf);
-        }
-        gc.args(["-e", &top_name_hint]);
-        let gv = src_dir.join("ghdl_synth.v");
-        let gf = fs::File::create(&gv).map_err(|e| Stop::Refused(format!("cannot write {}: {}", gv.display(), e)))?;
-        let o = run_proc_stdout_to(gc, gf, Some(ctx.cancel), None);
-        if o.end == ProcEnd::Cancelled {
-            return Err(Stop::Cancelled);
-        }
-        if !o.success() {
-            for l in o.output.lines().filter(|l| !l.trim().is_empty()).take(8) {
-                ctx.log(format!("  {}", l));
-            }
+        let Some(file) = convert_vhdl(tc, ctx, &hdl_vhd, &src_dir, &mut top_name_hint)? else {
             rep.notes = vec!["VHDL synthesis (GHDL) failed".into()];
             return Err(Stop::BuildFailed(Box::new(rep), "VHDL synthesis (GHDL) failed".into()));
-        }
-        hdl_v.push(gv);
+        };
+        hdl_v.push(file);
     }
 
     let out_ext = match flow.as_str() {
@@ -3776,12 +3793,7 @@ fn build_pipeline<R: Fn()>(
         .transpose()?;
 
     let synth_json = out_dir.join("synth.json");
-    let has_sv = hdl_v.iter().any(|p| p.to_string_lossy().to_lowercase().ends_with(".sv"));
-    let read_cmd = format!(
-        "read_verilog {}-Isrc -Ifw {}",
-        if has_sv { "-sv " } else { "" },
-        yosys_file_list(&out_dir, &hdl_v)
-    );
+    let read_cmd = read_verilog_command(&out_dir, &hdl_v);
     let remap = xc7.is_some() && artix7::remap::enabled()?;
     // Keep Performance and the standard area candidate independent. Fast
     // build and alternate mappings can use the registered DSP adder.

@@ -404,12 +404,20 @@ fn session(
 
 fn start(client: &mut Client<Box<dyn Link>>, map: Option<&ScopeMap>, s: &Settings) -> Result<(), String> {
     let Some(map) = map else {
-        return Err("This image was not built from this project. Make a debug build and load it.".into());
+        return Err(OTHER_PROJECT.into());
     };
-    if s.map(&map.top).hash() != map.hash() {
-        return Err("The board runs an image with other probes, clock or depth. Make a debug build and load it.".into());
-    }
+    check_image(map, s)?;
     client.start(s)
+}
+
+pub const OTHER_PROJECT: &str = "This image was not built from this project. Make a debug build and load it.";
+
+/// The settings may have changed since the image was built. Only the trigger can change freely.
+pub fn check_image(map: &ScopeMap, s: &Settings) -> Result<(), String> {
+    if s.map(&map.top).hash() == map.hash() {
+        return Ok(());
+    }
+    Err("The board runs an image with other probes, clock or depth. Make a debug build and load it.".into())
 }
 
 #[cfg(test)]
