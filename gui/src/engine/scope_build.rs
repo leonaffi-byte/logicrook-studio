@@ -8,13 +8,14 @@ use crate::scope::instrument::{
     CORE_FILE, CORE_SOURCE, WRAPPER_FILE,
 };
 use crate::scope::settings::{hex, Settings, UartPins, DEPTHS};
-use crate::scope::signals::{parse_design, Design};
+use crate::scope::signals::{parse_design, Design, UserPort};
 use std::fmt::Write;
 
 /// The design with the analyzer attached, written to the build directory.
 const DESIGN_FILE: &str = "scope.il";
 const SIGNALS_FILE: &str = "scope_signals.json";
 const LOG_FILE: &str = "scope.log";
+const SIMULATION_FILE: &str = "scope_sim.v";
 
 /// Returns whether Yosys accepted the script. Its errors are logged.
 fn run_script<R: Fn()>(
@@ -32,14 +33,15 @@ fn run_script<R: Fn()>(
     Ok(result.success())
 }
 
-/// The signals of a project, without building it. Uses the project, device and top of `req`.
-pub fn list_signals(
-    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, cancel: &AtomicBool,
-) -> Result<Design, String> {
+/// Runs `work` in a temporary folder and explains its failure in one text.
+fn in_scratch<T>(
+    tag: &str, cancel: &AtomicBool, work: impl FnOnce(&Ctx<'_, &dyn Fn()>, &Path) -> Result<T, Stop>,
+) -> Result<T, String> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let ctx = Ctx { tx: &tx, repaint: &|| {}, cancel };
-    let dir = new_run_dir("signals").map_err(|e| format!("Cannot create a working folder: {e}"))?;
-    let result = list_signals_in(tc, devices, req, &ctx, &dir);
+    let repaint: &dyn Fn() = &|| {};
+    let ctx = Ctx { tx: &tx, repaint: &repaint, cancel };
+    let dir = new_run_dir(tag).map_err(|e| format!("Cannot create a working folder: {e}"))?;
+    let result = work(&ctx, &dir);
     let _ = fs::remove_dir_all(&dir);
     result.map_err(|stop| {
         let details = || rx.try_iter().filter_map(|e| match e {
@@ -54,9 +56,26 @@ pub fn list_signals(
     })
 }
 
-fn list_signals_in<R: Fn()>(
+/// The signals of a project, without building it. Uses the project, device and top of `req`.
+pub fn list_signals(
+    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, cancel: &AtomicBool,
+) -> Result<Design, String> {
+    in_scratch("signals", cancel, |ctx, dir| elaborate_project(tc, devices, req, ctx, dir).map(|e| e.design))
+}
+
+/// A project read by Yosys, with the commands to read it again in the same folder.
+struct Elaborated {
+    design: Design,
+    json: Value,
+    synth_exe: PathBuf,
+    read_cmd: String,
+    top_opt: String,
+    flow: String,
+}
+
+fn elaborate_project<R: Fn()>(
     tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, ctx: &Ctx<'_, R>, dir: &Path,
-) -> Result<Design, Stop> {
+) -> Result<Elaborated, Stop> {
     let project = req.design_dir.as_ref().ok_or_else(|| Stop::Refused("Choose a project directory.".into()))?;
     let cfg = crate::core::parse_cfg(&project.join("design.cfg"));
     let pick = |given: &str, key: &str| match given.trim() {
@@ -87,7 +106,8 @@ fn list_signals_in<R: Fn()>(
         return Err(Stop::Refused("no Verilog, SystemVerilog or VHDL sources found".into()));
     }
     let top_opt = if top.is_empty() { "hierarchy -auto-top".into() } else { format!("hierarchy -top {top}") };
-    let script = elaborate_script(&read_verilog_command(dir, &verilog), &top_opt, &dev.flow, SIGNALS_FILE).map_err(Stop::Refused)?;
+    let read_cmd = read_verilog_command(dir, &verilog);
+    let script = elaborate_script(&read_cmd, &top_opt, &dev.flow, SIGNALS_FILE).map_err(Stop::Refused)?;
     if !run_script(tc, synth_exe, ctx, dir, &script)? {
         return Err(failed("Yosys could not read the design."));
     }
@@ -100,7 +120,92 @@ fn list_signals_in<R: Fn()>(
             _ => String::new(),
         };
     }
-    Ok(design)
+    Ok(Elaborated { design, json, synth_exe: synth_exe.clone(), read_cmd, top_opt, flow: dev.flow.clone() })
+}
+
+/// A design with the live analyzer attached, for the virtual board.
+pub struct Simulation {
+    pub source: String,
+    pub top: String,
+    /// The user's ports. The analyzer adds `ff_scope_tx` and `ff_scope_rx`.
+    pub ports: Vec<UserPort>,
+    /// Frequency of the capture clock if it is not an input of the design.
+    pub clock_hz: Option<u64>,
+    pub warnings: Vec<String>,
+}
+
+/// Clocks per bit of the analyzer on the virtual board. The real divider would be far too slow.
+pub const SIMULATED_BIT: u32 = 8;
+
+/// Attaches the analyzer for simulation and saves the probe map in the project. The virtual
+/// board has no pins, so a UART conflict does not matter here.
+pub fn simulation_source(
+    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, cancel: &AtomicBool,
+) -> Result<Simulation, String> {
+    let s = req.scope.as_ref().ok_or("Choose the probes first.")?;
+    s.validate()?;
+    in_scratch("simulation", cancel, |ctx, dir| {
+        let Elaborated { design, json, synth_exe, read_cmd, top_opt, flow } = elaborate_project(tc, devices, req, ctx, dir)?;
+        let failed = |why: String| Stop::BuildFailed(Box::default(), why);
+        let cells = json["modules"][&design.top]["cells"].as_object();
+        if let Some(kind) = cells.into_iter().flatten().filter_map(|(_, c)| c["type"].as_str()).find(|t| !t.starts_with('$')) {
+            return Err(Stop::Refused(format!(
+                "The design uses {kind}. The virtual board has no model for it. Use a debug build on the real board."
+            )));
+        }
+        let warnings = check_probes(&design, s).map_err(Stop::Refused)?;
+        // Unknown bits would damage the serial data. The memory of a real device has no unknown values.
+        let known = (0..s.width()).rev().map(|i| format!("ff_scope_probe[{i}]===1'b1")).collect::<Vec<_>>().join(",");
+        let text = wrapper(&design, s, &Taken::default(), SIMULATED_BIT).map_err(Stop::Refused)?
+            .replace(".probes(ff_scope_probe)", &format!(".probes({{{known}}})"));
+        let write = |name: &str, text: &str| {
+            fs::write(dir.join(name), text).map_err(|e| failed(format!("Cannot write {name}: {e}")))
+        };
+        write(WRAPPER_FILE, &text)?;
+        write(CORE_FILE, CORE_SOURCE)?;
+        let target = Target::Verilog(SIMULATION_FILE);
+        let script = insert_script(&read_cmd, &top_opt, &flow, &design, s, target).map_err(Stop::Refused)?;
+        if !run_script(tc, &synth_exe, ctx, dir, &script)? {
+            return Err(failed("Could not attach the live analyzer.".into()));
+        }
+        let design_text = fs::read_to_string(dir.join(SIMULATION_FILE)).map_err(|e| failed(format!("Cannot read the debug design: {e}")))?;
+        let user = power_up_at_zero(&design_text).ok_or_else(|| failed("Yosys wrote no debug design.".into()))?;
+        // The core as written simulates much faster than its netlist.
+        let source = format!("{user}{text}{CORE_SOURCE}");
+        if let Some(project) = &req.design_dir {
+            s.map(&design.top).save(project).map_err(Stop::Refused)?;
+        }
+        let net = |name: &str| design.find(name).ok().and_then(|signal| signal.nets[0]);
+        let clock = net(&s.clock);
+        let from_input = design.ports.iter().any(|p| p.direction == "input" && net(&p.name) == clock);
+        Ok(Simulation {
+            source,
+            top: design.top,
+            ports: design.ports,
+            clock_hz: (!from_input).then_some(s.clock_hz),
+            warnings,
+        })
+    })
+}
+
+
+/// The user's module from a Yosys netlist. Registers of iCE40 and ECP5 power up at zero
+/// unless the design says otherwise. The contents of memories stay unknown.
+fn power_up_at_zero(netlist: &str) -> Option<String> {
+    // Yosys writes the line ends of the system.
+    let netlist = netlist.replace("\r\n", "\n");
+    let start = netlist.find("\nmodule ff_scope_user(")? + 1;
+    let module = &netlist[start..start + netlist[start..].find("\nendmodule\n")? + "\nendmodule\n".len()];
+    let mut out = String::new();
+    for line in module.lines() {
+        // A memory ends with its address range. An escaped name ends with a space.
+        let register = line.starts_with("  reg ") && line.ends_with(';') && !line.ends_with("];") && !line.contains(" = ");
+        match line.strip_suffix(';') {
+            Some(head) if register => out += &format!("{head} = 0;\n"),
+            _ => out += &format!("{line}\n"),
+        }
+    }
+    Some(out)
 }
 
 pub(super) struct Attached {
@@ -324,6 +429,16 @@ mod tests {
         let out = swap_pins("lpf", lpf, &taken, &pins);
         assert!(!out.contains("\"uart_tx\"") && out.contains("LOCATE COMP \"clk\" SITE \"G2\";"), "{out}");
         assert!(out.contains("\nLOCATE COMP \"ff_scope_rx\" SITE \"B10\";\nIOBUF PORT \"ff_scope_rx\" IO_TYPE=LVCMOS33;\n"), "{out}");
+    }
+
+    #[test]
+    fn registers_power_up_at_zero() {
+        let text = "/* Yosys */\n\nmodule ff_live_scope(clk);\n  reg other;\nendmodule\n\nmodule ff_scope_user(clk);\n  reg [4:0] count;\n  \
+                    reg \\u.x[3] ;\n  reg set = 1'h1;\n  reg [7:0] memory [255:0];\n  wire w;\nendmodule\n\nmodule z;\nendmodule\n";
+        assert_eq!(power_up_at_zero(&text.replace('\n', "\r\n")), power_up_at_zero(text));
+        assert_eq!(power_up_at_zero(text).unwrap(),
+            "module ff_scope_user(clk);\n  reg [4:0] count = 0;\n  reg \\u.x[3]  = 0;\n  reg set = 1'h1;\n  reg [7:0] memory [255:0];\n  wire w;\nendmodule\n");
+        assert_eq!(power_up_at_zero("module other;\nendmodule\n"), None);
     }
 
     #[test]

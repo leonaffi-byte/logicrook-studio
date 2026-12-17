@@ -25,6 +25,8 @@ endmodule
 mod adapter;
 #[path = "virtual_fpga/panel.rs"]
 mod panel;
+#[path = "virtual_fpga/scope.rs"]
+mod scope;
 use adapter::Adapter;
 use panel::{low_mask, Panel};
 
@@ -165,7 +167,8 @@ impl Session {
             .map_err(|e| e.to_string())?;
         let output = child.stdout.take().unwrap();
         let (send, replies) = mpsc::sync_channel(1);
-        let (tx, serial) = mpsc::sync_channel(512);
+        // Steps are bounded and the board reads this after each one.
+        let (tx, serial) = mpsc::channel();
         let (events, bus) = mpsc::sync_channel(64);
         let (frames, video) = mpsc::sync_channel(2);
         std::thread::spawn(move || {
@@ -204,7 +207,7 @@ impl Session {
                         .and_then(|s| std::str::from_utf8(s).ok())
                         .and_then(|s| u8::from_str_radix(s, 16).ok())
                     {
-                        let _ = tx.try_send(byte);
+                        let _ = tx.send(byte);
                     }
                 }
                 if let Some(value) = line.strip_prefix(b"FPGAFlow:") {
@@ -282,6 +285,7 @@ pub(super) struct VirtualFpga {
     pressed: u16,
     led: [u8; FRAME],
     error: String,
+    scope: Option<scope::Attached>,
 }
 impl Default for VirtualFpga {
     fn default() -> Self {
@@ -316,6 +320,7 @@ impl Default for VirtualFpga {
             video: None,
             led: [b'-'; FRAME],
             error: String::new(),
+            scope: None,
         }
     }
 }
@@ -345,6 +350,7 @@ impl VirtualFpga {
     }
 
     fn reset(&mut self) {
+        self.scope = None;
         self.starting = None;
         self.session = None;
         self.serial_text.clear();
@@ -378,13 +384,16 @@ impl VirtualFpga {
     }
 
     fn uart_enabled(&self) -> bool {
+        if self.scope.is_some() {
+            return false;
+        }
         (self.starter && self.source.contains("uart_tx") && self.source.contains("CLKS_PER_BIT"))
             || self.adapter.maps("uart_tx")
     }
 
     fn update(&mut self, root: &Path, ctx: &egui::Context) -> Result<(), String> {
         if self.session.is_none() && self.starting.is_none() && (self.run || self.step) {
-            let top = if self.starter {
+            let top = if self.starter && self.scope.is_none() {
                 Some(
                     Self::project_top(&self.source)
                         .ok_or("Expected a module declaration with clk and led ports.")?,
@@ -394,8 +403,10 @@ impl VirtualFpga {
             };
             let (tx, rx) = mpsc::channel();
             self.starting = Some(rx);
-            let source = self.source.clone();
-            let adapter = self.adapter.clone();
+            let (source, adapter) = match &self.scope {
+                Some(scope) => (scope.source.clone(), scope.adapter.clone()),
+                None => (self.source.clone(), self.adapter.clone()),
+            };
             let bench = if adapter.custom {
                 adapter.bench(&self.layout, self.record)?
             } else {
@@ -440,6 +451,9 @@ impl VirtualFpga {
             self.video =
                 Some(ctx.load_texture("virtual_video", image, egui::TextureOptions::NEAREST));
         }
+        if let Some(scope) = &self.scope {
+            scope.receive(session.serial.try_iter());
+        }
         for byte in session.serial.try_iter() {
             if self.packet.len() < fpgaflow_studio::scope::FRAME_LEN {
                 self.packet.push(byte);
@@ -459,6 +473,9 @@ impl VirtualFpga {
                     self.led = led;
                     self.cycles += count as u64;
                     self.pending = None;
+                    if let Some(scope) = self.scope.as_mut().filter(|s| count >= s.batch) {
+                        scope.adapt(t.elapsed());
+                    }
                 }
                 Err(TryRecvError::Empty) if t.elapsed() < Duration::from_secs(3) => {}
                 Err(TryRecvError::Empty) => {
@@ -473,21 +490,29 @@ impl VirtualFpga {
         }
         if self.pending.is_none() {
             let change = self.inputs != Some((self.sw, self.btn, self.gpio));
+            let mut byte = None;
             let count = if self.step {
                 1
+            } else if let Some(scope) = self.scope.as_ref().filter(|_| self.run) {
+                let (next, count) = scope.step();
+                byte = next;
+                count
             } else if self.run && now >= self.next {
                 self.batch
             } else {
                 0
             };
             if count > 0 || change {
+                if self.scope.is_none() && count > 0 && std::mem::take(&mut self.send) {
+                    byte = Some(self.tx_byte);
+                }
                 let pressed = self.btn | self.pressed;
                 session.drive(
                     count,
                     self.sw ^ low_mask(&self.layout.switches),
                     pressed ^ low_mask(&self.layout.buttons),
                     self.gpio,
-                    (count > 0 && std::mem::take(&mut self.send)).then_some(self.tx_byte),
+                    byte,
                 )?;
                 if count > 0 {
                     self.pressed = 0;
