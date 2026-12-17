@@ -415,6 +415,8 @@ pub struct BoardPreset {
     pub led_active_low: bool,
     pub led_iostd: &'static str,
     pub uart_tx: Option<&'static str>,
+    /// Known only for boards whose receive pin was checked against the cited source.
+    pub uart_rx: Option<&'static str>,
     pub summary: &'static str,
 }
 
@@ -435,14 +437,14 @@ fn parse_boards(data: &'static str) -> Vec<BoardPreset> {
     data.lines().skip(1).map(|line| {
         let fields = line.split('\t').collect::<Vec<_>>();
         let [id, board, name, flow, device, package, mhz, clk_pin, clk_iostd, leds,
-            low, led_iostd, tx, summary, source, clk_n, uart_io] = fields.as_slice() else {
+            low, led_iostd, tx, summary, source, clk_n, uart_io, rx] = fields.as_slice() else {
             panic!("Invalid embedded board definition: {line}");
         };
         BoardPreset {
             id, board, name, flow, device, package, clk_mhz: mhz.parse().expect("board clock"),
             clk_pin, clk_n: (*clk_n != "-").then_some(*clk_n), uart_io,
             clk_iostd, leds, led_active_low: *low == "1", led_iostd,
-            uart_tx: (*tx != "-").then_some(*tx), summary, source,
+            uart_tx: (*tx != "-").then_some(*tx), uart_rx: (*rx != "-").then_some(*rx), summary, source,
         }
     }).collect()
 }
@@ -1978,6 +1980,15 @@ pub fn spawn_program_hardware(cmd_args: Vec<String>, tx: Sender<ProgEvent>, wake
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receive_pins() {
+        let known = [("icestick", "9"), ("icebreaker", "6"), ("ulx3s", "M1"), ("ice40hx8k", "B10"), ("ecp5evn", "P2")];
+        for b in virtual_boards() {
+            assert_eq!(b.uart_rx, known.iter().find(|(id, _)| *id == b.id).map(|(_, pin)| *pin), "{}", b.id);
+        }
+        assert!(known.iter().all(|(id, _)| BOARD_PRESETS.iter().any(|b| b.id == *id)));
+    }
 
     #[test]
     fn visible_build_ages_refresh_at_the_next_boundary() {
