@@ -474,6 +474,7 @@ impl Analyzer {
             } else if let Ok(pins) = self.settings.pins() {
                 ui.label(theme::small(format!("UART pins {} and {}", pins.tx, pins.rx)));
             }
+            ui.label(theme::small("The analyzer has not been tested on a physical board."));
             ui.checkbox(&mut self.settings.take_uart, "Use these pins even if the design has them")
                 .on_hover_text("The design's own serial port is then disconnected in the debug image.");
         });

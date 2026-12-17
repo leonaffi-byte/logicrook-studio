@@ -240,7 +240,8 @@ module ff_live_scope #(
                 reply_state <= fire ? TRIGGERED : state;
                 if (bad_length) reply_error <= 1;
                 else case (kind)
-                    2: if (state!=IDLE) reply_error <= 3;
+                    // A frame that began during a capture was not stored.
+                    2: if (state!=IDLE || !writable) reply_error <= 3;
                        else if (!configured) reply_error <= 2;
                     3: if (state!=IDLE) reply_error <= 3;
                        else if (!configured) reply_error <= 2;

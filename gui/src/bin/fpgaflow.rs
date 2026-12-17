@@ -75,7 +75,8 @@ Options:
   --rebuild              run every requested stage even if verified results are cached
   --no-check             skip the simulation check and the formal check (exit 3)
   --no-formal            skip the formal check (exit 3)
-  --scope                attach the live analyzer described by scope.json (iCE40 and ECP5)
+  --scope                attach the live analyzer described by scope.json (iCE40 and ECP5).
+                         Not tested on a physical board
   -q, --quiet            print only the summary
 ";
 
@@ -281,6 +282,8 @@ signals  lists what can be probed, with the clock of each register output.
 ports    lists the serial ports of this computer.
 capture  records the probes of scope.json from a board running a debug build
          (fpgaflow build PROJECT --scope). OUT ends in .ffs or .vcd. Existing files are kept.
+
+The analyzer has not been tested on a physical board.
 
 Options:
   --port NAME             serial port, for example COM5 or /dev/ttyUSB1

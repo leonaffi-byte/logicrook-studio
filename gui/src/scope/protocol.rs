@@ -60,6 +60,14 @@ fn plausible(kind: u8, length: usize) -> bool {
     }
 }
 
+/// Whether a complete, undamaged reply starts here.
+fn is_reply(bytes: &[u8]) -> bool {
+    let [a, b, kind, low, high, ..] = *bytes else { return false };
+    let length = u16::from_le_bytes([low, high]) as usize;
+    [a, b] == MARKER && kind != CAPTURE && plausible(kind, length)
+        && bytes.get(length + 5..length + 7).is_some_and(|crc| crc == crc16(&bytes[2..length + 5]).to_le_bytes())
+}
+
 /// Finds frames in a byte stream that may start, break off or be damaged anywhere.
 #[derive(Default)]
 pub struct Decoder {
@@ -91,7 +99,12 @@ impl Decoder {
                 at += 1;
                 continue;
             }
-            let Some(frame) = rest.get(..length + 7) else { break };
+            let Some(frame) = rest.get(..length + 7) else {
+                // The core sends no reply during a capture, so a reply means that the capture broke off.
+                let Some(reply) = (5..rest.len()).find(|&i| rest[2] == CAPTURE && is_reply(&rest[i..])) else { break };
+                at += reply;
+                continue;
+            };
             if crc16(&frame[2..length + 5]).to_le_bytes() == frame[length + 5..] {
                 frames.push(Frame { kind: frame[2], payload: frame[5..length + 5].to_vec() });
                 at += frame.len();
@@ -101,6 +114,16 @@ impl Decoder {
         }
         self.buffer.drain(..at);
         frames
+    }
+
+    /// Whether the bytes held back are the start of a capture.
+    pub fn capture_started(&self) -> bool {
+        self.buffer.get(2) == Some(&CAPTURE) && self.buffer.len() >= 5
+    }
+
+    /// Drops the bytes held back. They belong to a frame that will not be finished.
+    pub fn give_up(&mut self) {
+        self.buffer.clear();
     }
 
     /// Bytes held back for an unfinished frame, for progress display.
@@ -341,6 +364,24 @@ mod tests {
             assert!(d.push(&head).is_empty());
             assert_eq!(d.push(&good), expected);
         }
+    }
+
+    #[test]
+    fn replies_end_a_capture_that_was_cut_short() {
+        let mut capture = vec![5, 0, 0];
+        capture.extend([0xa5; 1024]);
+        let stream = encode(CAPTURE, &capture);
+        let reply = encode(0x81, &[1; IDENTITY_LEN]);
+        let mut d = Decoder::default();
+        assert!(d.push(&stream[..600]).is_empty());
+        assert_eq!(d.push(&reply[..9]), []);
+        assert_eq!(d.push(&reply[9..]), [Frame { kind: 0x81, payload: vec![1; IDENTITY_LEN] }]);
+        assert_eq!(d.pending(), 0);
+        // Without a reply the caller decides when to give up.
+        assert!(d.push(&stream[..600]).is_empty() && d.capture_started());
+        d.give_up();
+        assert!(d.pending() == 0 && !d.capture_started());
+        assert_eq!(d.push(&stream).len(), 1);
     }
 
     #[test]

@@ -602,6 +602,30 @@ mod tests {
 
     #[test]
     #[ignore = "requires the native toolchain"]
+    fn pll_capture_clock_routes() {
+        let mut files = generate_project_files("demo", &preset("ice40hx8k").target(), ProjectTemplate::Counter, ProjectLang::Verilog);
+        files.retain(|(name, _)| !name.starts_with("tb_"));
+        files.iter_mut().find(|(name, _)| name == "demo.v").unwrap().1 = "module demo(input wire clk, output wire [7:0] led);
+            wire fast;
+            SB_PLL40_CORE #(.FEEDBACK_PATH(\"SIMPLE\"),.DIVR(4'd0),.DIVF(7'd63),.DIVQ(3'd5),.FILTER_RANGE(3'd1))
+                pll(.REFERENCECLK(clk),.PLLOUTGLOBAL(fast),.RESETB(1'b1),.BYPASS(1'b0));
+            reg [7:0] count = 0;
+            always @(posedge fast) count <= count + 1'b1;
+            assign led = count;
+        endmodule\n".into();
+        let p = Project::new("pll", files);
+        let mut s = settings("ice40hx8k", 256, &[("count", 7, 0)]);
+        (s.clock, s.clock_hz) = ("fast".into(), 24_000_000);
+        // Studio has no model of the PLL, so the checks give no verdict, as for a normal build.
+        let (code, report, log) = p.build(Some(s));
+        assert_eq!(code, crate::core::EXIT_NOT_RUN, "{log}");
+        let report = report.unwrap();
+        assert!(report.build_ok && report.scope.is_some(), "{log}");
+        assert!(log.contains("met"), "{log}");
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
     fn vhdl_debug_build() {
         let target = preset("icestick").target();
         let p = Project::new("vhdl", generate_project_files("demo", &target, ProjectTemplate::Counter, ProjectLang::Vhdl));

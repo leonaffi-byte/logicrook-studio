@@ -1249,11 +1249,11 @@ endmodule
 <ol>
 <li>Create the <a href="#projects/run-firmware-without-a-board">RISC-V project</a> for <strong>Lattice HX8K Breakout</strong> and open <strong>Verify → Analyzer</strong>. Studio reads the design and lists its signals.</li>
 <li>Expand <strong>core</strong>. Tick <strong>cpu_state</strong>, <strong>mem_valid</strong> and <strong>mem_addr</strong>. One capture holds up to 32 bits, so Studio takes only the low bits of mem_addr. Change the two numbers beside a probe to choose other bits.</li>
-<li>Set <strong>mem_valid</strong> to <strong>Rising edge</strong>. Leave the other triggers empty. Check that <strong>Clock</strong> is clk at 12 MHz. Keep 1024 samples with 256 before the trigger.</li>
+<li>Set <strong>mem_valid</strong> to <strong>Rising edge</strong>. Leave the other triggers empty. Under <strong>Capture</strong>, choose <strong>Lattice HX8K Breakout</strong> as the board. Studio then fills in <strong>Clock</strong> with clk at 12 MHz. Keep 1024 samples with 256 before the trigger.</li>
 <li>Choose <strong>Virtual board</strong> and press <strong>Connect</strong>. Studio simulates the design together with the analyzer. Press <strong>Arm</strong>. The capture opens as a waveform with a trigger mark at sample 256.</li>
 <li>Select <strong>Setup</strong>, change mem_valid to <strong>Falling edge</strong> and press <strong>Arm</strong> again. The signals, zoom and position of the waveform stay the same.</li>
 </ol>
-<p><strong>Trigger now</strong> captures without waiting for the trigger. <strong>Stop</strong> cancels the wait. After you change probes, clock or depth, the virtual board asks you to connect again. <strong>Show board</strong> opens the panel with the LEDs and switches.</p>
+<p><strong>Trigger now</strong> captures without waiting for the trigger. <strong>Stop</strong> cancels the wait. After you change probes, clock or depth, the virtual board asks you to connect again. <strong>Show board</strong> opens the panel with the LEDs and switches. In this simulation, registers without a reset start at 0, and unknown memory bits are recorded as 0. Use an ordinary simulation to find uninitialized values.</p>
 <p>For a bus, type a value such as 0x1F, 31 or 0b01x. An x ignores a bit, and every condition must hold on the same clock. Edges need a one-bit probe. To catch an edge on one bit of a bus, probe that bit separately.</p>
 <h3 id="simulation/capture-from-a-real-board">Capture from a real board</h3>
 <ol>
@@ -1262,7 +1262,7 @@ endmodule
 <li>Press <strong>Debug build</strong>. This is a separate image with the analyzer inside, and it goes through the normal simulation and formal checks. Reports and history name it as a debug image.</li>
 <li>Load the image with <strong>Program the board</strong>. Back on the Analyzer page, choose the serial port, then <strong>Connect</strong> and <strong>Arm</strong>.</li>
 </ol>
-<p>A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1190 of 1280 logic cells. Eight probes took 798. See the <a href="../../results/scope/README.md#live-analyzer">measured cost on three boards</a>. Use fewer probes if the image does not fit. The normal <strong>Build</strong> never includes the analyzer.</p>
+<p>A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1180 of 1280 logic cells. Eight probes took 795. See the <a href="../../results/scope/README.md#live-analyzer">measured cost on three boards</a>. Use fewer probes if the image does not fit. The normal <strong>Build</strong> never includes the analyzer.</p>
 <p>The capture clock can come from a PLL. Studio has no simulation model for an iCE40 PLL, so a design with one is reported as not fully verified, with or without the analyzer. It cannot run on the virtual board.</p>
 <p>All probes are recorded on one clock. A probe from another clock can show values that never existed together, and Studio warns about it.</p>
 <p>Captures are saved as .ffs files in <strong>.scope/captures</strong> in the project. The other files in .scope tell Studio which probes a loaded image has. Keep them for as long as you use the image.</p>
@@ -1340,7 +1340,11 @@ endmodule
 </tr>
 <tr>
 <td>The board runs an image with other probes, clock or depth</td>
-<td>Make a new debug build and load it, or restore the earlier setup.</td>
+<td>Make a new debug build, load it and connect again. Or restore the setup of the loaded image.</td>
+</tr>
+<tr>
+<td>The capture was cut short</td>
+<td>The board was reset, programmed or unplugged while it was sending. Press <strong>Arm</strong> again.</td>
 </tr>
 <tr>
 <td>The analyzer needs a pin that the design uses</td>

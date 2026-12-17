@@ -188,11 +188,12 @@ fn stale_probe_state() {
     assert_eq!(app.analyzer.blocked(), None);
     let extra = app.analyzer.design().unwrap().find("signal_004").unwrap().clone();
     app.analyzer.add(&extra);
-    assert_eq!(app.analyzer.blocked().unwrap(), "Make a debug build to use the new probes.");
+    assert_eq!(app.analyzer.blocked().unwrap(), "Make a debug build to use the new probes. Load it, then connect again.");
     let size = Vec2::new(1200.0, 800.0);
     draw(&mut app, &ctx, size, vec![]);
     let labels = draw(&mut app, &ctx, size, vec![]);
     assert!(shows(&labels, "Make a debug build to use the new probes"));
+    assert!(shows(&labels, "not been tested on a physical board"));
     let pos = labels.iter().find(|(s, _)| s.ends_with("Arm")).unwrap().1.center();
     let click = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     draw(&mut app, &ctx, size, vec![egui::Event::PointerMoved(pos), click(true)]);

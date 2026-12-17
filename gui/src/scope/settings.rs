@@ -123,6 +123,10 @@ impl Settings {
 
     pub fn pins(&self) -> Result<UartPins, String> {
         if let Some(pins) = &self.pins {
+            let valid = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if ![&pins.tx, &pins.rx, &pins.io].iter().all(|s| valid(s)) || pins.tx == pins.rx {
+                return Err("Enter two different UART pins and their I/O standard, from the schematic of the board.".into());
+            }
             return Ok(pins.clone());
         }
         let board = self.preset()?
@@ -324,6 +328,10 @@ mod tests {
         assert_eq!(s.pins().unwrap(), own);
         s.board = Some("ice40hx8k".into());
         assert_eq!(s.pins().unwrap(), own);
+        for (tx, rx, io) in [("A1", "", "LVCMOS33"), ("", "A2", "LVCMOS33"), ("A1", "A 2", "LVCMOS33"), ("A1", "A1", "LVCMOS33"), ("A1", "A2", "")] {
+            s.pins = Some(UartPins { tx: tx.into(), rx: rx.into(), io: io.into() });
+            assert!(s.pins().unwrap_err().contains("UART pins"), "{tx} {rx} {io}");
+        }
         // A board without a known receive pin needs explicit pins.
         s.pins = None;
         s.board = Some("icepi".into());

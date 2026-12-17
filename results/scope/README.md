@@ -8,9 +8,9 @@ There are two analyzers. The [live analyzer](#live-analyzer) is attached to any 
 
 | Board | Clock MHz | Normal to debug MHz | Logic use | Additional block RAM |
 |---|---:|---:|---|---|
-| iCEstick | 12 | 194.72 to 80.14 | 36 to 1190 logic cells | 2 ICESTORM_RAM |
-| HX8K Breakout | 12 | 172.15 to 73.83 | 39 to 1177 logic cells | 2 ICESTORM_RAM |
-| ULX3S | 25 | 298.60 to 93.95 | 43 to 1068 TRELLIS_COMB | 1 DP16KD |
+| iCEstick | 12 | 194.72 to 83.52 | 36 to 1180 logic cells | 2 ICESTORM_RAM |
+| HX8K Breakout | 12 | 172.15 to 73.56 | 39 to 1185 logic cells | 2 ICESTORM_RAM |
+| ULX3S | 25 | 298.60 to 89.10 | 43 to 1097 TRELLIS_COMB | 1 DP16KD |
 
 All six images met the clock and passed the 2,000-cycle comparison and the formal check. Each routed debug netlist then ran a complete serial session in Icarus at the divider of the real board: identify, set a trigger, arm, capture, set another trigger, arm and capture again. Its outputs equaled the RTL on every clock. A separate decoder checked all samples against the counter. The check also exchanges two probe wires in a copy of the iCEstick netlist and requires a failure.
 
