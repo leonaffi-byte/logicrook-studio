@@ -939,6 +939,7 @@ impl StudioApp {
             allow_unconstrained: self.allow_unconstrained,
             no_check: !self.run_check,
             no_formal: !self.run_formal,
+            scope: None,
         };
         let (tx, rx) = mpsc::channel();
         self.build_rx = Some(rx);

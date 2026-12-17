@@ -345,6 +345,7 @@ endmodule
                 13,
                 None,
                 None,
+                None,
             );
             fs::write(dir.join("tb.v"), tb).unwrap();
             let mut cmd = tc.cmd(tc.iverilog.as_ref().unwrap());

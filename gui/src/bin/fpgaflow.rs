@@ -12,6 +12,7 @@ use fpgaflow_studio::core::{
     EXIT_FAILED, EXIT_OK, EXIT_REFUSED,
 };
 use fpgaflow_studio::engine::{self, NativeToolchain};
+use fpgaflow_studio::scope::settings::Settings;
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
@@ -72,6 +73,7 @@ Options:
   --rebuild              run every requested stage even if verified results are cached
   --no-check             skip the simulation check and the formal check (exit 3)
   --no-formal            skip the formal check (exit 3)
+  --scope                attach the live analyzer described by scope.json (iCE40 and ECP5)
   -q, --quiet            print only the summary
 ";
 
@@ -516,7 +518,7 @@ fn cmd_build(rest: &[String]) -> i32 {
     let a = parse_args(
         rest,
         &["--device", "--package", "--top", "--freq", "--seeds", "--effort", "--objective", "--constraints", "--out"],
-        &["--auto-pins", "--allow-unconstrained", "--no-check", "--no-formal", "--rebuild", "--quiet"],
+        &["--auto-pins", "--allow-unconstrained", "--no-check", "--no-formal", "--rebuild", "--quiet", "--scope"],
         &[("-o", "--out"), ("-q", "--quiet")],
     )
     .unwrap_or_else(|e| usage_error("build", &e));
@@ -614,6 +616,10 @@ fn cmd_build(rest: &[String]) -> i32 {
         }
     }
     let design_dir = if custom_files.is_empty() { design_dir } else { None };
+    let scope = a.flag("--scope").then(|| match &design_dir {
+        Some(dir) => Settings::load(dir).unwrap_or_else(|e| die(EXIT_REFUSED, &e)),
+        None => usage_error("build", "--scope needs a project directory, without --constraints"),
+    });
     let req = BuildRequest {
         force_rebuild: a.flag("--rebuild"),
         root: root.clone(),
@@ -634,6 +640,7 @@ fn cmd_build(rest: &[String]) -> i32 {
         allow_unconstrained: a.flag("--allow-unconstrained"),
         no_check: a.flag("--no-check"),
         no_formal: a.flag("--no-formal"),
+        scope,
     };
     let quiet = a.flag("--quiet");
     let out = a.value("--out").map(Path::new);
@@ -732,6 +739,13 @@ fn print_summary(rep: &BuildReport) {
             "Bitstream",
             rep.bitstream.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "none".into()),
         ));
+    }
+    if let Some(scope) = &rep.scope {
+        rows.push(("Analyzer", format!("attached, probe map {}", scope.map.display())));
+        if !scope.taken.is_empty() {
+            rows.push(("", format!("uses the pins of {}", scope.taken.join(", "))));
+        }
+        rows.extend(scope.warnings.iter().map(|w| ("", format!("warning: {w}"))));
     }
     rows.push(("Build dir", rep.out_dir.display().to_string()));
     if rep.reused {
