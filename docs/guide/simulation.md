@@ -78,11 +78,11 @@ The **Analyzer** page adds a logic analyzer to your design. You pick signals by 
 
 1. Create the [RISC-V project](projects.md#run-firmware-without-a-board) for **Lattice HX8K Breakout** and open **Verify → Analyzer**. Studio reads the design and lists its signals.
 2. Expand **core**. Tick **cpu_state**, **mem_valid** and **mem_addr**. One capture holds up to 32 bits, so Studio takes only the low bits of mem_addr. Change the two numbers beside a probe to choose other bits.
-3. Set **mem_valid** to **Rising edge**. Leave the other triggers empty. Check that **Clock** is clk at 12 MHz. Keep 1024 samples with 256 before the trigger.
+3. Set **mem_valid** to **Rising edge**. Leave the other triggers empty. Under **Capture**, choose **Lattice HX8K Breakout** as the board. Studio then fills in **Clock** with clk at 12 MHz. Keep 1024 samples with 256 before the trigger.
 4. Choose **Virtual board** and press **Connect**. Studio simulates the design together with the analyzer. Press **Arm**. The capture opens as a waveform with a trigger mark at sample 256.
 5. Select **Setup**, change mem_valid to **Falling edge** and press **Arm** again. The signals, zoom and position of the waveform stay the same.
 
-**Trigger now** captures without waiting for the trigger. **Stop** cancels the wait. After you change probes, clock or depth, the virtual board asks you to connect again. **Show board** opens the panel with the LEDs and switches.
+**Trigger now** captures without waiting for the trigger. **Stop** cancels the wait. After you change probes, clock or depth, the virtual board asks you to connect again. **Show board** opens the panel with the LEDs and switches. In this simulation, registers without a reset start at 0, and unknown memory bits are recorded as 0. Use an ordinary simulation to find uninitialized values.
 
 For a bus, type a value such as 0x1F, 31 or 0b01x. An x ignores a bit, and every condition must hold on the same clock. Edges need a one-bit probe. To catch an edge on one bit of a bus, probe that bit separately.
 
@@ -93,7 +93,7 @@ For a bus, type a value such as 0x1F, 31 or 0b01x. An x ignores a bit, and every
 3. Press **Debug build**. This is a separate image with the analyzer inside, and it goes through the normal simulation and formal checks. Reports and history name it as a debug image.
 4. Load the image with **Program the board**. Back on the Analyzer page, choose the serial port, then **Connect** and **Arm**.
 
-A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1190 of 1280 logic cells. Eight probes took 798. See the [measured cost on three boards](../../results/scope/README.md#live-analyzer). Use fewer probes if the image does not fit. The normal **Build** never includes the analyzer.
+A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1180 of 1280 logic cells. Eight probes took 795. See the [measured cost on three boards](../../results/scope/README.md#live-analyzer). Use fewer probes if the image does not fit. The normal **Build** never includes the analyzer.
 
 The capture clock can come from a PLL. Studio has no simulation model for an iCE40 PLL, so a design with one is reported as not fully verified, with or without the analyzer. It cannot run on the virtual board.
 
@@ -139,7 +139,8 @@ This example is for the RISC-V project. Its own serial port uses the same pins, 
 |---|---|
 | No response | Check that the debug image is loaded, the port is the right one and the capture clock runs at the frequency you entered. |
 | This image was not built from this project | Make a debug build in this project and load it. The probe list in .scope is needed to name the signals. |
-| The board runs an image with other probes, clock or depth | Make a new debug build and load it, or restore the earlier setup. |
+| The board runs an image with other probes, clock or depth | Make a new debug build, load it and connect again. Or restore the setup of the loaded image. |
+| The capture was cut short | The board was reset, programmed or unplugged while it was sending. Press **Arm** again. |
 | The analyzer needs a pin that the design uses | Press **Let the analyzer use the UART** to disconnect the design's port in the debug image, or choose other UART pins. |
 | The debug image needs too many block RAMs | Use the depth suggested in the message or fewer probes. |
 | A signal is missing from the list | Press the refresh button after changing the source. Names with unusual characters are not listed. |

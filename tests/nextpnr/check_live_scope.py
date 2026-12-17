@@ -246,6 +246,18 @@ def rtl_cases():
         assert [kind for kind, _ in got] == [0x82, 0x83, 0x90, 0x86] and got[3] == ack(STATUS, IDLE)
         assert s.samples(got[2][1], 0) == s.predict(s.armed[0], 0, "x" * 8) and s.final == IDLE
 
+    # A configuration that starts during a capture and ends after it was not stored.
+    s = Session("configure_across_the_end")
+    s.send(configure(5, "x" * 8), 9).send(frame(ARM), 9).wait(250)
+    s.send(configure(9, "r" + "x" * 7), s.capture_bytes - 250 + 9).send(configure(9, "r" + "x" * 7), 9)
+    s.send(frame(ARM), 9).wait(s.capture_bytes)
+
+    @case(s)
+    def check(s, got):
+        assert got[3] == ack(CONFIGURE, IDLE, 3) and got[4] == ack(CONFIGURE, IDLE), got[3:5]
+        assert s.samples(got[2][1], 5) == s.predict(s.armed[0], 5, "x" * 8)
+        assert s.samples(got[6][1], 9) == s.predict(s.armed[1], 9, "r" + "x" * 7)
+
     s = Session("two_captures", 12)
     first, second = "r" + "x" * 11, "xf" + "x" * 10
     s.send(configure(30, first), 9).send(frame(ARM), 9).wait(s.capture_bytes)

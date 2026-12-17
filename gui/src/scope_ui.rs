@@ -433,7 +433,7 @@ impl Analyzer {
         }
         check_image(map, &self.settings).err().map(|_| match self.target {
             Target::Virtual => "Connect again to use the new probes.".into(),
-            Target::Serial(_) => "Make a debug build to use the new probes.".into(),
+            Target::Serial(_) => "Make a debug build to use the new probes. Load it, then connect again.".into(),
         })
     }
 

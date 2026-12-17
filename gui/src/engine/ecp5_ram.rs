@@ -32,7 +32,9 @@ fn parameters(raw: &Value) -> Option<Value> {
     }
     params["RESETMODE"] = reset;
     // nextpnr configures two 36-bit ports as PDPW16KD, where A only writes and B only reads.
-    let wide = ["A", "B"].iter().all(|port| source[&format!("DATA_WIDTH_{port}")] == format!("{:032b}", 36));
+    let wide = ["A", "B"].iter().all(|port| {
+        source.get(&format!("DATA_WIDTH_{port}")).is_some_and(|width| *width == format!("{:032b}", 36))
+    });
     if wide {
         params["MODE"] = json!("PDPW16KD");
         params["DATA_WIDTH_R"] = json!("36");
@@ -312,6 +314,11 @@ pub(super) mod tests {
             let mut bad = ram.clone();
             bad["parameters"][param] = value;
             assert!(convert(&bad, true).is_none(), "{param}");
+        }
+        for port in ["A", "B"] {
+            let mut bad = ram.clone();
+            bad["parameters"].as_object_mut().unwrap().remove(&format!("DATA_WIDTH_{port}"));
+            assert!(convert(&bad, true).is_none(), "no width on {port}");
         }
         // Outside this mode a missing write mode is still not guessed.
         let mut narrow = fixture();

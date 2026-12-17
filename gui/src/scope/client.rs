@@ -17,6 +17,7 @@ pub const SERIAL_REPLY: Duration = Duration::from_millis(500);
 pub const VIRTUAL_REPLY: Duration = Duration::from_secs(10);
 
 const TRIES: u32 = 3;
+const CUT_SHORT: &str = "The capture was cut short. Check the connection, then arm again.";
 const NO_RESPONSE: &str = "No response. Check the port, the capture clock and its frequency.";
 
 /// A byte stream to and from the capture core. `read` returns as soon as it has data, or with
@@ -153,6 +154,8 @@ pub struct Client<L: Link> {
     link: L,
     reply: Duration,
     decoder: Decoder,
+    /// When the last bytes arrived.
+    heard: Instant,
     frames: VecDeque<Frame>,
     captures: VecDeque<Frame>,
     /// The last command went out more than once, so the device may have run it already.
@@ -167,6 +170,7 @@ impl<L: Link> Client<L> {
             link,
             reply,
             decoder: Decoder::default(),
+            heard: Instant::now(),
             frames: VecDeque::new(),
             captures: VecDeque::new(),
             repeated: false,
@@ -181,7 +185,20 @@ impl<L: Link> Client<L> {
             let queue = if frame.kind == CAPTURE { &mut self.captures } else { &mut self.frames };
             queue.push_back(frame);
         }
+        if !bytes.is_empty() {
+            self.heard = Instant::now();
+        }
         Ok(!bytes.is_empty())
+    }
+
+    /// Forgets an unfinished frame after a long silence. Returns whether it was a capture.
+    fn drop_stalled(&mut self) -> bool {
+        if self.decoder.pending() == 0 || self.heard.elapsed() < self.reply {
+            return false;
+        }
+        let capture = self.decoder.capture_started();
+        self.decoder.give_up();
+        capture
     }
 
     /// Sends a command until its reply arrives. The core ignores commands while it sends a
@@ -242,21 +259,26 @@ impl<L: Link> Client<L> {
 
     fn explain(error: u8) -> String {
         match error {
-            ERROR_BUSY => "The analyzer is busy with an earlier capture. Stop it first.".into(),
+            ERROR_BUSY => "The analyzer is busy with an earlier capture. Wait for it or stop it first.".into(),
             _ => "The analyzer rejected the settings. Rebuild the debug image.".into(),
         }
     }
 
-    /// Configures the trigger and arms.
+    /// Configures the trigger and arms. A capture that is still arriving is kept, and the
+    /// caller has to fetch it first.
     pub fn start(&mut self, s: &Settings) -> Result<(), String> {
         let payload = configure_payload(s)?;
+        if !self.captures.is_empty() {
+            return Err(Self::explain(ERROR_BUSY));
+        }
         match self.command(CONFIGURE, &payload)? {
             Some((_, 0)) => {}
             Some((_, error)) => return Err(Self::explain(error)),
             None => return Err(NO_RESPONSE.into()),
         }
-        // Anything older belongs to an earlier capture.
-        self.captures.clear();
+        if !self.captures.is_empty() {
+            return Err(Self::explain(ERROR_BUSY));
+        }
         self.arm()
     }
 
@@ -282,7 +304,8 @@ impl<L: Link> Client<L> {
         }
     }
 
-    /// Waits for capture data. Returns nothing if no complete capture arrived in time.
+    /// Waits for capture data. Returns nothing if no complete capture arrived in time, and an
+    /// error if one broke off.
     pub fn poll(&mut self, map: &ScopeMap, wait: Duration) -> Result<Option<Capture>, String> {
         let end = Instant::now() + wait;
         while self.captures.is_empty() {
@@ -290,8 +313,11 @@ impl<L: Link> Client<L> {
             if left.is_zero() {
                 return Ok(None);
             }
-            self.receive(left)?;
+            self.receive(left.min(self.reply))?;
             self.frames.clear();
+            if self.drop_stalled() {
+                return Err(CUT_SHORT.into());
+            }
         }
         let frame = self.captures.pop_front().unwrap();
         Capture::parse(map.clone(), &frame.payload).map(Some)
@@ -353,7 +379,7 @@ fn session(
     send: &impl Fn(Event),
 ) -> Result<(), String> {
     let id = client.identify()?;
-    let map = ScopeMap::find(project, &id.hash)?;
+    let mut map = ScopeMap::find(project, &id.hash)?;
     send(Event::Connected(id, map.clone()));
     let mut armed = false;
     let mut received = 0;
@@ -371,7 +397,7 @@ fn session(
                 }
                 return Ok(());
             }
-            Some(Command::Start(s)) => start(client, map.as_ref(), &s).map(|_| {
+            Some(Command::Start(s)) => start(client, project, &mut map, &s, send).map(|_| {
                 armed = true;
                 send(Event::Armed);
             }),
@@ -392,6 +418,7 @@ fn session(
                 }),
                 // Reading also notices an unplugged cable.
                 _ => client.receive(POLL).map(|_| {
+                    client.drop_stalled();
                     client.frames.clear();
                     client.captures.clear();
                 }),
@@ -408,7 +435,20 @@ fn session(
     }
 }
 
-fn start(client: &mut Client<Box<dyn Link>>, map: Option<&ScopeMap>, s: &Settings) -> Result<(), String> {
+fn start(
+    client: &mut Client<Box<dyn Link>>,
+    project: &Path,
+    map: &mut Option<ScopeMap>,
+    s: &Settings,
+    send: &impl Fn(Event),
+) -> Result<(), String> {
+    // The board may have been programmed with another image while the port stayed open.
+    let id = client.identify()?;
+    let found = ScopeMap::find(project, &id.hash)?;
+    if found != *map {
+        *map = found;
+        send(Event::Connected(id, map.clone()));
+    }
     let Some(map) = map else {
         return Err(OTHER_PROJECT.into());
     };
@@ -451,6 +491,8 @@ mod tests {
         unplugged: bool,
         never_triggers: bool,
         slow: bool,
+        /// The next capture stops after this many bytes, as after a reset of the board.
+        cut: Option<usize>,
     }
 
     /// Behaves like the core in front of 8 probes and 256 samples.
@@ -477,6 +519,9 @@ mod tests {
             payload.extend((0..256).map(|_| config[2] & 15));
             self.state = STATE_IDLE;
             self.send(CAPTURE, &payload);
+            if let Some(length) = self.cut.take() {
+                self.out.truncate(length);
+            }
         }
     }
 
@@ -662,7 +707,65 @@ mod tests {
         assert_eq!(client(&fake).identify().unwrap().hash, map.hash());
     }
 
+    #[test]
+    fn capture_cut_short() {
+        let map = settings("1").map("demo");
+        let fake = Fake::new(&map);
+        fake.0.lock().unwrap().cut = Some(100);
+        let mut c = client(&fake);
+        c.start(&settings("1")).unwrap();
+        let start = Instant::now();
+        let error = loop {
+            match c.poll(&map, FAST) {
+                Ok(None) => assert!(start.elapsed() < Duration::from_secs(2)),
+                Ok(Some(_)) => panic!("a whole capture"),
+                Err(e) => break e,
+            }
+        };
+        assert!(error.contains("cut short"), "{error}");
+        // Commands work at once, also without the pause.
+        c.start(&settings("f")).unwrap();
+        assert_eq!(capture(&mut c, &map).samples[0], 4);
+        fake.0.lock().unwrap().cut = Some(100);
+        c.start(&settings("1")).unwrap();
+        assert_eq!(c.identify().unwrap().hash, map.hash());
+    }
+
+    #[test]
+    fn start_does_not_discard_a_running_capture() {
+        let map = settings("1").map("demo");
+        let fake = Fake::new(&map);
+        let mut c = client(&fake);
+        c.start(&settings("1")).unwrap();
+        fake.0.lock().unwrap().sending = 200;
+        let error = c.start(&settings("f")).unwrap_err();
+        assert!(error.contains("busy"), "{error}");
+        assert_eq!(capture(&mut c, &map).samples[0], 2);
+        c.start(&settings("f")).unwrap();
+        assert_eq!(capture(&mut c, &map).samples[0], 4);
+    }
+
     // ---- The worker thread
+
+    #[test]
+    fn another_image_is_noticed() {
+        let map = settings("1").map("demo");
+        let w = Worker::new("another", &map, true);
+        assert!(matches!(w.next(), Event::Connected(_, Some(m)) if m == map));
+        // The board gets another image with the same width and depth while the port stays open.
+        let mut other = settings("1");
+        other.probes[1].name = "m".into();
+        let new = other.map("demo");
+        new.save(&w.dir).unwrap();
+        w.fake.0.lock().unwrap().hash = new.hash();
+        w.tx.send(Command::Start(settings("1"))).unwrap();
+        assert!(matches!(w.next(), Event::Connected(_, Some(m)) if m == new));
+        assert!(matches!(w.next(), Event::Failed(e) if e.contains("debug build")));
+        assert!(!w.fake.0.lock().unwrap().received.contains(&ARM));
+        w.tx.send(Command::Start(other)).unwrap();
+        assert!(matches!(w.next(), Event::Armed));
+        assert!(matches!(w.next(), Event::Captured(c) if c.map == new));
+    }
 
     #[test]
     fn slow_capture_reports_progress() {

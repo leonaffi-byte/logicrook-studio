@@ -59,6 +59,7 @@ fn help_and_usage() {
         let (code, out) = p.run(args);
         assert_eq!(code, 0);
         assert!(out.contains("fpgaflow scope capture PROJECT") && out.contains("--trigger"), "{out}");
+        assert!(out.contains("not been tested on a physical board"), "{out}");
     }
     p.refuses(&[], "signals, ports or capture");
     p.refuses(&["captures"], "signals, ports or capture");
