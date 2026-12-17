@@ -494,7 +494,10 @@ impl VirtualFpga {
             let count = if self.step {
                 1
             } else if let Some(scope) = self.scope.as_ref().filter(|_| self.run) {
-                let (next, count) = scope.step();
+                let Some((next, count)) = scope.step() else {
+                    self.reset();
+                    return Ok(());
+                };
                 byte = next;
                 count
             } else if self.run && now >= self.next {
@@ -1033,6 +1036,16 @@ impl VirtualFpga {
         ));
     }
 
+    /// Runs the analyzer's board while the window is closed. Returns why it stopped.
+    pub(super) fn run_hidden(&mut self, ctx: &egui::Context, root: &Path) -> Option<String> {
+        if self.open || self.scope.is_none() {
+            return None;
+        }
+        let error = self.update(root, ctx).err()?;
+        self.reset();
+        Some(error)
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, root: &Path) {
         if !self.open {
             return;
@@ -1047,7 +1060,10 @@ impl VirtualFpga {
             .collapsible(false)
             .show(ctx, |ui| self.panel(ui));
         if !open {
-            self.reset();
+            // The analyzer keeps its board without this window.
+            if self.scope.is_none() {
+                self.reset();
+            }
             self.open = false;
         } else if shown.is_some() {
             if let Err(e) = self.update(root, ctx) {

@@ -18,15 +18,19 @@ pub(super) struct Attached {
 
 impl Attached {
     /// The next command byte, and how many clocks to simulate. One byte needs the line for
-    /// ten bits, so the next one waits for another step.
-    pub fn step(&self) -> (Option<u8>, u32) {
-        let byte = self.outgoing.try_recv().ok();
-        (byte, if byte.is_some() { self.adapter.divider * 10 + 1 } else { self.batch })
+    /// ten bits, so the next one waits for another step. Nothing once the analyzer has
+    /// disconnected.
+    pub fn step(&self) -> Option<(Option<u8>, u32)> {
+        match self.outgoing.try_recv() {
+            Ok(byte) => Some((Some(byte), self.adapter.divider * 10 + 1)),
+            Err(TryRecvError::Empty) => Some((None, self.batch)),
+            Err(TryRecvError::Disconnected) => None,
+        }
     }
 
     pub fn receive(&self, bytes: impl Iterator<Item = u8>) {
         for byte in bytes {
-            // The analyzer may have disconnected. The board keeps running.
+            // The next step notices a closed link.
             let _ = self.incoming.send(byte);
         }
     }
@@ -42,7 +46,7 @@ impl Attached {
 
 impl VirtualFpga {
     /// Restarts the board with a debug design and returns the analyzer's serial link.
-    pub(super) fn load_scope(&mut self, design: engine::Simulation) -> Result<ChannelLink, String> {
+    pub(crate) fn load_scope(&mut self, design: engine::Simulation) -> Result<ChannelLink, String> {
         let is_input = |name: &str| design.ports.iter().any(|p| p.name == name && p.direction == "input");
         let mut adapter = Adapter { custom: true, top: design.top.clone(), ..Default::default() };
         let mut mapped: Vec<(String, String)> = if self.adapter.custom && self.adapter.top == design.top {
@@ -184,6 +188,7 @@ mod tests {
                 self.sim.update(root(), &ctx).unwrap();
                 match self.events.recv_timeout(Duration::from_millis(1)) {
                     Ok(Event::Failed(e)) => panic!("{e}"),
+                    Ok(Event::Receiving { .. }) => {}
                     Ok(event) => return event,
                     Err(_) => {}
                 }
