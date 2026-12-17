@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="canonical" href="https://logicrook.dev/labs/basys-3/">
+  <meta property="og:url" content="https://logicrook.dev/labs/basys-3/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="A ten-minute FPGA counter lab. Predict the LEDs at 13, check in your browser, change the Verilog, then repeat on a virtual Basys 3. No board needed.">
+  <meta name="theme-color" content="#f9f8f5">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="LogicRook Studio">
+  <meta property="og:title" content="Which LEDs light at 13? A ten-minute counter lab">
+  <meta property="og:description" content="Predict, step and edit an 8-bit Verilog counter in your browser, then repeat on a virtual Basys 3. Worksheet and instructor key included.">
+  <meta property="og:image" content="https://logicrook.dev/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Which LEDs light at 13? Counter lab · LogicRook Studio</title>
+  <link rel="icon" href="../../assets/app.svg" type="image/svg+xml">
+  <link rel="preload" href="../../assets/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try{let choice=localStorage.getItem('lr-theme');document.documentElement.dataset.theme=choice==='dark'||choice==='light'?choice:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}catch{}</script>
+  <link rel="stylesheet" href="../../style.css">
+  <script defer src="../../studio.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<!--symbols-->
+<header class="mast">
+  <div class="wrap nav">
+    <a class="brand" href="../../"><img src="../../assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <nav id="links" aria-label="Main">
+      <a href="../../#try">Try online</a><a class="compact" href="../../#download">Download</a><a href="../../guide/">Docs</a><a href="../../#benchmarks">Benchmarks</a>
+      <a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a>
+    </nav>
+    <div class="nav-actions">
+      <button type="button" class="plain theme" id="theme" aria-label="Toggle dark theme"><svg aria-hidden="true"><use href="#moon"/></svg><span>Dark</span></button>
+      <a class="btn small" href="../../#download">Download</a>
+      <button type="button" class="plain menu" aria-expanded="false" aria-controls="links" aria-label="Menu"><svg aria-hidden="true"><use href="#menu-icon"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <section class="wrap section lab-intro" aria-labelledby="title">
+    <p class="eyebrow"><svg aria-hidden="true"><use href="#pulse"/></svg> Lab · 10 minutes · No board needed</p>
+    <h1 id="title">Which LEDs light <span>at 13?</span></h1>
+    <p class="lead">Predict the output of an 8-bit counter, check it one clock edge at a time, then change the Verilog and explain what happens. Part 1 runs on this page. Part 2 repeats it on a virtual Basys 3 in the desktop app.</p>
+    <div class="actions no-print">
+      <a class="btn" href="#part-1"><svg aria-hidden="true"><use href="#play"/></svg>Start part 1</a>
+      <button type="button" class="btn alt" onclick="print()">Print the worksheet</button>
+    </div>
+  </section>
+  <section class="band" id="part-1" aria-labelledby="part-1-heading">
+    <div class="wrap">
+      <p class="eyebrow">Part 1 · In your browser</p>
+      <h2 id="part-1-heading">Predict, then step.</h2>
+      <ol class="steps">
+        <li>Write 13 and 14 in binary. D0 is the rightmost LED. Which three LEDs should light for each number?</li>
+        <li>Press <b>Step +1</b> thirteen times and compare with your prediction. Step once more. Which two LEDs changed?</li>
+        <li>In the code, change the highlighted <code>1</code> to <code>2</code>. The counter restarts from zero. Write down its first seven values. Can it ever show an odd number? Explain how you know. The D0 trace is a hint.</li>
+        <li>Try <code>3</code>. Press <b>Run</b>. Does the counter ever come back to zero? Which increments visit all 256 values?</li>
+      </ol>
+      <!--demo-->
+      <p class="footnote">This page models the counter shown and the number you type. It does not compile other edits. Part 2 runs real Verilog.</p>
+    </div>
+  </section>
+  <section class="wrap section" id="part-2" aria-labelledby="part-2-heading">
+    <p class="eyebrow">Part 2 · On a virtual Basys 3</p>
+    <h2 id="part-2-heading">Now with switches and a display.</h2>
+    <p class="desc">This part needs LogicRook Studio and Icarus Verilog, with <code>iverilog</code> and <code>vvp</code> on PATH. On Windows, <a href="../../#download">download the Studio build</a>. On other systems, follow the <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/main/docs/install.md">setup instructions</a> and allow extra time for the first build from source.</p>
+    <ol class="steps" start="5">
+      <li>Open <b>Virtual FPGA</b> and pick <b>Digilent Basys 3</b>. Press <b>Clear switches</b> and <b>Reset</b>, then <b>Step +1</b> thirteen times. Record the lit LEDs and the rightmost digit. Step once more.</li>
+      <li>While paused, toggle switch S15. Did the LEDs need another clock edge to change? Return S15 to off.</li>
+      <li>In the Verilog source box, replace <code>count + 1'b1</code> with <code>count + 2'd2</code>. Clear the switches, reset and step from zero. Do the values match your list from step 3?</li>
+      <li>Restore <code>count + 1'b1</code>. Tell your instructor which step took longest. If something failed, note the exact action, your operating system and the first error.</li>
+    </ol>
+    <p class="footnote">See the <a href="../../guide/#simulation">Virtual FPGA walkthrough</a> for the panel controls.</p>
+  </section>
+  <section class="band" id="key" aria-labelledby="key-heading">
+    <div class="wrap">
+      <p class="eyebrow">For instructors</p>
+      <h2 id="key-heading">Answer key and notes.</h2>
+      <details class="key">
+        <summary>Show the answer key</summary>
+        <ul>
+          <li><b>Step 1.</b> 13 is 00001101, so D3, D2 and D0 light. 14 is 00001110, so D3, D2 and D1 light.</li>
+          <li><b>Step 2.</b> From 13 to 14, D0 turns off and D1 turns on.</li>
+          <li><b>Step 3.</b> 2, 4, 6, 8, 10, 12, 14. Adding an even number to an even number is always even, so bit 0 stays low. That holds after the counter wraps from 254 to 0.</li>
+          <li><b>Step 4.</b> Yes, after 256 steps. An increment visits every value when it is odd. An even increment shares a factor of two with 256 and skips values. Adding 2 repeats after 128 steps.</li>
+          <li><b>Step 5.</b> L3, L2 and L0 light and the digit shows d. After one more step L3, L2 and L1 light and the digit shows E.</li>
+          <li><b>Step 6.</b> No. The panel shows the count combined with the switches by XOR, which is combinational logic. S15 flips L15 immediately. The stored count only changes on a clock edge.</li>
+          <li><b>Step 7.</b> Yes. The same seven values appear, and L0 stays off while the switches are clear.</li>
+        </ul>
+      </details>
+      <div class="topics notes">
+        <article><h3>What it teaches</h3><p>Binary place value, the difference between clocked and combinational logic, and reading a waveform against a prediction.</p></article>
+        <article><h3>Timing</h3><p>Part 1 takes about five minutes with no setup. Record install time for part 2 separately from the time spent on the exercise.</p></article>
+        <article><h3>Status</h3><p>This lab is new and has not been run in a classroom yet. If you try it, please <a href="https://github.com/leonaffi-byte/logicrook-studio/issues/new">tell us the first step that slowed you down</a>.</p></article>
+      </div>
+    </div>
+  </section>
+</main>
+<footer class="no-print">
+  <div class="wrap foot">
+    <div><a class="brand" href="../../"><img src="../../assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <p>Built on the work of Yosys, nextpnr and the open FPGA community.</p></div>
+    <div><h3>Learn</h3><a href="../../guide/#first-build">First build</a><a href="../../guide/">Handbook</a><a href="../../#try">Browser demo</a></div>
+    <div><h3>Contribute</h3><a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a><a href="https://github.com/leonaffi-byte/logicrook-studio/issues">Issue tracker</a></div>
+    <div><h3>Licenses</h3><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/main/LICENSE">Studio · MPL 2.0</a><a href="../../assets/ISC.txt">IP library · ISC</a></div>
+  </div>
+</footer>
+</body>
+</html>
