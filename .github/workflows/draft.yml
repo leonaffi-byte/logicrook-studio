@@ -1,0 +1,45 @@
+name: Draft release from a run
+
+# Prepares a draft release from the bundles of a finished Release run, for when a job of that run
+# was cancelled and its own draft step was skipped. Nothing is published.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Release workflow run that holds the bundles'
+        required: true
+      tag:
+        description: 'Existing version tag, for example v1.0.0-beta.1'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  draft:
+    name: Prepare draft GitHub Release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: release-assets
+          merge-multiple: true
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd release-assets
+          rm -f SHA256SUMS.txt
+          sha256sum fpgaflow-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          draft: true
+          generate_release_notes: true
+          prerelease: ${{ contains(inputs.tag, '-') }}
+          files: release-assets/*
