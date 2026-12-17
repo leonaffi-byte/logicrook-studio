@@ -2,7 +2,7 @@
 //! Talks to `lib/debug/ff_live_scope.v` over a serial port, the virtual board or a recording.
 
 use super::protocol::{
-    configure_payload, encode, parse_identity, Capture, Decoder, Frame, Identity, ARM, CAPTURE, CONFIGURE, ERROR_BUSY,
+    capture_len, configure_payload, encode, parse_identity, Capture, Decoder, Frame, Identity, ARM, CAPTURE, CONFIGURE, ERROR_BUSY,
     IDENTIFY, REPLY, STATE_ARMED, STATE_IDLE, STOP, TRIGGER_NOW,
 };
 use super::settings::{ScopeMap, Settings, BAUD};
@@ -311,6 +311,8 @@ pub enum Event {
     /// The map is missing if this project did not build the image.
     Connected(Identity, Option<ScopeMap>),
     Armed,
+    /// Capture data has started to arrive. Sent repeatedly on a slow link.
+    Receiving { received: usize, total: usize },
     Captured(Capture),
     Stopped,
     /// The worker continues unless the link is gone. Then it closes the event channel.
@@ -354,6 +356,7 @@ fn session(
     let map = ScopeMap::find(project, &id.hash)?;
     send(Event::Connected(id, map.clone()));
     let mut armed = false;
+    let mut received = 0;
     loop {
         let command = match inbox.try_recv() {
             Ok(command) => Some(command),
@@ -382,7 +385,10 @@ fn session(
                     if let Some(capture) = capture {
                         armed = false;
                         send(Event::Captured(capture));
+                    } else if client.decoder.pending() > received {
+                        send(Event::Receiving { received: client.decoder.pending(), total: capture_len(map) });
                     }
+                    received = client.decoder.pending();
                 }),
                 // Reading also notices an unplugged cable.
                 _ => client.receive(POLL).map(|_| {
@@ -444,6 +450,7 @@ mod tests {
         noise: bool,
         unplugged: bool,
         never_triggers: bool,
+        slow: bool,
     }
 
     /// Behaves like the core in front of 8 probes and 256 samples.
@@ -528,7 +535,12 @@ mod tests {
             let n = s.out.len().min(61);
             if n > 0 {
                 s.sending = s.sending.saturating_sub(n);
-                return Ok(s.out.drain(..n).collect());
+                let bytes = s.out.drain(..n).collect();
+                if s.slow {
+                    drop(s);
+                    std::thread::sleep(Duration::from_millis(30));
+                }
+                return Ok(bytes);
             }
             drop(s);
             std::thread::sleep(wait);
@@ -651,6 +663,28 @@ mod tests {
     }
 
     // ---- The worker thread
+
+    #[test]
+    fn slow_capture_reports_progress() {
+        let map = settings("1").map("demo");
+        let w = Worker::new("progress", &map, true);
+        assert!(matches!(w.next(), Event::Connected(..)));
+        w.fake.0.lock().unwrap().slow = true;
+        w.tx.send(Command::Start(settings("1"))).unwrap();
+        let mut seen = Vec::new();
+        loop {
+            match w.next() {
+                Event::Receiving { received, total } => {
+                    assert!(received < total && total == 259 + 7, "{received} of {total}");
+                    seen.push(received);
+                }
+                Event::Captured(_) => break,
+                Event::Armed => assert!(seen.is_empty()),
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(!seen.is_empty() && seen.windows(2).all(|w| w[0] < w[1]), "{seen:?}");
+    }
 
     struct Worker {
         fake: Fake,

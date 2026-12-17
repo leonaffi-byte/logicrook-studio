@@ -109,6 +109,11 @@ impl Decoder {
     }
 }
 
+/// Bytes of one capture on the line.
+pub fn capture_len(map: &ScopeMap) -> usize {
+    CAPTURE_HEAD + map.depth as usize * map.width().div_ceil(8) as usize + encode(CAPTURE, &[]).len()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Identity {
     pub width: u8,
