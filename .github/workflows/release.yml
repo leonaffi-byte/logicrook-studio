@@ -113,7 +113,11 @@ jobs:
             arch: arm64
           - runner: macos-15-intel
             arch: x86_64
+            optional: true
     runs-on: ${{ matrix.runner }}
+    # The Intel runner ran past three hours without finishing. It must not hold back the other platforms.
+    continue-on-error: ${{ matrix.optional || false }}
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
