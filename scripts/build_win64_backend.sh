@@ -6,7 +6,7 @@
 #   pacman -S --needed git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja \
 #     mingw-w64-x86_64-boost mingw-w64-x86_64-eigen3 mingw-w64-x86_64-python \
 #     mingw-w64-x86_64-readline mingw-w64-x86_64-tcl mingw-w64-x86_64-libffi \
-#     mingw-w64-x86_64-zlib mingw-w64-x86_64-bison mingw-w64-x86_64-flex \
+#     mingw-w64-x86_64-zlib bison flex \
 #     mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils
 # plus cargo/rustc on PATH (Project Oxide).
 #
