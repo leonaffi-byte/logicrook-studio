@@ -26,6 +26,8 @@ def main():
     args = parser.parse_args()
     args.archive.parent.mkdir(parents=True, exist_ok=True)
     index = []
+    # A bare "bash" starts the Windows system32 launcher from a native Python.
+    bash = subprocess.check_output(["cygpath", "-w", "/usr/bin/bash"], text=True).strip()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
         for short, source in PACKAGES.items():
@@ -34,7 +36,7 @@ def main():
             name = f"mingw-w64-{source}-{version.replace(':', '~')}.src.tar.zst"
             src = download(name, folder)
             signature = download(name + ".sig", folder)
-            subprocess.run(["bash", "/usr/bin/pacman-key", "--verify", signature.name, src.name],
+            subprocess.run([bash, "/usr/bin/pacman-key", "--verify", signature.name, src.name],
                            cwd=folder, check=True, timeout=60)
             index.append(dict(package=pkg, version=version, source=name,
                               sha256=hashlib.sha256(src.read_bytes()).hexdigest()))
