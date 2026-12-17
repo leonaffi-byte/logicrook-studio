@@ -89,7 +89,7 @@ fn capture_refuses_before_opening_a_port() {
     // With valid settings the port itself is the problem.
     let (code, out) = p.run(&["capture", ".", "--port", "no such port", "--trigger", "count=1x0x", "-o", "x.ffs"]);
     assert_eq!(code, 1, "{out}");
-    assert!(out.contains("Cannot open no such port"), "{out}");
+    assert!(out.contains("Cannot open no such port") && !out.contains(".."), "{out}");
     assert!(!p.0.join("x.ffs").exists());
 }
 

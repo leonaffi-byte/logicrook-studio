@@ -51,7 +51,7 @@ impl SerialLink {
                 serialport::ErrorKind::Io(ErrorKind::PermissionDenied) => " Another program may have it open.",
                 _ => "",
             };
-            format!("Cannot open {port}: {e}.{hint}")
+            format!("Cannot open {port}: {}.{hint}", e.to_string().trim_end_matches('.'))
         })?;
         Ok(Self { port })
     }

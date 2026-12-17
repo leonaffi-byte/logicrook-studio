@@ -22,6 +22,7 @@ Start with the first failing stage. Keep a copy of the project, exact target, to
 | No messages after F7 | Open Problems and Output with Ctrl+J. Clear filters and check the lint tools. |
 | Simulation runs forever | Stop it, add a finish condition to the testbench or set a VHDL stop time. |
 | Waveform empty or full of `x` | Check dump scope, time range, clock edges and reset. Confirm the intended testbench was compiled once. [Inspect signals](simulation.md#read-a-waveform). |
+| Analyzer does not connect or capture | Follow the [list of analyzer messages](simulation.md#when-a-capture-does-not-work). |
 | Stimulus only | Supply a test with expected values. See [the counter exercise](projects.md#write-a-self-checking-test). |
 | Invalid or occupied pin | Match the package and port spelling, including bus indices. Resolve conflicts, apply and save. Check converter warnings. |
 | PLL cannot meet the request | Confirm input clock, family, legal output range and divider solution. Review reset and lock handling. |
