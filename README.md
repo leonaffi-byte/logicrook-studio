@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the source beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/source-v1.0.0-beta.1)
+[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/source-v1.0.0-beta.1)
 
 **LogicRook Studio is a one-stop, open-source FPGA development environment for hobbyists and professionals.**
 
@@ -27,7 +27,7 @@ In our [December 14 ECP5 benchmark](results/external-ecp5-2026-12-14/README.md),
 
 ## Try it without hardware
 
-This first beta is available as source. Install stable Rust and the [desktop build dependencies](docs/install.md). For the virtual board, install Icarus Verilog and make sure both `iverilog` and `vvp` are on PATH. Add GHDL to run VHDL panels. From a terminal run the following commands.
+On Windows you can skip the build. Download the [Studio-only archive](https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-1.0.0-beta.1-windows-x64-studio.zip), extract it and run `fpgaflow-studio.exe`. It leaves out the synthesis and routing tools. On other systems, or for the complete flow, build from source. Install stable Rust and the [desktop build dependencies](docs/install.md). For the virtual board, install Icarus Verilog and make sure both `iverilog` and `vvp` are on PATH. Add GHDL to run VHDL panels. From a terminal run the following commands.
 
 ```sh
 git clone https://github.com/leonaffi-byte/logicrook-studio.git

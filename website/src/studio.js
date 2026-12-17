@@ -3,7 +3,10 @@ const $ = q => document.querySelector(q);
 const all = q => [...document.querySelectorAll(q)];
 const root = document.documentElement;
 const appearance = matchMedia('(prefers-color-scheme: dark)');
-let useSystem = !root.dataset.theme;
+// The inline head script already applied a stored choice or the system setting.
+let stored = null;
+try { stored = localStorage.getItem('lr-theme'); } catch {}
+let useSystem = stored !== 'dark' && stored !== 'light';
 function theme(dark) {
   const next = dark ? 'Light' : 'Dark';
   root.dataset.theme = dark ? 'dark' : 'light';
@@ -39,6 +42,7 @@ document.addEventListener('focusin', e => { if (!e.target.closest('.mast')) open
 const shot = $('#studio');
 const zoom = $('#zoom');
 const views = all('[data-shot]');
+if (shot) {
 for (const view of views) {
   view.onclick = () => {
     if (view.getAttribute('aria-pressed') === 'true') return;
@@ -55,6 +59,7 @@ $('.screen').onclick = () => {
   zoom.showModal();
 };
 zoom.onclick = e => { if (e.target === zoom) zoom.close(); };
+}
 
 for (const btn of all('[data-copy]')) {
   let timer;
@@ -62,7 +67,9 @@ for (const btn of all('[data-copy]')) {
     const code = document.getElementById(btn.dataset.copy);
     const status = btn.querySelector('span');
     try {
-      await navigator.clipboard.writeText(code.textContent);
+      const copy = code.cloneNode(true);
+      for (const field of copy.querySelectorAll('input')) field.replaceWith(code.querySelector('#' + field.id).value);
+      await navigator.clipboard.writeText(copy.textContent);
       status.textContent = 'Copied';
     } catch {
       const range = document.createRange();
@@ -79,6 +86,8 @@ for (const btn of all('[data-copy]')) {
 
 // The displayed Verilog is a synchronous 8-bit counter. Each sample represents
 // the output just after a rising edge, with the initial sample taken at reset.
+// The visitor can change the added constant. Like an HDL edit in Studio, a
+// change restarts the model from reset.
 const leds = Array.from({length: 8}, (_, i) => {
   const led = document.createElement('span');
   led.textContent = 'D' + (7 - i);
@@ -105,8 +114,10 @@ const waves = [0,1,2].map(bit => {
 });
 let clock = null;
 let samples = [0];
+let amount = 1;
 const run = $('#run');
 const step = $('#step');
+const size = $('#step-size');
 function draw() {
   const count = samples[samples.length - 1];
   $('#value').textContent = '0x' + count.toString(16).toUpperCase().padStart(2,'0') + ' · ' + count;
@@ -124,7 +135,7 @@ function draw() {
   });
 }
 function tick() {
-  samples.push((samples[samples.length - 1] + 1) & 255);
+  samples.push((samples[samples.length - 1] + amount) & 255);
   if (samples.length > 16) samples.shift();
   draw();
 }
@@ -135,9 +146,23 @@ function play(active) {
   run.setAttribute('aria-pressed', String(active));
   step.disabled = active;
 }
+function restart() { play(false); samples = [0]; draw(); }
 run.onclick = () => play(clock === null);
 step.onclick = tick;
-$('#reset').onclick = () => { play(false); samples = [0]; draw(); };
+$('#reset').onclick = restart;
+size.oninput = () => {
+  const digits = size.value.replace(/\D/g, '');
+  if (digits !== size.value) size.value = digits;
+  const n = Number(digits);
+  const valid = digits !== '' && n >= 1 && n <= 255;
+  size.setAttribute('aria-invalid', String(!valid));
+  size.style.width = Math.max(1, digits.length) + 'ch';
+  if (!valid || n === amount) return;
+  amount = n;
+  step.textContent = 'Step +' + n;
+  restart();
+};
+size.onblur = () => { if (size.getAttribute('aria-invalid') === 'true') { size.value = amount; size.oninput(); } };
 $('#rate').onchange = () => { if (clock !== null) play(true); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) play(false); });
 draw();
@@ -150,7 +175,7 @@ const benchmarks = {
   vex: [28.1,30.0,44.9,'LogicRook used 245 more combinational cells than the stock flow and reached a higher estimated clock.'],
   jpeg: [33.7,84.0,53.4,'This measures the inverse DCT block. The full JPEG decoder failed synthesis in all three Windows flows.']
 };
-$('#design').onchange = e => {
+if ($('#design')) $('#design').onchange = e => {
   const [current,stock,previous,note] = benchmarks[e.target.value];
   const values = [current,stock,previous];
   const max = Math.max(...values);
