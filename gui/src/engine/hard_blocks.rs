@@ -325,7 +325,11 @@ fn pack_ice40_rams(module: &mut Value) -> Option<()> {
 // In 9-bit mode bit 8 cannot affect the other eight lanes. Permit an
 // unspecified parity data pin only when neither parity output has any fanout.
 fn unused_parity(m: &Value, block: &Value) -> Option<bool> {
-    Some(unused_output(m, block, "DOA8")? && unused_output(m, block, "DOB8")?)
+    unused_lane(m, block, "8")
+}
+
+fn unused_lane(m: &Value, block: &Value, bit: &str) -> Option<bool> {
+    Some(unused_output(m, block, &format!("DOA{bit}"))? && unused_output(m, block, &format!("DOB{bit}"))?)
 }
 
 fn unused_output(m: &Value, block: &Value, pin: &str) -> Option<bool> {
@@ -609,6 +613,8 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
             && ["CEB", "WEB", "CLKB"].iter().all(|&key| {
                 a["connections"][key] == json!(["0"]) && b["connections"][key] == json!(["0"])
             });
+        let (wa, wb) = (&a["parameters"]["DATA_WIDTH_A"], &a["parameters"]["DATA_WIDTH_B"]);
+        let same_lanes = a["parameters"]["MODE"] != "PDPW16KD" && (wa == wb || (wa == "9" && wb == "18" && inactive_b));
         for (pin, lhs) in a["connections"].as_object()? {
             let rhs = &b["connections"][pin];
             let direction = match a["port_directions"][pin].as_str()? {
@@ -616,12 +622,10 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
                 "output" => "input",
                 _ => return None,
             };
-            // At x9 the B input data cannot be sampled with WEB low. A
-            // parity lane may be unspecified only if no output uses it.
+            // Equally wide ports store and return a data bit on the same lane, so it may be
+            // unspecified if no output uses it. B cannot sample its data with WEB low.
             if a["type"] == "ECP5_EBR"
-                && a["parameters"]["DATA_WIDTH_A"] == "9"
-                && (a["parameters"]["DATA_WIDTH_B"] == "9"
-                    || (a["parameters"]["DATA_WIDTH_B"] == "18" && inactive_b))
+                && same_lanes
                 && direction == "output"
                 && lhs == &json!(["x"])
                 && rhs == &json!(["0"])
@@ -629,9 +633,22 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
                     && a["connections"]["WEB"] == json!(["0"])
                     && b["connections"]["WEB"] == json!(["0"]))
                     || (pin.starts_with("ADB") && inactive_b)
-                    || (pin == "DIA8" && unused_parity(gold, &a)? && unused_parity(gate, &b)?))
+                    || (pin.starts_with("DIA")
+                        && unused_lane(gold, &a, &pin[3..])?
+                        && unused_lane(gate, &b, &pin[3..])?))
             {
                 continue;
+            }
+            // Two 36-bit ports return each data bit on the output of the same name.
+            if a["parameters"]["MODE"] == "PDPW16KD"
+                && pin.starts_with("DI")
+                && lhs == &json!(["x"])
+                && rhs == &json!(["0"])
+            {
+                let output = pin.replace("DI", "DO");
+                if unused_output(gold, &a, &output)? && unused_output(gate, &b, &output)? {
+                    continue;
+                }
             }
             if width != 0 && direction == "output" && lhs == &json!(["x"]) && rhs == &json!([]) {
                 if unused_ram_input(pin, width, &a)
@@ -894,6 +911,70 @@ mod tests {
             assert_eq!(pair(&mut module(&cell), &mut module(&bad)), None);
         }
         assert_eq!(pair(&mut module(&gate), &mut module(&gate)), None);
+    }
+
+    #[test]
+    fn unused_bits_of_equally_wide_ecp5_ports_need_no_data() {
+        let module = |c: &Value| json!({"ports":{}, "netnames":{}, "cells":{"mem":c}});
+        for (width, bit) in [(2, 1), (4, 3), (9, 5), (18, 17)] {
+            let mut cell = ecp5_ram::fixture();
+            for port in ["A", "B"] {
+                cell["parameters"][format!("DATA_WIDTH_{port}")] = json!(format!("{width:032b}"));
+            }
+            cell["connections"]["WEB"] = json!(["0"]);
+            let (written, idle) = (format!("DIA{bit}"), format!("DIB{bit}"));
+            cell["connections"][&written] = json!(["x"]);
+            cell["connections"][&idle] = json!(["x"]);
+            let mut gate = ecp5_ram::convert(&cell, true).unwrap().0;
+            gate["connections"][&written] = json!(["0"]);
+            gate["connections"][&idle] = json!(["0"]);
+            assert_eq!(pair(&mut module(&cell), &mut module(&gate)), Some(1), "{width}");
+            for output in [format!("DOA{bit}"), format!("DOB{bit}")] {
+                let reader = json!({"type":"$not", "port_directions":{"A":"input"},
+                    "connections":{"A":cell["connections"][&output]}});
+                let (mut a, mut b) = (module(&cell), module(&gate));
+                b["cells"]["reader"] = reader;
+                assert_eq!(pair(&mut a, &mut b), None, "{width} {output}");
+            }
+            // Port B may write, or the ports may number their bits differently.
+            let mut bad = (cell.clone(), gate.clone());
+            for side in [&mut bad.0, &mut bad.1] {
+                side["connections"]["WEB"] = json!([5]);
+            }
+            assert_eq!(pair(&mut module(&bad.0), &mut module(&bad.1)), None, "{width}");
+            let mut uneven = cell.clone();
+            uneven["parameters"]["DATA_WIDTH_B"] = json!(format!("{:032b}", 1));
+            let mut gate = ecp5_ram::convert(&uneven, true).unwrap().0;
+            gate["connections"][&written] = json!(["0"]);
+            gate["connections"][&idle] = json!(["0"]);
+            assert_eq!(pair(&mut module(&uneven), &mut module(&gate)), None, "{width}");
+        }
+    }
+
+    #[test]
+    fn unused_bits_of_a_wide_ecp5_memory_need_no_data() {
+        let mut cell = ecp5_ram::tests::wide();
+        cell["connections"]["DIB17"] = json!(["x"]);
+        let mut gate = ecp5_ram::convert(&cell, true).unwrap().0;
+        gate["connections"]["DIB17"] = json!(["0"]);
+        let module = |c: &Value| json!({"ports":{}, "netnames":{}, "cells":{"mem":c}});
+        assert_eq!(pair(&mut module(&cell), &mut module(&gate)), Some(1));
+        // The same bit may not be read on either side.
+        let read = cell["connections"]["DOB17"].clone();
+        let reader = json!({"type":"$not", "port_directions":{"A":"input"}, "connections":{"A":read}});
+        for side in 0..2 {
+            let mut modules = [module(&cell), module(&gate)];
+            modules[side]["cells"]["reader"] = reader.clone();
+            let [a, b] = &mut modules;
+            assert_eq!(pair(a, b), None);
+        }
+        // Address and enable pins are always compared.
+        for pin in ["ADA0", "ADB5", "DIB17"] {
+            let mut bad = (cell.clone(), gate.clone());
+            bad.0["connections"][pin] = json!(["x"]);
+            bad.1["connections"][pin] = json!([if pin == "DIB17" { "1" } else { "0" }]);
+            assert_eq!(pair(&mut module(&bad.0), &mut module(&bad.1)), None, "{pin}");
+        }
     }
 
     #[test]
