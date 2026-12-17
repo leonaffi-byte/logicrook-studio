@@ -1,4 +1,7 @@
-# scripts run under Linux: LF in every checkout, also on Windows
+# LF in every checkout, also on Windows: the build applies patches and hashes inputs byte for byte
+* text=auto eol=lf
+*.patch text eol=lf
+results/open-fpga-feasibility/trials.json -text
 *.sh text eol=lf
 *.py text eol=lf
 *.tsv text eol=lf

@@ -79,8 +79,8 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     rm -rf "$TC/share/yosys" && cp -r "$SRC_DIR/stage-yosys/share/yosys" "$TC/share/yosys"
 
     echo "==> [2/8] Building Project IceStorm -> fpgaflow-pack-ice40, fpgaflow-time-ice40"
-    make -C "$SRC_DIR/icestorm" -j"$JOBS" PREFIX="$SRC_DIR/stage-icestorm"
-    make -C "$SRC_DIR/icestorm" install PREFIX="$SRC_DIR/stage-icestorm"
+    make -C "$SRC_DIR/icestorm" -j"$JOBS" ICEPROG=0 PREFIX="$SRC_DIR/stage-icestorm"
+    make -C "$SRC_DIR/icestorm" install ICEPROG=0 PREFIX="$SRC_DIR/stage-icestorm"
     cp -f "$SRC_DIR/stage-icestorm/bin/icepack" "$TC/bin/fpgaflow-pack-ice40"
     cp -f "$SRC_DIR/stage-icestorm/bin/icetime" "$TC/bin/fpgaflow-time-ice40"
     rm -rf "$TC/share/icebox" && cp -r "$SRC_DIR/stage-icestorm/share/icebox" "$TC/share/icebox"

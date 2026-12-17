@@ -69,7 +69,7 @@ fi
 BREW_PREFIX="$(brew --prefix)"
 export PATH="$BREW_PREFIX/opt/bison/bin:$BREW_PREFIX/opt/flex/bin:$BREW_PREFIX/bin:$PATH"
 # The shipped tools link no Homebrew library (they must run without it): Boost is built static below,
-# Yosys is built without readline/libffi and with its bundled fmt.
+# Yosys is built without readline/libffi/Tcl and with its bundled fmt.
 
 # Boost for nextpnr and Trellis, static, built for $MACOSX_DEPLOYMENT_TARGET (Homebrew's is shared and built for this Mac's macOS)
 BOOST_VER=1.92.0
@@ -114,7 +114,7 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     cmake -G Ninja -S "$SRC_DIR/yosys-nexus" -B "$SRC_DIR/yosys-nexus/build" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$SRC_DIR/stage-yosys" \
         -DYOSYS_ENABLE_UNIT_TESTS=OFF -DBUILD_SHARED_LIBS=OFF -DYOSYS_WITHOUT_SLANG=ON \
-        -DYOSYS_WITHOUT_READLINE=ON -DYOSYS_WITHOUT_LIBFFI=ON -DYOSYS_USE_BUNDLED_LIBS=ON
+        -DYOSYS_WITHOUT_READLINE=ON -DYOSYS_WITHOUT_LIBFFI=ON -DYOSYS_WITHOUT_TCL=ON -DYOSYS_USE_BUNDLED_LIBS=ON
     cmake --build "$SRC_DIR/yosys-nexus/build" -j"$JOBS"
     cmake --install "$SRC_DIR/yosys-nexus/build"
     cp -f "$SRC_DIR/stage-yosys/bin/yosys" "$TC/bin/fpgaflow-synth"

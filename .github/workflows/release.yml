@@ -164,9 +164,17 @@ jobs:
             mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
             mingw-w64-x86_64-boost mingw-w64-x86_64-eigen3 mingw-w64-x86_64-python
             mingw-w64-x86_64-readline mingw-w64-x86_64-tcl mingw-w64-x86_64-libffi
-            mingw-w64-x86_64-zlib mingw-w64-x86_64-bison mingw-w64-x86_64-flex
-            mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils
-            mingw-w64-x86_64-iverilog mingw-w64-x86_64-ghdl-mcode zip make
+            mingw-w64-x86_64-zlib bison flex
+            mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils zip make
+      - name: Install the simulators
+        # MSYS2 no longer lists these two MINGW64 packages. Install the last published builds by file.
+        run: |
+          set -euo pipefail
+          pacman --noconfirm -U \
+            https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-iverilog-1~13.0-2-any.pkg.tar.zst \
+            https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-ghdl-mcode-6.0.0-3-any.pkg.tar.zst
+          iverilog -V | head -1
+          ghdl --version | head -1
       - name: Build and verify the Windows x64 bundle
         env:
           VERSION: ${{ needs.version.outputs.version }}
