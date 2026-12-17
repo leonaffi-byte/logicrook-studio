@@ -36,8 +36,10 @@ def main():
             name = f"mingw-w64-{source}-{version.replace(':', '~')}.src.tar.zst"
             src = download(name, folder)
             signature = download(name + ".sig", folder)
-            subprocess.run([bash, "/usr/bin/pacman-key", "--verify", signature.name, src.name],
-                           cwd=folder, check=True, timeout=60)
+            # pacman-key refuses --verify without administrator rights on MSYS2, so call gpg with pacman's keyring.
+            subprocess.run([bash, "-lc", 'cd "$1" && gpg --homedir /etc/pacman.d/gnupg --no-permission-warning '
+                            '--lock-never --batch --verify "$2" "$3"', "verify", str(folder), signature.name, src.name],
+                           check=True, timeout=120)
             index.append(dict(package=pkg, version=version, source=name,
                               sha256=hashlib.sha256(src.read_bytes()).hexdigest()))
         with ZipFile(args.archive, "x", compression=ZIP_STORED) as bundle:
