@@ -605,7 +605,7 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
         {
             return None;
         }
-        // A single-port x9 memory can have an unused x18 port B.
+        // A single-port memory can have an unused port B of another width.
         // Only accept its unspecified address/data lanes when both
         // implementations have a permanently inactive port. Keep all
         // controls and the effective clock as proof obligations.
@@ -623,9 +623,10 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
                 _ => return None,
             };
             // Equally wide ports store and return a data bit on the same lane, so it may be
-            // unspecified if no output uses it. B cannot sample its data with WEB low.
+            // unspecified if no output uses it. B cannot sample its data with WEB low, and
+            // neither data nor address when it is switched off, whatever its width.
             if a["type"] == "ECP5_EBR"
-                && same_lanes
+                && (same_lanes || (inactive_b && a["parameters"]["MODE"] != "PDPW16KD" && !pin.starts_with("DIA")))
                 && direction == "output"
                 && lhs == &json!(["x"])
                 && rhs == &json!(["0"])
@@ -948,6 +949,43 @@ mod tests {
             gate["connections"][&written] = json!(["0"]);
             gate["connections"][&idle] = json!(["0"]);
             assert_eq!(pair(&mut module(&uneven), &mut module(&gate)), None, "{width}");
+        }
+    }
+
+    #[test]
+    fn a_switched_off_ecp5_port_needs_no_data_at_any_width() {
+        let module = |c: &Value| json!({"ports":{}, "netnames":{}, "cells":{"mem":c}});
+        for width in [1, 2, 4, 9, 18] {
+            let mut cell = ecp5_ram::fixture();
+            cell["parameters"]["DATA_WIDTH_A"] = json!(format!("{width:032b}"));
+            cell["parameters"]["DATA_WIDTH_B"] = json!(format!("{:032b}", 18));
+            for pin in ["CEB", "WEB", "CLKB"] {
+                cell["connections"][pin] = json!(["0"]);
+            }
+            cell["connections"]["DIB3"] = json!(["x"]);
+            cell["connections"]["ADB5"] = json!(["x"]);
+            let mut gate = ecp5_ram::convert(&cell, true).unwrap().0;
+            gate["connections"]["DIB3"] = json!(["0"]);
+            gate["connections"]["ADB5"] = json!(["0"]);
+            assert_eq!(pair(&mut module(&cell), &mut module(&gate)), Some(1), "{width}");
+            // A port that can run needs its address, on either side.
+            for pin in ["CEB", "WEB", "CLKB"] {
+                for both in [false, true] {
+                    let (mut a, mut b) = (cell.clone(), gate.clone());
+                    b["connections"][pin] = json!([5]);
+                    if both {
+                        a["connections"][pin] = json!([5]);
+                    }
+                    assert_eq!(pair(&mut module(&a), &mut module(&b)), None, "{width} {pin}");
+                }
+            }
+            // The data of the port in use stays an obligation.
+            let mut bad = gate.clone();
+            cell["connections"]["DIA0"] = json!(["x"]);
+            bad["connections"]["DIA0"] = json!(["0"]);
+            if width < 9 {
+                assert_eq!(pair(&mut module(&cell), &mut module(&bad)), None, "{width}");
+            }
         }
     }
 

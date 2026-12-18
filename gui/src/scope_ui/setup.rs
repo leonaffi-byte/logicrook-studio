@@ -16,38 +16,47 @@ pub(super) enum Row {
 }
 
 impl Analyzer {
-    fn status(&self) -> (Status, String) {
-        match (&self.opening, self.state()) {
-            (Some(Opening::Design(..)), _) => return (Status::Running, "Preparing the virtual board…".into()),
-            (Some(Opening::Port(_)), _) => return (Status::Running, "Connecting…".into()),
-            _ => {}
+    fn status(&self, link: &Connection) -> (Status, String) {
+        if let Some(step) = link.opening() {
+            return (Status::Running, step.into());
         }
         if let Some((status, text)) = &self.message {
             return (*status, text.clone());
         }
-        match self.state() {
+        if let (None, Some(e)) = (link.state(), &link.error) {
+            return (Status::Fail, e.clone());
+        }
+        match link.state() {
             None => (Status::Pending, "Not connected".into()),
             Some(SessionState::Connecting) => (Status::Running, "Connecting…".into()),
             Some(SessionState::Waiting) => (Status::Running, "Waiting for the trigger…".into()),
             Some(SessionState::Busy) => (Status::Running, "Sending…".into()),
             Some(SessionState::Receiving(part)) => (Status::Running, format!("Reading the capture, {:.0} %", part * 100.0)),
-            Some(SessionState::Idle) => match self.blocked() {
+            Some(SessionState::Idle) => match self.blocked(link) {
                 None => (Status::Pass, "Connected. The probes match.".into()),
                 Some(why) => (Status::Warn, format!("Connected. {why}")),
             },
         }
     }
 
-    pub(super) fn connection_bar(&mut self, ui: &mut egui::Ui, app_building: bool, requests: &mut Vec<Request>) {
+    pub(super) fn connection_bar(&mut self, ui: &mut egui::Ui, link: &mut Connection, app_building: bool, requests: &mut Vec<Request>) {
         let p = pal();
         egui::Frame::none().fill(p.panel).inner_margin(Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 theme::segmented(ui, &mut self.view, &[(View::Setup, "Setup"), (View::Capture, "Capture")]);
                 vsep(ui);
-                self.connection(ui, requests);
+                let connected = link.state().is_some() || link.opening().is_some();
+                match link.controls(ui) {
+                    Some(Click::Connect) => requests.push(Request::Connect),
+                    Some(Click::ShowBoard) => requests.push(Request::ShowBoard),
+                    None => {}
+                }
+                if connected && link.state().is_none() && link.opening().is_none() {
+                    self.message = None;
+                }
                 vsep(ui);
-                self.run_buttons(ui);
+                self.run_buttons(ui, link);
                 vsep(ui);
                 let why = self.build_blocked();
                 let build = ui.add_enabled_ui(why.is_none() && !app_building, |ui| theme::button(ui, icon::HAMMER, "Debug build")).inner;
@@ -57,7 +66,7 @@ impl Analyzer {
                 }
             });
             ui.add_space(4.0);
-            let (status, text) = self.status();
+            let (status, text) = self.status(link);
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(status.icon()).color(status.color()));
                 ui.label(RichText::new(text).color(if status == Status::Fail { p.danger } else { p.text }));
@@ -66,53 +75,22 @@ impl Analyzer {
         });
     }
 
-    fn connection(&mut self, ui: &mut egui::Ui, requests: &mut Vec<Request>) {
-        let busy = self.opening.is_some() || self.session.is_some();
-        let label = match &self.target {
-            Target::Virtual => "Virtual board",
-            Target::Serial(port) => port,
-        }.to_string();
-        ui.add_enabled_ui(!busy, |ui| {
-            egui::ComboBox::from_id_salt("analyzer_target").width(130.0).truncate().selected_text(label).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.target, Target::Virtual, "Virtual board");
-                for port in &self.ports {
-                    let text = if port.detail.is_empty() { port.name.clone() } else { format!("{}   {}", port.name, port.detail) };
-                    ui.selectable_value(&mut self.target, Target::Serial(port.name.clone()), text);
-                }
-                ui.separator();
-                if ui.button("Look for ports again").clicked() {
-                    self.ports_known = false;
-                }
-            }).response.on_hover_text("Where the debug image runs");
-        });
-        if busy {
-            if theme::button(ui, icon::X, "Disconnect").clicked() {
-                self.disconnect();
-            }
-        } else if theme::button(ui, icon::PLUGS, "Connect").clicked() {
-            requests.push(Request::Connect);
-        }
-        if self.target == Target::Virtual && self.session.is_some() && theme::ghost_button(ui, icon::CPU, "Show board").clicked() {
-            requests.push(Request::ShowBoard);
-        }
-    }
-
-    fn run_buttons(&mut self, ui: &mut egui::Ui) {
-        let blocked = self.blocked();
-        let idle = self.state() == Some(SessionState::Idle);
-        let waiting = self.state() == Some(SessionState::Waiting);
+    fn run_buttons(&mut self, ui: &mut egui::Ui, link: &mut Connection) {
+        let blocked = self.blocked(link);
+        let idle = link.state() == Some(SessionState::Idle);
+        let waiting = link.state() == Some(SessionState::Waiting);
         // After an error the core may still wait for its trigger.
         let unsure = idle && matches!(self.message, Some((Status::Fail, _)));
         let arm = ui.add_enabled_ui(idle && blocked.is_none(), |ui| theme::primary_button(ui, icon::CROSSHAIR, "Arm")).inner;
         if arm.on_disabled_hover_text(blocked.unwrap_or_else(|| "A capture is running.".into())).clicked() {
             let settings = self.settings.clone();
-            self.send(Command::Start(settings), SessionState::Busy);
+            self.send(link, Command::Start(settings), SessionState::Busy);
         }
         if ui.add_enabled_ui(waiting, |ui| theme::button(ui, icon::LIGHTNING, "Trigger now")).inner.clicked() {
-            self.send(Command::TriggerNow, SessionState::Waiting);
+            self.send(link, Command::TriggerNow, SessionState::Waiting);
         }
         if ui.add_enabled_ui(waiting || unsure, |ui| theme::button(ui, icon::STOP, "Stop")).inner.clicked() {
-            self.send(Command::Stop, SessionState::Busy);
+            self.send(link, Command::Stop, SessionState::Busy);
         }
     }
 

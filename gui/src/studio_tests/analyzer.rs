@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 use super::*;
-use crate::scope_ui::{format_trigger, parse_trigger, Analyzer, SessionState, Target};
+use crate::connection::{SessionState, Target};
+use crate::scope_ui::{format_trigger, parse_trigger, Analyzer};
 use fpgaflow_studio::scope::client::Event;
 use fpgaflow_studio::scope::protocol::{Capture, Identity};
 use fpgaflow_studio::scope::settings::{ScopeMap, Settings};
 use fpgaflow_studio::scope::signals::{Design, Signal};
+use fpgaflow_studio::system::{Board, RunState, SystemEvent};
 
 #[test]
 fn trigger_text() {
@@ -100,14 +102,31 @@ fn app(ctx: &egui::Context, dir: &Path) -> StudioApp {
 fn connect(app: &mut StudioApp, map: Option<ScopeMap>) -> mpsc::Sender<Event> {
     let (commands, _) = mpsc::channel();
     let (events, rx) = mpsc::channel();
-    app.analyzer.attach(commands, rx);
+    app.connection.attach(commands, rx);
     let map_hash = map.as_ref().map(ScopeMap::hash).unwrap_or_default();
     events.send(Event::Connected(Identity { width: 3, depth: 256, period_ps: 83_333, hash: map_hash }, map)).unwrap();
-    app.analyzer.poll(&egui::Context::default());
+    app.poll_analyzer(&egui::Context::default());
     events
 }
 
 fn draw(app: &mut StudioApp, ctx: &egui::Context, size: Vec2, events: Vec<egui::Event>) -> Vec<(String, egui::Rect)> {
+    draw_page(app, ctx, size, events, |app, ui, ctx| app.page_analyzer(ui, ctx))
+}
+
+/// Draws one page and returns its texts and their places.
+pub(super) fn draw_page(
+    app: &mut StudioApp, ctx: &egui::Context, size: Vec2, events: Vec<egui::Event>,
+    page: impl Fn(&mut StudioApp, &mut egui::Ui, &egui::Context),
+) -> Vec<(String, egui::Rect)> {
+    draw_frame(ctx, size, events, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| page(app, ui, ctx));
+    })
+}
+
+/// Draws one frame and returns its texts with their places.
+pub(super) fn draw_frame(
+    ctx: &egui::Context, size: Vec2, events: Vec<egui::Event>, draw: impl FnMut(&egui::Context),
+) -> Vec<(String, egui::Rect)> {
     let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)), events, ..Default::default() };
     let mut found = Vec::new();
     fn collect(shape: &egui::Shape, found: &mut Vec<(String, egui::Rect)>) {
@@ -117,16 +136,14 @@ fn draw(app: &mut StudioApp, ctx: &egui::Context, size: Vec2, events: Vec<egui::
             _ => {}
         }
     }
-    let frame = ctx.run(input, |ctx| {
-        egui::CentralPanel::default().show(ctx, |ui| app.page_analyzer(ui, ctx));
-    });
+    let frame = ctx.run(input, draw);
     for s in &frame.shapes {
         collect(&s.shape, &mut found);
     }
     found
 }
 
-fn shows(labels: &[(String, egui::Rect)], text: &str) -> bool {
+pub(super) fn shows(labels: &[(String, egui::Rect)], text: &str) -> bool {
     labels.iter().any(|(s, _)| s.contains(text))
 }
 
@@ -165,11 +182,11 @@ fn page_renders() {
             let map = settings().map("demo");
             let events = connect(&mut app, Some(map));
             check(&mut app, &["Connected"]);
-            app.analyzer.set_state(SessionState::Waiting);
+            app.connection.set_state(SessionState::Waiting);
             check(&mut app, &["Waiting for the trigger"]);
             events.send(Event::Failed("No response. Check the port, the capture clock and its frequency.".into())).unwrap();
             drop(events);
-            app.analyzer.poll(&ctx);
+            app.poll_analyzer(&ctx);
             check(&mut app, &["No response", "Connect"]);
         }
     }
@@ -180,15 +197,15 @@ fn stale_probe_state() {
     let scratch = Scratch::new();
     let ctx = egui::Context::default();
     let mut app = app(&ctx, &scratch.0);
-    app.analyzer.target = Target::Serial("COM9".into());
+    app.connection.target = Target::Serial("COM9".into());
     let _events = connect(&mut app, Some(settings().map("demo")));
-    assert_eq!(app.analyzer.blocked(), None);
+    assert_eq!(app.analyzer.blocked(&app.connection), None);
     // The trigger belongs to the run, not to the image.
     app.analyzer.set_trigger(0, "0b01");
-    assert_eq!(app.analyzer.blocked(), None);
+    assert_eq!(app.analyzer.blocked(&app.connection), None);
     let extra = app.analyzer.design().unwrap().find("signal_004").unwrap().clone();
     app.analyzer.add(&extra);
-    assert_eq!(app.analyzer.blocked().unwrap(), "Make a debug build to use the new probes. Load it, then connect again.");
+    assert_eq!(app.analyzer.blocked(&app.connection).unwrap(), "Make a debug build to use the new probes. Load it, then connect again.");
     let size = Vec2::new(1200.0, 800.0);
     draw(&mut app, &ctx, size, vec![]);
     let labels = draw(&mut app, &ctx, size, vec![]);
@@ -198,12 +215,12 @@ fn stale_probe_state() {
     let click = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
     draw(&mut app, &ctx, size, vec![egui::Event::PointerMoved(pos), click(true)]);
     draw(&mut app, &ctx, size, vec![click(false)]);
-    assert_eq!(app.analyzer.state(), Some(SessionState::Idle));
+    assert_eq!(app.connection.state(), Some(SessionState::Idle));
 
     // An image of another project has no names.
     drop(_events);
     let _events = connect(&mut app, None);
-    assert!(app.analyzer.blocked().unwrap().contains("not built from this project"));
+    assert!(app.analyzer.blocked(&app.connection).unwrap().contains("not built from this project"));
 }
 
 #[test]
@@ -255,11 +272,11 @@ fn recapture_keeps_view() {
     let events = connect(&mut app, Some(map.clone()));
     let capture = |app: &mut StudioApp, value: u32| {
         events.send(Event::Captured(Capture { map: map.clone(), trigger: 16, forced: false, samples: vec![value; 256] })).unwrap();
-        app.analyzer.poll(&ctx);
+        app.poll_analyzer(&ctx);
         draw(app, &ctx, Vec2::new(1200.0, 800.0), vec![]);
     };
     capture(&mut app, 1);
-    assert_eq!(app.analyzer.state(), Some(SessionState::Idle));
+    assert_eq!(app.connection.state(), Some(SessionState::Idle));
     let viewer = &mut app.analyzer.viewer;
     let shown = vec![viewer.visible_indices[1]];
     viewer.visible_indices = shown.clone();
@@ -275,6 +292,22 @@ fn recapture_keeps_view() {
     // Every capture stays in the project.
     let saved = fs::read_dir(scratch.0.join(".scope/captures")).unwrap().count();
     assert_eq!(saved, 2);
+}
+
+#[test]
+fn a_system_without_an_analyzer_is_explained() {
+    let scratch = Scratch::new();
+    let ctx = egui::Context::default();
+    let mut app = app(&ctx, &scratch.0);
+    let (commands, _inbox) = mpsc::channel();
+    let (events, rx) = mpsc::channel();
+    app.connection.attach(commands, rx);
+    let board = Board { memory_kb: 8, clock_hz: 12_000_000, interface: [0; 8], sources: [0; 8], state: RunState::Running };
+    app.connection.target = Target::Serial("COM9".into());
+    events.send(Event::System(SystemEvent::Connected(board))).unwrap();
+    app.poll_analyzer(&ctx);
+    assert_eq!(app.connection.state(), Some(SessionState::Idle));
+    assert!(shows(&draw(&mut app, &ctx, Vec2::new(1200.0, 800.0), vec![]), "has no analyzer"));
 }
 
 /// The complete flow of the page, through its own buttons.
@@ -346,7 +379,7 @@ fn riscv_session_on_the_virtual_board() {
     press(&mut app, "Disconnect");
     app.poll_analyzer(&ctx);
     wait(&mut app, "Not connected");
-    assert_eq!(app.analyzer.state(), None);
+    assert_eq!(app.connection.state(), None);
 }
 
 #[test]

@@ -23,6 +23,7 @@ Use the [source quick start](README.md#try-it-without-hardware) for the first pu
 - 100 IP cores, including eight generators, with a shared CLI and Studio catalog. Diagram v1 supports single-clock designs without feedback.
 - A live logic analyzer for iCE40 and ECP5. Pick up to 32 internal bits by name, capture, change the trigger and capture again without a new build. It also runs on the virtual board. Routed netlists for three boards reproduced the RTL in simulation. It has not been tested on a physical board.
 - A starter project with an eight-probe logic analyzer, serial frame reader and waveform viewer. The stock capture was checked on 33 simulated UART presets, with complete routed packet comparisons on four boards.
+- A System builder for the HX8K Breakout and the ULX3S. Combine a RISC-V processor with library blocks and your own Verilog, write the program in C and load a changed program over the serial line without a new build. The virtual board runs it too. C programs need LLVM or a RISC-V GCC, which is not included. It has not been tested on a physical board.
 - A PicoRV32 starter for the HX8K Breakout and a separate Zynq register example. Zynq processor boot and DDR initialization are outside this example.
 - Four bundled Lattice tool families. AMD/Xilinx 7-series, Gowin, GateMate EVB A1 and the five Cyclone V presets require additional external tools. Preview support is limited to the devices, packages and cell configurations described in the guide.
 

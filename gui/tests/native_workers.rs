@@ -33,7 +33,7 @@ fn cancellation_and_pack_failure_override_parallel_verification() {
             allow_unconstrained: false,
             no_check: false,
             no_formal: false,
-            scope: None,
+            scope: None, ..Default::default()
         };
         let mut tc = engine::NativeToolchain::detect(root).unwrap();
         if !cancel_at_pack {
@@ -105,7 +105,7 @@ fn configured_macs_retain_their_clock_pipeline_and_split_mode() {
         allow_unconstrained: false,
         no_check: false,
         no_formal: false,
-        scope: None,
+        scope: None, ..Default::default()
     };
     let (tx, rx) = mpsc::channel();
     engine::run_native_build(

@@ -18,7 +18,9 @@ pub use reuse::copy_build_outputs;
 pub use reuse::prepare_existing_export;
 mod routing;
 mod scope_build;
-pub use scope_build::{list_signals, simulation_source, Simulation, SIMULATED_BIT};
+mod system_build;
+pub use scope_build::{list_signals, module_ports, simulation_source, Simulation, SIMULATED_BIT};
+pub use system_build::{system_simulation, SystemSimulation};
 pub use routing::seed_count;
 mod transition;
 
@@ -267,7 +269,7 @@ impl NativeToolchain {
     /// On Windows a hidden console still starts a console host per worker.
     /// Leave the usual console setup for tools that launch children (ABC,
     /// iverilog, GHDL) and for user-controlled simulation commands.
-    fn standalone_cmd(&self, exe: &Path) -> Command {
+    pub(crate) fn standalone_cmd(&self, exe: &Path) -> Command {
         #[allow(unused_mut)]
         let mut cmd = self.cmd(exe);
         #[cfg(windows)]
@@ -778,6 +780,12 @@ pub fn new_run_dir(kind: &str) -> std::io::Result<PathBuf> {
     let expired = expired_run_dirs(&base, kind);
     remove_expired(&expired);
     create_run_dir(&base, kind)
+}
+
+/// A folder for one test. Unlike a run folder, tests that run at the same time never remove it.
+#[cfg(test)]
+pub(crate) fn test_dir() -> std::io::Result<PathBuf> {
+    create_run_dir(&native_run_root(), "unittest")
 }
 
 fn create_run_dir(base: &Path, kind: &str) -> std::io::Result<PathBuf> {
@@ -1470,7 +1478,7 @@ fn find_vcd(dir: &Path, preferred: &Path) -> Option<PathBuf> {
 
 pub fn run_native_sim(
     tc: &NativeToolchain,
-    req: SimRequest,
+    mut req: SimRequest,
     tx: Sender<SimEvent>,
     repaint: impl Fn() + Send + 'static,
 ) {
@@ -1483,6 +1491,11 @@ pub fn run_native_sim(
         let _ = tx.send(SimEvent::Done(rc, vcd));
         repaint();
     };
+    if let Err((code, text)) = system_build::prepare_simulation(&tc, &mut req, &log) {
+        log(text);
+        finish(false, code, None);
+        return;
+    }
     let sim_dir = match new_run_dir("sim") {
         Ok(d) => d,
         Err(e) => {
@@ -1859,7 +1872,7 @@ const VERILOG_KEYWORDS: &[&str] = &[
     "automatic", "const", "supply0", "supply1", "string", "unique", "priority", "do",
 ];
 
-fn is_keyword(s: &str) -> bool {
+pub(crate) fn is_keyword(s: &str) -> bool {
     VERILOG_KEYWORDS.contains(&s)
 }
 
@@ -3491,6 +3504,13 @@ fn convert_vhdl<R: Fn()>(
     Ok(Some(gv))
 }
 
+// ABC9's sequential check of its own result does not finish on a design with the system core.
+// Without -dff it uses the combinational check, for about 6% more LUTs.
+fn ice40_mapping(sources: &[PathBuf]) -> &'static str {
+    let system = sources.iter().any(|f| f.file_name().is_some_and(|n| n == "ff_system_core.v"));
+    if system { "-abc9" } else { "-abc9 -dff" }
+}
+
 fn read_verilog_command(out_dir: &Path, files: &[PathBuf]) -> String {
     let sv = files.iter().any(|p| p.to_string_lossy().to_lowercase().ends_with(".sv"));
     format!("read_verilog {}-Isrc -Ifw {}", if sv { "-sv " } else { "" }, yosys_file_list(out_dir, files))
@@ -3620,6 +3640,12 @@ fn build_pipeline<R: Fn()>(
         req.package.trim().to_string()
     };
     let speed_in = cfg.get("SPEED").cloned().unwrap_or_default();
+    let system = system_build::prepare(tc, ctx, req, &cfg_top, &dev.device)?;
+    let program = system.as_ref().map(|s| s.program.to_string());
+    let image = match (&system, &req.design_dir) {
+        (Some(_), Some(dir)) => Some(crate::system::Image::new(dir, req.no_program).map_err(Stop::Refused)?),
+        _ => None,
+    };
     // ---- 2. build directory and sources
     let base = native_run_root();
     let (out_dir, src_dir, srcs, key, staging) = prepare_build(&base, || {
@@ -3634,6 +3660,9 @@ fn build_pipeline<R: Fn()>(
                 if n > 0 {
                     ctx.log(format!("Memory initialisation files: {} copied into the build directory", n));
                 }
+            }
+            if let Some(idle) = system.as_ref().and_then(|s| s.idle.as_ref()) {
+                system_build::place(idle, &[&out_dir, &src_dir])?;
             }
             Ok(srcs)
         })?;
@@ -3650,7 +3679,9 @@ fn build_pipeline<R: Fn()>(
             .and_then(|key| reuse::restore(key, &out_dir, t_start))
     });
     if ctx.cancelled() { return Err(Stop::Cancelled); }
-    if let Some(hit) = restored {
+    if let Some(mut hit) = restored {
+        hit.program = program;
+        hit.system = image;
         ctx.log(format!("Build directory: {}", out_dir.display()));
         ctx.log("Restored verified build. Requested seeds, winning placement and artifact checksums match.");
         ctx.log(format!("Result: VERIFIED ({:.2} MHz)", hit.fmax));
@@ -3693,6 +3724,8 @@ fn build_pipeline<R: Fn()>(
         timing_state: "not run".into(),
         check_state: "not run".into(),
         formal_state: "not run".into(),
+        program,
+        system: image,
         ..Default::default()
     };
 
@@ -3834,6 +3867,7 @@ fn build_pipeline<R: Fn()>(
     // The synthesis scripts of the proven flow (scripts/synth.sh, scripts/build.sh): iCE40 with ABC9 and
     // the addsub1/shiftneg passes; ECP5, MachXO2/3/3D and Nexus with the upstream scripts as they are
     // (ABC9 with -dff there gives netlists nextpnr-machxo2 rejects and changes ECP5 behaviour).
+    let ice_map = ice40_mapping(&hdl_v);
     let ice_dev = match dev.nextpnr_name() {
         n if n.starts_with("hx") => "-device hx ",
         n if n.starts_with("lp") || n.starts_with("lm") => "-device lp ",
@@ -3853,13 +3887,13 @@ fn build_pipeline<R: Fn()>(
             format!(
                 "{read_cmd}; {top_opt}; {synth}-run :coarse; addsub1; shiftneg; \
                  select -assert-none t:__fpgaflow_mac16; copy SB_MAC16 __fpgaflow_mac16; \
-                 chtype -set __fpgaflow_mac16 t:SB_MAC16; {synth}-run coarse:map_ram -abc9 -dff; \
+                 chtype -set __fpgaflow_mac16 t:SB_MAC16; {synth}-run coarse:map_ram {ice_map}; \
                  chtype -set SB_MAC16 t:__fpgaflow_mac16; delete =__fpgaflow_mac16; \
-                 {synth}-run map_ram: -abc9 -dff"
+                 {synth}-run map_ram: {ice_map}"
             )
         }
         "ice40" => format!(
-            "{}; {}; synth_ice40 {}{}-run :coarse; addsub1; shiftneg; synth_ice40 {}{}-run coarse: -abc9 -dff",
+            "{}; {}; synth_ice40 {}{}-run :coarse; addsub1; shiftneg; synth_ice40 {}{}-run coarse: {ice_map}",
             read_cmd, top_opt, ice_dev, top_flag, ice_dev, top_flag
         ),
         "artix7" | "spartan7" | "kintex7" | "zynq7" => artix7::synthesis(read_cmd, &top_opt, &top_flag, &hdl_v, artix7::library::Mode::Reference, xc7_fast),
@@ -4013,7 +4047,7 @@ fn build_pipeline<R: Fn()>(
             a.check_memory(tc, &dev, &netlist["modules"][&top_name])?;
         }
     }
-    let taken = attached.as_ref().map(|a| &a.taken);
+    let taken = attached.as_ref().and_then(|a| a.taken());
     if matches!(flow.as_str(), "machxo2" | "ecp5") {
         if let Some(netlist) = synthesized.as_mut() {
             define_startup(netlist, &top_name, &synth_json, ctx)?;
@@ -5443,6 +5477,9 @@ fn write_flow_json(rep: &BuildReport) -> std::io::Result<()> {
     });
     if let Some(scope) = &rep.scope {
         v["scope"] = serde_json::json!(scope);
+    }
+    if let Some(program) = &rep.program {
+        v["program"] = serde_json::json!(program);
     }
     if !rep.unverified_gowin_models.is_empty() {
         v["unverified_gowin_models"] = serde_json::json!(rep.unverified_gowin_models);
@@ -6982,8 +7019,8 @@ endmodule
 
     #[test]
     fn run_dirs_are_unique() {
-        let a = new_run_dir("unittest").unwrap();
-        let b = new_run_dir("unittest").unwrap();
+        let a = new_run_dir("unique").unwrap();
+        let b = new_run_dir("unique").unwrap();
         assert_ne!(a, b);
         let _ = fs::remove_dir_all(a);
         let _ = fs::remove_dir_all(b);
@@ -7000,14 +7037,14 @@ endmodule
 
     #[test]
     fn data_files_are_copied() {
-        let proj = new_run_dir("unittest").unwrap();
+        let proj = test_dir().unwrap();
         fs::create_dir_all(proj.join("mem")).unwrap();
         fs::create_dir_all(proj.join("build")).unwrap();
         fs::write(proj.join("rom.hex"), "00\n").unwrap();
         fs::write(proj.join("mem").join("ram.MEM"), "0\n").unwrap();
         fs::write(proj.join("build").join("old.hex"), "0\n").unwrap();
         fs::write(proj.join("top.v"), "module top; endmodule\n").unwrap();
-        let dst = new_run_dir("unittest").unwrap();
+        let dst = test_dir().unwrap();
         assert_eq!(copy_data_files(&proj, &[&dst]), 2);
         assert!(dst.join("rom.hex").is_file());
         assert!(dst.join("mem").join("ram.MEM").is_file());
@@ -7185,7 +7222,7 @@ endmodule
 
     #[test]
     fn unrouted_lut_inputs_are_tied() {
-        let dir = new_run_dir("unittest").unwrap();
+        let dir = test_dir().unwrap();
         let inp = dir.join("in.json");
         fs::write(
             &inp,
@@ -7204,6 +7241,13 @@ endmodule
         assert!(v["modules"]["t"]["cells"]["f"]["connections"].get("A").is_none());
         assert_eq!(v["modules"]["t"]["cells"]["f"]["connections"]["CE"], serde_json::json!(["1"]));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_a_system_project_uses_the_combinational_mapping_check() {
+        let files = |names: &[&str]| names.iter().map(|n| Path::new("src").join(n)).collect::<Vec<_>>();
+        assert_eq!(ice40_mapping(&files(&["top.v", "picorv32.v"])), "-abc9 -dff");
+        assert_eq!(ice40_mapping(&files(&["top.v", "ff_system_core.v"])), "-abc9");
     }
 
     #[test]

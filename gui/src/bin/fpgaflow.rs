@@ -21,6 +21,9 @@ use std::process;
 use std::time::Duration;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 
+#[path = "fpgaflow/system.rs"]
+mod system;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAIN_HELP: &str = "\
@@ -37,6 +40,7 @@ Commands:
   sim          simulate Verilog (Icarus) or VHDL-2008 (GHDL), with a VCD waveform
   lint         check HDL sources for errors and warnings
   scope        list signals, or capture them from a board with the live analyzer
+  system       generate a small RISC-V computer from system.json
   constraints  translate pin/clock constraints between PCF, LPF, PDC and SDC
   devices      list the supported FPGA families and devices
   doctor       check the installed tools and databases
@@ -75,6 +79,8 @@ Options:
   --rebuild              run every requested stage even if verified results are cached
   --no-check             skip the simulation check and the formal check (exit 3)
   --no-formal            skip the formal check (exit 3)
+  --no-program           give a system a program that only waits
+  --cc PATH              the C compiler for a system's program
   --scope                attach the live analyzer described by scope.json (iCE40 and ECP5).
                          Not tested on a physical board
   -q, --quiet            print only the summary
@@ -675,6 +681,7 @@ fn main() {
         "sim" => cmd_sim(rest),
         "lint" => cmd_lint(rest),
         "scope" => cmd_scope(rest),
+        "system" => system::run(rest),
         "constraints" => cmd_constraints(rest),
         "boards" => cmd_boards(rest),
         "ip" => cmd_ip(rest),
@@ -698,6 +705,7 @@ fn help_text(topic: &str) -> Option<&'static str> {
         "sim" => SIM_HELP,
         "lint" => LINT_HELP,
         "scope" => SCOPE_HELP,
+        "system" => system::HELP,
         "constraints" => CONSTRAINTS_HELP,
         "boards" => BOARDS_HELP,
         "ip" => IP_HELP,
@@ -720,8 +728,8 @@ fn cmd_build(rest: &[String]) -> i32 {
     }
     let a = parse_args(
         rest,
-        &["--device", "--package", "--top", "--freq", "--seeds", "--effort", "--objective", "--constraints", "--out"],
-        &["--auto-pins", "--allow-unconstrained", "--no-check", "--no-formal", "--rebuild", "--quiet", "--scope"],
+        &["--device", "--package", "--top", "--freq", "--seeds", "--effort", "--objective", "--constraints", "--out", "--cc"],
+        &["--auto-pins", "--allow-unconstrained", "--no-check", "--no-formal", "--rebuild", "--quiet", "--scope", "--no-program"],
         &[("-o", "--out"), ("-q", "--quiet")],
     )
     .unwrap_or_else(|e| usage_error("build", &e));
@@ -844,6 +852,8 @@ fn cmd_build(rest: &[String]) -> i32 {
         no_check: a.flag("--no-check"),
         no_formal: a.flag("--no-formal"),
         scope,
+        no_program: a.flag("--no-program"),
+        compiler: a.value("--cc").map(PathBuf::from),
     };
     let quiet = a.flag("--quiet");
     let out = a.value("--out").map(Path::new);
@@ -949,6 +959,13 @@ fn print_summary(rep: &BuildReport) {
             rows.push(("", format!("uses the pins of {}", scope.taken.join(", "))));
         }
         rows.extend(scope.warnings.iter().map(|w| ("", format!("warning: {w}"))));
+    }
+    if let Some(program) = &rep.program {
+        rows.push(("Program", match program.as_str() {
+            "current" => "compiled from the current source".into(),
+            "older source" => "older than the C source".into(),
+            _ => "none, it only waits".into(),
+        }));
     }
     rows.push(("Build dir", rep.out_dir.display().to_string()));
     if rep.reused {
@@ -1099,6 +1116,7 @@ fn cmd_sim(rest: &[String]) -> i32 {
         SimMode::Rtl
     };
     let req = SimRequest {
+        compiler: None,
         root,
         wsl_distro: None,
         mode,
