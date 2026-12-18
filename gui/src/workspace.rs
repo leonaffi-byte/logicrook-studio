@@ -543,6 +543,19 @@ impl TargetSpec {
 enum Lab {
     Scope,
     RiscV,
+    System,
+}
+
+/// Writes the files of a new project, with their folders.
+pub fn write_files(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
+    for (name, text) in files {
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        }
+        fs::write(path, text).map_err(|e| format!("Cannot write {name}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// A reproducible processor project, including an already compiled boot ROM.
@@ -1223,7 +1236,13 @@ impl NewProjectWizard {
                 }
                 let available = target.as_ref().is_some_and(|t| t.board.is_some() && t.has_uart());
                 let cpu = target.as_ref().and_then(|t|t.board).is_some_and(|b|b.id=="ice40hx8k");
-                if !available || (!cpu && self.lab==Some(Lab::RiscV)) { self.lab = None; }
+                let system = target.as_ref().and_then(|t| t.board).is_some_and(|b| !crate::system::System::memory_sizes(b.id).is_empty());
+                if !available || (!cpu && self.lab==Some(Lab::RiscV)) || (!system && self.lab==Some(Lab::System)) { self.lab = None; }
+                if ui.add_enabled(system, egui::Button::new("System").selected(self.lab==Some(Lab::System)))
+                    .on_disabled_hover_text("Select the HX8K Breakout or the ULX3S preset").clicked() {
+                    self.lab = Some(Lab::System);
+                    self.lang = ProjectLang::Verilog;
+                }
                 if ui.add_enabled(available,egui::Button::new("Logic analyzer").selected(self.lab==Some(Lab::Scope)))
                     .on_disabled_hover_text("Choose a preset with a UART TX pin").clicked() {
                     self.lab = Some(Lab::Scope);
@@ -1238,7 +1257,9 @@ impl NewProjectWizard {
             if !has_uart && self.template == ProjectTemplate::UartHello {
                 self.template = ProjectTemplate::Blinky;
             }
-            ui.label(theme::small(if self.lab==Some(Lab::RiscV) {
+            ui.label(theme::small(if self.lab==Some(Lab::System) {
+                "A small RISC-V computer to extend with your own Verilog block and C program. Not tested on a physical board."
+            } else if self.lab==Some(Lab::RiscV) {
                 "Boot a PicoRV32 processor from ROM. The bundled C example drives LEDs and UART."
             } else if self.lab==Some(Lab::Scope) {
                 "Capture 256 samples of eight probes and send them over UART. Verilog only."
@@ -1338,13 +1359,13 @@ impl NewProjectWizard {
             processor_project(target.board.as_ref().ok_or("Choose the HX8K Breakout.")?,name)?
         } else if self.lab==Some(Lab::Scope) {
             crate::scope::project(target.board.as_ref().ok_or("Choose a board for capture.")?, name)?
+        } else if self.lab==Some(Lab::System) {
+            crate::system::new_project(target.board.as_ref().ok_or("Choose the HX8K Breakout or the ULX3S.")?, name, true)?
         } else {
             generate_project_files(name,target,self.template,self.lang)
         };
         fs::create_dir_all(&dir).map_err(|e| format!("Cannot create the project folder: {e}"))?;
-        for (fname, content) in files {
-            fs::write(dir.join(&fname), content).map_err(|e| format!("Cannot write {fname}: {e}"))?;
-        }
+        write_files(&dir, &files)?;
         Ok(dir)
     }
 }
@@ -1503,6 +1524,9 @@ pub fn build_markdown_report(project: &str, rep: &BuildReport, analysis: &Analys
     md.push_str(&format!("| Formal equivalence | {} — {} |\n", state_word(&rep.formal_state), rep.formal_line));
     if !rep.sha256.is_empty() {
         md.push_str(&format!("| Bitstream SHA-256 | `{}` |\n", rep.sha256));
+    }
+    if let Some(program) = &rep.program {
+        md.push_str(&format!("| Program in the bitstream | {program} |\n"));
     }
     if rep.elapsed_s > 0.0 {
         md.push_str(&format!("| Build time | {:.1} s |\n", rep.elapsed_s));

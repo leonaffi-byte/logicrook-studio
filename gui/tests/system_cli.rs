@@ -33,11 +33,16 @@ impl Drop for Project {
 fn bad_usage_is_refused() {
     let p = Project::new("usage");
     for (args, part) in [
-        (&[][..], "use generate"),
-        (&["paint"], "use generate"),
+        (&[][..], "use new, generate or compile"),
+        (&["paint"], "use new, generate or compile"),
         (&["generate"], "give one project directory"),
         (&["generate", ".", "--force"], "unknown option"),
         (&["generate", "nowhere"], "system.json"),
+        (&["compile", "nowhere"], "system.json"),
+        (&["new", "ulx3s"], "give a board and a new directory"),
+        (&["new", "icestick", "x"], "HX8K Breakout and the ULX3S"),
+        (&["new", "ulx3s", "firmware2/x/y"], "Cannot create"),
+        (&["compile", ".", "--cc", "no compiler here"], "no compiler here"),
     ] {
         let (code, out) = p.run(args);
         assert_eq!(code, 2, "{args:?}: {out}");
@@ -62,4 +67,40 @@ fn generate_keeps_edited_files() {
     assert_eq!(fs::read_to_string(&path).unwrap(), edited);
     assert_eq!(p.run(&["generate", ".", "--replace-edited"]).0, 0);
     assert!(!fs::read_to_string(&path).unwrap().contains("// mine"));
+}
+
+#[test]
+#[ignore = "needs a RISC-V compiler"]
+fn compile_writes_the_program() {
+    let p = Project::new("compile");
+    let chosen = std::env::var_os("FPGAFLOW_RISCV_CC").and_then(|list| std::env::split_paths(&list).next());
+    let compile = || match &chosen {
+        Some(path) => p.run(&["compile", ".", "--cc", path.to_str().unwrap()]),
+        None => p.run(&["compile", "."]),
+    };
+    fs::create_dir_all(p.0.join("firmware")).unwrap();
+    fs::write(p.0.join("firmware/main.c"), "#include \"system.h\"\nint main(void) {\n    return gone;\n}\n").unwrap();
+    let (code, out) = compile();
+    assert!(code == 4 && out.contains("firmware/main.c:3:12: error: "), "{out}");
+    assert!(!p.0.join("firmware.hex").exists());
+    fs::write(p.0.join("firmware/main.c"), "#include \"system.h\"\nstatic volatile char big[7400];\nint main(void) { return big[key()]; }\n").unwrap();
+    let (code, out) = compile();
+    assert!(code == 0 && out.contains("of 8192 bytes") && out.contains("left for the stack"), "{out}");
+    assert!(p.0.join("firmware.hex").exists());
+}
+
+#[test]
+fn new_projects_are_complete() {
+    let p = Project::new("new");
+    for (board, extra) in [("ice40hx8k", None), ("ulx3s", Some("--empty"))] {
+        let args = ["new", board, board].into_iter().chain(extra).collect::<Vec<_>>();
+        let (code, out) = p.run(&args);
+        assert!(code == 0 && out.contains("not been tested on a physical board"), "{out}");
+        assert_eq!(p.0.join(board).join("firmware.hex").exists(), extra.is_none());
+        assert!(p.0.join(board).join("firmware/main.c").exists());
+        // An existing folder is left alone.
+        assert_eq!(p.run(&args).0, 2);
+    }
+    let (code, out) = p.run(&["generate", "ulx3s"]);
+    assert!(code == 0 && out.contains("up to date"), "{out}");
 }

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "board": "ice40hx8k",
+  "clock_hz": 12000000,
+  "memory_kb": 8,
+  "cpu": { "mul_div": false, "fast_shift": false },
+  "peripherals": [
+    {
+      "slot": 1, "name": "fade", "board_leds": "leds", "type": "custom", "file": "fade.v", "module": "fade",
+      "registers": [
+        { "name": "speed", "offset": 0, "access": "read_write" },
+        { "name": "level", "offset": 4, "access": "read" }
+      ]
+    }
+  ],
+  "test": [
+    { "expect": "Fade speed 4" },
+    { "send": "+" },
+    { "expect": "Fade speed 5" }
+  ]
+}

@@ -239,10 +239,15 @@ impl System {
         Ok(system)
     }
 
-    pub fn save(&self, project: &Path) -> Result<(), String> {
+    /// The contents of `system.json`.
+    pub fn text(&self) -> Result<String, String> {
         self.validate()?;
+        Ok(serde_json::to_string_pretty(self).map_err(|e| e.to_string())? + "\n")
+    }
+
+    pub fn save(&self, project: &Path) -> Result<(), String> {
+        let text = self.text()?;
         let path = project.join(FILE);
-        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())? + "\n";
         let temporary = project.join(format!("{FILE}.new"));
         fs::write(&temporary, text)
             .and_then(|_| fs::rename(&temporary, &path))

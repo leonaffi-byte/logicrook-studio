@@ -4,8 +4,12 @@
 
 mod config;
 mod files;
+mod firmware;
 mod generate;
+mod project;
 
 pub use config::*;
 pub use files::*;
+pub use firmware::*;
 pub use generate::*;
+pub use project::*;

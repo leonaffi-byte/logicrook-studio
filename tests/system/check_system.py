@@ -10,9 +10,11 @@ import random
 import shutil
 import struct
 import subprocess
+import sys
 import time
 
 import peripherals
+import programs
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -108,19 +110,22 @@ class Session:
         self.send(frame(STOP), 13).send(writes(data)).send(check_frame(len(data)), 9)
         return self.send(frame(RUN), 13) if run else self
 
+    def prepare(self, args, work):
+        """Put the program into the folder and return the compiler's arguments for the system."""
+        shutil.copy(PROGRAMS / f"{self.first}.hex", work / "program.hex")
+        text = (HERE / "core_top.v").read_text().replace('"echo.hex"', '"program.hex"').replace(
+            "MEMORY_KB=8", f"MEMORY_KB={self.memory}").replace("CLKS_PER_BIT=8", f"CLKS_PER_BIT={CPB}")
+        (work / "core_top.v").write_text(text)
+        return ["-DTOP=core_top", "core_top.v", LIBRARY / "ff_system_link.v", LIBRARY / "ff_system_core.v", CPU]
+
     def run(self, args):
         work = args.work / "rtl" / self.name
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True)
         (work / "host.txt").write_text("\n".join(f"{op} {value}" for op, value in self.ops) + "\n")
-        shutil.copy(PROGRAMS / f"{self.first}.hex", work / "program.hex")
         # As Studio does: names that are keywords only in SystemVerilog must not be used.
         build = [args.iverilog, "-g2012", "-Wall", "-Wno-timescale", "-o", "sim.vvp", f"-DCPB={CPB}", f"-DLIMIT={self.limit}",
-                 "-DTOP=core_top", "-s", "system_tb", str(HERE / "system_tb.v"), "core_top.v",
-                 str(LIBRARY / "ff_system_link.v"), str(LIBRARY / "ff_system_core.v"), str(CPU)]
-        text = (HERE / "core_top.v").read_text().replace('"echo.hex"', '"program.hex"').replace(
-            "MEMORY_KB=8", f"MEMORY_KB={self.memory}").replace("CLKS_PER_BIT=8", f"CLKS_PER_BIT={CPB}")
-        (work / "core_top.v").write_text(text)
+                 "-s", "system_tb", *self.prepare(args, work), HERE / "system_tb.v"]
         made = subprocess.run(build, cwd=work, capture_output=True, text=True)
         assert made.returncode == 0, made.stdout + made.stderr
         warnings = [line for line in (made.stdout + made.stderr).splitlines() if "ff_system" in line and "warning" in line]
@@ -358,6 +363,8 @@ def check_peripherals(args):
 
 
 def report(args, cases, title):
+    cases = [c for c in cases if args.only in c[0].name]
+
     def one(item):
         session, check = item
         try:
@@ -379,8 +386,10 @@ def main():
     parser.add_argument("--rtl", action="store_true", help="Simulate the system core and its loader")
     parser.add_argument("--peripherals", action="store_true", help="Test the library blocks on their bus")
     parser.add_argument("--gate", action="store_true", help="Build a complete small system for both boards")
+    parser.add_argument("--c", action="store_true", help="Compile C programs with --cc and run them on the simulated CPU")
+    parser.add_argument("--only", default="", help="Run only the cases whose name contains this text")
     parser.add_argument("--cli", type=Path, help="The fpgaflow executable for builds")
-    parser.add_argument("--cc", help="Rebuild the checked-in test programs with this clang or GCC")
+    parser.add_argument("--cc", help="This clang or GCC compiles for --c. Without --c, it rebuilds the checked-in test programs")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--iverilog", default="iverilog")
     parser.add_argument("--vvp", default="vvp")
@@ -390,7 +399,7 @@ def main():
     if args.cli:
         args.cli = args.cli.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
-    if args.cc:
+    if args.cc and not args.c:
         assemble(args)
     if args.peripherals:
         check_peripherals(args)
@@ -398,6 +407,8 @@ def main():
         check_gate(args)
     if args.rtl:
         report(args, rtl_cases(), "core")
+    if args.c:
+        report(args, programs.cases(args, sys.modules[__name__]), "C program")
 
 
 if __name__ == "__main__":

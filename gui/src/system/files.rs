@@ -60,7 +60,7 @@ pub fn state(project: &Path, files: &[(String, String)]) -> Vec<(String, FileSta
 }
 
 /// Replaces a file in one step, so that a full disk or a crash never leaves half of it.
-fn replace(path: &Path, text: &str) -> Result<(), String> {
+pub(super) fn replace(path: &Path, text: &str) -> Result<(), String> {
     let failed = |e: io::Error| format!("Cannot write {}: {e}", path.display());
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(failed)?;
@@ -101,6 +101,12 @@ fn remove_unused(project: &Path, files: &[(String, String)]) {
     }
 }
 
+/// Whether a file counts as a hardware source of the system.
+pub(super) fn is_hardware(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    [".v", ".sv", ".vh", ".svh", ".inc"].iter().any(|ext| low.ends_with(ext)) && !crate::engine::is_tb_name(name) && name != ID_FILE
+}
+
 /// The first 8 bytes of SHA-256 over all hardware sources, without testbenches and `ff_system_id.v`.
 pub fn source_hash(project: &Path) -> Result<[u8; 8], String> {
     let failed = |e: io::Error| format!("Cannot read {}: {e}", project.display());
@@ -108,20 +114,23 @@ pub fn source_hash(project: &Path) -> Result<[u8; 8], String> {
     for entry in fs::read_dir(project).map_err(failed)? {
         let path = entry.map_err(failed)?.path();
         let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let low = name.to_ascii_lowercase();
-        let hardware = [".v", ".sv", ".vh", ".svh", ".inc"].iter().any(|ext| low.ends_with(ext));
-        if path.is_file() && hardware && !crate::engine::is_tb_name(&name) && name != ID_FILE {
+        if path.is_file() && is_hardware(&name) {
             let mut bytes = fs::read(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
             bytes.retain(|b| *b != b'\r');
             sources.insert(name, bytes);
         }
     }
+    Ok(hash_sources(sources))
+}
+
+/// The first 8 bytes of SHA-256 over the names and contents of these files.
+pub(super) fn hash_sources(sources: BTreeMap<String, Vec<u8>>) -> [u8; 8] {
     let mut hash = Sha256::new();
     for (name, bytes) in sources {
         hash.update(format!("{name} {}\n", bytes.len()));
         hash.update(bytes);
     }
-    Ok(hash.finalize()[..8].try_into().expect("SHA-256 is 32 bytes"))
+    hash.finalize()[..8].try_into().expect("SHA-256 is 32 bytes")
 }
 
 /// Writes `ff_system_id.v` for the sources as they are now and returns their hash.
@@ -197,10 +206,15 @@ fn base(bit: &str) -> &str {
     bit.split('[').next().unwrap_or(bit)
 }
 
+/// The first line of a new pin file.
+pub(super) fn pin_file_head(board: &BoardPreset) -> String {
+    format!("# Pins of the {}\n", board.name)
+}
+
 /// The pin file after a change of the system. Only lines of ports that the system created and
 /// no longer has are removed, and only missing board pins are added. `others` is the text of
 /// any other pin file in the project.
-fn constraint_text(
+pub(super) fn constraint_text(
     ext: &str, old: &str, others: &str, board: &BoardPreset, old_ports: &[String], pins: &[Pin],
 ) -> Result<String, String> {
     let new = top_ports(pins);
@@ -280,7 +294,7 @@ fn constraints(project: &Path, top: &str, s: &System, old_ports: &[String], pins
     let own = files.iter().position(|n| n.eq_ignore_ascii_case(&format!("{top}.{ext}"))).unwrap_or(0);
     let main = if files.is_empty() { format!("{top}.{ext}") } else { files.remove(own) };
     let read = |name: &String| match fs::read_to_string(project.join(name)) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(format!("# Pins of the {}\n", board.name)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(pin_file_head(board)),
         other => other.map_err(|e| format!("Cannot read {name}: {e}")),
     };
     let others = files.iter().map(read).collect::<Result<Vec<_>, _>>()?.join("\n");

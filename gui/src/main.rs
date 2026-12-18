@@ -960,6 +960,7 @@ impl StudioApp {
             no_check: !self.run_check,
             no_formal: !self.run_formal,
             scope,
+            ..Default::default()
         };
         let (tx, rx) = mpsc::channel();
         self.build_rx = Some(rx);
