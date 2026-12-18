@@ -782,6 +782,12 @@ pub fn new_run_dir(kind: &str) -> std::io::Result<PathBuf> {
     create_run_dir(&base, kind)
 }
 
+/// A folder for one test. Unlike a run folder, tests that run at the same time never remove it.
+#[cfg(test)]
+pub(crate) fn test_dir() -> std::io::Result<PathBuf> {
+    create_run_dir(&native_run_root(), "unittest")
+}
+
 fn create_run_dir(base: &Path, kind: &str) -> std::io::Result<PathBuf> {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1472,7 +1478,7 @@ fn find_vcd(dir: &Path, preferred: &Path) -> Option<PathBuf> {
 
 pub fn run_native_sim(
     tc: &NativeToolchain,
-    req: SimRequest,
+    mut req: SimRequest,
     tx: Sender<SimEvent>,
     repaint: impl Fn() + Send + 'static,
 ) {
@@ -1485,6 +1491,11 @@ pub fn run_native_sim(
         let _ = tx.send(SimEvent::Done(rc, vcd));
         repaint();
     };
+    if let Err((code, text)) = system_build::prepare_simulation(&mut req, &log) {
+        log(text);
+        finish(false, code, None);
+        return;
+    }
     let sim_dir = match new_run_dir("sim") {
         Ok(d) => d,
         Err(e) => {
@@ -3631,6 +3642,10 @@ fn build_pipeline<R: Fn()>(
     let speed_in = cfg.get("SPEED").cloned().unwrap_or_default();
     let system = system_build::prepare(tc, ctx, req, &cfg_top, &dev.device)?;
     let program = system.as_ref().map(|s| s.program.to_string());
+    let image = match (&system, &req.design_dir) {
+        (Some(_), Some(dir)) => Some(crate::system::Image::new(dir, req.no_program).map_err(Stop::Refused)?),
+        _ => None,
+    };
     // ---- 2. build directory and sources
     let base = native_run_root();
     let (out_dir, src_dir, srcs, key, staging) = prepare_build(&base, || {
@@ -3666,6 +3681,7 @@ fn build_pipeline<R: Fn()>(
     if ctx.cancelled() { return Err(Stop::Cancelled); }
     if let Some(mut hit) = restored {
         hit.program = program;
+        hit.system = image;
         ctx.log(format!("Build directory: {}", out_dir.display()));
         ctx.log("Restored verified build. Requested seeds, winning placement and artifact checksums match.");
         ctx.log(format!("Result: VERIFIED ({:.2} MHz)", hit.fmax));
@@ -3709,6 +3725,7 @@ fn build_pipeline<R: Fn()>(
         check_state: "not run".into(),
         formal_state: "not run".into(),
         program,
+        system: image,
         ..Default::default()
     };
 
@@ -7002,8 +7019,8 @@ endmodule
 
     #[test]
     fn run_dirs_are_unique() {
-        let a = new_run_dir("unittest").unwrap();
-        let b = new_run_dir("unittest").unwrap();
+        let a = new_run_dir("unique").unwrap();
+        let b = new_run_dir("unique").unwrap();
         assert_ne!(a, b);
         let _ = fs::remove_dir_all(a);
         let _ = fs::remove_dir_all(b);
@@ -7020,14 +7037,14 @@ endmodule
 
     #[test]
     fn data_files_are_copied() {
-        let proj = new_run_dir("unittest").unwrap();
+        let proj = test_dir().unwrap();
         fs::create_dir_all(proj.join("mem")).unwrap();
         fs::create_dir_all(proj.join("build")).unwrap();
         fs::write(proj.join("rom.hex"), "00\n").unwrap();
         fs::write(proj.join("mem").join("ram.MEM"), "0\n").unwrap();
         fs::write(proj.join("build").join("old.hex"), "0\n").unwrap();
         fs::write(proj.join("top.v"), "module top; endmodule\n").unwrap();
-        let dst = new_run_dir("unittest").unwrap();
+        let dst = test_dir().unwrap();
         assert_eq!(copy_data_files(&proj, &[&dst]), 2);
         assert!(dst.join("rom.hex").is_file());
         assert!(dst.join("mem").join("ram.MEM").is_file());
@@ -7205,7 +7222,7 @@ endmodule
 
     #[test]
     fn unrouted_lut_inputs_are_tied() {
-        let dir = new_run_dir("unittest").unwrap();
+        let dir = test_dir().unwrap();
         let inp = dir.join("in.json");
         fs::write(
             &inp,

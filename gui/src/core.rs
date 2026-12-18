@@ -261,6 +261,9 @@ pub struct BuildReport {
     /// Set for an image with the live analyzer attached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeBuild>,
+    /// What the bitstream of a system holds.
+    #[serde(default)]
+    pub system: Option<crate::system::Image>,
     /// The program in the bitstream of a system: `current`, `older source` or `none`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
@@ -1808,6 +1811,8 @@ impl SimMode {
 
 #[derive(Clone, Debug)]
 pub struct SimRequest {
+    /// The C compiler for a system's program, instead of the first one found.
+    pub compiler: Option<PathBuf>,
     pub root: PathBuf,
     pub wsl_distro: Option<String>,
     pub mode: SimMode,

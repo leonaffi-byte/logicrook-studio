@@ -213,7 +213,7 @@ fn parse_line(ext: &str, line: &str) -> Line {
 }
 
 /// The name of each bit of a port in a pin file.
-pub(super) fn bits(p: &UserPort) -> Vec<String> {
+pub fn bits(p: &UserPort) -> Vec<String> {
     if width(p) == 1 && p.lsb == 0 {
         return vec![p.name.clone()];
     }
@@ -301,14 +301,61 @@ pub(super) fn constraint_text(
     Ok(text)
 }
 
-/// The project's pin file and its new text, or None if nothing changes.
-fn constraints(project: &Path, top: &str, s: &System, old_ports: &[String], pins: &[Pin]) -> Result<Option<(String, String)>, String> {
-    let board = s.board()?;
-    let ext = constraints_ext(board.flow);
+/// The names of the project's pin files.
+fn pin_files(project: &Path, ext: &str) -> Result<Vec<String>, String> {
     let mut files = fs::read_dir(project).map_err(|e| format!("Cannot read {}: {e}", project.display()))?.flatten()
         .filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().to_string())
         .filter(|n| n.to_ascii_lowercase().ends_with(&format!(".{ext}"))).collect::<Vec<_>>();
     files.sort();
+    Ok(files)
+}
+
+/// The port bits that have a package pin.
+pub fn placed_pins(project: &Path, s: &System) -> Result<BTreeSet<String>, String> {
+    let ext = constraints_ext(s.board()?.flow);
+    let mut placed = BTreeSet::new();
+    for name in pin_files(project, ext)? {
+        let text = fs::read_to_string(project.join(&name)).map_err(|e| format!("Cannot read {name}: {e}"))?;
+        placed.extend(text.lines().flat_map(|line| parse_line(ext, line).places).map(|(port, _)| port));
+    }
+    Ok(placed)
+}
+
+/// Keeps the pins that the user chose for a peripheral when its name changes. `blocks` has the new names.
+pub fn rename_pins(project: &Path, old: &System, new: &System, blocks: &Blocks) -> Result<(), String> {
+    let mut names = BTreeMap::new();
+    for pin in pins(new, blocks)? {
+        let now = new.peripherals.iter().find(|p| p.name == pin.block).expect("a pin belongs to a block");
+        if let Some(before) = old.peripherals.iter().find(|p| p.slot == now.slot && p.name != now.name) {
+            names.insert(format!("{}{}", before.name, &pin.port.name[now.name.len()..]), pin.port.name);
+        }
+    }
+    if names.is_empty() {
+        return Ok(());
+    }
+    let ext = constraints_ext(new.board()?.flow);
+    for file in pin_files(project, ext)? {
+        let path = project.join(&file);
+        let old = fs::read_to_string(&path).map_err(|e| format!("Cannot read {file}: {e}"))?;
+        let mut text = String::new();
+        for line in old.split_inclusive('\n') {
+            match parse_line(ext, line).ports.iter().find_map(|port| names.get_key_value(base(port))) {
+                Some((before, now)) => text += &line.replace(before.as_str(), now),
+                None => text += line,
+            }
+        }
+        if text != old {
+            replace(&path, &text)?;
+        }
+    }
+    Ok(())
+}
+
+/// The project's pin file and its new text, or None if nothing changes.
+fn constraints(project: &Path, top: &str, s: &System, old_ports: &[String], pins: &[Pin]) -> Result<Option<(String, String)>, String> {
+    let board = s.board()?;
+    let ext = constraints_ext(board.flow);
+    let mut files = pin_files(project, ext)?;
     let own = files.iter().position(|n| n.eq_ignore_ascii_case(&format!("{top}.{ext}"))).unwrap_or(0);
     let main = if files.is_empty() { format!("{top}.{ext}") } else { files.remove(own) };
     let read = |name: &String| match fs::read_to_string(project.join(name)) {
@@ -382,7 +429,7 @@ mod tests {
 
     impl Project {
         fn new(board: &str) -> (Self, System) {
-            let dir = crate::engine::new_run_dir("unittest").unwrap();
+            let dir = crate::engine::test_dir().unwrap();
             fs::write(dir.join("design.cfg"), "TOP=demo\n").unwrap();
             (Self(dir), System::new(preset(board)).unwrap())
         }
@@ -463,6 +510,25 @@ mod tests {
         s.add("flash", Kind::Spi).unwrap();
         assert!(matches!(regenerate_with(&p.0, &s, &blocks, false), Err(GenerateError::Edited(_))));
         assert_eq!(p.read("ff_system_spi.v"), "// mine\n");
+    }
+
+    #[test]
+    fn pins_follow_a_new_name() {
+        let (p, mut s) = Project::new("ice40hx8k");
+        s.add("fan", Kind::Pwm { channels: 2, bits: 8 }).unwrap();
+        s.add("fan_b", Kind::Pwm { channels: 1, bits: 8 }).unwrap();
+        regenerate_with(&p.0, &s, &Blocks::new(), false).unwrap();
+        fs::write(p.0.join("demo.pcf"), p.read("demo.pcf") + "set_io fan_pins[0] T1\nset_io -pullup yes fan_pins[1] T2\nset_io fan_b_pins T3\n").unwrap();
+        assert!(["fan_pins[1]", "fan_b_pins", "clk"].iter().all(|pin| placed_pins(&p.0, &s).unwrap().contains(*pin)));
+        let mut new = s.clone();
+        new.peripherals[1].name = "motor".into();
+        rename_pins(&p.0, &s, &new, &Blocks::new()).unwrap();
+        regenerate_with(&p.0, &new, &Blocks::new(), false).unwrap();
+        let pins = p.read("demo.pcf");
+        for line in ["set_io motor_pins[0] T1\n", "set_io -pullup yes motor_pins[1] T2\n", "set_io fan_b_pins T3\n"] {
+            assert!(pins.contains(line), "{pins}");
+        }
+        assert!(!pins.contains("fan_pins"), "{pins}");
     }
 
     #[test]

@@ -489,7 +489,7 @@ mod tests {
 
     impl Folder {
         fn new() -> Self {
-            Self(crate::engine::new_run_dir("unittest").unwrap())
+            Self(crate::engine::test_dir().unwrap())
         }
 
         /// An empty file in a new folder below this one.

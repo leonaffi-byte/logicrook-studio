@@ -158,6 +158,7 @@ impl StudioApp {
                 super::Page::Editor,
                 super::Page::Constraints,
                 super::Page::Ip,
+                super::Page::System,
                 super::Page::Simulation,
                 super::Page::Analyzer,
                 super::Page::Reports,

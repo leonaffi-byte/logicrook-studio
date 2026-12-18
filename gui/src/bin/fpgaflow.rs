@@ -1116,6 +1116,7 @@ fn cmd_sim(rest: &[String]) -> i32 {
         SimMode::Rtl
     };
     let req = SimRequest {
+        compiler: None,
         root,
         wsl_distro: None,
         mode,

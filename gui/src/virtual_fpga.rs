@@ -833,13 +833,16 @@ impl VirtualFpga {
                 self.error.clear();
             }
             if theme::button(ui, "", "Reset").clicked() { self.reset(); }
-            egui::ComboBox::from_id_salt("virtual_batch")
-                .selected_text(format!("{} cycles/s",10 * self.batch))
-                .show_ui(ui,|ui| {
-                    for n in [1,10,100,1000,10000] {
-                        ui.selectable_value(&mut self.batch,n,format!("{} cycles/s",10*n));
-                    }
-                }).response.on_hover_text("Target playback speed. LEDs sample the end of each batch. Step advances exactly one clock.");
+            // A session over the UART runs as fast as it can.
+            if self.scope.is_none() {
+                egui::ComboBox::from_id_salt("virtual_batch")
+                    .selected_text(format!("{} cycles/s",10 * self.batch))
+                    .show_ui(ui,|ui| {
+                        for n in [1,10,100,1000,10000] {
+                            ui.selectable_value(&mut self.batch,n,format!("{} cycles/s",10*n));
+                        }
+                    }).response.on_hover_text("Target playback speed. LEDs sample the end of each batch. Step advances exactly one clock.");
+            }
             let ms = self.cycles() as f64 / self.layout.mhz() / 1e3;
             ui.label(theme::muted(format!("{} cycles, {ms:.3} ms on the board", self.cycles())));
         });
@@ -896,7 +899,7 @@ impl VirtualFpga {
                 self.signals(ui);
             });
         ui.add_space(6.);
-        if self.source == self.layout.demo() && !self.starter {
+        if self.source == self.layout.demo() && !self.starter && self.scope.is_none() {
             let mut help = String::from("Run or step the counter.");
             if !self.layout.switches.is_empty() {
                 help.push_str(" Switches flip bits.");

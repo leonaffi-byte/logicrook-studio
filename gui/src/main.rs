@@ -6,7 +6,9 @@ use fpgaflow_studio::{analysis, chip_planner, chipdb, core, db_panel, editor, en
 mod start;
 #[cfg(test)]
 mod artix_ip;
+mod connection;
 mod scope_ui;
+mod system_ui;
 mod virtual_fpga;
 mod commands;
 mod search;
@@ -51,6 +53,7 @@ enum Page {
     Editor,
     Constraints,
     Ip,
+    System,
     Simulation,
     Analyzer,
     Reports,
@@ -66,6 +69,7 @@ impl Page {
             Page::Editor => "Editor",
             Page::Constraints => "Constraints",
             Page::Ip => "IP catalog",
+            Page::System => "System",
             Page::Simulation => "Simulation",
             Page::Analyzer => "Analyzer",
             Page::Reports => "Reports",
@@ -80,6 +84,7 @@ impl Page {
             Page::Editor => icon::FILE_CODE,
             Page::Constraints => icon::PUSH_PIN,
             Page::Ip => icon::PUZZLE_PIECE,
+            Page::System => icon::CPU,
             Page::Simulation => icon::WAVEFORM,
             Page::Analyzer => icon::PULSE,
             Page::Reports => icon::CHART_BAR,
@@ -338,6 +343,8 @@ struct StudioApp {
 
     // Build
     building: bool,
+    /// Set while a build without a program is started.
+    no_program: bool,
     active_stage: String,
     live_build: widgets::LiveBuild,
     failed_stage: Option<String>,
@@ -404,7 +411,9 @@ struct StudioApp {
 
     // Dialogs
     virtual_fpga: virtual_fpga::VirtualFpga,
+    connection: connection::Connection,
     analyzer: scope_ui::Analyzer,
+    system: system_ui::SystemPage,
     new_project: NewProjectWizard,
     show_settings: bool,
     settings_tab: SettingsTab,
@@ -500,6 +509,7 @@ impl StudioApp {
             auto_pins: false,
             allow_unconstrained: false,
             building: false,
+            no_program: false,
             active_stage: String::new(),
             live_build: widgets::LiveBuild::default(),
             failed_stage: None,
@@ -550,7 +560,9 @@ impl StudioApp {
             prog_rx: None,
             prog_tool: String::new(),
             virtual_fpga: Default::default(),
+            connection: Default::default(),
             analyzer: Default::default(),
+            system: Default::default(),
             new_project,
             show_settings: false,
             settings_tab: SettingsTab::Appearance,
@@ -669,8 +681,10 @@ impl StudioApp {
         self.editor.load_project(dir);
         self.waveform.set_preset_dir(Some(dir.to_path_buf()));
         self.analyzer.open(dir);
+        self.open_system(dir);
         self.settings.push_recent(dir);
-        self.page = Page::Editor;
+        // The top module of a system is generated, so its own page is the place to start.
+        self.page = if fpgaflow_studio::system::System::exists(dir) { Page::System } else { Page::Editor };
         self.toasts.info(format!("Opened {name}"));
     }
 
@@ -722,6 +736,7 @@ impl StudioApp {
             self.load_target(&dir);
         }
         self.analyzer.sources_changed();
+        self.system.changed_on_disk();
         self.rescan_files();
     }
 
@@ -746,7 +761,9 @@ impl StudioApp {
         self.chip_planner = ChipPlanner::new();
         self.pin_planner = PinPlanner::default();
         self.analysis = AnalysisView::new();
+        self.connection = Default::default();
         self.analyzer = Default::default();
+        self.system = Default::default();
         self.wizards = WizardsHub::default();
         self.programmer = ProgrammerState::default();
         self.reports_tab = ReportsTab::Summary;
@@ -783,6 +800,10 @@ impl StudioApp {
                     .collect()
             })
             .unwrap_or_default();
+        if fpgaflow_studio::system::System::exists(&p.dir) {
+            list.extend(fs::read_dir(p.dir.join("firmware")).into_iter().flatten().flatten().map(|e| e.path())
+                .filter(|p| p.is_file() && p.extension().is_some_and(|e| ["c", "h", "S"].iter().any(|known| e == *known))));
+        }
         list.sort_by_cached_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
         p.explorer = explorer::FileList::new(&list);
         p.files = list;
@@ -887,6 +908,13 @@ impl StudioApp {
         self.build_project(ctx, ctx.input(|i| i.modifiers.shift));
     }
 
+    /// Builds a system. The bitstream can also hold a program that only waits.
+    fn build_system(&mut self, no_program: bool, ctx: &egui::Context) {
+        self.no_program = no_program;
+        self.build_at_effort(ctx, false, self.effort, None);
+        self.no_program = false;
+    }
+
     fn build_project(&mut self, ctx: &egui::Context, force_rebuild: bool) {
         self.build_at_effort(ctx, force_rebuild, self.effort, None);
     }
@@ -960,6 +988,8 @@ impl StudioApp {
             no_check: !self.run_check,
             no_formal: !self.run_formal,
             scope,
+            no_program: self.no_program,
+            compiler: self.settings.riscv_compiler.clone(),
             ..Default::default()
         };
         let (tx, rx) = mpsc::channel();
@@ -1049,6 +1079,7 @@ impl StudioApp {
             }
         };
         let req = SimRequest {
+            compiler: self.settings.riscv_compiler.clone(),
             root: self.root.clone(),
             wsl_distro: self.wsl_distro.clone(),
             mode: self.sim_mode,
@@ -1549,6 +1580,7 @@ impl eframe::App for StudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         self.poll_analyzer(ctx);
+        self.poll_system(ctx);
         self.handle_close_request(ctx);
         self.handle_editor_requests(ctx);
         if !self.dialog_open() {
@@ -1575,6 +1607,7 @@ impl eframe::App for StudioApp {
                 Page::Editor => self.page_editor(ui, ctx),
                 Page::Constraints => self.page_constraints(ui),
                 Page::Ip => self.page_ip(ui),
+                Page::System => self.page_system(ui, ctx),
                 Page::Simulation => self.page_simulation(ui, ctx),
                 Page::Analyzer => self.page_analyzer(ui, ctx),
                 Page::Reports => self.page_reports(ui),
@@ -1638,7 +1671,7 @@ impl StudioApp {
     fn dialog_open(&self) -> bool {
         self.commands.open || self.new_project.open || self.show_devices || self.show_examples
             || self.show_settings || self.show_help || self.search.open || self.show_new_file
-            || self.show_unsaved || self.show_overwrite || self.programmer.confirm_open || self.db.prompt_open()
+            || self.system_dialog_open() || self.show_unsaved || self.show_overwrite || self.programmer.confirm_open || self.db.prompt_open()
     }
 
     fn handle_drop(&mut self, ctx: &egui::Context) {
@@ -1975,10 +2008,14 @@ impl StudioApp {
             .resizable(false)
             .frame(egui::Frame::none().fill(p.rail).inner_margin(Margin::symmetric(8.0, 10.0)).stroke(theme::stroke(1.0, p.divider)))
             .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.y = if ctx.screen_rect().height() < 540.0 { 1.0 } else { 5.0 };
+                ui.spacing_mut().item_spacing.y = match ctx.screen_rect().height() {
+                    h if h < 540.0 => 1.0,
+                    h if h < 740.0 => 2.0,
+                    _ => 5.0,
+                };
                 let groups: [(&str, &[Page]); 5] = [
                     ("", &[Page::Home]),
-                    ("Design", &[Page::Editor, Page::Constraints, Page::Ip]),
+                    ("Design", &[Page::Editor, Page::Constraints, Page::Ip, Page::System]),
                     ("Verify", &[Page::Simulation, Page::Analyzer]),
                     ("Implement", &[Page::Reports, Page::Timing, Page::Chip]),
                     ("Deploy", &[Page::Program]),
@@ -3392,6 +3429,7 @@ impl StudioApp {
         self.new_file_dialog(ctx);
         self.unsaved_dialog(ctx);
         self.overwrite_dialog(ctx);
+        self.system_dialogs(ctx);
         self.program_confirm_dialog(ctx);
         let arrived = std::mem::take(&mut self.db_installed_now);
         if self.db.prompt_dialog(ctx, &arrived) {

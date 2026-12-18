@@ -82,6 +82,25 @@ pub fn system_simulation(
     Ok(SystemSimulation { project, board: s.board, top, pins, scope, notes })
 }
 
+/// Compiles a changed program before a simulation of a system project reads it.
+pub(super) fn prepare_simulation(req: &mut SimRequest, log: &dyn Fn(String)) -> Result<(), (i32, String)> {
+    let Some(project) = req.design_dir.clone().filter(|dir| req.mode == SimMode::Rtl && System::exists(dir)) else { return Ok(()) };
+    let refused = |e: String| (EXIT_REFUSED, format!("Error: {e}"));
+    let s = System::load(&project).map_err(refused)?;
+    let find = || system::find_compiler(req.compiler.as_deref());
+    system::program_to_load(&project, &s, &find, log, &req.cancel).map_err(|e| match e {
+        PrepareError::Refused(text) => refused(text),
+        PrepareError::Failed(text) => (EXIT_BUILD_FAILED, text),
+        PrepareError::Cancelled => (EXIT_CANCELLED, "Cancelled.".into()),
+    })?;
+    let text = fs::read_to_string(project.join(HEX_FILE)).map_err(|e| refused(format!("Cannot read {HEX_FILE}: {e}")))?;
+    match req.files.iter_mut().find(|(name, _)| name == HEX_FILE) {
+        Some((_, old)) => *old = text,
+        None => req.files.push((HEX_FILE.into(), text)),
+    }
+    Ok(())
+}
+
 /// Puts a program into the folders where the tools look for `firmware.hex`.
 pub(super) fn place(hex: &Hex, folders: &[&Path]) -> Result<(), Stop> {
     folders.iter().try_for_each(|dir| hex.write(dir)).map_err(Stop::Refused)
@@ -147,6 +166,43 @@ mod tests {
             assert_eq!((code, idle.program.as_deref()), (EXIT_OK, Some("none")), "{log}");
             assert_ne!(idle.sha256, report.sha256);
         }
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain and a RISC-V compiler"]
+    fn simulation_uses_the_new_program() {
+        let p = example("ice40hx8k");
+        let tc = NativeToolchain::detect(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
+        let compiler = std::env::var_os("FPGAFLOW_RISCV_CC").and_then(|list| std::env::split_paths(&list).next());
+        let run = |change: (&str, &str)| {
+            let main = p.dir.join("firmware/main.c");
+            fs::write(&main, fs::read_to_string(&main).unwrap().replace(change.0, change.1)).unwrap();
+            let files = fs::read_dir(&p.dir).unwrap().map(|e| e.unwrap().path()).filter(|f| f.is_file())
+                .map(|f| (f.file_name().unwrap().to_string_lossy().to_string(), fs::read_to_string(f).unwrap()))
+                .filter(|(name, _)| !is_tb_name(name) && (name.ends_with(".v") || name.ends_with(".hex"))).collect();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let req = SimRequest {
+                compiler: compiler.clone(), root: PathBuf::new(), wsl_distro: None, mode: SimMode::Rtl, design_dir: Some(p.dir.clone()), build_dir: None, files,
+                custom_tb: Some(p.dir.join("tb_demo.v")), vhdl_top_tb: String::new(), vhdl_stop_time: String::new(),
+                cancel: Default::default(), max_seconds: 300,
+            };
+            run_native_sim(&tc, req, tx, || {});
+            let (mut log, mut code) = (String::new(), -1);
+            for event in rx {
+                match event {
+                    SimEvent::Log(line) => log += &(line + "\n"),
+                    SimEvent::Done(rc, _) => code = rc,
+                    _ => {}
+                }
+            }
+            (code, log)
+        };
+        let (code, log) = run(("", ""));
+        assert!(code == EXIT_OK && log.contains("Fade speed 4") && !log.contains("Compiling"), "{code} {log}");
+        let (code, log) = run(("print(\"Fade speed \")", "print(\"New. Fade speed \")"));
+        assert!(code == EXIT_OK && log.contains("New. Fade speed 4") && log.contains("Compiling"), "{code} {log}");
+        let (code, log) = run(("int speed = 4;", "int speed = 4"));
+        assert!(code == EXIT_BUILD_FAILED && log.contains("firmware/main.c:"), "{code} {log}");
     }
 
     #[test]
