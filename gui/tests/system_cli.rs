@@ -33,8 +33,8 @@ impl Drop for Project {
 fn bad_usage_is_refused() {
     let p = Project::new("usage");
     for (args, part) in [
-        (&[][..], "use new, generate or compile"),
-        (&["paint"], "use new, generate or compile"),
+        (&[][..], "use new, generate, compile, load or console"),
+        (&["paint"], "use new, generate, compile, load or console"),
         (&["generate"], "give one project directory"),
         (&["generate", ".", "--force"], "unknown option"),
         (&["generate", "nowhere"], "system.json"),
@@ -43,6 +43,14 @@ fn bad_usage_is_refused() {
         (&["new", "icestick", "x"], "HX8K Breakout and the ULX3S"),
         (&["new", "ulx3s", "firmware2/x/y"], "Cannot create"),
         (&["compile", ".", "--cc", "no compiler here"], "no compiler here"),
+        (&["load", "."], "--port"),
+        (&["console", "."], "--port"),
+        (&["console", ".", "--port", "x", "--console"], "unknown option"),
+        (&["load", ".", "--port", "x", "--timeout", "3"], "--timeout needs --console"),
+        (&["console", ".", "--port", "x", "--timeout", "-1"], "positive number"),
+        (&["load", "nowhere", "--port", "x"], "system.json"),
+        (&["console", "nowhere", "--port", "x"], "system.json"),
+        (&["load", ".", "--port", "x", "--cc", "no compiler here"], "no compiler here"),
     ] {
         let (code, out) = p.run(args);
         assert_eq!(code, 2, "{args:?}: {out}");
@@ -103,4 +111,14 @@ fn new_projects_are_complete() {
     }
     let (code, out) = p.run(&["generate", "ulx3s"]);
     assert!(code == 0 && out.contains("up to date"), "{out}");
+}
+
+#[test]
+fn missing_ports_are_reported() {
+    let p = Project::new("port");
+    assert_eq!(p.run(&["new", "ice40hx8k", "demo"]).0, 0);
+    for command in ["load", "console"] {
+        let (code, out) = p.run(&[command, "demo", "--port", "no such port"]);
+        assert!(code == 1 && out.contains("Cannot open no such port"), "{out}");
+    }
 }
