@@ -1,5 +1,5 @@
-system,board,kind,memory_kb,seed,exit,verdict,clock,mhz,timing,logic,count,bram,blocks,simulation,formal,seconds,sha256
-core,ice40hx8k,normal,8,1,0,Verified,12.0,56.85,met,ICESTORM_LC,3593,ICESTORM_RAM,21,pass,pass,26,b81ca2399652b5c38cacf6dc1be0a519b849e4243332a289d6b3ac166c18f334
-core,ice40hx8k,debug,8,1,0,Verified,12.0,64.6,met,ICESTORM_LC,4054,ICESTORM_RAM,23,pass,pass,37,8e0e147775ed7e0b2902a6ca2f2d0f520d2402852b9b9f1e3278f7c8dffa2c58
-core,ulx3s,normal,32,1,0,Verified,25.0,70.46,met,TRELLIS_COMB,3216,DP16KD,19,pass,pass,23,198c09d1d1f6032b90659dab68b76bc0e022885bfbf1c74d5a8582c45799a020
-core,ulx3s,debug,32,1,0,Verified,25.0,75.17,met,TRELLIS_COMB,3553,DP16KD,20,pass,pass,26,30bcdd70662de36d3845699ec439c85b45c67b7b15846be08461c2ecc2bb8060
+board,kind,memory_kb,probes,seed,exit,verdict,clock,mhz,timing,logic,count,bram,blocks,simulation,formal,seconds,sha256,load_1kb_s,load_all_s,netlist_sha256
+ice40hx8k,normal,8,0,1,0,Verified,12.0,52.67,met,ICESTORM_LC,3374,ICESTORM_RAM,21,pass,pass,54,c3e545ca6860a59f2f912bda55de23f065a787c7587f34f3001cd6ff1f5e383d,0.10,0.78,9cb187e1f10a0d8a333d43baf1b3a5c0b971811900cca942e850665b21b927b3
+ice40hx8k,debug,8,30,1,0,Verified,12.0,60.93,met,ICESTORM_LC,4568,ICESTORM_RAM,23,pass,pass,62,536c0d9e3bb405e215f2aac1fd68136edf8a4a4de8f0e2002220884ff8f4d39e,0.10,0.78,e49fa24503bc56bd443ec749e319f517d95e3917659392b2ae146c9f8252a244
+ulx3s,normal,32,0,1,0,Verified,25.0,73.89,met,TRELLIS_COMB,3127,DP16KD,19,pass,pass,37,f3326667fa2d81135be5c12ecdbc8d379207b72863fa566cf294affb5eb83638,0.10,3.09,5eb328c3f2a10c43453cdab06b017def46d090bc2e1e766dae2c025df6db6eb9
+ulx3s,debug,32,30,1,0,Verified,25.0,69.07,met,TRELLIS_COMB,4077,DP16KD,20,pass,pass,46,32e7d7a8bb8422213124ff5213a1e371c9de3cc010ca8d3233d2167f7c8666e2,0.10,3.09,0dc42b798e2c7eda637ce43b0eade13fed48f080e5db822a5b446b9081cb8c8c

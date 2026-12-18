@@ -2,6 +2,7 @@
 // 0 send a byte, 1 wait clocks, 2 wait until this many device bytes arrived,
 // 3 remember the device byte count, 4 wait until this many more bytes arrived.
 // Build with -DTOP, -DCPB and -DLIMIT, the clocks that 2 and 4 may take.
+// With -DROUTED, that module runs beside TOP on the same clock and host. It must equal TOP on every clock.
 `timescale 1ns/1ps
 module system_tb;
     reg clk=0;
@@ -11,7 +12,18 @@ module system_tb;
     integer cycle=0, received=0, mark=0;
     always @(posedge clk) cycle <= cycle+1;
 
+`ifdef ROUTED
+    wire [7:0] leds, routed_leds;
+    wire routed_tx;
+    `TOP dut(.clk(clk),.uart_rx(rx),.uart_tx(tx),.fade_leds(leds));
+    `ROUTED routed(.clk(clk),.uart_rx(rx),.uart_tx(routed_tx),.fade_leds(routed_leds));
+    always @(negedge clk) if (cycle>1 && {routed_tx,routed_leds}!=={tx,leds}) begin
+        $display("E routed outputs differ at %0d: %b %b, RTL %b %b",cycle,routed_tx,routed_leds,tx,leds);
+        $finish;
+    end
+`else
     `TOP dut(.clk(clk),.uart_rx(rx),.uart_tx(tx));
+`endif
 
     reg [7:0] got;
     integer k;
