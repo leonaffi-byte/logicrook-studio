@@ -40,7 +40,7 @@ impl Signal {
     }
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct UserPort {
     pub name: String,
     pub direction: String,
@@ -92,7 +92,7 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
-fn range(v: &Value, width: usize) -> (i64, i64) {
+pub(crate) fn range(v: &Value, width: usize) -> (i64, i64) {
     let offset = v["offset"].as_i64().unwrap_or(0);
     let far = offset + width.max(1) as i64 - 1;
     if v["upto"].as_i64() == Some(1) { (offset, far) } else { (far, offset) }

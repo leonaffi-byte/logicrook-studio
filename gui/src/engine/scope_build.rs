@@ -63,6 +63,42 @@ pub fn list_signals(
     in_scratch("signals", cancel, |ctx, dir| elaborate_project(tc, devices, req, ctx, dir).map(|e| e.design))
 }
 
+/// The ports of one module in a file of the project folder, without reading the modules it uses.
+pub fn module_ports(
+    tc: &NativeToolchain, project: &Path, file: &str, module: &str, cancel: &AtomicBool,
+) -> Result<Vec<UserPort>, String> {
+    in_scratch("ports", cancel, |ctx, dir| {
+        let refused = |why: String| Stop::Refused(why);
+        let synth_exe = tc.synth.as_ref().ok_or_else(|| refused("Yosys (fpgaflow-synth) is not installed in the toolchain".into()))?;
+        let src_dir = dir.join("src");
+        fs::create_dir_all(&src_dir).map_err(|e| refused(format!("Cannot create {}: {e}", src_dir.display())))?;
+        let source = src_dir.join(file);
+        fs::copy(project.join(file), &source).map_err(|e| refused(format!("Cannot read {file}: {e}")))?;
+        for entry in fs::read_dir(project).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if [".vh", ".svh", ".inc"].iter().any(|ext| name.ends_with(ext)) {
+                let _ = fs::copy(entry.path(), src_dir.join(entry.file_name()));
+            }
+        }
+        copy_data_files(project, &[dir]);
+        let script = format!("{}; proc; write_json ports.json", read_verilog_command(dir, &[source]));
+        if !run_script(tc, synth_exe, ctx, dir, &script)? {
+            return Err(Stop::BuildFailed(Box::default(), format!("Yosys could not read {file}.")));
+        }
+        let json = read_netlist(&dir.join("ports.json")).map_err(refused)?;
+        let empty = serde_json::Map::new();
+        let modules = json["modules"].as_object().unwrap_or(&empty);
+        let Some(found) = modules.get(module) else {
+            let names = modules.keys().map(String::as_str).collect::<Vec<_>>().join(", ");
+            return Err(refused(format!("{file} has no module {module}. It has: {names}.")));
+        };
+        Ok(found["ports"].as_object().unwrap_or(&empty).iter().map(|(name, p)| {
+            let (msb, lsb) = crate::scope::signals::range(p, p["bits"].as_array().map_or(0, Vec::len));
+            UserPort { name: name.clone(), direction: p["direction"].as_str().unwrap_or("").into(), msb, lsb }
+        }).collect())
+    })
+}
+
 /// A project read by Yosys, with the commands to read it again in the same folder.
 struct Elaborated {
     design: Design,

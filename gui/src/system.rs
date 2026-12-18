@@ -3,5 +3,9 @@
 //! header and the linker script are generated from that description.
 
 mod config;
+mod files;
+mod generate;
 
 pub use config::*;
+pub use files::*;
+pub use generate::*;

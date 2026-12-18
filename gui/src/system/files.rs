@@ -1,0 +1,664 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Writes the generated files of a system into its project. A file that the user changed is kept.
+
+use super::{config::*, generate::*};
+use crate::engine::NativeToolchain;
+use crate::scope::signals::UserPort;
+use crate::workspace::{constraints_ext, BoardPreset};
+use sha2::{Digest, Sha256};
+use std::{collections::{BTreeMap, BTreeSet}, fmt::{self, Write}, fs, io, path::Path, sync::atomic::AtomicBool};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileState {
+    Missing,
+    Current,
+    /// As generated earlier, from another description or by another version.
+    Outdated,
+    /// Changed by hand, or not a generated file at all.
+    Edited,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GenerateError {
+    /// These files were changed by hand. Nothing was written.
+    Edited(Vec<String>),
+    Other(String),
+}
+
+impl From<String> for GenerateError {
+    fn from(text: String) -> Self {
+        Self::Other(text)
+    }
+}
+
+impl fmt::Display for GenerateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Edited(files) => write!(f, "Nothing was generated. These generated files were changed by hand: {}.", files.join(", ")),
+            Self::Other(text) => f.write_str(text),
+        }
+    }
+}
+
+fn file_state(path: &Path, wanted: &str) -> FileState {
+    let text = match fs::read(path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).replace("\r\n", "\n"),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return FileState::Missing,
+        Err(_) => return FileState::Edited,
+    };
+    if text == wanted {
+        FileState::Current
+    } else if is_sealed(&text) {
+        FileState::Outdated
+    } else {
+        FileState::Edited
+    }
+}
+
+pub fn state(project: &Path, files: &[(String, String)]) -> Vec<(String, FileState)> {
+    files.iter().map(|(name, text)| (name.clone(), file_state(&project.join(name), text))).collect()
+}
+
+/// Replaces a file in one step, so that a full disk or a crash never leaves half of it.
+fn replace(path: &Path, text: &str) -> Result<(), String> {
+    let failed = |e: io::Error| format!("Cannot write {}: {e}", path.display());
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).map_err(failed)?;
+    }
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".new");
+    fs::write(&temporary, text).and_then(|_| fs::rename(&temporary, path)).map_err(|e| {
+        let _ = fs::remove_file(&temporary);
+        failed(e)
+    })
+}
+
+/// Writes the files that differ and returns their names. If one of them was changed by hand,
+/// writes nothing unless `replace_edited` is set.
+pub fn write(project: &Path, files: &[(String, String)], replace_edited: bool) -> Result<Vec<String>, GenerateError> {
+    let states = state(project, files);
+    let edited = states.iter().filter(|(_, s)| *s == FileState::Edited).map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    if !edited.is_empty() && !replace_edited {
+        return Err(GenerateError::Edited(edited));
+    }
+    let mut written = Vec::new();
+    for ((name, text), (_, state)) in files.iter().zip(states) {
+        if state != FileState::Current {
+            replace(&project.join(name), text)?;
+            written.push(name.clone());
+        }
+    }
+    Ok(written)
+}
+
+/// Removes library files of peripherals that are gone, if they are as generated.
+fn remove_unused(project: &Path, files: &[(String, String)]) {
+    for name in OPTIONAL {
+        let path = project.join(name);
+        if files.iter().all(|(used, _)| used != name) && fs::read_to_string(&path).is_ok_and(|text| is_sealed(&text)) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// The first 8 bytes of SHA-256 over all hardware sources, without testbenches and `ff_system_id.v`.
+pub fn source_hash(project: &Path) -> Result<[u8; 8], String> {
+    let failed = |e: io::Error| format!("Cannot read {}: {e}", project.display());
+    let mut sources = BTreeMap::new();
+    for entry in fs::read_dir(project).map_err(failed)? {
+        let path = entry.map_err(failed)?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let low = name.to_ascii_lowercase();
+        let hardware = [".v", ".sv", ".vh", ".svh", ".inc"].iter().any(|ext| low.ends_with(ext));
+        if path.is_file() && hardware && !crate::engine::is_tb_name(&name) && name != ID_FILE {
+            let mut bytes = fs::read(&path).map_err(|e| format!("Cannot read {}: {e}", path.display()))?;
+            bytes.retain(|b| *b != b'\r');
+            sources.insert(name, bytes);
+        }
+    }
+    let mut hash = Sha256::new();
+    for (name, bytes) in sources {
+        hash.update(format!("{name} {}\n", bytes.len()));
+        hash.update(bytes);
+    }
+    Ok(hash.finalize()[..8].try_into().expect("SHA-256 is 32 bytes"))
+}
+
+/// Writes `ff_system_id.v` for the sources as they are now and returns their hash.
+pub fn refresh_id(project: &Path, s: &System) -> Result<[u8; 8], String> {
+    let hash = source_hash(project)?;
+    let (path, text) = (project.join(ID_FILE), id_file(s, hash));
+    if file_state(&path, &text) != FileState::Current {
+        replace(&path, &text)?;
+    }
+    Ok(hash)
+}
+
+// ---- constraints
+
+/// What one line of a pin file says.
+#[derive(Default)]
+struct Line {
+    ports: Vec<String>,
+    /// Port and package pin.
+    places: Vec<(String, String)>,
+    clock: Option<String>,
+}
+
+fn quoted_after(text: &str, word: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let upper = text.to_ascii_uppercase();
+    for (at, _) in upper.match_indices(word) {
+        let rest = text[at + word.len()..].trim_start();
+        if let Some(value) = rest.strip_prefix('"').and_then(|r| r.split_once('"')) {
+            out.push(value.0.to_string());
+        }
+    }
+    out
+}
+
+fn parse_line(ext: &str, line: &str) -> Line {
+    let text = line.split('#').next().unwrap_or("");
+    let mut out = Line::default();
+    if ext == "pcf" {
+        let words = text.split_whitespace().collect::<Vec<_>>();
+        match words[..] {
+            ["set_io", .., port, pin] => {
+                out.ports.push(port.into());
+                out.places.push((port.into(), pin.into()));
+            }
+            ["set_frequency", port, ..] => out.clock = Some(port.into()),
+            _ => {}
+        }
+    } else {
+        let text = text.split("//").next().unwrap_or("");
+        let (named, sites) = (quoted_after(text, "COMP "), quoted_after(text, "SITE "));
+        out.places = named.iter().cloned().zip(sites).collect();
+        out.ports = named;
+        let ports = quoted_after(text, "PORT ");
+        if text.trim_start().to_ascii_uppercase().starts_with("FREQUENCY") {
+            out.clock = ports.first().cloned();
+        } else {
+            out.ports.extend(ports);
+        }
+    }
+    out
+}
+
+/// The name of each bit of a port in a pin file.
+pub(super) fn bits(p: &UserPort) -> Vec<String> {
+    if width(p) == 1 && p.lsb == 0 {
+        return vec![p.name.clone()];
+    }
+    (p.msb.min(p.lsb)..=p.msb.max(p.lsb)).map(|i| format!("{}[{i}]", p.name)).collect()
+}
+
+fn base(bit: &str) -> &str {
+    bit.split('[').next().unwrap_or(bit)
+}
+
+/// The pin file after a change of the system. Only lines of ports that the system created and
+/// no longer has are removed, and only missing board pins are added. `others` is the text of
+/// any other pin file in the project.
+fn constraint_text(
+    ext: &str, old: &str, others: &str, board: &BoardPreset, old_ports: &[String], pins: &[Pin],
+) -> Result<String, String> {
+    let new = top_ports(pins);
+    let wanted = new.iter().flat_map(bits).collect::<BTreeSet<_>>();
+    let gone = |bit: &str| old_ports.iter().any(|p| p == base(bit)) && !wanted.contains(bit);
+    let mut text = String::new();
+    for line in old.split_inclusive('\n') {
+        let parsed = parse_line(ext, line);
+        if parsed.ports.is_empty() || !parsed.ports.iter().all(|p| gone(p)) {
+            text += line;
+            continue;
+        }
+        // x and x[0] are the same pin when a port gets or loses its other bits.
+        let renamed = parsed.ports.iter().map(|old| {
+            let other = if old.contains('[') { base(old).to_string() } else { format!("{old}[0]") };
+            (wanted.contains(&other) && (old.ends_with("[0]") || !old.contains('['))).then_some((old, other))
+        }).collect::<Option<Vec<_>>>();
+        if let Some(names) = renamed {
+            let (old, other) = &names[0];
+            text += &line.replace(old.as_str(), other);
+        }
+    }
+
+    let known = text.lines().chain(others.lines()).map(|l| parse_line(ext, l)).collect::<Vec<_>>();
+    let placed = |port: &str| known.iter().any(|l| l.places.iter().any(|(p, _)| p == port));
+    let mut add = String::new();
+    let mut place = |port: &str, pin: &str, io: &str| {
+        if placed(port) {
+            return;
+        }
+        let _ = match ext {
+            "pcf" => writeln!(add, "set_io {port} {pin}"),
+            _ => writeln!(add, "LOCATE COMP \"{port}\" SITE \"{pin}\";\nIOBUF PORT \"{port}\" IO_TYPE={io};"),
+        };
+    };
+    let (rx, tx) = (board.uart_rx.ok_or("The board table has no receive pin.")?, board.uart_tx.ok_or("The board table has no transmit pin.")?);
+    place("clk", board.clk_pin, board.clk_iostd);
+    place("uart_rx", rx, board.uart_io);
+    place("uart_tx", tx, board.uart_io);
+    for p in pins.iter().filter(|p| p.leds) {
+        for (bit, pin) in bits(&p.port).iter().zip(board.leds.split(',')) {
+            place(bit, pin, board.led_iostd);
+        }
+    }
+    if known.iter().all(|l| l.clock.as_deref() != Some("clk")) {
+        let _ = match ext {
+            "pcf" => writeln!(add, "set_frequency clk {}", board.clk_mhz),
+            _ => writeln!(add, "FREQUENCY PORT \"clk\" {} MHz;", board.clk_mhz),
+        };
+    }
+    if !add.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text += &if text.contains("\r\n") { add.replace('\n', "\r\n") } else { add };
+    }
+
+    let mut used: BTreeMap<String, String> = BTreeMap::new();
+    for (port, pin) in text.lines().chain(others.lines()).flat_map(|l| parse_line(ext, l).places) {
+        if let Some(other) = used.insert(pin.to_ascii_uppercase(), port.clone()) {
+            if other != port && (wanted.contains(&other) || wanted.contains(&port)) {
+                return Err(format!("Pin {pin} is assigned to both {other} and {port}. Change one of them in the Pin planner."));
+            }
+        }
+    }
+    Ok(text)
+}
+
+/// The project's pin file and its new text, or None if nothing changes.
+fn constraints(project: &Path, top: &str, s: &System, old_ports: &[String], pins: &[Pin]) -> Result<Option<(String, String)>, String> {
+    let board = s.board()?;
+    let ext = constraints_ext(board.flow);
+    let mut files = fs::read_dir(project).map_err(|e| format!("Cannot read {}: {e}", project.display()))?.flatten()
+        .filter(|e| e.path().is_file()).map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.to_ascii_lowercase().ends_with(&format!(".{ext}"))).collect::<Vec<_>>();
+    files.sort();
+    let own = files.iter().position(|n| n.eq_ignore_ascii_case(&format!("{top}.{ext}"))).unwrap_or(0);
+    let main = if files.is_empty() { format!("{top}.{ext}") } else { files.remove(own) };
+    let read = |name: &String| match fs::read_to_string(project.join(name)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(format!("# Pins of the {}\n", board.name)),
+        other => other.map_err(|e| format!("Cannot read {name}: {e}")),
+    };
+    let others = files.iter().map(read).collect::<Result<Vec<_>, _>>()?.join("\n");
+    let old = read(&main)?;
+    let text = constraint_text(ext, &old, &others, board, old_ports, pins).map_err(|e| format!("{main}: {e}"))?;
+    Ok((text != old || !project.join(&main).exists()).then_some((main, text)))
+}
+
+// ---- all together
+
+/// The top module of a project, from `design.cfg`.
+pub fn top_name(project: &Path) -> Result<String, String> {
+    crate::core::parse_cfg(&project.join("design.cfg")).get("TOP").filter(|t| !t.is_empty()).cloned()
+        .ok_or_else(|| format!("{} has no TOP line. Add the name of the top module.", project.join("design.cfg").display()))
+}
+
+/// The ports of every custom block.
+pub fn read_blocks(tc: &NativeToolchain, project: &Path, s: &System, cancel: &AtomicBool) -> Result<Blocks, String> {
+    s.by_slot().into_iter().filter_map(|p| match &p.kind {
+        Kind::Custom { file, module, .. } => {
+            Some(read_block(tc, project, &p.name, file, module, cancel).map(|ports| (p.name.clone(), ports)))
+        }
+        _ => None,
+    }).collect()
+}
+
+/// Generates every file of the project's system and updates its pin file. Returns the names of
+/// the files that changed. Writes nothing if anything is wrong.
+pub fn regenerate(
+    tc: &NativeToolchain, project: &Path, replace_edited: bool, cancel: &AtomicBool,
+) -> Result<Vec<String>, GenerateError> {
+    let s = System::load(project)?;
+    let blocks = read_blocks(tc, project, &s, cancel)?;
+    regenerate_with(project, &s, &blocks, replace_edited)
+}
+
+/// As `regenerate`, with the block ports already known.
+pub fn regenerate_with(project: &Path, s: &System, blocks: &Blocks, replace_edited: bool) -> Result<Vec<String>, GenerateError> {
+    let top = top_name(project)?;
+    let files = generate(&top, s, blocks)?;
+    let old = fs::read_to_string(project.join(format!("{top}.v"))).unwrap_or_default();
+    let pin_file = constraints(project, &top, s, &ports_in(&old), &pins(s, blocks)?)?;
+    let mut written = write(project, &files, replace_edited)?;
+    remove_unused(project, &files);
+    if let Some((name, text)) = pin_file {
+        replace(&project.join(&name), &text)?;
+        written.push(name);
+    }
+    refresh_id(project, s)?;
+    Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::run_proc;
+    use crate::workspace::BOARD_PRESETS;
+    use std::path::PathBuf;
+
+    struct Project(PathBuf);
+
+    impl Drop for Project {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    impl Project {
+        fn new(board: &str) -> (Self, System) {
+            let dir = crate::engine::new_run_dir("unittest").unwrap();
+            fs::write(dir.join("design.cfg"), "TOP=demo\n").unwrap();
+            (Self(dir), System::new(preset(board)).unwrap())
+        }
+
+        fn read(&self, name: &str) -> String {
+            fs::read_to_string(self.0.join(name)).unwrap()
+        }
+
+        fn snapshot(&self) -> BTreeMap<PathBuf, Vec<u8>> {
+            let mut out = BTreeMap::new();
+            for folder in [self.0.clone(), self.0.join("firmware")] {
+                for entry in fs::read_dir(folder).into_iter().flatten().flatten().filter(|e| e.path().is_file()) {
+                    out.insert(entry.path(), fs::read(entry.path()).unwrap());
+                }
+            }
+            out
+        }
+    }
+
+    fn preset(id: &str) -> &'static BoardPreset {
+        BOARD_PRESETS.iter().find(|b| b.id == id).unwrap()
+    }
+
+    fn custom(module: &str) -> Kind {
+        Kind::Custom { file: format!("{module}.v"), module: module.into(), registers: template_registers() }
+    }
+
+    fn user_port(name: &str, direction: &str, msb: i64) -> UserPort {
+        UserPort { name: name.into(), direction: direction.into(), msb, lsb: 0 }
+    }
+
+    fn bus_ports() -> Vec<UserPort> {
+        [("clk", "input", 0), ("rst", "input", 0), ("wb_cyc", "input", 0), ("wb_stb", "input", 0), ("wb_we", "input", 0),
+            ("wb_adr", "input", 11), ("wb_sel", "input", 3), ("wb_dat_w", "input", 31), ("wb_dat_r", "output", 31),
+            ("wb_ack", "output", 0)].map(|(name, direction, msb)| user_port(name, direction, msb)).into()
+    }
+
+    #[test]
+    fn generates_the_same_twice() {
+        let (p, mut s) = Project::new("ice40hx8k");
+        s.add("bus", Kind::I2c).unwrap();
+        let blocks = Blocks::new();
+        let files = generate("demo", &s, &blocks).unwrap();
+        assert_eq!(files, generate("demo", &s, &blocks).unwrap());
+        assert!(!regenerate_with(&p.0, &s, &blocks, false).unwrap().is_empty());
+        assert_eq!(regenerate_with(&p.0, &s, &blocks, false).unwrap(), Vec::<String>::new());
+        let id = p.read(ID_FILE);
+        // Git may change the line ends. That is not an edit.
+        for (name, _) in &files {
+            let text = p.read(name).replace('\n', "\r\n");
+            fs::write(p.0.join(name), text).unwrap();
+        }
+        assert!(state(&p.0, &files).iter().all(|(_, state)| *state == FileState::Current));
+        assert_eq!(regenerate_with(&p.0, &s, &blocks, false).unwrap(), Vec::<String>::new());
+        assert_eq!(p.read(ID_FILE), id);
+    }
+
+    #[test]
+    fn edited_file_is_kept() {
+        let (p, mut s) = Project::new("ice40hx8k");
+        let blocks = Blocks::new();
+        regenerate_with(&p.0, &s, &blocks, false).unwrap();
+        fs::write(p.0.join("demo.v"), p.read("demo.v").replacen("1024 clocks", "1025 clocks", 1)).unwrap();
+        s.add("fan", Kind::Pwm { channels: 1, bits: 8 }).unwrap();
+        let before = p.snapshot();
+        assert_eq!(regenerate_with(&p.0, &s, &blocks, false), Err(GenerateError::Edited(vec!["demo.v".into()])));
+        assert_eq!(p.snapshot(), before);
+        let states = state(&p.0, &generate("demo", &s, &blocks).unwrap());
+        let of = |name: &str| states.iter().find(|(n, _)| n == name).unwrap().1;
+        assert_eq!(of("demo.v"), FileState::Edited);
+        assert_eq!(of("firmware/system.h"), FileState::Outdated);
+        assert_eq!(of("ff_system_pwm.v"), FileState::Missing);
+        assert_eq!(of("picorv32.v"), FileState::Current);
+        let written = regenerate_with(&p.0, &s, &blocks, true).unwrap();
+        assert!(written.contains(&"demo.v".into()) && !written.contains(&"picorv32.v".into()), "{written:?}");
+        // A user's own file with the name of a generated one is also kept.
+        fs::write(p.0.join("ff_system_spi.v"), "// mine\n").unwrap();
+        s.add("flash", Kind::Spi).unwrap();
+        assert!(matches!(regenerate_with(&p.0, &s, &blocks, false), Err(GenerateError::Edited(_))));
+        assert_eq!(p.read("ff_system_spi.v"), "// mine\n");
+    }
+
+    #[test]
+    fn unused_library_files_are_removed() {
+        let (p, mut s) = Project::new("ice40hx8k");
+        s.add("flash", Kind::Spi).unwrap();
+        s.add("sensor", Kind::I2c).unwrap();
+        regenerate_with(&p.0, &s, &Blocks::new(), false).unwrap();
+        fs::write(p.0.join("ff_system_i2c.v"), "// changed\n").unwrap();
+        s.peripherals.truncate(1);
+        regenerate_with(&p.0, &s, &Blocks::new(), false).unwrap();
+        assert!(!p.0.join("ff_system_spi.v").exists());
+        assert_eq!(p.read("ff_system_i2c.v"), "// changed\n");
+    }
+
+    #[test]
+    fn constraints_keep_user_lines() {
+        for (board, pin, own) in [
+            ("ice40hx8k", "set_io -pullup yes buttons_pins[0] N1 # S1\r\n", "# my board\r\nset_io spare P1\r\n"),
+            ("ulx3s", "LOCATE COMP \"buttons_pins[0]\" SITE \"R1\"; # S1\r\nIOBUF PORT \"buttons_pins[0]\" PULLMODE=UP;\r\n",
+                "// my board\r\nLOCATE COMP \"spare\" SITE \"T1\";\r\n"),
+        ] {
+            let (p, mut s) = Project::new(board);
+            let name = format!("demo.{}", constraints_ext(preset(board).flow));
+            let blocks = Blocks::new();
+            fs::write(p.0.join(&name), own).unwrap();
+            s.add("buttons", Kind::Gpio { width: 2 }).unwrap();
+            regenerate_with(&p.0, &s, &blocks, false).unwrap();
+            let text = p.read(&name);
+            assert!(text.starts_with(own) && !text.replace("\r\n", "").contains('\n'), "{text}");
+            for port in ["clk", "uart_rx", "uart_tx", "leds_out[0]", "leds_out[7]"] {
+                assert!(text.contains(port), "{port} in {text}");
+            }
+            assert!(!text.contains("buttons"), "the user chooses these: {text}");
+            fs::write(p.0.join(&name), text.clone() + pin).unwrap();
+
+            // Another peripheral does not touch these lines.
+            s.add("fan", Kind::Pwm { channels: 1, bits: 8 }).unwrap();
+            regenerate_with(&p.0, &s, &blocks, false).unwrap();
+            assert_eq!(p.read(&name), text.clone() + pin);
+            // One pin is called buttons_pins, without an index.
+            s.peripherals[1].kind = Kind::Gpio { width: 1 };
+            regenerate_with(&p.0, &s, &blocks, false).unwrap();
+            assert_eq!(p.read(&name), text.clone() + &pin.replace("buttons_pins[0]", "buttons_pins"));
+            s.peripherals[1].kind = Kind::Gpio { width: 2 };
+            regenerate_with(&p.0, &s, &blocks, false).unwrap();
+            assert_eq!(p.read(&name), text.clone() + pin);
+            // Its own lines go with it, in place.
+            s.peripherals.remove(1);
+            regenerate_with(&p.0, &s, &blocks, false).unwrap();
+            assert_eq!(p.read(&name), text);
+
+            // The LEDs move to another block.
+            s.peripherals[0].board_leds = None;
+            s.peripherals[1].board_leds = Some("pins".into());
+            regenerate_with(&p.0, &s, &blocks, false).unwrap();
+            let moved = p.read(&name);
+            assert!(moved.starts_with(own) && !moved.contains("leds_out") && moved.contains("fan_pins"), "{moved}");
+            // A second claim of a pin names both, and changes nothing.
+            let led = preset(board).leds.split(',').next().unwrap();
+            let claim = if board == "ulx3s" { format!("LOCATE COMP \"other\" SITE \"{led}\";\n") } else { format!("set_io other {led}\n") };
+            fs::write(p.0.join(&name), &claim).unwrap();
+            let before = p.snapshot();
+            let error = regenerate_with(&p.0, &s, &blocks, false).unwrap_err().to_string();
+            assert!(error.contains("other") && error.contains("fan_pins") && error.contains(led), "{error}");
+            assert_eq!(p.snapshot(), before);
+        }
+    }
+
+    #[test]
+    fn block_errors() {
+        let mut good = bus_ports();
+        assert_eq!(check_block("fade", &good).unwrap(), BlockPorts::default());
+        good.extend([user_port("irq", "output", 0), user_port("sda", "inout", 0), user_port("led", "output", 7)]);
+        let found = check_block("fade", &good).unwrap();
+        assert!(found.irq);
+        assert_eq!(found.pins.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["sda", "led"]);
+        let without = good.iter().filter(|p| p.name != "wb_ack").cloned().collect::<Vec<_>>();
+        let changed = |name: &str, port: UserPort| good.iter().map(|p| if p.name == name { port.clone() } else { p.clone() }).collect::<Vec<_>>();
+        let extra = good.iter().cloned().chain([user_port("wb_extra", "input", 0)]).collect::<Vec<_>>();
+        for (ports, part) in [
+            (without, "fade: the module has no port wb_ack"),
+            (changed("wb_dat_r", user_port("wb_dat_r", "output", 7)), "fade: port wb_dat_r must be output [31:0], not output [7:0]"),
+            (changed("wb_we", user_port("wb_we", "output", 0)), "fade: port wb_we must be input"),
+            (changed("irq", user_port("irq", "output", 1)), "fade: port irq must be a 1-bit output"),
+            (extra, "fade: port wb_extra is not part of the bus"),
+        ] {
+            let error = check_block("fade", &ports).unwrap_err();
+            assert!(error.contains(part), "{part:?} not in {error:?}");
+        }
+    }
+
+    #[test]
+    fn clashing_ports_are_refused() {
+        let mut s = System::new(preset("ice40hx8k")).unwrap();
+        s.peripherals.clear();
+        s.add("a", custom("one")).unwrap();
+        s.add("a_b", custom("two")).unwrap();
+        let pins = |name: &str| BlockPorts { pins: vec![user_port(name, "output", 0)], irq: false };
+        let blocks = Blocks::from([("a".into(), pins("b_c")), ("a_b".into(), pins("c"))]);
+        let error = generate("demo", &s, &blocks).unwrap_err();
+        assert!(error.contains("a_b_c") && error.contains("a_b."), "{error}");
+        let blocks = Blocks::from([("a".into(), pins("b")), ("a_b".into(), pins("c"))]);
+        assert!(generate("demo", &s, &blocks).unwrap_err().contains("The pin a_b of a"));
+        for name in ["one", "picorv32", "ff_x", "tb_x", "wire", "ONE"] {
+            assert!(generate(name, &s, &blocks).is_err(), "{name}");
+        }
+    }
+
+    #[test]
+    fn wide_and_missing_led_ports_are_refused() {
+        let mut s = System::new(preset("ice40hx8k")).unwrap();
+        s.peripherals.clear();
+        s.add("fade", custom("fade")).unwrap();
+        s.peripherals[0].board_leds = Some("led".into());
+        for (direction, msb, ok) in [("output", 7, true), ("output", 8, false), ("input", 7, false)] {
+            let blocks = Blocks::from([("fade".into(), BlockPorts { pins: vec![user_port("led", direction, msb)], irq: true })]);
+            assert_eq!(generate("demo", &s, &blocks).is_ok(), ok, "{direction} {msb}");
+        }
+        let error = generate("demo", &s, &Blocks::from([("fade".into(), BlockPorts::default())])).unwrap_err();
+        assert!(error.contains("no port led"), "{error}");
+    }
+
+    #[test]
+    fn source_hash_covers_hardware_only() {
+        let (p, s) = Project::new("ice40hx8k");
+        regenerate_with(&p.0, &s, &Blocks::new(), false).unwrap();
+        let hash = source_hash(&p.0).unwrap();
+        for name in ["tb_mine.v", "firmware.hex", "notes.txt", "firmware/main.c", ID_FILE] {
+            fs::write(p.0.join(name), "changed").unwrap();
+        }
+        assert_eq!(source_hash(&p.0).unwrap(), hash);
+        fs::write(p.0.join("extra.v"), "module extra; endmodule\r\n").unwrap();
+        let more = source_hash(&p.0).unwrap();
+        assert_ne!(more, hash);
+        fs::write(p.0.join("extra.v"), "module extra; endmodule\n").unwrap();
+        assert_eq!(source_hash(&p.0).unwrap(), more);
+        assert_eq!(refresh_id(&p.0, &s).unwrap(), more);
+        let number = format!("64'h{:016x}", u64::from_le_bytes(more));
+        assert!(p.read(ID_FILE).contains(&number));
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn blocks_are_read_from_their_files() {
+        let tc = NativeToolchain::detect(Path::new("..")).unwrap();
+        let (p, _) = Project::new("ice40hx8k");
+        let project = p.0.join("my projekt ž");
+        fs::create_dir(&project).unwrap();
+        let read = |text: &str, module: &str| {
+            fs::write(project.join("fade.v"), text).unwrap();
+            read_block(&tc, &project, "lamp", "fade.v", module, &AtomicBool::new(false))
+        };
+        let good = block_template("fade");
+        let ports = read(&good, "fade").unwrap();
+        assert!(ports.irq);
+        assert_eq!((ports.pins[0].name.as_str(), ports.pins[0].msb), ("out", 7));
+        // A module that uses another file, a memory file and an include.
+        fs::write(project.join("table.hex"), "00\n").unwrap();
+        fs::write(project.join("sizes.vh"), "`define SIZE 4\n").unwrap();
+        let larger = good.replace("    reg run;", "    reg run;\n`include \"sizes.vh\"\n    reg [7:0] table_ [0:`SIZE-1];\n    \
+            initial $readmemh(\"table.hex\",table_);\n    other helper(.clk(clk));");
+        assert_eq!(read(&larger, "fade").unwrap(), ports);
+        let error = read(&good.replace("reg run;", "reg run"), "fade").unwrap_err();
+        assert!(error.starts_with("lamp: ") && error.contains("fade.v:"), "{error}");
+        let error = read(&good, "fada").unwrap_err();
+        assert!(error.contains("no module fada") && error.contains("fade"), "{error}");
+        let error = read(&good.replace("wb_ack", "ack"), "fade").unwrap_err();
+        assert!(error.contains("lamp: the module has no port wb_ack"), "{error}");
+        fs::remove_file(project.join("fade.v")).unwrap();
+        let error = read_block(&tc, &project, "lamp", "fade.v", "fade", &AtomicBool::new(false)).unwrap_err();
+        assert!(error.contains("fade.v"), "{error}");
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn generated_systems_elaborate() {
+        let tc = NativeToolchain::detect(Path::new("..")).unwrap();
+        let kinds = [Kind::Gpio { width: 1 }, Kind::Gpio { width: 32 }, Kind::Uart, Kind::Spi, Kind::I2c,
+            Kind::Pwm { channels: 1, bits: 8 }, Kind::Pwm { channels: 8, bits: 16 }, custom("block")];
+        let mut systems = Vec::new();
+        for (i, board) in ["ice40hx8k", "ulx3s"].into_iter().enumerate() {
+            let new = System::new(preset(board)).unwrap();
+            let mut empty = new.clone();
+            empty.peripherals.clear();
+            let mut twice = empty.clone();
+            for (n, kind) in kinds.iter().enumerate() {
+                let _ = twice.add(&format!("x{n}"), kind.clone());
+                if n != 1 {
+                    let _ = twice.add(&format!("y{n}"), kind.clone());
+                }
+            }
+            assert_eq!(twice.peripherals.len(), 15);
+            let mut options = new.clone();
+            options.cpu = Cpu { mul_div: true, fast_shift: true };
+            options.memory_kb = System::memory_sizes(board)[0];
+            options.test = vec![TestStep::Expect("Hi \"%d\" ž".into()), TestStep::Send("a".into())];
+            let mut lamp = empty.clone();
+            lamp.add("lamp", custom("block")).unwrap();
+            lamp.peripherals[0].board_leds = Some("out".into());
+            let mut far = empty.clone();
+            far.add("bright", Kind::Pwm { channels: 3, bits: 9 }).unwrap();
+            far.peripherals[0].slot = 15;
+            far.peripherals[0].board_leds = Some("pins".into());
+            far.memory_kb = *System::memory_sizes(board).last().unwrap();
+            systems.extend([new, empty, twice, options, lamp, far].map(|s| (i, s)));
+        }
+        assert_eq!(systems.len(), 12);
+        for (n, (_, s)) in systems.iter().enumerate() {
+            let (p, _) = Project::new(&s.board);
+            fs::write(p.0.join("block.v"), block_template("block")).unwrap();
+            fs::write(p.0.join("firmware.hex"), "0000006f\n").unwrap();
+            s.save(&p.0).unwrap();
+            regenerate(&tc, &p.0, false, &AtomicBool::new(false)).unwrap();
+            let sources = fs::read_dir(&p.0).unwrap().flatten().map(|e| e.file_name().into_string().unwrap())
+                .filter(|f| f.ends_with(".v")).collect::<Vec<_>>();
+            let mut icarus = tc.cmd(tc.iverilog.as_ref().unwrap());
+            icarus.current_dir(&p.0).args(["-g2012", "-Wall", "-Wno-timescale", "-s", "tb_demo", "-o", "sim.vvp"]).args(&sources);
+            let out = run_proc(icarus, None, None, &mut |_| {});
+            let about = out.output.lines().filter(|l| !l.contains("picorv32.v")).collect::<Vec<_>>();
+            assert!(out.success() && about.is_empty(), "system {n}: {about:#?} {:?} {}", out.end, out.output);
+            let synthesis = sources.iter().filter(|f| *f != "tb_demo.v").cloned().collect::<Vec<_>>().join(" ");
+            let mut yosys = tc.standalone_cmd(tc.synth.as_ref().unwrap());
+            yosys.current_dir(&p.0).args(["-p", &format!("read_verilog {synthesis}; hierarchy -check -top demo; proc; check -assert")]);
+            let out = run_proc(yosys, None, None, &mut |_| {});
+            let warnings = out.output.lines().filter(|l| l.contains("Warning: ") && !l.contains("picorv32.v"))
+                .filter(|l| !l.contains("limited support for tri-state")).collect::<Vec<_>>();
+            assert!(out.success() && warnings.is_empty(), "system {n}: {warnings:#?} {}", &out.output[out.output.len().saturating_sub(500)..]);
+        }
+    }
+}

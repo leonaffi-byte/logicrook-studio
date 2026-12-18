@@ -21,6 +21,9 @@ use std::process;
 use std::time::Duration;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 
+#[path = "fpgaflow/system.rs"]
+mod system;
+
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAIN_HELP: &str = "\
@@ -37,6 +40,7 @@ Commands:
   sim          simulate Verilog (Icarus) or VHDL-2008 (GHDL), with a VCD waveform
   lint         check HDL sources for errors and warnings
   scope        list signals, or capture them from a board with the live analyzer
+  system       generate a small RISC-V computer from system.json
   constraints  translate pin/clock constraints between PCF, LPF, PDC and SDC
   devices      list the supported FPGA families and devices
   doctor       check the installed tools and databases
@@ -675,6 +679,7 @@ fn main() {
         "sim" => cmd_sim(rest),
         "lint" => cmd_lint(rest),
         "scope" => cmd_scope(rest),
+        "system" => system::run(rest),
         "constraints" => cmd_constraints(rest),
         "boards" => cmd_boards(rest),
         "ip" => cmd_ip(rest),
@@ -698,6 +703,7 @@ fn help_text(topic: &str) -> Option<&'static str> {
         "sim" => SIM_HELP,
         "lint" => LINT_HELP,
         "scope" => SCOPE_HELP,
+        "system" => system::HELP,
         "constraints" => CONSTRAINTS_HELP,
         "boards" => BOARDS_HELP,
         "ip" => IP_HELP,

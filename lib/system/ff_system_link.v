@@ -17,9 +17,7 @@
 module ff_system_link #(
     parameter integer CLKS_PER_BIT=104,
     parameter integer MEMORY_KB=8,
-    parameter [31:0] CLOCK_HZ=32'd12000000,
-    parameter [63:0] INTERFACE_HASH=64'd0,
-    parameter [63:0] SOURCE_HASH=64'd0
+    parameter [31:0] CLOCK_HZ=32'd12000000
 )(
     input wire clk,
     input wire rst,
@@ -27,6 +25,9 @@ module ff_system_link #(
     input wire hold,
     output wire tx,
     output wire busy,
+    // Identity: what programs rely on, and all hardware sources.
+    input wire [63:0] interface_hash,
+    input wire [63:0] source_hash,
     // processor control and memory. The memory answers one clock after the address.
     output reg stop,
     output reg mem_write,
@@ -272,7 +273,7 @@ module ff_system_link #(
     wire [4:0] length = identity ? 5'd24 : checked ? 5'd2 : 5'd6;
     wire [2:0] state = stop ? 3'd0 : exited ? 3'd2 : trapped ? 3'd3 : faulted ? 3'd4 : 3'd1;
     reg [47:0] status;
-    wire [191:0] about = {SOURCE_HASH,INTERFACE_HASH,CLOCK_HZ,MEMORY,5'd0,status[2:0],8'd1};
+    wire [191:0] about = {source_hash,interface_hash,CLOCK_HZ,MEMORY,5'd0,status[2:0],8'd1};
     reg [7:0] value;
     always @* case (part)
         0: value = 8'ha5;

@@ -114,7 +114,8 @@ class Session:
         work.mkdir(parents=True)
         (work / "host.txt").write_text("\n".join(f"{op} {value}" for op, value in self.ops) + "\n")
         shutil.copy(PROGRAMS / f"{self.first}.hex", work / "program.hex")
-        build = [args.iverilog, "-g2005", "-Wall", "-Wno-timescale", "-o", "sim.vvp", f"-DCPB={CPB}", f"-DLIMIT={self.limit}",
+        # As Studio does: names that are keywords only in SystemVerilog must not be used.
+        build = [args.iverilog, "-g2012", "-Wall", "-Wno-timescale", "-o", "sim.vvp", f"-DCPB={CPB}", f"-DLIMIT={self.limit}",
                  "-DTOP=core_top", "-s", "system_tb", str(HERE / "system_tb.v"), "core_top.v",
                  str(LIBRARY / "ff_system_link.v"), str(LIBRARY / "ff_system_core.v"), str(CPU)]
         text = (HERE / "core_top.v").read_text().replace('"echo.hex"', '"program.hex"').replace(
@@ -348,7 +349,7 @@ def check_peripherals(args):
     work = args.work / "peripherals"
     work.mkdir(exist_ok=True)
     blocks = sorted(set(LIBRARY.glob("ff_system_*.v")) - {LIBRARY / "ff_system_core.v", LIBRARY / "ff_system_link.v"})
-    made = subprocess.run([args.iverilog, "-g2005", "-Wall", "-Wno-timescale", "-o", str(work / "sim.vvp"), "-s", "peripherals_tb",
+    made = subprocess.run([args.iverilog, "-g2012", "-Wall", "-Wno-timescale", "-o", str(work / "sim.vvp"), "-s", "peripherals_tb",
                            str(HERE / "peripherals_tb.v"), str(HERE / "devices.v"), *map(str, blocks)], capture_output=True, text=True)
     messages = [line for line in (made.stdout + made.stderr).splitlines() if "ff_system" in line or "error" in line]
     if made.returncode or messages:

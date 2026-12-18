@@ -25,7 +25,7 @@ module ff_system_gpio #(
     output wire [WIDTH-1:0] out
 );
     reg [WIDTH-1:0] level=0, dir=0;
-    reg [WIDTH-1:0] rise, fall, events, meta, now, before;
+    reg [WIDTH-1:0] rise, fall, events, meta, now, previous;
     wire [WIDTH-1:0] sampled;
     assign out=level;
     genvar g;
@@ -46,7 +46,7 @@ module ff_system_gpio #(
     always @(posedge clk) begin
         meta <= sampled;
         now <= meta;
-        before <= now;
+        previous <= now;
         wb_ack <= access && !rst;
         wb_dat_r <= 32'd0;
         case (wb_adr)
@@ -66,7 +66,7 @@ module ff_system_gpio #(
             events <= 0;
             irq <= 0;
         end else begin
-            events <= (events & ~clear) | (now & ~before & rise) | (~now & before & fall);
+            events <= (events & ~clear) | (now & ~previous & rise) | (~now & previous & fall);
             irq <= events!=0;
             if (write) case (wb_adr)
                 12'h000: level <= (level & keep) | set;
