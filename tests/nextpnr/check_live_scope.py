@@ -15,6 +15,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 CORE = ROOT / "lib/debug/ff_live_scope.v"
 BENCH = ROOT / "tests/virtual/live_scope_tb.v"
+# The serial line of each --rtl case before the core could share it with a system.
+SERIAL = ROOT / "tests/virtual/live_scope_serial.json"
 HASH = bytes.fromhex("0123456789abcdef")
 IDENTIFY, CONFIGURE, ARM, STOP, NOW, STATUS = range(1, 7)
 IDLE, ARMED, TRIGGERED, SENDING = range(4)
@@ -112,6 +114,7 @@ class Session:
         (work / "device.bin").write_bytes(data)
         self.armed = [int(value) for key, value in lines if key == "A"]
         self.final = next(int(value) for key, value in lines if key == "F")
+        self.serial = hashlib.sha256((work / "serial.txt").read_bytes().replace(b"\r", b"")).hexdigest()
         self.trace = [int(line, 16) for line in (work / "trace.txt").read_text().split()]
         return frames(data)
 
@@ -277,19 +280,25 @@ def exactly(got, expected):
 
 
 def check_rtl(args):
+    saved = json.loads(SERIAL.read_text()) if SERIAL.is_file() else {}
+
     def one(item):
         session, check = item
         try:
             check(session, session.run(args))
+            assert args.record or saved.get(session.name) == session.serial, "the serial line changed"
         except AssertionError as error:
             return f"FAIL {session.name}: {error}"
         return f"PASS {session.name}"
+    cases = rtl_cases()
     with ThreadPoolExecutor(args.jobs) as pool:
-        results = list(pool.map(one, rtl_cases()))
+        results = list(pool.map(one, cases))
     print("\n".join(results))
     if failed := sum(r.startswith("FAIL") for r in results):
         raise SystemExit(f"{failed} of {len(results)} core cases failed")
     print(f"All {len(results)} core cases passed")
+    if args.record:
+        SERIAL.write_text(json.dumps({s.name: s.serial for s, _ in cases}, indent=1) + "\n", newline="\n")
 
 
 def vcd_samples(text, period):
@@ -518,6 +527,7 @@ def check_routed(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rtl", action="store_true", help="Simulate the capture core")
+    parser.add_argument("--record", action="store_true", help="With --rtl, save the serial line of each case as the correct one")
     parser.add_argument("--routed", action="store_true",
                         help="Build the counter for three boards and capture from the routed netlists. Needs --cli and an empty --work")
     parser.add_argument("--audit", action="store_true", help="Repeat the --routed checks on the results saved in --work")

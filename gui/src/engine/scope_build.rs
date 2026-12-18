@@ -5,7 +5,7 @@ use super::system_build::SystemRams;
 use super::*;
 use crate::core::ScopeBuild;
 use crate::scope::instrument::{
-    check_family, check_probes, elaborate_script, insert_script, taken_ports, wrapper, Taken, Target,
+    check_family, check_probes, can_join, elaborate_script, insert_script, serial, wrapper, Serial, Taken, Target,
     CORE_FILE, CORE_SOURCE, WRAPPER_FILE,
 };
 use crate::scope::settings::{hex, Settings, UartPins, DEPTHS};
@@ -192,9 +192,10 @@ pub fn simulation_source(
             )));
         }
         let warnings = check_probes(&design, s).map_err(Stop::Refused)?;
+        let serial = if can_join(&design, s) { Serial::Joined } else { Serial::Own(Taken::default()) };
         // Unknown bits would damage the serial data. The memory of a real device has no unknown values.
         let known = (0..s.width()).rev().map(|i| format!("ff_scope_probe[{i}]===1'b1")).collect::<Vec<_>>().join(",");
-        let text = wrapper(&design, s, &Taken::default(), SIMULATED_BIT).map_err(Stop::Refused)?
+        let text = wrapper(&design, s, &serial, SIMULATED_BIT).map_err(Stop::Refused)?
             .replace(".probes(ff_scope_probe)", &format!(".probes({{{known}}})"));
         let write = |name: &str, text: &str| {
             fs::write(dir.join(name), text).map_err(|e| failed(format!("Cannot write {name}: {e}")))
@@ -202,7 +203,7 @@ pub fn simulation_source(
         write(WRAPPER_FILE, &text)?;
         write(CORE_FILE, CORE_SOURCE)?;
         let target = Target::Verilog(SIMULATION_FILE);
-        let script = insert_script(&read_cmd, &top_opt, &flow, &design, s, target).map_err(Stop::Refused)?;
+        let script = insert_script(&read_cmd, &top_opt, &flow, &design, s, &serial, target).map_err(Stop::Refused)?;
         if !run_script(tc, &synth_exe, ctx, dir, &script)? {
             return Err(failed("Could not attach the live analyzer.".into()));
         }
@@ -248,7 +249,7 @@ fn power_up_at_zero(netlist: &str) -> Option<String> {
 
 pub(super) struct Attached {
     pub top: String,
-    pub taken: Taken,
+    pub serial: Serial,
     pub pins: UartPins,
     pub depth: u32,
     pub build: ScopeBuild,
@@ -306,7 +307,7 @@ pub(super) fn attach<R: Fn()>(
     let json = read_netlist(&out_dir.join(SIGNALS_FILE)).map_err(Stop::Refused)?;
     let design = parse_design(&json, vhdl).map_err(Stop::Refused)?;
     let mut warnings = check_probes(&design, s).map_err(Stop::Refused)?;
-    let taken = taken_ports(&design, port_pins, s).map_err(Stop::Refused)?;
+    let serial = serial(&design, port_pins, s).map_err(Stop::Refused)?;
     if req.freq > 0.0 && s.clock_hz as f64 > req.freq * 1.001e6 {
         warnings.push(format!(
             "Timing is checked for {:.2} MHz, but the capture clock runs at {:.2} MHz.",
@@ -315,29 +316,35 @@ pub(super) fn attach<R: Fn()>(
         ));
     }
     let divider = s.clks_per_bit().map_err(Stop::Refused)?;
-    let text = wrapper(&design, s, &taken, divider).map_err(Stop::Refused)?;
+    let text = wrapper(&design, s, &serial, divider).map_err(Stop::Refused)?;
     fs::write(out_dir.join(WRAPPER_FILE), text).map_err(refuse)?;
     fs::write(out_dir.join(CORE_FILE), CORE_SOURCE).map_err(refuse)?;
 
     let project = req.design_dir.as_ref().ok_or_else(|| Stop::Refused("The live analyzer needs a project directory.".into()))?;
     let map = s.map(&design.top);
     let saved = map.save(project).map_err(Stop::Refused)?;
-    run(insert_script(read_cmd, top_opt, flow, &design, s, Target::Rtlil(DESIGN_FILE)).map_err(Stop::Refused)?)?;
+    run(insert_script(read_cmd, top_opt, flow, &design, s, &serial, Target::Rtlil(DESIGN_FILE)).map_err(Stop::Refused)?)?;
 
     let build = ScopeBuild {
         hash: hex(&map.hash()),
         map: saved,
-        taken: taken.inputs.iter().chain(&taken.outputs).cloned().collect(),
+        taken: match &serial {
+            Serial::Own(taken) => taken.inputs.iter().chain(&taken.outputs).cloned().collect(),
+            Serial::Joined => Vec::new(),
+        },
         warnings,
     };
     ctx.log(format!("  {} probe bits on {}, {} samples, map {}", map.width(), s.clock, s.depth, build.hash));
     if !build.taken.is_empty() {
         ctx.log(format!("  The analyzer uses the pins of {}. The design does not reach them in this image.", build.taken.join(", ")));
     }
+    if serial == Serial::Joined {
+        ctx.log("  The analyzer shares the system's serial line. The console and the loader still work.");
+    }
     for warning in &build.warnings {
         ctx.log(format!("  Warning: {warning}"));
     }
-    Ok(Attached { top: design.top, taken, pins: s.pins().map_err(Stop::Refused)?, depth: s.depth, build, system: SystemRams::new(project) })
+    Ok(Attached { top: design.top, serial, pins: s.pins().map_err(Stop::Refused)?, depth: s.depth, build, system: SystemRams::new(project) })
 }
 
 impl Attached {
@@ -345,7 +352,18 @@ impl Attached {
         format!("read_rtlil {DESIGN_FILE}")
     }
 
+    /// The user's ports that this image does not have.
+    pub fn taken(&self) -> Option<&Taken> {
+        match &self.serial {
+            Serial::Own(taken) => Some(taken),
+            Serial::Joined => None,
+        }
+    }
+
     pub fn constrain(&self, merged: &mut ParsedConstraints, native: &mut String, format: &str) {
+        if self.serial == Serial::Joined {
+            return;
+        }
         for port in &self.build.taken {
             let bit = format!("{port}[0]");
             for name in [port, &bit] {
@@ -775,5 +793,22 @@ pub(super) mod tests {
         let (code, _, log) = p.build(Some(s));
         assert_eq!(code, EXIT_REFUSED);
         assert!(log.contains("The live analyzer supports iCE40 and ECP5 in this version."), "{log}");
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn system_debug_build_passes() {
+        for (board, samples) in [("ice40hx8k", 256), ("ulx3s", 1024)] {
+            let p = Project::new(board, crate::system::new_project(preset(board), "demo", true).unwrap());
+            let mut probes = vec![("fade.level", 7, 0), ("fade.speed", 3, 0), ("ff_core.wb_cyc", 0, 0), ("ff_core.wb_we", 0, 0)];
+            probes.push(("ff_core.wb_dat_w", 15, 0));
+            let mut s = settings(board, samples, &probes);
+            s.clock = "clk".into();
+            let (code, report, log) = p.build(Some(s));
+            assert_eq!(code, EXIT_OK, "{board}: {log}");
+            let report = report.unwrap();
+            assert_eq!((report.check_state.as_str(), report.formal_state.as_str()), ("pass", "pass"), "{log}");
+            assert!(report.scope.unwrap().taken.is_empty() && log.contains("shares the system's serial line"), "{log}");
+        }
     }
 }

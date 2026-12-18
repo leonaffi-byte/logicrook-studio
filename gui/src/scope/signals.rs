@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
 const RESERVED_MODULES: [&str; 2] = ["ff_scope_user", "ff_live_scope"];
-const RESERVED_SIGNALS: [&str; 4] = ["ff_scope_tx", "ff_scope_rx", "ff_scope_clk", "ff_scope_probe"];
+const RESERVED_SIGNALS: [&str; 6] = ["ff_scope_tx", "ff_scope_rx", "ff_scope_clk", "ff_scope_probe", "ff_scope_hold", "ff_scope_busy"];
 
 #[derive(Serialize, Clone, Debug)]
 pub struct Signal {
@@ -53,6 +53,9 @@ pub struct Design {
     pub top: String,
     pub signals: Vec<Signal>,
     pub ports: Vec<UserPort>,
+    /// The top module has the serial link of a system, `ff_link`.
+    #[serde(skip)]
+    pub(crate) has_link: bool,
     /// The clock net of each flip-flop output net.
     #[serde(skip)]
     pub(crate) clock_of: HashMap<u64, u64>,
@@ -129,6 +132,8 @@ pub fn parse_design(json: &Value, vhdl: bool) -> Result<Design, String> {
             return reserved(name);
         }
     }
+    let has_link = section("cells").get("ff_link").and_then(|c| c["attributes"]["module"].as_str())
+        .is_some_and(|module| module.split('\\').any(|part| part == "ff_system_link"));
     for name in section("ports").keys().chain(section("netnames").keys()) {
         if RESERVED_SIGNALS.contains(&name.as_str()) {
             return reserved(name);
@@ -190,7 +195,7 @@ pub fn parse_design(json: &Value, vhdl: bool) -> Result<Design, String> {
             UserPort { name: name.clone(), direction: port["direction"].as_str().unwrap_or("").into(), msb, lsb }
         })
         .collect();
-    Ok(Design { top, signals, ports, clock_of, net_names })
+    Ok(Design { top, signals, ports, has_link, clock_of, net_names })
 }
 
 #[cfg(test)]

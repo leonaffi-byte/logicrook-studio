@@ -4029,7 +4029,7 @@ fn build_pipeline<R: Fn()>(
             a.check_memory(tc, &dev, &netlist["modules"][&top_name])?;
         }
     }
-    let taken = attached.as_ref().map(|a| &a.taken);
+    let taken = attached.as_ref().and_then(|a| a.taken());
     if matches!(flow.as_str(), "machxo2" | "ecp5") {
         if let Some(netlist) = synthesized.as_mut() {
             define_startup(netlist, &top_name, &synth_json, ctx)?;
