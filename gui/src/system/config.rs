@@ -199,6 +199,13 @@ impl System {
         board(&self.board)
     }
 
+    /// The order of addresses, whatever the order in the file.
+    pub fn by_slot(&self) -> Vec<&Peripheral> {
+        let mut list = self.peripherals.iter().collect::<Vec<_>>();
+        list.sort_by_key(|p| p.slot);
+        list
+    }
+
     pub fn exists(project: &Path) -> bool {
         project.join(FILE).is_file()
     }
@@ -257,7 +264,11 @@ impl System {
         }
         let leds = preset.target().led_count() as u32;
         let (mut slots, mut names) = (BTreeMap::new(), BTreeMap::new());
-        let (mut led_owner, mut registers) = (None, BTreeMap::new());
+        // The C header has these names itself.
+        let mut registers = ["clock_hz".to_string(), "memory_bytes".into()].into_iter()
+            .chain(super::SYSTEM_REGISTERS.iter().map(|(name, ..)| format!("system_{name}")))
+            .map(|name| (name, "The system")).collect::<BTreeMap<_, _>>();
+        let mut led_owner = None;
         for p in &self.peripherals {
             let name = &p.name;
             check_name("Peripheral", name)?;
@@ -287,8 +298,10 @@ impl System {
                 }
             }
         }
-        if let Some(step) = self.test.iter().find(|s| matches!(s, TestStep::Expect(t) | TestStep::Send(t) if t.is_empty())) {
-            return Err(format!("Test step {step:?} has no text."));
+        for TestStep::Expect(text) | TestStep::Send(text) in &self.test {
+            if text.is_empty() || text.len() > 200 {
+                return Err(format!("Test step \"{text}\": use 1 to 200 bytes of text."));
+            }
         }
         Ok(())
     }
@@ -310,9 +323,7 @@ impl System {
     pub fn interface_hash(&self) -> [u8; 8] {
         let mut text = format!("system {} memory {} clock {} mul_div {} fast_shift {}\n",
             self.version, self.memory_kb, self.clock_hz, self.cpu.mul_div, self.cpu.fast_shift);
-        let mut sorted = self.peripherals.iter().collect::<Vec<_>>();
-        sorted.sort_by_key(|p| p.slot);
-        for p in sorted {
+        for p in self.by_slot() {
             let options = match &p.kind {
                 Kind::Gpio { width } => format!("{width}"),
                 Kind::Pwm { channels, bits } => format!("{channels} {bits}"),
@@ -493,11 +504,15 @@ mod tests {
                 s.peripherals[1].name = "fade_a".into();
                 registers(s)[0].name = "a_period".into();
             }),
+            ("The system and clock both give a register the C name clock_hz", |s| {
+                s.peripherals[2].name = "clock".into();
+                registers(s)[0].name = "hz".into();
+            }),
             ("\"../fade.v\" is not a .v", |s| match &mut s.peripherals[2].kind {
                 Kind::Custom { file, .. } => *file = "../fade.v".into(), _ => unreachable!() }),
             ("\"1x\" is not a Verilog module", |s| match &mut s.peripherals[2].kind {
                 Kind::Custom { module, .. } => *module = "1x".into(), _ => unreachable!() }),
-            ("has no text", |s| s.test[0] = TestStep::Expect(String::new())),
+            ("use 1 to 200 bytes", |s| s.test[0] = TestStep::Expect(String::new())),
         ];
         system().validate().unwrap();
         for (part, change) in cases {

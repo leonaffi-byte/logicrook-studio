@@ -18,7 +18,7 @@ pub use reuse::copy_build_outputs;
 pub use reuse::prepare_existing_export;
 mod routing;
 mod scope_build;
-pub use scope_build::{list_signals, simulation_source, Simulation, SIMULATED_BIT};
+pub use scope_build::{list_signals, module_ports, simulation_source, Simulation, SIMULATED_BIT};
 pub use routing::seed_count;
 mod transition;
 
@@ -267,7 +267,7 @@ impl NativeToolchain {
     /// On Windows a hidden console still starts a console host per worker.
     /// Leave the usual console setup for tools that launch children (ABC,
     /// iverilog, GHDL) and for user-controlled simulation commands.
-    fn standalone_cmd(&self, exe: &Path) -> Command {
+    pub(crate) fn standalone_cmd(&self, exe: &Path) -> Command {
         #[allow(unused_mut)]
         let mut cmd = self.cmd(exe);
         #[cfg(windows)]

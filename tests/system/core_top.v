@@ -26,8 +26,8 @@ module core_top #(
 
     wire hold=1'b0;
     wire busy;
-    ff_system_link #(.CLKS_PER_BIT(CLKS_PER_BIT),.MEMORY_KB(MEMORY_KB),.CLOCK_HZ(32'd12000000),
-        .INTERFACE_HASH(64'h8877665544332211),.SOURCE_HASH(64'h1122334455667788)) ff_link(
+    ff_system_link #(.CLKS_PER_BIT(CLKS_PER_BIT),.MEMORY_KB(MEMORY_KB),.CLOCK_HZ(32'd12000000)) ff_link(
+        .interface_hash(64'h8877665544332211),.source_hash(64'h1122334455667788),
         .clk(clk),.rst(rst),.rx(uart_rx),.hold(hold),.tx(uart_tx),.busy(busy),
         .stop(stop),.mem_write(mem_write),.mem_addr(mem_addr),.mem_wdata(mem_wdata),.mem_rdata(mem_rdata),
         .exited(exited),.trapped(trapped),.faulted(faulted),.exit_code(exit_code),.cpu_addr(cpu_addr),
