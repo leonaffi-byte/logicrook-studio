@@ -34,6 +34,8 @@ The [GateMate EVB preview](../results/gatemate/README.md) targets CCGM1A1 FBGA32
 
 ## 6. Processors and firmware
 
+The [System builder](guide/system.md) connects PicoRV32, memory, GPIO, PWM, UART, SPI, I2C and your own Verilog blocks on the HX8K Breakout and the ULX3S. It names every register in C, compiles the program and loads it over the serial line without a new build. The [routed netlists of both boards](../results/system/README.md) ran complete sessions, with and without the analyzer. Other boards, external memory, a debugger and several bus masters are not supported. The hardware milestone is open until a physical board runs a loaded program.
+
 The [processor labs](../results/firmware/README.md) include a PicoRV32 starter with rebuildable C firmware on the iCE40 HX8K Breakout. The boot test checks RAM, LEDs and UART. Studio can run the same image on the virtual board. The separate Zynq-7000 example exercises Cortex-A9 register accesses in emulation and replays them against the PL model. It assumes a configured processor, clock and interconnect. Boot, DDR and physical peripheral validation require hardware.
 
 ## Where to update the project
@@ -49,5 +51,6 @@ The [processor labs](../results/firmware/README.md) include a PicoRV32 starter w
 | Diagram | [Graph](../gui/src/graph.rs), [editor](../gui/src/graph_ui.rs), [interfaces](../lib/ip/ports.json) | [Port extraction](../scripts/graph_ports.py), [simulation and build](../tests/ip/check_graph.py) and diagram guide |
 | GateMate EVB | [Parts](../lib/gatemate.tsv), [tools and CCF](../gui/src/engine/gatemate.rs), [routed model](../gui/src/engine/gatemate/netlist.rs) | [Implementation check](../tests/nextpnr/check_preview_boards.py), [installation and evidence](../results/gatemate/README.md) |
 | Cyclone V | [Parts](../lib/cyclonev.tsv), [QSF and pad checks](../gui/src/engine/cyclonev.rs), [routed model](../gui/src/engine/cyclonev/netlist.rs) | [Tool setup](../scripts/build_mistral.py), [implementation and audit](../results/cyclonev/README.md) |
+| System builder | [Core, loader and blocks](../lib/system), [description, generator, compiler and loader](../gui/src/system), [build](../gui/src/engine/system_build.rs), [page](../gui/src/system_ui.rs) | [Core, block, C and routed checks](../tests/system/check_system.py), [measurements](../results/system/README.md) and [tutorial](guide/system.md) |
 | Processors | [Soft core and firmware](../lib/firmware/rv32), [Zynq PL interface](../lib/firmware/zynq), [templates](../gui/src/workspace.rs) | [Boot and build](../tests/firmware/check_processor.py), [register replay](../tests/firmware/check_zynq.py), [lab guide](../results/firmware/README.md) |
 | UI and guide | [Guide catalog](guide/tools/catalog.py), [capture views](guide/tools/capture.rs) | [Maintenance map](guide/map.md) and [update workflow](guide/maintain.md) |

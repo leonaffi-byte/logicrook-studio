@@ -11,12 +11,13 @@ Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series 
 *Begin with the Toolchain panel on the right. Choose an editable example on the left. The number of examples depends on whether you have a release bundle or a source checkout.*
 
 ## Find a task
-<!-- topics: setup projects editor simulation build reports pins program cli artix xilinx gowin boards panel ip processors waveforms -->
+<!-- topics: setup projects editor simulation build reports pins program cli artix xilinx gowin boards panel ip processors system waveforms -->
 
 | I want to… | Go to |
 |---|---|
 | Run a board without hardware and record a waveform | [Virtual board walkthrough](simulation.md#try-a-virtual-board) |
 | Find a development board or check the Top 50 | [Board presets](projects.md#find-a-development-board) |
+| Build a small RISC-V computer with your own hardware blocks and C program | [System builder](system.md) |
 | Run C firmware on a virtual FPGA | [PicoRV32 starter and Zynq register example](projects.md#run-firmware-without-a-board) |
 | Watch internal signals of a running design | [Analyzer](simulation.md#look-inside-a-running-design) |
 | Add a small analyzer to your source on any UART board | [Logic analyzer](simulation.md#capture-signals-with-the-logic-analyzer) |

@@ -123,6 +123,33 @@ Load the image from the output folder before the first capture. **capture** star
 | 2 | Refused, for example because of unknown probes or an existing output file. |
 | 130 | Cancelled with Ctrl+C. |
 
+## Build and load a system
+<!-- topics: system cli -->
+
+These commands do the same work as the [System page](system.md). Replace COM5 with your port. No physical board has been used to test them.
+
+```text
+fpgaflow system new ice40hx8k lab-system
+fpgaflow sim lab-system
+fpgaflow build lab-system -o lab-system-out
+fpgaflow system compile lab-system
+fpgaflow system load lab-system --port COM5 --console
+```
+
+Load the image from the output folder into the FPGA before the first **load**. After that, a changed program needs only **load**. It compiles the program first. With **--console** it shows what the program prints and sends each line that you type. **--timeout** ends it after that many seconds. **fpgaflow scope ports** lists the ports.
+
+**generate** writes the Verilog, the C header and the pins again after a change in [system.json](system.md#describe-a-system-as-text). **sim** and **build** also do this. A generated file that you changed stops the command. Add **--replace-edited** to **generate** if you do not need your changes. **new** with **--empty** creates a system with one GPIO for the LEDs.
+
+**compile** uses the first C compiler for RISC-V that it finds. **--cc** names another one.
+
+| Code of system commands | Meaning |
+|---|---|
+| 0 | Done, or the program ended with code 0. |
+| 1 | The program ended with another code, stopped at an error or did not end in time, or the board failed. |
+| 2 | Refused, or there is no compiler. |
+| 4 | The program has errors. |
+| 130 | Cancelled with Ctrl+C. |
+
 ## Interpret build exit codes
 <!-- topics: cli verification reports -->
 

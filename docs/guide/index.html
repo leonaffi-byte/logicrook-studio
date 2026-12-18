@@ -100,6 +100,7 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <a href="#projects">Projects and files</a>
 <a href="#editor">Editor and shortcuts</a>
 <a href="#design">Constraints and IP</a>
+<a href="#system">System builder</a>
 <h2>Implementation</h2>
 <a href="#simulation">Simulation and waveforms</a>
 <a href="#build">Build and optimization</a>
@@ -111,7 +112,7 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <h2>Contributors</h2>
 <a href="#maintain">Updating the guide</a>
 <a href="#map">Maintenance map</a></nav>
-<main><article data-page="README"><div class="copy"><div class="eyebrow">Handbook &nbsp; / &nbsp; 01 of 14</div><h1 id="README">LogicRook Studio handbook</h1>
+<main><article data-page="README"><div class="copy"><div class="eyebrow">Handbook &nbsp; / &nbsp; 01 of 15</div><h1 id="README">LogicRook Studio handbook</h1>
 <p>LogicRook Studio brings HDL editing, simulation, IP, verification and FPGA implementation into one workspace. <a href="../comparison.md">Compare Studio with other FPGA tools</a> to choose a workflow for your board.</p>
 <p>Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series and Gowin devices. Selected GateMate and Cyclone V boards also have preview builds. You can run the simulator and export a bitstream for a build preset without connecting hardware.</p>
 <p><strong><a href="#first-build">Start the FIR walkthrough</a></strong> for a complete first run. For a new design, try <a href="#projects">creating a project and writing a self-checking test</a>. Open <a href="#README">the offline handbook</a> from disk for full-text search, page navigation and full-size screenshots. On GitHub, follow the Markdown links below.</p>
@@ -133,6 +134,10 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <tr>
 <td>Find a development board or check the Top 50</td>
 <td><a href="#projects/find-a-development-board">Board presets</a></td>
+</tr>
+<tr>
+<td>Build a small RISC-V computer with your own hardware blocks and C program</td>
+<td><a href="#system">System builder</a></td>
 </tr>
 <tr>
 <td>Run C firmware on a virtual FPGA</td>
@@ -217,7 +222,7 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <p>Studio reports whether the design met timing, whether a simulated routed circuit agreed with the source, and whether formal checks established equivalence within their models. A <strong>Verified</strong> result covers the software checks. Board wiring, voltages, startup, external interfaces and operation on silicon still need independent validation.</p>
 <p>This edition follows the native Studio 1.0.0 source and CLI in this checkout. Screens show the dark Windows interface. Some build options depend on the backend, family and installed databases. <a href="../../README.md">The repository overview</a> links to measured results and device coverage.</p>
 <footer><a href="#setup">Setup and devices →</a></footer></div><aside><h2>On this page</h2><a href="#README/find-a-task">Find a task</a><a href="#README/what-a-build-produces">What a build produces</a></aside></article>
-<article data-page="setup"><div class="copy"><div class="eyebrow">Handbook &nbsp; / &nbsp; 02 of 14</div><h1 id="setup">Setup and devices</h1>
+<article data-page="setup"><div class="copy"><div class="eyebrow">Handbook &nbsp; / &nbsp; 02 of 15</div><h1 id="setup">Setup and devices</h1>
 <p>For the first tutorial you need Studio, its native tools and <strong>ECP5</strong> data. A full release bundle is the shortest offline route. A smaller bundle lets you install only the families you use.</p>
 <p>Windows examples use PowerShell. In a packaged build, double-click <code>Guide.html</code> to open the offline handbook.</p>
 <h2 id="setup/install-a-release">Install a release</h2>
@@ -826,7 +831,7 @@ Remove-Item Env:FPGAFLOW_OPENXC7_MAPPING
 <p>Open both <code>flow.json</code> files. Compare <code>LUT_SITES</code>, the timing estimate and the verification verdict. The <code>placement_input</code> field identifies the file used for placement. When LogicRook rewrites the logic, it saves that file as <code>route_input.json</code>. The original <code>synth.json</code> remains the independent synthesis reference for the formal check. If no rewrite applies, the router reads <code>synth.json</code> directly. The default is <code>auto</code>. Restart Studio after changing the variable in its launch environment.</p>
 <p>Next, <a href="#first-build">build the FIR filter</a>.</p>
 <footer><a href="#README">← Start here</a><a href="#first-build">First build · FIR filter →</a></footer></div><aside><h2>On this page</h2><a href="#setup/install-a-release">Install a release</a><a href="#setup/install-chip-data">Install chip data</a><a href="#setup/choose-a-supported-part">Choose a supported part</a><a href="#setup/artix-7-with-openxc7">Artix-7 with OpenXC7</a><a href="#setup/spartan-7-kintex-7-and-zynq-7000">Spartan-7, Kintex-7 and Zynq-7000</a><a href="#setup/gowin-with-oss-cad-suite">Gowin with OSS CAD Suite</a><a href="#setup/artix-7-mapping">Artix-7 mapping</a></aside></article>
-<article data-page="first-build"><div class="copy"><div class="eyebrow">Handbook &nbsp; / &nbsp; 03 of 14</div><h1 id="first-build">First build with the FIR filter</h1>
+<article data-page="first-build"><div class="copy"><div class="eyebrow">Handbook &nbsp; / &nbsp; 03 of 15</div><h1 id="first-build">First build with the FIR filter</h1>
 <p>You will copy a working design, explore its signals, build it four ways using placement seeds and export the winning result. Keep the example's pins and finish at export. No USB device or programmer is required.</p>
 <h2 id="first-build/1-copy-the-ecp5-example">1. Copy the ECP5 example</h2>
 <ol>
@@ -893,7 +898,7 @@ Remove-Item Env:FPGAFLOW_OPENXC7_MAPPING
 <p>Choose <strong>Timing</strong> and locate the longest reported path. Follow a linked cell into <strong>Chip view</strong>. Turn on <strong>Critical path</strong> and trace the ring to the solid endpoint. Return to <strong>Reports</strong> and choose <strong>Export</strong> to save a readable report. Save the bitstream separately. Inspect its target and hash under <strong>Program</strong>, then stop here.</p>
 <p><strong>One more experiment.</strong> Save the report first. Change only <strong>Objective</strong> to <strong>Performance</strong> and rebuild. Compare the logic count, frequency and check results with your first run. Use the same effort and seed count. Restore <strong>Balanced</strong> afterward. For a fair runtime comparison, force each build and record the tool versions. <a href="#build">Read about search and reuse</a> or <a href="#cli/repeat-the-fir-build">repeat the build from a terminal</a>.</p>
 <footer><a href="#setup">← Setup and devices</a><a href="#projects">Projects and files →</a></footer></div><aside><h2>On this page</h2><a href="#first-build/1-copy-the-ecp5-example">1. Copy the ECP5 example</a><a href="#first-build/2-read-the-source-and-check-it">2. Read the source and check it</a><a href="#first-build/3-simulate-before-building">3. Simulate before building</a><a href="#first-build/4-configure-and-build">4. Configure and build</a><a href="#first-build/5-explain-the-result">5. Explain the result</a><a href="#first-build/6-follow-a-path-and-save-your-work">6. Follow a path and save your work</a></aside></article>
-<article data-page="projects"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 04 of 14</div><h1 id="projects">Projects and files</h1>
+<article data-page="projects"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 04 of 15</div><h1 id="projects">Projects and files</h1>
 <p>A project is a folder. Keep the synthesizable source, testbenches, constraints and configuration together. Make a working copy before changing a known-good example.</p>
 <h2 id="projects/create-a-project">Create a project</h2>
 <p>Choose <strong>New project</strong> or <strong>Ctrl+N</strong>. Enter a new folder name and a writable parent location. Use <strong>Development board</strong> to start from a preset, or <strong>Device only</strong> if you know the part, package and input clock. Match the exact revision of any board you eventually intend to use.</p>
@@ -924,6 +929,10 @@ Remove-Item Env:FPGAFLOW_OPENXC7_MAPPING
 <td>Check clock and baud parameters and inspect the serialized output.</td>
 </tr>
 <tr>
+<td>System</td>
+<td>Available for HX8K Breakout and ULX3S. Follow <a href="#system/build-your-first-system">the System tutorial</a>.</td>
+</tr>
+<tr>
 <td>Empty design</td>
 <td>Supply your own ports and logic. Reconcile any template pins with those ports.</td>
 </tr>
@@ -940,6 +949,7 @@ Remove-Item Env:FPGAFLOW_OPENXC7_MAPPING
 <p>For KC705, ZC706 and Red Pitaya, leave the two clock pins and the generated differential input buffer together. VHDL projects include a Verilog wrapper. For ZC706 the user clock must be set to 156.25 MHz. MicroZed requires the Nikolov Rev.4 carrier. The <a href="../../results/boards/README.md#validation-and-limits">profile notes</a> list oscillator assumptions, sources and tested configurations.</p>
 <p>With a UART-equipped preset, choose <strong>Logic analyzer</strong> for a self-contained Verilog capture project. <a href="#simulation/capture-signals-with-the-logic-analyzer">Read a capture in Studio</a>.</p>
 <h2 id="projects/run-firmware-without-a-board">Run firmware without a board</h2>
+<p>To write C programs next to your own hardware blocks, use the <a href="#system">System builder</a>. It generates the bus and the register names, and loads a changed program without a new build. The starter below is a fixed design with its program in ROM. Choose it to read a complete processor system in plain Verilog.</p>
 <ol>
 <li>Choose <strong>Lattice HX8K Breakout</strong> in <strong>Presets</strong>. Use <strong>RISC-V</strong>, name the project cpu_lab and select <strong>Create project</strong>. Studio includes PicoRV32, Verilog, a ROM image and the C program that produced it.</li>
 <li>Run the testbench to check memory, LED readback and the serial message. It accelerates the UART to shorten the test.</li>
@@ -1039,7 +1049,7 @@ endmodule
 </ol>
 <p>From the parent directory, <code>fpgaflow sim counter --vcd count.vcd</code> runs the same test. Use <code>fpgaflow build counter --auto-pins -o trial</code> for the optional build. A failing test tells you something different from an equivalence failure. Even a broken counter can be faithfully implemented.</p>
 <footer><a href="#first-build">← First build · FIR filter</a><a href="#editor">Editor and shortcuts →</a></footer></div><aside><h2>On this page</h2><a href="#projects/create-a-project">Create a project</a><a href="#projects/find-a-development-board">Find a development board</a><a href="#projects/run-firmware-without-a-board">Run firmware without a board</a><a href="#projects/open-an-existing-design">Open an existing design</a><a href="#projects/understand-designcfg">Understand design.cfg</a><a href="#projects/write-a-self-checking-test">Write a self-checking test</a></aside></article>
-<article data-page="editor"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 05 of 14</div><h1 id="editor">Editor and shortcuts</h1>
+<article data-page="editor"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 05 of 15</div><h1 id="editor">Editor and shortcuts</h1>
 <p>The left navigation rail switches tasks. The top bar shows the active project, target, clock and run controls. At the bottom, the status bar shows the toolchain or build state, editor position and console control.</p>
 <h2 id="editor/navigate-a-large-project">Navigate a large project</h2>
 <p>Press <strong>Ctrl+K</strong> and type a filename or a few words from a command. Select with the arrow keys, press <strong>Enter</strong> to run and <strong>Esc</strong> to dismiss. Available actions depend on the active project and view. Try searching for <code>contrast</code> or <code>reset editor layout</code>.</p>
@@ -1122,7 +1132,7 @@ endmodule
 </tbody>
 </table>
 <footer><a href="#projects">← Projects and files</a><a href="#design">Constraints and IP →</a></footer></div><aside><h2>On this page</h2><a href="#editor/navigate-a-large-project">Navigate a large project</a><a href="#editor/arrange-the-workspace">Arrange the workspace</a><a href="#editor/diagnose-a-source-error">Diagnose a source error</a><a href="#editor/keyboard-reference">Keyboard reference</a></aside></article>
-<article data-page="design"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 06 of 14</div><h1 id="design">Constraints and IP</h1>
+<article data-page="design"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 06 of 15</div><h1 id="design">Constraints and IP</h1>
 <p>A port is a logical signal at the edge of a module. A package pin is a physical connection. The constraint file binds the two and can also describe electrical properties and clocks.</p>
 <h2 id="design/assign-ports-to-pins">Assign ports to pins</h2>
 <p>Open <strong>Constraints → Pin planner</strong>. Confirm the module, device and package. If the port list is wrong, save the HDL and correct <strong>Top</strong> first. In the FIR copy, try searching for <code>din[0]</code>, then click pin A4 in the map to return to its row.</p>
@@ -1169,10 +1179,427 @@ IOBUF PORT &quot;clk&quot; IO_TYPE=LVCMOS33;
 <li>Use <strong>Save diagram</strong> to keep a versioned JSON file. Use <strong>Open</strong> to restore it. Save before changing projects. <strong>Export Verilog</strong> creates a standalone file. <strong>Add to project</strong> puts graph_top.v into the open project. The file includes each referenced module once. Remove duplicate module definitions from your project before compiling.</li>
 </ol>
 <p>For a quick check, load the exported file in <strong>Virtual FPGA</strong> with <strong>Generic FPGA</strong> selected. Choose <strong>Custom ports</strong> with top graph_top and map clk rst led=b2_gray. Step four clocks at a time. See the <a href="#cli/build-a-block-diagram">CLI example</a> for scripted exports.</p>
-<footer><a href="#editor">← Editor and shortcuts</a><a href="#simulation">Simulation and waveforms →</a></footer></div><aside><h2>On this page</h2><a href="#design/assign-ports-to-pins">Assign ports to pins</a><a href="#design/translate-a-constraint-file">Translate a constraint file</a><a href="#design/generate-a-pll">Generate a PLL</a><a href="#design/add-a-core-or-a-memory-image">Add a core or a memory image</a><a href="#design/wire-a-block-diagram">Wire a block diagram</a></aside></article>
-<article data-page="simulation"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 07 of 14</div><h1 id="simulation">Simulation and waveforms</h1>
+<footer><a href="#editor">← Editor and shortcuts</a><a href="#system">System builder →</a></footer></div><aside><h2>On this page</h2><a href="#design/assign-ports-to-pins">Assign ports to pins</a><a href="#design/translate-a-constraint-file">Translate a constraint file</a><a href="#design/generate-a-pll">Generate a PLL</a><a href="#design/add-a-core-or-a-memory-image">Add a core or a memory image</a><a href="#design/wire-a-block-diagram">Wire a block diagram</a></aside></article>
+<article data-page="system"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 07 of 15</div><h1 id="system">System builder</h1>
+<p>A system is a small computer inside the FPGA: a RISC-V processor, memory, a console and the hardware blocks that you add. You write the program in C and your own blocks in Verilog. Studio connects them and gives every register a name in C. A changed program loads over the serial line in seconds, without a new FPGA build.</p>
+<p>It works with the <strong>HX8K Breakout</strong> and the <strong>ULX3S</strong>. No physical board has been used to test it. The routed netlists of both boards ran complete sessions <a href="../../results/system/README.md">in simulation</a>.</p>
+<h2 id="system/build-your-first-system">Build your first system</h2>
+<p>The example fades eight LEDs in a Verilog block. A C program sets the speed and listens to the keyboard. It comes with a compiled program, so this part needs only Icarus Verilog and the native toolchain.</p>
+<ol>
+<li>Press <strong>Ctrl+N</strong>. Choose <strong>Lattice HX8K Breakout</strong> and <strong>System</strong>, name the project lab_system and select <strong>Create project</strong>. Studio opens the <strong>System</strong> page. You find it later under <strong>Design → System</strong>.</li>
+<li>Look at the <strong>Hardware</strong> table. Slot 0 holds the console and the timer. Slot 1 holds <code>fade</code>, the block in fade.v. Select it to see its two registers.</li>
+<li>Under the console choose <strong>Virtual board</strong> and press <strong>Connect</strong>. After a few seconds the console shows <code>Fade speed 4. Press + or - to change it.</code></li>
+<li>Click the input line and type <code>+</code>. The program answers <code>Fade speed 5</code>. Each key goes to the program at once.</li>
+<li>Press <strong>Show board</strong> to see the LEDs.</li>
+</ol>
+<p>The virtual board simulates every clock of the processor. It is in slow motion: one second of the real board takes minutes, so LEDs and long delays are slow. Text and loading are fast enough to work with.</p>
+<h2 id="system/change-the-c-program">Change the C program</h2>
+<p>This part needs a C compiler for RISC-V. Studio uses the first one it finds. To pick another, press <strong>Choose compiler</strong> in the Program card.</p>
+<table>
+<thead>
+<tr>
+<th>System</th>
+<th>Install</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td><code>winget install LLVM.LLVM</code>, or unpack the xPack GNU RISC-V Embedded GCC and choose its riscv-none-elf-gcc.exe</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td><code>brew install llvm lld</code>. Apple's own clang cannot compile for RISC-V.</td>
+</tr>
+<tr>
+<td>Debian, Ubuntu</td>
+<td><code>sudo apt install clang lld</code>, or <code>sudo apt install gcc-riscv64-unknown-elf</code></td>
+</tr>
+</tbody>
+</table>
+<p>Press <strong>Find compiler</strong> after the installation. Then try it.</p>
+<ol>
+<li>Open <strong>main.c</strong> from the Program card and change the text <code>Fade speed </code> to <code>Hello. Fade speed </code>.</li>
+<li>Press <strong>Load</strong>. Studio saves and compiles the program, sends it to the running board and starts it. The console shows the new text.</li>
+<li>Remove a semicolon and press <strong>Load</strong> again. The error appears under <strong>Problems</strong>. Click it to go to the line. The board keeps the old program. Put the semicolon back.</li>
+</ol>
+<p>The program consists of every .c and .S file in the <strong>firmware</strong> folder. A loaded program is lost at power-off. The FPGA then starts the program that its bitstream holds. Press <strong>Build FPGA</strong> to put the new program into the bitstream.</p>
+<p>The example also has a test for <strong>F5</strong> that waits for <code>Fade speed 4</code>. When your program prints something else, change the <a href="#system/describe-a-system-as-text">test steps</a> too.</p>
+<h2 id="system/add-a-register">Add a register</h2>
+<p>Let the hardware count how often the program sets the speed.</p>
+<ol>
+<li>Select <code>fade</code> in the Hardware table and press <strong>Register</strong>. Enter the name <code>writes</code>, keep the offset 0x8 and choose <strong>read</strong> access. <code>FADE_WRITES</code> now exists in C.</li>
+<li>Open <strong>fade.v</strong>. Add the register to the declaration, give it a place in the read table, and count the writes.</li>
+</ol>
+<pre><code class="language-verilog">    reg [7:0] speed=0, level=0, writes=0;
+</code></pre>
+<pre><code class="language-verilog">            2: wb_dat_r &lt;= {24'd0,writes};
+</code></pre>
+<pre><code class="language-verilog">        if (rst) writes &lt;= 0;
+        else if (access &amp;&amp; wb_we &amp;&amp; wb_adr[11:2]==0) writes &lt;= writes+1'b1;
+</code></pre>
+<p>The second line goes below the line for <code>level</code>. The third part goes above <code>position &lt;=</code>.</p>
+<ol start="3">
+<li>In <strong>main.c</strong>, add two lines to <code>show</code>, below <code>print_dec(speed);</code>.</li>
+</ol>
+<pre><code class="language-c">    print(&quot;, writes &quot;);
+    print_dec(FADE_WRITES);
+</code></pre>
+<ol start="4">
+<li>Save the files. The Program card now says that the hardware changed. Press <strong>Disconnect</strong>, then <strong>Connect</strong>. The virtual board starts the new hardware and prints <code>Hello. Fade speed 4, writes 1</code>.</li>
+<li>Press <strong>Build FPGA</strong>. Studio builds the bitstream, simulates the routed circuit and runs the formal check, like any other build.</li>
+</ol>
+<p>The register table and the Verilog file are separate. Studio does not compare their names and offsets, so change both.</p>
+<h2 id="system/use-a-real-board">Use a real board</h2>
+<p>Physical operation is unverified. Read <a href="#delivery/hardware-workflow-and-limits">hardware workflow and limits</a> first.</p>
+<ol>
+<li>Press <strong>Build FPGA</strong> and load the image on the <strong>Program</strong> page.</li>
+<li>On the System page choose the serial port of the board and press <strong>Connect</strong>. The line runs at 115200 baud. Studio checks that the image belongs to this project.</li>
+<li>Use the console and <strong>Load</strong> as on the virtual board.</li>
+</ol>
+<p>Only one program can open the port. Close other terminals first. To watch the registers of your block while the program runs, add <a href="#simulation/look-inside-a-running-design">the analyzer</a>. It shares the serial line with the console, and the System page stays connected.</p>
+<p>A program from another system is refused. It would use addresses that the hardware does not have.</p>
+<h2 id="system/add-hardware-blocks">Add hardware blocks</h2>
+<p>Press <strong>Add peripheral</strong> on the System page. A system has up to 15 blocks. Every block keeps its address when you remove another one.</p>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>What it does</th>
+<th>Pins</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPIO</td>
+<td>1 to 32 pins that the program reads and sets. Records edges.</td>
+<td><code>pins</code></td>
+</tr>
+<tr>
+<td>PWM</td>
+<td>1 to 8 outputs with 8 to 16 bits, for brightness, speed or tone</td>
+<td><code>pins</code></td>
+</tr>
+<tr>
+<td>UART</td>
+<td>Another serial port, 8 data bits, no parity, 1 stop bit</td>
+<td><code>rx</code>, <code>tx</code></td>
+</tr>
+<tr>
+<td>SPI</td>
+<td>Master for one device, 8 bits at a time</td>
+<td><code>sck</code>, <code>mosi</code>, <code>miso</code>, <code>cs_n</code></td>
+</tr>
+<tr>
+<td>I2C</td>
+<td>Master, one byte per command</td>
+<td><code>scl</code>, <code>sda</code></td>
+</tr>
+<tr>
+<td>Custom</td>
+<td>Your own Verilog module</td>
+<td>Its ports that are not part of the bus</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Board LEDs</strong> connects one output to the LEDs of the board. Every other pin gets the name of its block, for example <code>fan_pins</code>. Press <strong>Choose pins</strong> to place them on the <a href="#design/assign-ports-to-pins">Constraints page</a>. Check the schematic of the board for free pins and their voltage. I2C needs pull-up resistors on both lines.</p>
+<h3 id="system/write-your-own-block">Write your own block</h3>
+<p>Choose <strong>Custom</strong> and <strong>New file</strong>. The new file works at once and has a comment at each place to edit. An existing module also works if it has these ports, with these names and widths.</p>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>Direction and width</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>clk</code>, <code>rst</code></td>
+<td>input</td>
+<td>The clock of the system. <code>rst</code> is high at the start, and while the program is stopped or loaded.</td>
+</tr>
+<tr>
+<td><code>wb_cyc</code>, <code>wb_stb</code></td>
+<td>input</td>
+<td>Both are high during an access to this block, until it answers.</td>
+</tr>
+<tr>
+<td><code>wb_we</code></td>
+<td>input</td>
+<td>High for a write</td>
+</tr>
+<tr>
+<td><code>wb_adr</code></td>
+<td>input [11:0]</td>
+<td>Offset of the register in bytes</td>
+</tr>
+<tr>
+<td><code>wb_sel</code></td>
+<td>input [3:0]</td>
+<td>One bit per byte of a write</td>
+</tr>
+<tr>
+<td><code>wb_dat_w</code></td>
+<td>input [31:0]</td>
+<td>The value that the program writes</td>
+</tr>
+<tr>
+<td><code>wb_dat_r</code></td>
+<td>output [31:0]</td>
+<td>The value that the program reads, valid with <code>wb_ack</code></td>
+</tr>
+<tr>
+<td><code>wb_ack</code></td>
+<td>output</td>
+<td>The answer, high for one clock</td>
+</tr>
+<tr>
+<td><code>irq</code></td>
+<td>output, optional</td>
+<td>An interrupt request. Keep it high until its cause is gone.</td>
+</tr>
+</tbody>
+</table>
+<p>This is the Wishbone B4 classic bus. Answer within 256 clocks, or the program stops with a fault. All blocks run on the clock of the system. Bring signals from another clock over with two registers first.</p>
+<h2 id="system/registers-and-c-helpers">Registers and C helpers</h2>
+<p><code>system.h</code> has a name for every register, such as <code>FADE_SPEED</code>, and for the base address and slot of every block, such as <code>FADE_BASE</code> and <code>FADE_SLOT</code>. Block N starts at <code>0x10000000 + N * 0x1000</code>. Memory starts at 0.</p>
+<table>
+<thead>
+<tr>
+<th>Offset</th>
+<th>System register</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0x00</td>
+<td><code>SYSTEM_CLOCK_HZ</code></td>
+<td>Clock frequency in Hz</td>
+</tr>
+<tr>
+<td>0x04</td>
+<td><code>SYSTEM_CONSOLE</code></td>
+<td>A write sends a byte and waits if needed. A read takes a typed byte, or sets bit 31 if there is none.</td>
+</tr>
+<tr>
+<td>0x08, 0x0C</td>
+<td><code>SYSTEM_TIME_LO</code>, <code>SYSTEM_TIME_HI</code></td>
+<td>Clocks since the program started. Read the low word first.</td>
+</tr>
+<tr>
+<td>0x10</td>
+<td><code>SYSTEM_TIMER_AT</code></td>
+<td>Requests an interrupt once the low word of the time reaches this value</td>
+</tr>
+<tr>
+<td>0x14, 0x18</td>
+<td><code>SYSTEM_IRQ_ENABLE</code>, <code>SYSTEM_IRQ_PENDING</code></td>
+<td>Bit 0 is the timer, bits 1 to 15 are the blocks, bit 16 is the console.</td>
+</tr>
+<tr>
+<td>0x1C</td>
+<td><code>SYSTEM_EXIT</code></td>
+<td>Ends the program with this code</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Block</th>
+<th>Registers from offset 0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GPIO</td>
+<td><code>out</code>, <code>in</code>, <code>dir</code> (1 drives the pin), <code>rise</code> and <code>fall</code> (edges to record), <code>events</code> (recorded edges, write 1 to clear)</td>
+</tr>
+<tr>
+<td>PWM</td>
+<td><code>period</code> in clocks, then <code>level0</code> to <code>level7</code> with the clocks per period that the output is high. <code>wrapped</code> at 0x24 is set at the start of a period.</td>
+</tr>
+<tr>
+<td>UART</td>
+<td><code>data</code>, <code>status</code>, <code>divider</code> (clocks per bit), <code>irq_on</code></td>
+</tr>
+<tr>
+<td>SPI</td>
+<td><code>data</code>, <code>status</code>, <code>control</code></td>
+</tr>
+<tr>
+<td>I2C</td>
+<td><code>data</code>, <code>command</code>, <code>status</code>, <code>quarter</code> (clocks per quarter of a bit)</td>
+</tr>
+</tbody>
+</table>
+<p><code>runtime.h</code> has names for the bits of the UART, SPI and I2C registers, and these helpers.</p>
+<table>
+<thead>
+<tr>
+<th>Helper</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>print</code>, <code>print_char</code>, <code>print_dec</code>, <code>print_hex</code></td>
+<td>Write to the console</td>
+</tr>
+<tr>
+<td><code>key()</code></td>
+<td>The next typed byte, or -1</td>
+</tr>
+<tr>
+<td><code>clocks()</code>, <code>delay_ms(ms)</code></td>
+<td>Time</td>
+</tr>
+<tr>
+<td><code>on_interrupt(source, handler)</code></td>
+<td>Calls the handler while the source requests an interrupt. The handler must remove the cause. Sources are <code>TIMER_INTERRUPT</code>, the slot of a block, or <code>CONSOLE_INTERRUPT</code>.</td>
+</tr>
+<tr>
+<td><code>sys_exit(code)</code></td>
+<td>Ends the program. Returning from <code>main</code> does the same.</td>
+</tr>
+<tr>
+<td><code>memcpy</code>, <code>memmove</code>, <code>memset</code>, <code>memcmp</code></td>
+<td>As in the C library</td>
+</tr>
+</tbody>
+</table>
+<p>There is no <code>printf</code>, <code>malloc</code> or floating point. Program, variables and stack share the memory of the system. Turn on <strong>Multiply and divide</strong> or <strong>Fast shifts</strong> if the program needs them often. Both use more logic.</p>
+<h2 id="system/describe-a-system-as-text">Describe a system as text</h2>
+<p>The System page saves <strong>system.json</strong> in the project folder. The <a href="#cli/build-and-load-a-system">command line</a> reads the same file.</p>
+<pre><code class="language-json">{
+  &quot;version&quot;: 1,
+  &quot;board&quot;: &quot;ice40hx8k&quot;,
+  &quot;clock_hz&quot;: 12000000,
+  &quot;memory_kb&quot;: 8,
+  &quot;cpu&quot;: { &quot;mul_div&quot;: false, &quot;fast_shift&quot;: false },
+  &quot;peripherals&quot;: [
+    {
+      &quot;slot&quot;: 1, &quot;name&quot;: &quot;fade&quot;, &quot;board_leds&quot;: &quot;leds&quot;,
+      &quot;type&quot;: &quot;custom&quot;, &quot;file&quot;: &quot;fade.v&quot;, &quot;module&quot;: &quot;fade&quot;,
+      &quot;registers&quot;: [
+        { &quot;name&quot;: &quot;speed&quot;, &quot;offset&quot;: 0, &quot;access&quot;: &quot;read_write&quot; },
+        { &quot;name&quot;: &quot;level&quot;, &quot;offset&quot;: 4, &quot;access&quot;: &quot;read&quot; }
+      ]
+    },
+    { &quot;slot&quot;: 2, &quot;name&quot;: &quot;fan&quot;, &quot;type&quot;: &quot;pwm&quot;, &quot;channels&quot;: 1, &quot;bits&quot;: 8 }
+  ],
+  &quot;test&quot;: [
+    { &quot;expect&quot;: &quot;Fade speed 4&quot; },
+    { &quot;send&quot;: &quot;+&quot; },
+    { &quot;expect&quot;: &quot;Fade speed 5&quot; }
+  ]
+}
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Entry</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>board</code>, <code>clock_hz</code></td>
+<td><code>ice40hx8k</code> at 12000000 or <code>ulx3s</code> at 25000000</td>
+</tr>
+<tr>
+<td><code>memory_kb</code></td>
+<td>4, 8 or 12 on the HX8K. 4, 8, 16, 32 or 64 on the ULX3S.</td>
+</tr>
+<tr>
+<td><code>slot</code></td>
+<td>1 to 15. It sets the address.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Lower-case letters, digits and <code>_</code>. It becomes the prefix in C and of the pins.</td>
+</tr>
+<tr>
+<td><code>board_leds</code></td>
+<td>The output that drives the LEDs of the board. One block can have them.</td>
+</tr>
+<tr>
+<td><code>type</code></td>
+<td><code>gpio</code> with <code>width</code>, <code>pwm</code> with <code>channels</code> and <code>bits</code>, <code>uart</code>, <code>spi</code>, <code>i2c</code>, or <code>custom</code> with <code>file</code>, <code>module</code> and <code>registers</code></td>
+</tr>
+<tr>
+<td><code>access</code></td>
+<td><code>read</code>, <code>write</code> or <code>read_write</code></td>
+</tr>
+<tr>
+<td><code>test</code></td>
+<td>What the simulation types and which text it expects, in this order. Without it, the simulation runs the program for 200000 clocks and checks for faults.</td>
+</tr>
+</tbody>
+</table>
+<p>Studio generates the top module, its testbench, the linker script, <code>system.h</code> and the startup code from this file. Do not edit them. If you did, Studio asks before it replaces them, and your version can stay as a copy with the ending <strong>.edited</strong>. fade.v, main.c and other files that you add are yours and are never replaced.</p>
+<h2 id="system/fix-a-problem">Fix a problem</h2>
+<table>
+<thead>
+<tr>
+<th>Message or symptom</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No C compiler for RISC-V was found</td>
+<td>Install one as shown in <a href="#system/change-the-c-program">Change the C program</a>, then press <strong>Find compiler</strong>. The compiled example also runs without one.</td>
+</tr>
+<tr>
+<td>The compiler has no linker: ld.lld is missing</td>
+<td>Install <code>lld</code> as well, or choose a RISC-V GCC.</td>
+</tr>
+<tr>
+<td>The program needs more bytes than the system has</td>
+<td>Choose more memory, then build and load the FPGA again. Or make the program smaller.</td>
+</tr>
+<tr>
+<td>Only a few bytes of memory are left for the stack</td>
+<td>The same. A large local array or deep recursion can overwrite variables.</td>
+</tr>
+<tr>
+<td><code>printf</code> is used but not defined</td>
+<td>Use <code>print</code>, <code>print_dec</code> and <code>print_hex</code>.</td>
+</tr>
+<tr>
+<td>Another system. Build and program the FPGA first</td>
+<td>The image on the board has other blocks, registers or memory. Build this project and load its image. On the virtual board, connect again.</td>
+</tr>
+<tr>
+<td>The program stopped at an access to an address. Nothing answers there.</td>
+<td>Compare the address with the Hardware table. A wrong pointer or a block that does not raise <code>wb_ack</code> causes this.</td>
+</tr>
+<tr>
+<td>The program stopped near an address at an instruction that the processor cannot run</td>
+<td>Often a misaligned pointer, an overwritten return address or a full stack</td>
+</tr>
+<tr>
+<td>Generated files were changed by hand</td>
+<td>Keep a copy or replace them. Put your own code in other files.</td>
+</tr>
+<tr>
+<td>The FPGA is too small</td>
+<td>Use fewer blocks, or turn off <strong>Multiply and divide</strong> and <strong>Fast shifts</strong>.</td>
+</tr>
+<tr>
+<td>No text after <strong>Connect</strong></td>
+<td>Check the port and that the image is loaded. Press <strong>Restart</strong> to see the first lines again.</td>
+</tr>
+</tbody>
+</table>
+<footer><a href="#design">← Constraints and IP</a><a href="#simulation">Simulation and waveforms →</a></footer></div><aside><h2>On this page</h2><a href="#system/build-your-first-system">Build your first system</a><a href="#system/change-the-c-program">Change the C program</a><a href="#system/add-a-register">Add a register</a><a href="#system/use-a-real-board">Use a real board</a><a href="#system/add-hardware-blocks">Add hardware blocks</a><a href="#system/registers-and-c-helpers">Registers and C helpers</a><a href="#system/describe-a-system-as-text">Describe a system as text</a><a href="#system/fix-a-problem">Fix a problem</a></aside></article>
+<article data-page="simulation"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 08 of 15</div><h1 id="simulation">Simulation and waveforms</h1>
 <p>Simulation lets you watch a circuit respond to inputs before deploying it. Start with <a href="#first-build/3-simulate-before-building">the FIR walkthrough</a> to inspect signals, then <a href="#projects/write-a-self-checking-test">run the counter test</a> to see how a failing expectation stops a run.</p>
 <h2 id="simulation/try-a-virtual-board">Try a virtual board</h2>
+<p>A <a href="#system">System project</a> runs on the virtual board from its own page, with a console and program loading.</p>
 <ol>
 <li>Open <strong>Virtual FPGA</strong> on the start page or in Simulation. In New project, select a development board first to open that profile directly. Use bundled Icarus Verilog and vvp, or put both programs on PATH. A source checkout can run this panel without the synthesis toolchain. VHDL panels also need GHDL. No cable, device database or bitstream is needed.</li>
 <li>Pick <strong>Digilent Basys 3</strong>. Click <strong>Step +1</strong>. The first clock lights L0 and the rightmost digit shows 1. Press S15 to flip the top bit even while paused. Press S0 and step to sample the changed digit. Hover over a control to see its package pin.</li>
@@ -1263,6 +1690,7 @@ endmodule
 <li>Load the image with <strong>Program the board</strong>. Back on the Analyzer page, choose the serial port, then <strong>Connect</strong> and <strong>Arm</strong>.</li>
 </ol>
 <p>A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1180 of 1280 logic cells. Eight probes took 795. See the <a href="../../results/scope/README.md#live-analyzer">measured cost on three boards</a>. Use fewer probes if the image does not fit. The normal <strong>Build</strong> never includes the analyzer.</p>
+<p>In a <a href="#system">System project</a> the analyzer shares the serial line with the console. Both pages stay connected, and <strong>take_uart</strong> is not needed.</p>
 <p>The capture clock can come from a PLL. Studio has no simulation model for an iCE40 PLL, so a design with one is reported as not fully verified, with or without the analyzer. It cannot run on the virtual board.</p>
 <p>All probes are recorded on one clock. A probe from another clock can show values that never existed together, and Studio warns about it.</p>
 <p>Captures are saved as .ffs files in <strong>.scope/captures</strong> in the project. The other files in .scope tell Studio which probes a loaded image has. Keep them for as long as you use the image.</p>
@@ -1419,8 +1847,8 @@ endmodule
 <h2 id="simulation/compare-source-and-routed-behavior">Compare source and routed behavior</h2>
 <p>Run a deterministic test at RTL, save its waveform, build the same revision and run <strong>Post-route</strong>. Compare external ports after reset using the same inputs. Synthesis can rename or remove internal signals. If the post-route option is unavailable, make a fresh build and check for <code>post_pnr.v</code> in the actual build folder. A report export may contain only a subset of the working files.</p>
 <p>The automatic <strong>Post-route simulation check</strong> during a build is a different job. It compares outputs from two models under the same stimuli. A user-written testbench can check whether either model satisfies the intended specification. See <a href="#analysis/interpret-the-verdict">how Studio assigns a verdict</a>.</p>
-<footer><a href="#design">← Constraints and IP</a><a href="#build">Build and optimization →</a></footer></div><aside><h2>On this page</h2><a href="#simulation/try-a-virtual-board">Try a virtual board</a><a href="#simulation/look-inside-a-running-design">Look inside a running design</a><a href="#simulation/capture-signals-with-the-logic-analyzer">Capture signals with the logic analyzer</a><a href="#simulation/choose-a-model">Choose a model</a><a href="#simulation/read-a-waveform">Read a waveform</a><a href="#simulation/compare-source-and-routed-behavior">Compare source and routed behavior</a></aside></article>
-<article data-page="build"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 08 of 14</div><h1 id="build">Build and optimization</h1>
+<footer><a href="#system">← System builder</a><a href="#build">Build and optimization →</a></footer></div><aside><h2>On this page</h2><a href="#simulation/try-a-virtual-board">Try a virtual board</a><a href="#simulation/look-inside-a-running-design">Look inside a running design</a><a href="#simulation/capture-signals-with-the-logic-analyzer">Capture signals with the logic analyzer</a><a href="#simulation/choose-a-model">Choose a model</a><a href="#simulation/read-a-waveform">Read a waveform</a><a href="#simulation/compare-source-and-routed-behavior">Compare source and routed behavior</a></aside></article>
+<article data-page="build"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 09 of 15</div><h1 id="build">Build and optimization</h1>
 <p>The build converts saved HDL and constraints to an implementation and runs checks. Tune a single variable at a time. Save the baseline report before changing a setting.</p>
 <h2 id="build/follow-the-stages">Follow the stages</h2>
 <p>From <strong>Editor → Files → Build settings</strong>, confirm the top and the checkboxes. The clock field is in the top bar. Keep automatic pin assignment off for a constrained design. <strong>Ctrl+B</strong> starts the build and saves pending source edits. Use the stop control to cancel an active job. A partial output is unsuitable for deployment.</p>
@@ -1824,7 +2252,7 @@ try {
 </ul>
 <p>Use <strong>Ctrl+Shift+B</strong> or <code>--rebuild</code> for a fresh run of requested stages. Enabling a previously skipped check and forcing a rebuild is a useful diagnostic. An unchanged exported file can keep its timestamp. Inspect the current report before inferring that a stage was skipped. For repeatable comparisons record device, package, tools, HDL revision, clock, checks, objective, effort, seeds and reuse state. See <a href="../performance.md">performance notes</a> for engineering measurements.</p>
 <footer><a href="#simulation">← Simulation and waveforms</a><a href="#analysis">Reports, timing and chip →</a></footer></div><aside><h2>On this page</h2><a href="#build/follow-the-stages">Follow the stages</a><a href="#build/set-effort-and-seeds">Set effort and seeds</a><a href="#build/choose-an-ecp5-objective">Choose an ECP5 objective</a><a href="#build/choose-a-gowin-objective">Choose a Gowin objective</a><a href="#build/try-gw5a-output-registers-without-timing">Try GW5A output registers without timing</a><a href="#build/choose-an-artix-7-objective">Choose an Artix-7 objective</a><a href="#build/compare-registered-products">Compare registered products</a><a href="#build/understand-a-reused-result">Understand a reused result</a></aside></article>
-<article data-page="analysis"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 09 of 14</div><h1 id="analysis">Reports, timing and chip view</h1>
+<article data-page="analysis"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 10 of 15</div><h1 id="analysis">Reports, timing and chip view</h1>
 <p>Start at <strong>Reports → Summary</strong>. Confirm project, device, package and age. A report describes the last build. After editing, rebuild before using it to make a decision.</p>
 <h2 id="analysis/interpret-the-verdict">Interpret the verdict</h2>
 <p><img src="images/reports.png" alt="Summary showing the winning route, logic usage, checks and mapping comparison" /></p>
@@ -1905,7 +2333,7 @@ See the <a href="../../results/clocked/README.md">paired measurements</a> and th
 <p>Switch between <strong>Resources</strong> and <strong>Density</strong>. Toggle <strong>Nets</strong> and <strong>Critical path</strong> to reduce clutter. Zoom in and enable <strong>Coordinates</strong> to inspect tiles. Select a tile, cell or linked net to examine its driver and fanout. Use <strong>Show in code</strong> when source information survived synthesis.</p>
 <p>Press <strong>Ctrl+F</strong>, enter a cell or net name and use <strong>Enter</strong> or <strong>Shift+Enter</strong> to step through matches. Matching nets can bring connected cells into the result, so inspect both counts. Press <strong>Esc</strong> in the search field to clear it. If the view is empty, check the selected build and availability of <code>post_pnr.json</code>.</p>
 <footer><a href="#build">← Build and optimization</a><a href="#delivery">Export and programming →</a></footer></div><aside><h2>On this page</h2><a href="#analysis/interpret-the-verdict">Interpret the verdict</a><a href="#analysis/compare-utilization-and-history">Compare utilization and history</a><a href="#analysis/trace-a-timing-miss">Trace a timing miss</a><a href="#analysis/explore-the-physical-layout">Explore the physical layout</a></aside></article>
-<article data-page="delivery"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 10 of 14</div><h1 id="delivery">Export and programming</h1>
+<article data-page="delivery"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 11 of 15</div><h1 id="delivery">Export and programming</h1>
 <p>For a software-only workflow, finish by saving the implementation report and recording which design produced it. You can inspect the bitstream without connecting a device.</p>
 <h2 id="delivery/save-a-build">Save a build</h2>
 <ol>
@@ -1965,7 +2393,7 @@ See the <a href="../../results/clocked/README.md">paired measurements</a> and th
 <li>Review the proposed tool, arguments, target, file and checksum in the confirmation dialog. Cancel on any mismatch. Read the programmer log afterward. Tool success alone does not establish correct circuit behavior.</li>
 </ul>
 <footer><a href="#analysis">← Reports, timing and chip</a><a href="#cli">Command line →</a></footer></div><aside><h2>On this page</h2><a href="#delivery/save-a-build">Save a build</a><a href="#delivery/inspect-the-image-without-a-board">Inspect the image without a board</a><a href="#delivery/hardware-workflow-and-limits">Hardware workflow and limits</a></aside></article>
-<article data-page="cli"><div class="copy"><div class="eyebrow">Reference &nbsp; / &nbsp; 11 of 14</div><h1 id="cli">Command line</h1>
+<article data-page="cli"><div class="copy"><div class="eyebrow">Reference &nbsp; / &nbsp; 12 of 15</div><h1 id="cli">Command line</h1>
 <p>Use the command line for repeatable builds, regression tests and artifacts that other tools can read. You can use the same project folder in Studio and the native CLI.</p>
 <h2 id="cli/choose-the-executable">Choose the executable</h2>
 <p>The examples use the <strong>native</strong> <code>fpgaflow</code> executable on PATH. In Windows PowerShell, substitute <code>.\fpgaflow.exe</code> when working from the bundle directory or use the full path with the call operator <code>&amp;</code>. On Linux and macOS use <code>./fpgaflow</code> when it is in the current directory. Start with <code>fpgaflow version</code> and <code>fpgaflow help build</code>.</p>
@@ -2143,6 +2571,47 @@ fpgaflow scope capture lab-rv --port COM5 --trigger core.mem_valid=f --pre 100 -
 </tr>
 </tbody>
 </table>
+<h2 id="cli/build-and-load-a-system">Build and load a system</h2>
+<p>These commands do the same work as the <a href="#system">System page</a>. Replace COM5 with your port. No physical board has been used to test them.</p>
+<pre><code class="language-text">fpgaflow system new ice40hx8k lab-system
+fpgaflow sim lab-system
+fpgaflow build lab-system -o lab-system-out
+fpgaflow system compile lab-system
+fpgaflow system load lab-system --port COM5 --console
+</code></pre>
+<p>Load the image from the output folder into the FPGA before the first <strong>load</strong>. After that, a changed program needs only <strong>load</strong>. It compiles the program first. With <strong>--console</strong> it shows what the program prints and sends each line that you type. <strong>--timeout</strong> ends it after that many seconds. <strong>fpgaflow scope ports</strong> lists the ports.</p>
+<p><strong>generate</strong> writes the Verilog, the C header and the pins again after a change in <a href="#system/describe-a-system-as-text">system.json</a>. <strong>sim</strong> and <strong>build</strong> also do this. A generated file that you changed stops the command. Add <strong>--replace-edited</strong> to <strong>generate</strong> if you do not need your changes. <strong>new</strong> with <strong>--empty</strong> creates a system with one GPIO for the LEDs.</p>
+<p><strong>compile</strong> uses the first C compiler for RISC-V that it finds. <strong>--cc</strong> names another one.</p>
+<table>
+<thead>
+<tr>
+<th>Code of system commands</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Done, or the program ended with code 0.</td>
+</tr>
+<tr>
+<td>1</td>
+<td>The program ended with another code, stopped at an error or did not end in time, or the board failed.</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Refused, or there is no compiler.</td>
+</tr>
+<tr>
+<td>4</td>
+<td>The program has errors.</td>
+</tr>
+<tr>
+<td>130</td>
+<td>Cancelled with Ctrl+C.</td>
+</tr>
+</tbody>
+</table>
 <h2 id="cli/interpret-build-exit-codes">Interpret build exit codes</h2>
 <table>
 <thead>
@@ -2181,8 +2650,8 @@ fpgaflow scope capture lab-rv --port COM5 --trigger core.mem_valid=f --pre 100 -
 </tbody>
 </table>
 <p>Read the code immediately after the process returns using <code>$LASTEXITCODE</code> in PowerShell or <code>$?</code> in a POSIX shell. This table is for <strong>build</strong>. Simulation, lint and doctor have their own success conditions.</p>
-<footer><a href="#delivery">← Export and programming</a><a href="#help">Troubleshooting →</a></footer></div><aside><h2>On this page</h2><a href="#cli/choose-the-executable">Choose the executable</a><a href="#cli/list-boards-and-create-a-project">List boards and create a project</a><a href="#cli/build-a-block-diagram">Build a block diagram</a><a href="#cli/export-ip-from-the-library">Export IP from the library</a><a href="#cli/repeat-the-fir-build">Repeat the FIR build</a><a href="#cli/run-a-specific-simulation">Run a specific simulation</a><a href="#cli/capture-with-the-live-analyzer">Capture with the live analyzer</a><a href="#cli/interpret-build-exit-codes">Interpret build exit codes</a></aside></article>
-<article data-page="help"><div class="copy"><div class="eyebrow">Reference &nbsp; / &nbsp; 12 of 14</div><h1 id="help">Troubleshooting and glossary</h1>
+<footer><a href="#delivery">← Export and programming</a><a href="#help">Troubleshooting →</a></footer></div><aside><h2>On this page</h2><a href="#cli/choose-the-executable">Choose the executable</a><a href="#cli/list-boards-and-create-a-project">List boards and create a project</a><a href="#cli/build-a-block-diagram">Build a block diagram</a><a href="#cli/export-ip-from-the-library">Export IP from the library</a><a href="#cli/repeat-the-fir-build">Repeat the FIR build</a><a href="#cli/run-a-specific-simulation">Run a specific simulation</a><a href="#cli/capture-with-the-live-analyzer">Capture with the live analyzer</a><a href="#cli/build-and-load-a-system">Build and load a system</a><a href="#cli/interpret-build-exit-codes">Interpret build exit codes</a></aside></article>
+<article data-page="help"><div class="copy"><div class="eyebrow">Reference &nbsp; / &nbsp; 13 of 15</div><h1 id="help">Troubleshooting and glossary</h1>
 <p>Start with the first failing stage. Keep a copy of the project, exact target, tool version and report before experimenting. A clean copy of a built-in example helps separate installation problems from project-specific errors.</p>
 <h2 id="help/installation-and-project-problems">Installation and project problems</h2>
 <table>
@@ -2243,6 +2712,10 @@ fpgaflow scope capture lab-rv --port COM5 --trigger core.mem_valid=f --pre 100 -
 <tr>
 <td>Analyzer does not connect or capture</td>
 <td>Follow the <a href="#simulation/when-a-capture-does-not-work">list of analyzer messages</a>.</td>
+</tr>
+<tr>
+<td>A C program does not compile, load or run</td>
+<td>Follow the <a href="#system/fix-a-problem">list of System messages</a>.</td>
 </tr>
 <tr>
 <td>Stimulus only</td>
@@ -2327,6 +2800,10 @@ fpgaflow scope capture lab-rv --port COM5 --trigger core.mem_valid=f --pre 100 -
 <td>Value Change Dump. A timestamped recording of changing signals.</td>
 </tr>
 <tr>
+<td>Firmware</td>
+<td>The C program that runs on a processor in the FPGA.</td>
+</tr>
+<tr>
 <td>Bitstream</td>
 <td>Configuration data for a specific FPGA implementation.</td>
 </tr>
@@ -2337,7 +2814,7 @@ fpgaflow scope capture lab-rv --port COM5 --trigger core.mem_valid=f --pre 100 -
 </tbody>
 </table>
 <footer><a href="#cli">← Command line</a><a href="#maintain">Updating the guide →</a></footer></div><aside><h2>On this page</h2><a href="#help/installation-and-project-problems">Installation and project problems</a><a href="#help/simulation-and-implementation-problems">Simulation and implementation problems</a><a href="#help/sharing-a-failure">Sharing a failure</a><a href="#help/glossary">Glossary</a></aside></article>
-<article data-page="maintain"><div class="copy"><div class="eyebrow">Contributors &nbsp; / &nbsp; 13 of 14</div><h1 id="maintain">Maintaining the handbook</h1>
+<article data-page="maintain"><div class="copy"><div class="eyebrow">Contributors &nbsp; / &nbsp; 14 of 15</div><h1 id="maintain">Maintaining the handbook</h1>
 <p>The canonical pages live next to the code in <code>docs/guide</code>. Review documentation in the same change as the feature. The <a href="#map">maintenance map</a> is generated from topic assignments, with direct links to the relevant sections and images. Use the offline handbook's search for incidental wording and shortcut strings.</p>
 <h2 id="maintain/find-everything-affected">Find everything affected</h2>
 <p>From the repository root use Python 3.10 or later with <code>markdown-it-py</code>. Reading the generated HTML requires no Python, server, network or package installation.</p>
@@ -2366,7 +2843,7 @@ python docs/guide/tools/build.py --check
 <li>When distributing the guide, keep its relative file structure. Repository references use sibling paths under <code>docs</code>, <code>gui</code>, <code>designs</code>, <code>lib</code> and <code>results</code>. Ship the checkout for all source links. The generated HTML contains the handbook text, styles and scripts and loads the screenshots from <code>images</code>.</li>
 </ul>
 <footer><a href="#help">← Troubleshooting</a><a href="#map">Maintenance map →</a></footer></div><aside><h2>On this page</h2><a href="#maintain/find-everything-affected">Find everything affected</a><a href="#maintain/capture-real-screens">Capture real screens</a><a href="#maintain/release-checks">Release checks</a></aside></article>
-<article data-page="map"><div class="copy"><div class="eyebrow">Contributors &nbsp; / &nbsp; 14 of 14</div><h1 id="map">Maintenance map</h1>
+<article data-page="map"><div class="copy"><div class="eyebrow">Contributors &nbsp; / &nbsp; 15 of 15</div><h1 id="map">Maintenance map</h1>
 <p>Generated from <a href="tools/catalog.py">topic definitions</a> and section tags. Follow the primary links first, then review every related procedure and image. The source links include symbol names to search for. See <a href="#maintain">updating the guide</a> for regeneration and checks.</p>
 <h2 id="map/processors">Processors</h2>
 <p><strong>Verify</strong> — Rebuild the ROM, confirm all ten UART bytes, rerun the HX8K build and replay the emulated Cortex-A9 trace against the PL registers.</p>
@@ -2375,6 +2852,8 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#projects">Projects and files</a></li>
 <li>Primary · <a href="#projects/run-firmware-without-a-board">Projects and files / Run firmware without a board</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
+<li>Related procedure · <a href="#system/change-the-c-program">System builder / Change the C program</a></li>
+<li>Related procedure · <a href="#system/registers-and-c-helpers">System builder / Registers and C helpers</a></li>
 <li>Automation · <a href="#cli/list-boards-and-create-a-project">Command line / List boards and create a project</a></li>
 </ul>
 <h2 id="map/boards">Boards</h2>
@@ -2385,6 +2864,8 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#projects/find-a-development-board">Projects and files / Find a development board</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
 <li>Related procedure · <a href="#setup/choose-a-supported-part">Setup and devices / Choose a supported part</a></li>
+<li>Related procedure · <a href="#system/build-your-first-system">System builder / Build your first system</a></li>
+<li>Related procedure · <a href="#system/use-a-real-board">System builder / Use a real board</a></li>
 <li>Related procedure · <a href="#simulation/try-a-virtual-board">Simulation and waveforms / Try a virtual board</a></li>
 <li>Related procedure · <a href="#simulation/capture-signals-with-the-logic-analyzer">Simulation and waveforms / Capture signals with the logic analyzer</a></li>
 <li>Automation · <a href="#cli/list-boards-and-create-a-project">Command line / List boards and create a project</a></li>
@@ -2399,6 +2880,7 @@ python docs/guide/tools/build.py --check
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
 <li>Related procedure · <a href="#projects/find-a-development-board">Projects and files / Find a development board</a></li>
 <li>Related procedure · <a href="#projects/run-firmware-without-a-board">Projects and files / Run firmware without a board</a></li>
+<li>Related procedure · <a href="#system/build-your-first-system">System builder / Build your first system</a></li>
 </ul>
 <p><strong>Review images</strong> — <a href="images/popular-boards.png">popular-boards</a>, <a href="images/virtual-board.png">virtual-board</a></p>
 <h2 id="map/setup">Setup</h2>
@@ -2410,6 +2892,7 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#setup/install-chip-data">Setup and devices / Install chip data</a></li>
 <li>Overview · <a href="#README">LogicRook Studio handbook</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
+<li>Related procedure · <a href="#system/fix-a-problem">System builder / Fix a problem</a></li>
 <li>Automation · <a href="#cli/choose-the-executable">Command line / Choose the executable</a></li>
 <li>Recovery or definition · <a href="#help/installation-and-project-problems">Troubleshooting / Installation and project problems</a></li>
 <li>Maintenance · <a href="#maintain/capture-real-screens">Updating the guide / Capture real screens</a></li>
@@ -2492,6 +2975,7 @@ python docs/guide/tools/build.py --check
 <li>Related procedure · <a href="#design/assign-ports-to-pins">Constraints and IP / Assign ports to pins</a></li>
 <li>Related procedure · <a href="#design/generate-a-pll">Constraints and IP / Generate a PLL</a></li>
 <li>Related procedure · <a href="#design/add-a-core-or-a-memory-image">Constraints and IP / Add a core or a memory image</a></li>
+<li>Related procedure · <a href="#system/describe-a-system-as-text">System builder / Describe a system as text</a></li>
 <li>Related procedure · <a href="#simulation/choose-a-model">Simulation and waveforms / Choose a model</a></li>
 <li>Related procedure · <a href="#build/choose-an-ecp5-objective">Build and optimization / Choose an ECP5 objective</a></li>
 <li>Related procedure · <a href="#build/choose-a-gowin-objective">Build and optimization / Choose a Gowin objective</a></li>
@@ -2515,6 +2999,7 @@ python docs/guide/tools/build.py --check
 <li>Walkthrough · <a href="#first-build/4-configure-and-build">First build · FIR filter / 4. Configure and build</a></li>
 <li>Related procedure · <a href="#projects/create-a-project">Projects and files / Create a project</a></li>
 <li>Related procedure · <a href="#projects/open-an-existing-design">Projects and files / Open an existing design</a></li>
+<li>Related procedure · <a href="#system/add-a-register">System builder / Add a register</a></li>
 <li>Related procedure · <a href="#simulation/read-a-waveform">Simulation and waveforms / Read a waveform</a></li>
 <li>Related procedure · <a href="#analysis/explore-the-physical-layout">Reports, timing and chip / Explore the physical layout</a></li>
 <li>Recovery or definition · <a href="#help/installation-and-project-problems">Troubleshooting / Installation and project problems</a></li>
@@ -2565,6 +3050,7 @@ python docs/guide/tools/build.py --check
 <li>Related procedure · <a href="#setup/gowin-with-oss-cad-suite">Setup and devices / Gowin with OSS CAD Suite</a></li>
 <li>Walkthrough · <a href="#first-build/2-read-the-source-and-check-it">First build · FIR filter / 2. Read the source and check it</a></li>
 <li>Related procedure · <a href="#projects/understand-designcfg">Projects and files / Understand design.cfg</a></li>
+<li>Related procedure · <a href="#system/add-hardware-blocks">System builder / Add hardware blocks</a></li>
 <li>Related procedure · <a href="#build/follow-the-stages">Build and optimization / Follow the stages</a></li>
 <li>Related procedure · <a href="#delivery/hardware-workflow-and-limits">Export and programming / Hardware workflow and limits</a></li>
 <li>Recovery or definition · <a href="#help/simulation-and-implementation-problems">Troubleshooting / Simulation and implementation problems</a></li>
@@ -2590,6 +3076,7 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#design/add-a-core-or-a-memory-image">Constraints and IP / Add a core or a memory image</a></li>
 <li>Primary · <a href="#design/wire-a-block-diagram">Constraints and IP / Wire a block diagram</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
+<li>Related procedure · <a href="#system/add-hardware-blocks">System builder / Add hardware blocks</a></li>
 <li>Automation · <a href="#cli/build-a-block-diagram">Command line / Build a block diagram</a></li>
 <li>Automation · <a href="#cli/export-ip-from-the-library">Command line / Export IP from the library</a></li>
 <li>Recovery or definition · <a href="#help/simulation-and-implementation-problems">Troubleshooting / Simulation and implementation problems</a></li>
@@ -2608,6 +3095,7 @@ python docs/guide/tools/build.py --check
 <li>Related procedure · <a href="#projects/write-a-self-checking-test">Projects and files / Write a self-checking test</a></li>
 <li>Related procedure · <a href="#editor/keyboard-reference">Editor and shortcuts / Keyboard reference</a></li>
 <li>Related procedure · <a href="#design/add-a-core-or-a-memory-image">Constraints and IP / Add a core or a memory image</a></li>
+<li>Related procedure · <a href="#system/describe-a-system-as-text">System builder / Describe a system as text</a></li>
 <li>Automation · <a href="#cli/run-a-specific-simulation">Command line / Run a specific simulation</a></li>
 <li>Recovery or definition · <a href="#help/simulation-and-implementation-problems">Troubleshooting / Simulation and implementation problems</a></li>
 </ul>
@@ -2620,6 +3108,26 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#simulation/look-inside-a-running-design">Simulation and waveforms / Look inside a running design</a></li>
 <li>Automation · <a href="#cli/capture-with-the-live-analyzer">Command line / Capture with the live analyzer</a></li>
 </ul>
+<h2 id="map/system">System</h2>
+<p><strong>Verify</strong> — Create the example, follow the tutorial on the virtual board, run every mode of check_system.py and compare the tables with runtime.h and the block headers.</p>
+<p><strong>Code and related references</strong> — <a href="../../gui/src/system.rs"><code>gui/src/system.rs</code></a>, <a href="../../gui/src/system/config.rs"><code>gui/src/system/config.rs</code></a> · <code>System</code>, <a href="../../gui/src/system/generate.rs"><code>gui/src/system/generate.rs</code></a> · <code>check_block</code>, <a href="../../gui/src/system/files.rs"><code>gui/src/system/files.rs</code></a> · <code>FileState</code>, <a href="../../gui/src/system/project.rs"><code>gui/src/system/project.rs</code></a>, <a href="../../gui/src/system/firmware.rs"><code>gui/src/system/firmware.rs</code></a> · <code>find_compiler</code>, <a href="../../gui/src/system/loader.rs"><code>gui/src/system/loader.rs</code></a> · <code>Follower</code>, <a href="../../gui/src/system_ui.rs"><code>gui/src/system_ui.rs</code></a>, <a href="../../gui/src/system_ui/hardware.rs"><code>gui/src/system_ui/hardware.rs</code></a>, <a href="../../gui/src/system_ui/program.rs"><code>gui/src/system_ui/program.rs</code></a>, <a href="../../gui/src/connection.rs"><code>gui/src/connection.rs</code></a> · <code>Connection</code>, <a href="../../gui/src/engine/system_build.rs"><code>gui/src/engine/system_build.rs</code></a>, <a href="../../gui/src/virtual_fpga/scope.rs"><code>gui/src/virtual_fpga/scope.rs</code></a> · <code>SystemSimulation</code>, <a href="../../gui/src/bin/fpgaflow/system.rs"><code>gui/src/bin/fpgaflow/system.rs</code></a> · <code>HELP</code>, <a href="../../lib/system/ff_system_core.v"><code>lib/system/ff_system_core.v</code></a>, <a href="../../lib/system/ff_system_link.v"><code>lib/system/ff_system_link.v</code></a>, <a href="../../lib/system/ff_system_gpio.v"><code>lib/system/ff_system_gpio.v</code></a>, <a href="../../lib/system/ff_system_uart.v"><code>lib/system/ff_system_uart.v</code></a>, <a href="../../lib/system/ff_system_spi.v"><code>lib/system/ff_system_spi.v</code></a>, <a href="../../lib/system/ff_system_i2c.v"><code>lib/system/ff_system_i2c.v</code></a>, <a href="../../lib/system/ff_system_pwm.v"><code>lib/system/ff_system_pwm.v</code></a>, <a href="../../lib/system/example/fade.v"><code>lib/system/example/fade.v</code></a>, <a href="../../lib/system/firmware/runtime.h"><code>lib/system/firmware/runtime.h</code></a>, <a href="../../lib/system/firmware/runtime.c"><code>lib/system/firmware/runtime.c</code></a>, <a href="../../lib/system/firmware/start.S"><code>lib/system/firmware/start.S</code></a>, <a href="../../tests/system/check_system.py"><code>tests/system/check_system.py</code></a>, <a href="../../tests/system/system_tb.v"><code>tests/system/system_tb.v</code></a>, <a href="../../results/system/README.md"><code>results/system/README.md</code></a>, <a href="../../results/system/size.csv"><code>results/system/size.csv</code></a></p>
+<ul>
+<li>Primary · <a href="#system">System builder</a></li>
+<li>Primary · <a href="#system/build-your-first-system">System builder / Build your first system</a></li>
+<li>Primary · <a href="#system/change-the-c-program">System builder / Change the C program</a></li>
+<li>Primary · <a href="#system/add-a-register">System builder / Add a register</a></li>
+<li>Primary · <a href="#system/use-a-real-board">System builder / Use a real board</a></li>
+<li>Primary · <a href="#system/add-hardware-blocks">System builder / Add hardware blocks</a></li>
+<li>Primary · <a href="#system/registers-and-c-helpers">System builder / Registers and C helpers</a></li>
+<li>Primary · <a href="#system/describe-a-system-as-text">System builder / Describe a system as text</a></li>
+<li>Primary · <a href="#system/fix-a-problem">System builder / Fix a problem</a></li>
+<li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
+<li>Related procedure · <a href="#projects/run-firmware-without-a-board">Projects and files / Run firmware without a board</a></li>
+<li>Related procedure · <a href="#simulation/try-a-virtual-board">Simulation and waveforms / Try a virtual board</a></li>
+<li>Automation · <a href="#cli/build-and-load-a-system">Command line / Build and load a system</a></li>
+<li>Recovery or definition · <a href="#help/simulation-and-implementation-problems">Troubleshooting / Simulation and implementation problems</a></li>
+</ul>
+<p><strong>Review images</strong> — <a href="images/virtual-board.png">virtual-board</a></p>
 <h2 id="map/waveforms">Waveforms</h2>
 <p><strong>Verify</strong> — Load VCD, inspect A and B and reload a saved layout.</p>
 <p><strong>Code and related references</strong> — <a href="../../gui/src/waveform.rs"><code>gui/src/waveform.rs</code></a> · <code>WaveformViewer</code>, <a href="../../gui/src/main.rs"><code>gui/src/main.rs</code></a> · <code>open_waveform</code>, <a href="../../gui/src/engine/gowin/bsram.rs"><code>gui/src/engine/gowin/bsram.rs</code></a> · <code>normalize</code>, <a href="../../gui/src/engine/gowin/sp9.v"><code>gui/src/engine/gowin/sp9.v</code></a>, <a href="../../gui/src/scope.rs"><code>gui/src/scope.rs</code></a> · <code>to_vcd</code>, <a href="../../lib/debug/ff_scope.v"><code>lib/debug/ff_scope.v</code></a>, <a href="../../tests/nextpnr/check_scope.py"><code>tests/nextpnr/check_scope.py</code></a>, <a href="../../tests/nextpnr/check_scope_port.py"><code>tests/nextpnr/check_scope_port.py</code></a>, <a href="../../scripts/read_scope.py"><code>scripts/read_scope.py</code></a>, <a href="../../results/scope/uart.csv"><code>results/scope/uart.csv</code></a></p>
@@ -2785,6 +3293,7 @@ python docs/guide/tools/build.py --check
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
 <li>Overview · <a href="#README/what-a-build-produces">Start here / What a build produces</a></li>
 <li>Walkthrough · <a href="#first-build/6-follow-a-path-and-save-your-work">First build · FIR filter / 6. Follow a path and save your work</a></li>
+<li>Related procedure · <a href="#system/use-a-real-board">System builder / Use a real board</a></li>
 <li>Recovery or definition · <a href="#help/sharing-a-failure">Troubleshooting / Sharing a failure</a></li>
 </ul>
 <p><strong>Review images</strong> — <a href="images/program.png">program</a></p>
@@ -2800,6 +3309,7 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#cli/repeat-the-fir-build">Command line / Repeat the FIR build</a></li>
 <li>Primary · <a href="#cli/run-a-specific-simulation">Command line / Run a specific simulation</a></li>
 <li>Primary · <a href="#cli/capture-with-the-live-analyzer">Command line / Capture with the live analyzer</a></li>
+<li>Primary · <a href="#cli/build-and-load-a-system">Command line / Build and load a system</a></li>
 <li>Primary · <a href="#cli/interpret-build-exit-codes">Command line / Interpret build exit codes</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
 <li>Related procedure · <a href="#setup/install-a-release">Setup and devices / Install a release</a></li>
@@ -2810,6 +3320,7 @@ python docs/guide/tools/build.py --check
 <li>Related procedure · <a href="#setup/artix-7-mapping">Setup and devices / Artix-7 mapping</a></li>
 <li>Related procedure · <a href="#projects/write-a-self-checking-test">Projects and files / Write a self-checking test</a></li>
 <li>Related procedure · <a href="#design/translate-a-constraint-file">Constraints and IP / Translate a constraint file</a></li>
+<li>Related procedure · <a href="#system/describe-a-system-as-text">System builder / Describe a system as text</a></li>
 <li>Related procedure · <a href="#build/set-effort-and-seeds">Build and optimization / Set effort and seeds</a></li>
 <li>Related procedure · <a href="#build/choose-an-ecp5-objective">Build and optimization / Choose an ECP5 objective</a></li>
 <li>Related procedure · <a href="#build/choose-a-gowin-objective">Build and optimization / Choose a Gowin objective</a></li>
@@ -2831,7 +3342,7 @@ python docs/guide/tools/build.py --check
 <li>Primary · <a href="#maintain/capture-real-screens">Updating the guide / Capture real screens</a></li>
 <li>Primary · <a href="#maintain/release-checks">Updating the guide / Release checks</a></li>
 </ul>
-<footer><a href="#maintain">← Updating the guide</a></footer></div><aside><h2>On this page</h2><a href="#map/processors">Processors</a><a href="#map/boards">Boards</a><a href="#map/panel">Panel</a><a href="#map/setup">Setup</a><a href="#map/databases">Databases</a><a href="#map/devices">Devices</a><a href="#map/xilinx">Xilinx</a><a href="#map/gowin">Gowin</a><a href="#map/artix">Artix</a><a href="#map/projects">Projects</a><a href="#map/editor">Editor</a><a href="#map/layout">Layout</a><a href="#map/lint">Lint</a><a href="#map/console">Console</a><a href="#map/pins">Pins</a><a href="#map/constraints">Constraints</a><a href="#map/ip">Ip</a><a href="#map/simulation">Simulation</a><a href="#map/analyzer">Analyzer</a><a href="#map/waveforms">Waveforms</a><a href="#map/build">Build</a><a href="#map/objectives">Objectives</a><a href="#map/cache">Cache</a><a href="#map/reports">Reports</a><a href="#map/verification">Verification</a><a href="#map/timing">Timing</a><a href="#map/chip">Chip</a><a href="#map/export">Export</a><a href="#map/program">Program</a><a href="#map/cli">Cli</a><a href="#map/maintenance">Maintenance</a></aside></article></main>
+<footer><a href="#maintain">← Updating the guide</a></footer></div><aside><h2>On this page</h2><a href="#map/processors">Processors</a><a href="#map/boards">Boards</a><a href="#map/panel">Panel</a><a href="#map/setup">Setup</a><a href="#map/databases">Databases</a><a href="#map/devices">Devices</a><a href="#map/xilinx">Xilinx</a><a href="#map/gowin">Gowin</a><a href="#map/artix">Artix</a><a href="#map/projects">Projects</a><a href="#map/editor">Editor</a><a href="#map/layout">Layout</a><a href="#map/lint">Lint</a><a href="#map/console">Console</a><a href="#map/pins">Pins</a><a href="#map/constraints">Constraints</a><a href="#map/ip">Ip</a><a href="#map/simulation">Simulation</a><a href="#map/analyzer">Analyzer</a><a href="#map/system">System</a><a href="#map/waveforms">Waveforms</a><a href="#map/build">Build</a><a href="#map/objectives">Objectives</a><a href="#map/cache">Cache</a><a href="#map/reports">Reports</a><a href="#map/verification">Verification</a><a href="#map/timing">Timing</a><a href="#map/chip">Chip</a><a href="#map/export">Export</a><a href="#map/program">Program</a><a href="#map/cli">Cli</a><a href="#map/maintenance">Maintenance</a></aside></article></main>
 <dialog aria-label="Full size screenshot"><div><span id="pictureLabel"></span><button id="close">Close</button></div><img id="large" alt=""></dialog>
 <script>
 const $=s=>document.querySelector(s), all=s=>Array.from(document.querySelectorAll(s))

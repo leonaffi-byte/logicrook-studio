@@ -17,6 +17,7 @@ Choose **New project** or **Ctrl+N**. Enter a new folder name and a writable par
 | Binary counter | Compare adjacent output bits. Each higher bit changes half as often. |
 | Breathing LED (PWM) | Compare the pulse width with the changing duty cycle. |
 | UART “Hello” | Check clock and baud parameters and inspect the serialized output. |
+| System | Available for HX8K Breakout and ULX3S. Follow [the System tutorial](system.md#build-your-first-system). |
 | Empty design | Supply your own ports and logic. Reconcile any template pins with those ports. |
 
 Select Verilog, SystemVerilog or VHDL-2008, then **Create project**. Confirm **Top** matches the module or entity name. Run **F7** and inspect the generated testbench, if present, before **F5**. Use **Settings → Appearance → Projects folder** to change the default parent for future projects.
@@ -41,7 +42,9 @@ For KC705, ZC706 and Red Pitaya, leave the two clock pins and the generated diff
 With a UART-equipped preset, choose **Logic analyzer** for a self-contained Verilog capture project. [Read a capture in Studio](simulation.md#capture-signals-with-the-logic-analyzer).
 
 ## Run firmware without a board
-<!-- topics: processors panel -->
+<!-- topics: processors panel system -->
+
+To write C programs next to your own hardware blocks, use the [System builder](system.md). It generates the bus and the register names, and loads a changed program without a new build. The starter below is a fixed design with its program in ROM. Choose it to read a complete processor system in plain Verilog.
 
 1. Choose **Lattice HX8K Breakout** in **Presets**. Use **RISC-V**, name the project cpu_lab and select **Create project**. Studio includes PicoRV32, Verilog, a ROM image and the C program that produced it.
 2. Run the testbench to check memory, LED readback and the serial message. It accelerates the UART to shorten the test.
