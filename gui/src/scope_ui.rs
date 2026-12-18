@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: MPL-2.0
 //! The Analyzer page: choose signals, build a debug image, arm it and look at the capture.
-//! Tools, ports and captures run on other threads. The page only polls channels.
+//! Tools and ports run on other threads. The page only polls channels.
+use super::connection::{finished, Click, Connection, SessionState, Target, NO_TOOLS};
 use super::*;
-use fpgaflow_studio::scope::client::{
-    check_image, ports, spawn, ChannelLink, Command, Event, Link, PortInfo, SerialLink, NO_ANALYZER, OTHER_PROJECT, SERIAL_REPLY,
-    VIRTUAL_REPLY,
-};
+use fpgaflow_studio::scope::client::{check_image, Command, Event, NO_ANALYZER, OTHER_PROJECT};
 use fpgaflow_studio::scope::instrument::check_family;
 use fpgaflow_studio::scope::protocol::Capture;
-use fpgaflow_studio::scope::settings::{Probe, ScopeMap, Settings, MAP_DIR, MAX_PROBES, SETTINGS_FILE};
+use fpgaflow_studio::scope::settings::{Probe, Settings, MAP_DIR, MAX_PROBES, SETTINGS_FILE};
 use fpgaflow_studio::scope::signals::{Design, Signal};
 use fpgaflow_studio::system::SystemEvent;
 use std::collections::{BTreeMap, HashSet};
@@ -72,37 +70,6 @@ pub(super) fn format_trigger(letters: &str) -> String {
         .unwrap_or_else(|| format!("0b{letters}"))
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) enum Target {
-    Virtual,
-    Serial(String),
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) enum SessionState {
-    Connecting,
-    Idle,
-    /// A command is on its way.
-    Busy,
-    Waiting,
-    Receiving(f32),
-}
-
-struct Session {
-    commands: mpsc::Sender<Command>,
-    events: Receiver<Event>,
-    map: Option<ScopeMap>,
-    state: SessionState,
-}
-
-type Opened = Result<Box<dyn Link>, String>;
-
-/// Work that ends in a session.
-enum Opening {
-    Port(Receiver<Opened>),
-    Design(Receiver<Result<engine::Simulation, String>>, Arc<AtomicBool>),
-}
-
 struct Listing {
     result: Receiver<Result<Design, String>>,
     cancel: Arc<AtomicBool>,
@@ -142,12 +109,6 @@ pub(super) struct Analyzer {
     rows: Vec<setup::Row>,
     rows_key: Option<String>,
 
-    ports: Vec<PortInfo>,
-    ports_rx: Option<Receiver<Result<Vec<PortInfo>, String>>>,
-    ports_known: bool,
-    pub target: Target,
-    opening: Option<Opening>,
-    session: Option<Session>,
     message: Option<(Status, String)>,
 
     building: bool,
@@ -185,12 +146,6 @@ impl Default for Analyzer {
             toggled: HashSet::new(),
             rows: Vec::new(),
             rows_key: None,
-            ports: Vec::new(),
-            ports_rx: None,
-            ports_known: false,
-            target: Target::Virtual,
-            opening: None,
-            session: None,
             message: None,
             building: false,
             build_error: String::new(),
@@ -206,7 +161,6 @@ impl Default for Analyzer {
 impl Drop for Analyzer {
     fn drop(&mut self) {
         self.cancel_listing();
-        self.cancel_opening();
     }
 }
 
@@ -225,18 +179,14 @@ impl Analyzer {
                 }
                 Err(e) => self.unreadable = Some(e),
             }
+        } else if let Ok(system) = fpgaflow_studio::system::System::load(dir) {
+            self.settings.board = Some(system.board);
         }
     }
 
     fn cancel_listing(&mut self) {
         if let Some(listing) = self.listing.take() {
             listing.cancel.store(true, Ordering::Relaxed);
-        }
-    }
-
-    fn cancel_opening(&mut self) {
-        if let Some(Opening::Design(_, cancel)) = self.opening.take() {
-            cancel.store(true, Ordering::Relaxed);
         }
     }
 
@@ -413,74 +363,33 @@ impl Analyzer {
 // ---- Connection and captures
 
 impl Analyzer {
-    pub fn state(&self) -> Option<SessionState> {
-        self.session.as_ref().map(|s| s.state)
-    }
-
-    #[cfg(test)]
-    pub fn set_state(&mut self, state: SessionState) {
-        self.session.as_mut().unwrap().state = state;
-    }
-
     /// Why Arm is disabled.
-    pub fn blocked(&self) -> Option<String> {
-        let Some(session) = &self.session else { return Some("Connect to a board first.".into()) };
-        if session.state == SessionState::Connecting {
+    pub fn blocked(&self, link: &Connection) -> Option<String> {
+        let Some(state) = link.state() else { return Some("Connect to a board first.".into()) };
+        if state == SessionState::Connecting {
             return Some("Connecting…".into());
         }
-        let Some(map) = &session.map else { return Some(OTHER_PROJECT.into()) };
+        let Some(map) = link.map() else { return Some(OTHER_PROJECT.into()) };
         if let Some(why) = self.incomplete() {
             return Some(why);
         }
-        check_image(map, &self.settings).err().map(|_| match self.target {
+        check_image(map, &self.settings).err().map(|_| match link.target {
             Target::Virtual => "Connect again to use the new probes.".into(),
             Target::Serial(_) => "Make a debug build to use the new probes. Load it, then connect again.".into(),
         })
     }
 
-    pub fn attach(&mut self, commands: mpsc::Sender<Command>, events: Receiver<Event>) {
-        self.session = Some(Session { commands, events, map: None, state: SessionState::Connecting });
+    pub fn forget_message(&mut self) {
         self.message = None;
     }
 
-    fn attach_link(&mut self, link: Box<dyn Link>, reply: std::time::Duration, ctx: &egui::Context) {
-        let ctx = ctx.clone();
-        let (commands, events) = spawn(link, self.dir.clone(), reply, move || ctx.request_repaint());
-        self.attach(commands, events);
-    }
-
-    fn attach_board(&mut self, link: Result<ChannelLink, String>, ctx: &egui::Context) {
-        match link {
-            Ok(link) => self.attach_link(Box::new(link), VIRTUAL_REPLY, ctx),
-            Err(e) => self.message = Some((Status::Fail, e)),
-        }
-    }
-
-    fn disconnect(&mut self) {
-        self.cancel_opening();
-        // The worker stops the capture and closes the link.
-        self.session = None;
+    fn send(&mut self, link: &mut Connection, command: Command, state: SessionState) {
+        link.send(command, state);
         self.message = None;
     }
 
-    fn send(&mut self, command: Command, state: SessionState) {
-        if let Some(session) = &mut self.session {
-            let _ = session.commands.send(command);
-            session.state = state;
-            self.message = None;
-        }
-    }
-
-    /// Takes results from the worker threads. Returns a design for the virtual board.
-    pub fn poll(&mut self, ctx: &egui::Context) -> Option<engine::Simulation> {
-        /// Nothing while the worker is busy. A worker that vanishes has failed.
-        fn finished<T>(rx: &Receiver<Result<T, String>>) -> Option<Result<T, String>> {
-            match rx.try_recv() {
-                Ok(result) => Some(result),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some(Err("The task stopped unexpectedly. Try again.".into())),
-            }
-        }
+    /// Takes the signal list from its worker thread.
+    pub fn poll(&mut self) {
         if let Some(result) = self.listing.as_ref().and_then(|l| finished(&l.result)) {
             self.listing = None;
             match result {
@@ -488,60 +397,25 @@ impl Analyzer {
                 Err(e) => self.list_error = e,
             }
         }
-        if let Some(result) = self.ports_rx.as_ref().and_then(finished) {
-            self.ports_rx = None;
-            match result {
-                Ok(ports) => self.ports = ports,
-                Err(e) => self.message = Some((Status::Fail, e)),
-            }
+    }
+
+    pub fn event(&mut self, event: Event) {
+        match event {
+            Event::Captured(capture) => self.show_capture(&capture),
+            Event::Failed(e) => self.message = Some((Status::Fail, e)),
+            _ => {}
         }
-        let mut simulation = None;
-        let opened = match &self.opening {
-            Some(Opening::Port(rx)) => finished(rx).map(|r| r.map(|link| self::Ready::Link(link))),
-            Some(Opening::Design(rx, _)) => finished(rx).map(|r| r.map(|design| self::Ready::Design(design))),
-            None => None,
-        };
-        if let Some(opened) = opened {
-            self.opening = None;
-            match opened {
-                Ok(Ready::Link(link)) => self.attach_link(link, SERIAL_REPLY, ctx),
-                Ok(Ready::Design(design)) => simulation = Some(design),
-                Err(e) => self.message = Some((Status::Fail, e)),
-            }
+    }
+
+    /// The identity of an analyzer comes first. If a system answers alone, there is none.
+    pub fn system_event(&mut self, event: &SystemEvent, link: &mut Connection) {
+        if matches!(event, SystemEvent::Connected(_)) && link.state() == Some(SessionState::Connecting) {
+            link.no_analyzer();
+            self.message = Some((Status::Warn, match link.target {
+                Target::Virtual => VIRTUAL_WITHOUT.into(),
+                Target::Serial(_) => NO_ANALYZER.into(),
+            }));
         }
-        while let Some(session) = &mut self.session {
-            match session.events.try_recv() {
-                Ok(Event::Connected(_, map)) => {
-                    session.map = map;
-                    session.state = SessionState::Idle;
-                }
-                Ok(Event::Armed) => session.state = SessionState::Waiting,
-                Ok(Event::Receiving { received, total }) => {
-                    session.state = SessionState::Receiving(received as f32 / total.max(1) as f32);
-                }
-                Ok(Event::Stopped) => session.state = SessionState::Idle,
-                Ok(Event::Captured(capture)) => {
-                    session.state = SessionState::Idle;
-                    self.show_capture(&capture);
-                }
-                // The analyzer's identity comes first, so there is none.
-                Ok(Event::System(SystemEvent::Connected(_))) if session.state == SessionState::Connecting => {
-                    session.state = SessionState::Idle;
-                    self.message = Some((Status::Warn, NO_ANALYZER.into()));
-                }
-                Ok(Event::System(_)) => {}
-                Ok(Event::Failed(e)) => {
-                    session.state = SessionState::Idle;
-                    self.message = Some((Status::Fail, e));
-                }
-                Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => {
-                    self.session = None;
-                    self.message.get_or_insert((Status::Fail, "The connection was closed.".into()));
-                }
-            }
-        }
-        simulation
     }
 
     fn show_capture(&mut self, capture: &Capture) {
@@ -575,54 +449,14 @@ impl Analyzer {
         }
     }
 
-    fn refresh_ports(&mut self, ctx: &egui::Context) {
-        if self.ports_rx.is_some() {
-            return;
-        }
-        let (tx, rx) = mpsc::channel();
-        self.ports_rx = Some(rx);
-        self.ports_known = true;
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(ports());
-            ctx.request_repaint();
-        });
-    }
-}
-
-enum Ready {
-    Link(Box<dyn Link>),
-    Design(engine::Simulation),
 }
 
 // ---- Application
 
 impl StudioApp {
-    fn analyzer_request(&self, dir: PathBuf, scope: Option<Settings>) -> BuildRequest {
-        BuildRequest {
-            root: self.root.clone(),
-            design_dir: Some(dir),
-            device: self.device.clone(),
-            package: self.package.clone(),
-            top: self.top_module.trim().to_string(),
-            scope,
-            ..Default::default()
-        }
-    }
-
     pub(super) fn poll_analyzer(&mut self, ctx: &egui::Context) {
-        if let Some(design) = self.analyzer.poll(ctx) {
-            let id = self.analyzer.settings.board.as_deref();
-            if let Some(board) = workspace::virtual_boards().find(|b| Some(b.id) == id) {
-                self.virtual_fpga.select(Some(*board));
-            }
-            let link = self.virtual_fpga.load_scope(design);
-            self.analyzer.attach_board(link, ctx);
-        }
-        if let Some(why) = self.virtual_fpga.run_hidden(ctx, &self.root) {
-            self.analyzer.disconnect();
-            self.analyzer.message = Some((Status::Fail, why));
-        }
+        self.analyzer.poll();
+        self.poll_connection(ctx);
     }
 
     fn list_signals(&mut self, ctx: &egui::Context) {
@@ -636,7 +470,7 @@ impl StudioApp {
             self.analyzer.list_error = NO_TOOLS.into();
             return;
         };
-        let request = self.analyzer_request(dir, None);
+        let request = self.tool_request(dir, None);
         let (tx, result) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         self.analyzer.listing = Some(Listing { result, cancel: cancel.clone() });
@@ -648,39 +482,13 @@ impl StudioApp {
     }
 
     fn connect_analyzer(&mut self, ctx: &egui::Context) {
-        self.analyzer.disconnect();
-        let refuse = |status, why: String| Some((status, why));
-        let ctx = ctx.clone();
-        if let Target::Serial(port) = self.analyzer.target.clone() {
-            let (tx, rx) = mpsc::channel();
-            self.analyzer.opening = Some(Opening::Port(rx));
-            std::thread::spawn(move || {
-                let _ = tx.send(SerialLink::open(&port).map(|link| Box::new(link) as Box<dyn Link>));
-                ctx.request_repaint();
-            });
+        let virtual_board = self.connection.target == Target::Virtual;
+        if let Some(why) = self.analyzer.incomplete().filter(|_| virtual_board) {
+            self.disconnect();
+            self.analyzer.message = Some((Status::Warn, why));
             return;
         }
-        let Some(dir) = self.project_dir() else { return };
-        if let Some(why) = self.analyzer.incomplete() {
-            self.analyzer.message = refuse(Status::Warn, why);
-            return;
-        }
-        if !self.save_dirty() {
-            return;
-        }
-        let Some(tc) = engine::NativeToolchain::detect(&self.root) else {
-            self.analyzer.message = refuse(Status::Fail, NO_TOOLS.into());
-            return;
-        };
-        let request = self.analyzer_request(dir, Some(self.analyzer.settings.clone()));
-        let (tx, rx) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        self.analyzer.opening = Some(Opening::Design(rx, cancel.clone()));
-        let devices = self.devices.clone();
-        std::thread::spawn(move || {
-            let _ = tx.send(engine::simulation_source(&tc, &devices, &request, &cancel));
-            ctx.request_repaint();
-        });
+        self.connect(Some(self.analyzer.settings.clone()), ctx);
     }
 
     pub(super) fn page_analyzer(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -694,10 +502,7 @@ impl StudioApp {
         if a.design.is_none() && a.listing.is_none() && a.list_error.is_empty() {
             requests.push(Request::ListSignals);
         }
-        if !a.ports_known {
-            a.refresh_ports(ctx);
-        }
-        a.connection_bar(ui, self.building, &mut requests);
+        a.connection_bar(ui, &mut self.connection, self.building, &mut requests);
         theme::hline(ui);
         match a.view {
             View::Setup => a.setup(ui, &device, &mut requests),
@@ -722,4 +527,4 @@ impl StudioApp {
     }
 }
 
-const NO_TOOLS: &str = "The native toolchain is not installed. See Settings, Toolchain.";
+const VIRTUAL_WITHOUT: &str = "The virtual board runs without the analyzer. Disconnect, then connect on this page.";

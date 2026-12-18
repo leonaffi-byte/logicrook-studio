@@ -476,7 +476,7 @@ mod tests {
     impl Project {
         /// The example, on a board that runs its current build.
         fn new() -> Self {
-            let dir = crate::engine::new_run_dir("unittest").unwrap();
+            let dir = crate::engine::test_dir().unwrap();
             write_files(&dir, &new_project(BOARD_PRESETS.iter().find(|b| b.id == "ice40hx8k").unwrap(), "demo", true).unwrap()).unwrap();
             let s = System::load(&dir).unwrap();
             assert_eq!(program_state(&dir, &s).unwrap(), ProgramState::Current);

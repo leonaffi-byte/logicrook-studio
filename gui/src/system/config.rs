@@ -128,7 +128,7 @@ impl Kind {
     }
 
     /// Ports of a library peripheral that may drive the board's LEDs, with their width.
-    fn led_ports(&self) -> Vec<(&'static str, u32)> {
+    pub fn led_ports(&self) -> Vec<(&'static str, u32)> {
         match self {
             Self::Gpio { width } => vec![("out", *width)],
             Self::Uart => vec![("tx", 1)],
@@ -429,7 +429,7 @@ mod tests {
 
     #[test]
     fn round_trip() {
-        let root = crate::engine::new_run_dir("unittest").unwrap();
+        let root = crate::engine::test_dir().unwrap();
         let project = root.join("my projekt ž");
         fs::create_dir_all(&project).unwrap();
         for id in ["ice40hx8k", "ulx3s"] {
@@ -584,7 +584,7 @@ mod tests {
 
     #[test]
     fn unreadable_file_is_kept() {
-        let project = crate::engine::new_run_dir("unittest").unwrap();
+        let project = crate::engine::test_dir().unwrap();
         let newer = serde_json::to_string(&system()).unwrap().replace("\"version\":1", "\"version\":2,\"new\":0");
         for (text, part) in [("{\"version\": 1,", "line 1"), (newer.as_str(), "version 2")] {
             fs::write(project.join(FILE), text).unwrap();

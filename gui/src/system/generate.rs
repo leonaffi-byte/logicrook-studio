@@ -95,7 +95,7 @@ pub fn read_block(
 
 impl Peripheral {
     /// The pins of this block, named as in its module.
-    fn pins(&self, blocks: &Blocks) -> Result<Vec<UserPort>, String> {
+    pub fn pins(&self, blocks: &Blocks) -> Result<Vec<UserPort>, String> {
         Ok(match &self.kind {
             Kind::Gpio { width } if self.board_leds.is_some() => vec![port("out", "output", *width)],
             Kind::Gpio { width } => vec![port("pins", "inout", *width)],
@@ -117,6 +117,8 @@ impl Peripheral {
 /// A port of the generated top module that belongs to a block.
 #[derive(Clone, Debug)]
 pub struct Pin {
+    /// The name of the block in the system.
+    pub block: String,
     /// `<block>_<port>`, with the range of the block's port.
     pub port: UserPort,
     pub leds: bool,
@@ -146,7 +148,7 @@ pub fn pins(s: &System, blocks: &Blocks) -> Result<Vec<Pin>, String> {
             if name == "uart_rx" || name == "uart_tx" || s.peripherals.iter().any(|q| q.name == name) {
                 return Err(format!("The pin {name} of {} has the name of another part of the system. Rename one.", p.name));
             }
-            out.push(Pin { leds: p.board_leds.as_ref() == Some(&o.name), idle: p.idles_high(), port: UserPort { name, ..o } });
+            out.push(Pin { block: p.name.clone(), leds: p.board_leds.as_ref() == Some(&o.name), idle: p.idles_high(), port: UserPort { name, ..o } });
         }
     }
     Ok(out)
@@ -184,6 +186,11 @@ fn sealed(name: &str, note: &str, body: &str) -> String {
 pub(super) fn is_sealed(text: &str) -> bool {
     let stored = text.lines().take(8).find_map(|l| l.split_once(CHECKSUM)).map(|(_, sum)| sum.trim_end_matches("*/").trim());
     stored.is_some_and(|sum| sum == checksum(text))
+}
+
+/// Whether a file came from Studio, also if it was changed since.
+pub fn is_generated(text: &str) -> bool {
+    text.lines().take(8).any(|l| l.contains(CHECKSUM))
 }
 
 /// The block ports named in the header of a generated top module.

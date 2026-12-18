@@ -3,8 +3,8 @@
 
 use super::{config::*, files::*, firmware::*, generate::*};
 use crate::scope::signals::UserPort;
-use crate::workspace::{constraints_ext, BoardPreset};
-use std::{collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
+use crate::workspace::{constraints_ext, BoardPreset, BOARD_PRESETS};
+use std::{collections::BTreeMap, fs, path::Path, sync::atomic::AtomicBool};
 
 const EXAMPLE: &str = include_str!("../../../lib/system/example/system.json");
 const FADE: &str = include_str!("../../../lib/system/example/fade.v");
@@ -41,6 +41,90 @@ pub fn new_project(board: &BoardPreset, name: &str, example: bool) -> Result<Vec
     files.push(("design.cfg".into(), format!(
         "# LogicRook project\nDEVICE={}\nPACKAGE={}\nTOP={name}\nFREQ={}\n", board.device, board.package, board.clk_mhz)));
     Ok(files)
+}
+
+/// The modules and entities in the project's hardware sources.
+fn declared(project: &Path) -> Vec<String> {
+    let mut names = Vec::new();
+    for path in fs::read_dir(project).into_iter().flatten().flatten().map(|e| e.path()) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        if crate::engine::is_tb_name(&name) {
+            continue;
+        }
+        if name.ends_with(".v") || name.ends_with(".sv") {
+            names.extend(crate::editor::parse_verilog_modules(&text).into_iter().map(|m| m.name));
+        } else if name.ends_with(".vhd") || name.ends_with(".vhdl") {
+            names.extend(crate::editor::parse_vhdl_entities(&text).into_iter().map(|e| e.name));
+        }
+    }
+    names
+}
+
+/// Adds a system with a GPIO for the LEDs to a project that has no top module yet. Keeps every
+/// file of the user and writes nothing if it cannot.
+pub fn add_to_project(project: &Path, name: &str, device: &str, package: &str) -> Result<System, String> {
+    if System::exists(project) {
+        return Err(format!("This project has a {FILE} already."));
+    }
+    let board = BOARD_PRESETS.iter().find(|b| {
+        !System::memory_sizes(b.id).is_empty() && b.device.eq_ignore_ascii_case(device) && b.package.eq_ignore_ascii_case(package)
+    }).ok_or_else(|| format!("The System builder supports the HX8K Breakout (iCE40HX8K, ct256) and the ULX3S (ECP5-85F, \
+        caBGA381) in this version. This project is for {device}, {package}."))?;
+    let cfg_path = project.join("design.cfg");
+    let cfg = fs::read_to_string(&cfg_path).unwrap_or_default();
+    let keys = crate::core::parse_cfg_text(&cfg);
+    let given = keys.get("TOP").filter(|top| !top.is_empty());
+    let modules = declared(project);
+    if let Some(top) = modules.iter().find(|m| given.is_none_or(|top| top == *m)) {
+        return Err(format!("This project already has the top module {top}, and a system brings its own. Create a new project \
+            with New project > System, and add your modules to it as blocks."));
+    }
+    let top = given.cloned().unwrap_or_else(|| crate::workspace::sanitize_ident(name));
+    let s = System::new(board)?;
+    let files = generate(&top, &s, &Blocks::new())?;
+    if let Some((file, _)) = state(project, &files).into_iter().find(|(_, state)| *state == FileState::Edited) {
+        return Err(format!("The system needs the name {file} for a generated file. Rename your file first."));
+    }
+    let mut text = cfg;
+    let mut add = |key: &str, value: &str| {
+        if keys.get(key).is_none_or(|v| v.is_empty()) {
+            if !text.is_empty() && !text.ends_with('\n') {
+                text.push('\n');
+            }
+            text += &format!("{key}={value}\n");
+        }
+    };
+    add("DEVICE", board.device);
+    add("TOP", &top);
+    add("FREQ", &board.clk_mhz.to_string());
+    let main = project.join("firmware/main.c");
+    if !main.exists() {
+        replace(&main, EMPTY)?;
+    }
+    replace(&cfg_path, &text)?;
+    s.save(project)?;
+    regenerate_with(project, &s, &Blocks::new(), false).map_err(|e| e.to_string())?;
+    Ok(s)
+}
+
+/// What a bitstream holds, to compare with the project later.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Image {
+    /// `System::interface_hash`.
+    pub interface: [u8; 8],
+    /// `source_hash` of the hardware.
+    pub sources: [u8; 8],
+    /// `firmware_hash` of the program, or None for one that only waits.
+    pub program: Option<[u8; 8]>,
+}
+
+impl Image {
+    /// For a project that is ready to build.
+    pub fn new(project: &Path, no_program: bool) -> Result<Self, String> {
+        let program = if no_program { None } else { Hex::read(project)?.map(|hex| hex.sources) };
+        Ok(Self { interface: System::load(project)?.interface_hash(), sources: source_hash(project)?, program })
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -155,8 +239,7 @@ fn prepare_program(
 mod tests {
     use super::*;
     use crate::engine::{run_proc, NativeToolchain};
-    use crate::workspace::BOARD_PRESETS;
-    use std::{fs, path::PathBuf};
+    use std::path::PathBuf;
 
     pub(super) struct Project(pub PathBuf);
 
@@ -172,7 +255,7 @@ mod tests {
 
     /// A new project in a folder with a space and a letter that is not ASCII.
     fn create(board: &str, example: bool) -> Project {
-        let base = crate::engine::new_run_dir("unittest").unwrap();
+        let base = crate::engine::test_dir().unwrap();
         let p = Project(base.join("my projekt ž"));
         fs::create_dir_all(p.0.join("firmware")).unwrap();
         for (name, text) in new_project(preset(board), "demo", example).unwrap() {
@@ -209,6 +292,47 @@ mod tests {
         }
         assert!(new_project(preset("icestick"), "demo", true).unwrap_err().contains("HX8K"));
         assert!(new_project(preset("ulx3s"), "fade", true).unwrap_err().contains("fade"));
+    }
+
+    #[test]
+    fn existing_project_gets_a_system() {
+        let p = Project(crate::engine::test_dir().unwrap());
+        let write = |name: &str, text: &str| fs::write(p.0.join(name), text).unwrap();
+        let read = |name: &str| fs::read_to_string(p.0.join(name)).unwrap();
+        let files = || fs::read_dir(&p.0).unwrap().count();
+        let add = || add_to_project(&p.0, "my lab", "iCE40HX8K", "ct256");
+        // A top module that exists is never replaced.
+        write("design.cfg", "# mine\nDEVICE=iCE40HX8K\nTOP=blinky\n");
+        write("lamp.v", "// the lamp\nmodule\n  blinky (input wire clk); endmodule\n");
+        assert!(add().unwrap_err().contains("blinky"));
+        write("design.cfg", "# mine\nDEVICE=iCE40HX8K\n");
+        assert!(add().unwrap_err().contains("blinky"));
+        // Nor is a file that has the name of a generated one.
+        write("design.cfg", "# mine\nDEVICE=iCE40HX8K\nTOP=lamp\n");
+        assert!(add().unwrap_err().contains("lamp.v"));
+        assert!(add_to_project(&p.0, "my lab", "iCE40HX8K", "cb132").unwrap_err().contains("HX8K Breakout"));
+        assert!(add_to_project(&p.0, "my lab", "iCE40UP5K", "sg48").unwrap_err().contains("HX8K Breakout"));
+        assert_eq!(files(), 2);
+
+        write("design.cfg", "# mine\nDEVICE=iCE40HX8K");
+        write("lamp.v", "// module blinky\n");
+        write("pins.pcf", "# my pins\n");
+        let s = add().unwrap();
+        assert_eq!((System::load(&p.0).unwrap(), s.peripherals[0].name.as_str()), (s.clone(), "leds"));
+        assert_eq!(read("design.cfg"), "# mine\nDEVICE=iCE40HX8K\nTOP=my_lab\nFREQ=12\n");
+        assert!(read("pins.pcf").starts_with("# my pins\n") && read("pins.pcf").contains("leds_out[0]"));
+        assert!(read("firmware/main.c").contains("main") && read("my_lab.v").contains("module my_lab"));
+        assert_eq!(regenerate_with(&p.0, &s, &Blocks::new(), false).unwrap(), Vec::<String>::new());
+        assert!(add().unwrap_err().contains("system.json"));
+    }
+
+    #[test]
+    fn image_tells_what_a_build_holds() {
+        let p = create("ice40hx8k", true);
+        let s = System::load(&p.0).unwrap();
+        let image = Image::new(&p.0, false).unwrap();
+        assert_eq!(image, Image { interface: s.interface_hash(), sources: source_hash(&p.0).unwrap(), program: Some(firmware_hash(&p.0).unwrap()) });
+        assert_eq!(Image::new(&p.0, true).unwrap().program, None);
     }
 
     /// What a build does, with or without a compiler. The compiler does not exist, so an attempt

@@ -3,6 +3,7 @@ use super::*;
 use std::time::SystemTime;
 
 mod analyzer;
+mod system;
 
 #[test]
 fn gowin_objectives_use_physical_placement() {
