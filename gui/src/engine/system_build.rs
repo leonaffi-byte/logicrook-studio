@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: MPL-2.0
+//! The part of a build that only projects with a `system.json` need.
+
+use super::*;
+use crate::system::{self, Hex, Options, PrepareError, Prepared, System, HEX_FILE};
+
+/// Checks and prepares a system project. Returns None for every other project.
+pub(super) fn prepare<R: Fn()>(
+    tc: &NativeToolchain, ctx: &Ctx<'_, R>, req: &BuildRequest, top: &str, device: &str,
+) -> Result<Option<Prepared>, Stop> {
+    let project = match &req.design_dir {
+        Some(dir) if req.custom_files.is_empty() && System::exists(dir) => dir,
+        _ if req.no_program => return Err(Stop::Refused("--no-program is for a project with a system.json.".into())),
+        _ => return Ok(None),
+    };
+    let options = Options {
+        blocks: &|s| system::read_blocks(tc, project, s, ctx.cancel),
+        find: &|| system::find_compiler(req.compiler.as_deref()),
+        no_program: req.no_program,
+        log: &|line| ctx.log(line),
+    };
+    system::prepare_build(project, top, device, &options, ctx.cancel).map(Some).map_err(|e| match e {
+        _ if ctx.cancelled() => Stop::Cancelled,
+        PrepareError::Refused(why) => Stop::Refused(why),
+        PrepareError::Cancelled => Stop::Cancelled,
+        PrepareError::Failed(list) => {
+            for line in list.lines() {
+                ctx.log(format!("  {line}"));
+            }
+            let why = "the C program has errors";
+            Stop::BuildFailed(Box::new(BuildReport { notes: vec![why.into()], ..Default::default() }), why.into())
+        }
+    })
+}
+
+/// Puts a program into the folders where the tools look for `firmware.hex`.
+pub(super) fn place(hex: &Hex, folders: &[&Path]) -> Result<(), Stop> {
+    folders.iter().try_for_each(|dir| hex.write(dir)).map_err(Stop::Refused)
+}
+
+/// Lets Yosys read a system that has no program yet, only to look at its signals.
+pub(super) fn place_if_missing(project: &Path, folders: &[&Path]) -> Result<(), Stop> {
+    if System::exists(project) && !project.join(HEX_FILE).exists() {
+        place(&system::idle(&System::load(project).map_err(Stop::Refused)?), folders)?;
+    }
+    Ok(())
+}
+
+/// The block RAMs of the system's own parts in a synthesized design.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct SystemRams {
+    pub memory_kb: u32,
+    pub sizes: &'static [u32],
+    pub program: usize,
+    pub registers: usize,
+    pub keys: usize,
+}
+
+impl SystemRams {
+    pub fn new(project: &Path) -> Option<Self> {
+        let s = System::exists(project).then(|| System::load(project).ok())??;
+        Some(Self { memory_kb: s.memory_kb, sizes: System::memory_sizes(&s.board), program: 0, registers: 0, keys: 0 })
+    }
+
+    pub fn count(&mut self, cell: &str) {
+        let Some((_, part)) = cell.split_once("ff_core.") else { return };
+        match part.split('.').next() {
+            Some("memory") => self.program += 1,
+            Some("cpu") => self.registers += 1,
+            Some("keys") => self.keys += 1,
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::scope_build::tests::{preset, settings, Project};
+    use super::*;
+    use crate::core::{EXIT_OK, EXIT_REFUSED};
+
+    fn example(board: &str) -> Project {
+        Project::new(&format!("{board} projekt ž"), system::new_project(preset(board), "demo", true).unwrap())
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn example_builds() {
+        for board in ["ice40hx8k", "ulx3s"] {
+            let p = example(board);
+            let (code, report, log) = p.build(None);
+            let report = report.expect(&log);
+            assert_eq!(code, EXIT_OK, "{log}");
+            assert_eq!((report.check_state.as_str(), report.formal_state.as_str()), ("pass", "pass"));
+            assert_eq!(report.program.as_deref(), Some("current"));
+            let (code, idle, log) = p.build_with(None, |req| req.no_program = true);
+            let idle = idle.expect(&log);
+            assert_eq!((code, idle.program.as_deref()), (EXIT_OK, Some("none")), "{log}");
+            assert_ne!(idle.sha256, report.sha256);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn old_top_is_refused() {
+        let p = example("ice40hx8k");
+        fs::write(p.dir.join("demo.v"), "module demo(input wire clk); endmodule\n").unwrap();
+        let (code, report, log) = p.build(None);
+        assert!(code == EXIT_REFUSED && report.is_none() && log.contains("demo.v"), "{code} {log}");
+        let plain = Project::counter("ice40hx8k");
+        let (code, _, log) = plain.build_with(None, |req| req.no_program = true);
+        assert!(code == EXIT_REFUSED && log.contains("system.json"), "{log}");
+    }
+
+    #[test]
+    #[ignore = "requires the native toolchain"]
+    fn large_capture_is_refused_before_routing() {
+        let p = example("ice40hx8k");
+        let mut s = System::load(&p.dir).unwrap();
+        s.memory_kb = 12;
+        s.save(&p.dir).unwrap();
+        let tc = NativeToolchain::detect(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
+        system::regenerate(&tc, &p.dir, false, &Default::default()).unwrap();
+        let mut capture = settings("ice40hx8k", 4096, &[("ff_cpu_address", 31, 0)]);
+        capture.take_uart = true;
+        let (code, _, log) = p.build_with(Some(capture), |req| req.no_program = true);
+        assert!(code == EXIT_REFUSED && log.contains("24 for 12 KB of program memory") && log.contains("8 KB"), "{log}");
+        assert!(!log.contains("Routing"), "{log}");
+    }
+}

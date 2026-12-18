@@ -261,6 +261,9 @@ pub struct BuildReport {
     /// Set for an image with the live analyzer attached.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeBuild>,
+    /// The program in the bitstream of a system: `current`, `older source` or `none`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -535,6 +538,10 @@ pub struct BuildRequest {
     pub no_formal: bool,
     /// Attach the live analyzer. The normal image does not contain it.
     pub scope: Option<crate::scope::settings::Settings>,
+    /// Give a system a program that only waits.
+    pub no_program: bool,
+    /// The C compiler for a system's program, instead of the first one found.
+    pub compiler: Option<PathBuf>,
 }
 
 /// Directories that may hold the project data (lib/devices.tsv): next to the executable and its
@@ -1573,7 +1580,7 @@ pub fn spawn_smoke(
                 allow_unconstrained: false,
                 no_check: false,
                 no_formal: false,
-                scope: None,
+                scope: None, ..Default::default()
             };
             let devices = read_devices(&root);
             let cancel = Arc::new(AtomicBool::new(false));

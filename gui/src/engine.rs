@@ -18,6 +18,7 @@ pub use reuse::copy_build_outputs;
 pub use reuse::prepare_existing_export;
 mod routing;
 mod scope_build;
+mod system_build;
 pub use scope_build::{list_signals, module_ports, simulation_source, Simulation, SIMULATED_BIT};
 pub use routing::seed_count;
 mod transition;
@@ -3627,6 +3628,8 @@ fn build_pipeline<R: Fn()>(
         req.package.trim().to_string()
     };
     let speed_in = cfg.get("SPEED").cloned().unwrap_or_default();
+    let system = system_build::prepare(tc, ctx, req, &cfg_top, &dev.device)?;
+    let program = system.as_ref().map(|s| s.program.to_string());
     // ---- 2. build directory and sources
     let base = native_run_root();
     let (out_dir, src_dir, srcs, key, staging) = prepare_build(&base, || {
@@ -3641,6 +3644,9 @@ fn build_pipeline<R: Fn()>(
                 if n > 0 {
                     ctx.log(format!("Memory initialisation files: {} copied into the build directory", n));
                 }
+            }
+            if let Some(idle) = system.as_ref().and_then(|s| s.idle.as_ref()) {
+                system_build::place(idle, &[&out_dir, &src_dir])?;
             }
             Ok(srcs)
         })?;
@@ -3657,7 +3663,8 @@ fn build_pipeline<R: Fn()>(
             .and_then(|key| reuse::restore(key, &out_dir, t_start))
     });
     if ctx.cancelled() { return Err(Stop::Cancelled); }
-    if let Some(hit) = restored {
+    if let Some(mut hit) = restored {
+        hit.program = program;
         ctx.log(format!("Build directory: {}", out_dir.display()));
         ctx.log("Restored verified build. Requested seeds, winning placement and artifact checksums match.");
         ctx.log(format!("Result: VERIFIED ({:.2} MHz)", hit.fmax));
@@ -3700,6 +3707,7 @@ fn build_pipeline<R: Fn()>(
         timing_state: "not run".into(),
         check_state: "not run".into(),
         formal_state: "not run".into(),
+        program,
         ..Default::default()
     };
 
@@ -5451,6 +5459,9 @@ fn write_flow_json(rep: &BuildReport) -> std::io::Result<()> {
     });
     if let Some(scope) = &rep.scope {
         v["scope"] = serde_json::json!(scope);
+    }
+    if let Some(program) = &rep.program {
+        v["program"] = serde_json::json!(program);
     }
     if !rep.unverified_gowin_models.is_empty() {
         v["unverified_gowin_models"] = serde_json::json!(rep.unverified_gowin_models);

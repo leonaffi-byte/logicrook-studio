@@ -79,6 +79,8 @@ Options:
   --rebuild              run every requested stage even if verified results are cached
   --no-check             skip the simulation check and the formal check (exit 3)
   --no-formal            skip the formal check (exit 3)
+  --no-program           give a system a program that only waits
+  --cc PATH              the C compiler for a system's program
   --scope                attach the live analyzer described by scope.json (iCE40 and ECP5).
                          Not tested on a physical board
   -q, --quiet            print only the summary
@@ -726,8 +728,8 @@ fn cmd_build(rest: &[String]) -> i32 {
     }
     let a = parse_args(
         rest,
-        &["--device", "--package", "--top", "--freq", "--seeds", "--effort", "--objective", "--constraints", "--out"],
-        &["--auto-pins", "--allow-unconstrained", "--no-check", "--no-formal", "--rebuild", "--quiet", "--scope"],
+        &["--device", "--package", "--top", "--freq", "--seeds", "--effort", "--objective", "--constraints", "--out", "--cc"],
+        &["--auto-pins", "--allow-unconstrained", "--no-check", "--no-formal", "--rebuild", "--quiet", "--scope", "--no-program"],
         &[("-o", "--out"), ("-q", "--quiet")],
     )
     .unwrap_or_else(|e| usage_error("build", &e));
@@ -850,6 +852,8 @@ fn cmd_build(rest: &[String]) -> i32 {
         no_check: a.flag("--no-check"),
         no_formal: a.flag("--no-formal"),
         scope,
+        no_program: a.flag("--no-program"),
+        compiler: a.value("--cc").map(PathBuf::from),
     };
     let quiet = a.flag("--quiet");
     let out = a.value("--out").map(Path::new);
@@ -955,6 +959,13 @@ fn print_summary(rep: &BuildReport) {
             rows.push(("", format!("uses the pins of {}", scope.taken.join(", "))));
         }
         rows.extend(scope.warnings.iter().map(|w| ("", format!("warning: {w}"))));
+    }
+    if let Some(program) = &rep.program {
+        rows.push(("Program", match program.as_str() {
+            "current" => "compiled from the current source".into(),
+            "older source" => "older than the C source".into(),
+            _ => "none, it only waits".into(),
+        }));
     }
     rows.push(("Build dir", rep.out_dir.display().to_string()));
     if rep.reused {

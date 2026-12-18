@@ -25,6 +25,9 @@ const UART: &str = include_str!("../../../lib/system/ff_system_uart.v");
 const SPI: &str = include_str!("../../../lib/system/ff_system_spi.v");
 const I2C: &str = include_str!("../../../lib/system/ff_system_i2c.v");
 const PWM: &str = include_str!("../../../lib/system/ff_system_pwm.v");
+const START: &str = include_str!("../../../lib/system/firmware/start.S");
+const RUNTIME_H: &str = include_str!("../../../lib/system/firmware/runtime.h");
+const RUNTIME_C: &str = include_str!("../../../lib/system/firmware/runtime.c");
 /// Library files that only some systems need.
 pub(super) const OPTIONAL: [&str; 5] =
     ["ff_system_gpio.v", "ff_system_uart.v", "ff_system_spi.v", "ff_system_i2c.v", "ff_system_pwm.v"];
@@ -242,9 +245,15 @@ pub fn generate(project: &str, s: &System, blocks: &Blocks) -> Result<Vec<(Strin
             library(OPTIONAL[i], text);
         }
     }
-    library("firmware/system.h", &header(s));
-    library("firmware/link.ld", &linker_script(s));
-    Ok(files.into_iter().map(|(name, note, body)| { let text = sealed(&name, &note, &body); (name, text) }).collect())
+    Ok(files.into_iter().map(|(name, note, body)| { let text = sealed(&name, &note, &body); (name, text) })
+        .chain(firmware_files(s)).collect())
+}
+
+/// The generated files that a program is compiled with.
+pub fn firmware_files(s: &System) -> Vec<(String, String)> {
+    let (header, script) = (header(s), linker_script(s));
+    [("system.h", header.as_str()), ("link.ld", &script), ("start.S", START), ("runtime.h", RUNTIME_H), ("runtime.c", RUNTIME_C)]
+        .map(|(name, text)| { let name = format!("firmware/{name}"); let text = sealed(&name, "", text); (name, text) }).into()
 }
 
 /// `ff_system_id.v` for these hardware sources.
