@@ -1,0 +1,5 @@
+system,board,kind,memory_kb,seed,exit,verdict,clock,mhz,timing,logic,count,bram,blocks,simulation,formal,seconds,sha256
+core,ice40hx8k,normal,8,1,0,Verified,12.0,56.85,met,ICESTORM_LC,3593,ICESTORM_RAM,21,pass,pass,26,b81ca2399652b5c38cacf6dc1be0a519b849e4243332a289d6b3ac166c18f334
+core,ice40hx8k,debug,8,1,0,Verified,12.0,64.6,met,ICESTORM_LC,4054,ICESTORM_RAM,23,pass,pass,37,8e0e147775ed7e0b2902a6ca2f2d0f520d2402852b9b9f1e3278f7c8dffa2c58
+core,ulx3s,normal,32,1,0,Verified,25.0,70.46,met,TRELLIS_COMB,3216,DP16KD,19,pass,pass,23,198c09d1d1f6032b90659dab68b76bc0e022885bfbf1c74d5a8582c45799a020
+core,ulx3s,debug,32,1,0,Verified,25.0,75.17,met,TRELLIS_COMB,3553,DP16KD,20,pass,pass,26,30bcdd70662de36d3845699ec439c85b45c67b7b15846be08461c2ecc2bb8060

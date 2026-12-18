@@ -1,4 +1,4 @@
-// The system core with one hand-written block, for tests that must not depend on the generator.
+// The system core with two hand-written blocks, for tests that must not depend on the generator.
 module core_top #(
     parameter integer CLKS_PER_BIT=8,
     parameter integer MEMORY_KB=8,
@@ -6,7 +6,8 @@ module core_top #(
 )(
     input wire clk,
     input wire uart_rx,
-    output wire uart_tx
+    output wire uart_tx,
+    output wire [7:0] led
 );
     reg [9:0] started=0;
     wire rst=~&started;
@@ -57,6 +58,22 @@ module core_top #(
     end
     wire [31:0] data=register==0 ? scratch : register==1 ? {31'd0,request} : slow;
 
+    // Slot 2: eight PWM levels, about the size of a user's first block.
+    reg [7:0] level [0:7];
+    reg [7:0] phase=0, on=0;
+    reg pwm_ack=0;
+    integer c;
+    always @(posedge clk) begin
+        phase <= phase+1'b1;
+        pwm_ack <= wb_stb[2] && !pwm_ack;
+        for (c=0;c<8;c=c+1) begin
+            on[c] <= phase<level[c];
+            if (wb_rst) level[c] <= 8*c;
+            else if (wb_stb[2] && wb_we && wb_adr[4:2]==c) level[c] <= wb_dat_w[7:0];
+        end
+    end
+    assign led=on;
+
     ff_system_core #(.MEMORY_KB(MEMORY_KB),.CLOCK_HZ(32'd12000000),.PROGRAM(PROGRAM)) core(
         .clk(clk),.rst(rst),.stop(stop),
         .mem_write(mem_write),.mem_addr(mem_addr),.mem_wdata(mem_wdata),.mem_rdata(mem_rdata),
@@ -64,5 +81,5 @@ module core_top #(
         .text_out(text_out),.text_out_valid(text_out_valid),.text_out_ready(text_out_ready),
         .text_in(text_in),.text_in_valid(text_in_valid),
         .wb_rst(wb_rst),.wb_cyc(wb_cyc),.wb_stb(wb_stb),.wb_we(wb_we),.wb_adr(wb_adr),.wb_sel(wb_sel),
-        .wb_dat_w(wb_dat_w),.wb_dat_r({448'd0,data}),.wb_ack({14'd0,ack}),.irq({14'd0,request}));
+        .wb_dat_w(wb_dat_w),.wb_dat_r({416'd0,24'd0,level[wb_adr[4:2]],data}),.wb_ack({13'd0,pwm_ack,ack}),.irq({14'd0,request}));
 endmodule

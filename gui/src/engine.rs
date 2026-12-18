@@ -1859,7 +1859,7 @@ const VERILOG_KEYWORDS: &[&str] = &[
     "automatic", "const", "supply0", "supply1", "string", "unique", "priority", "do",
 ];
 
-fn is_keyword(s: &str) -> bool {
+pub(crate) fn is_keyword(s: &str) -> bool {
     VERILOG_KEYWORDS.contains(&s)
 }
 
@@ -3491,6 +3491,13 @@ fn convert_vhdl<R: Fn()>(
     Ok(Some(gv))
 }
 
+// ABC9's sequential check of its own result does not finish on a design with the system core.
+// Without -dff it uses the combinational check, for about 6% more LUTs.
+fn ice40_mapping(sources: &[PathBuf]) -> &'static str {
+    let system = sources.iter().any(|f| f.file_name().is_some_and(|n| n == "ff_system_core.v"));
+    if system { "-abc9" } else { "-abc9 -dff" }
+}
+
 fn read_verilog_command(out_dir: &Path, files: &[PathBuf]) -> String {
     let sv = files.iter().any(|p| p.to_string_lossy().to_lowercase().ends_with(".sv"));
     format!("read_verilog {}-Isrc -Ifw {}", if sv { "-sv " } else { "" }, yosys_file_list(out_dir, files))
@@ -3834,6 +3841,7 @@ fn build_pipeline<R: Fn()>(
     // The synthesis scripts of the proven flow (scripts/synth.sh, scripts/build.sh): iCE40 with ABC9 and
     // the addsub1/shiftneg passes; ECP5, MachXO2/3/3D and Nexus with the upstream scripts as they are
     // (ABC9 with -dff there gives netlists nextpnr-machxo2 rejects and changes ECP5 behaviour).
+    let ice_map = ice40_mapping(&hdl_v);
     let ice_dev = match dev.nextpnr_name() {
         n if n.starts_with("hx") => "-device hx ",
         n if n.starts_with("lp") || n.starts_with("lm") => "-device lp ",
@@ -3853,13 +3861,13 @@ fn build_pipeline<R: Fn()>(
             format!(
                 "{read_cmd}; {top_opt}; {synth}-run :coarse; addsub1; shiftneg; \
                  select -assert-none t:__fpgaflow_mac16; copy SB_MAC16 __fpgaflow_mac16; \
-                 chtype -set __fpgaflow_mac16 t:SB_MAC16; {synth}-run coarse:map_ram -abc9 -dff; \
+                 chtype -set __fpgaflow_mac16 t:SB_MAC16; {synth}-run coarse:map_ram {ice_map}; \
                  chtype -set SB_MAC16 t:__fpgaflow_mac16; delete =__fpgaflow_mac16; \
-                 {synth}-run map_ram: -abc9 -dff"
+                 {synth}-run map_ram: {ice_map}"
             )
         }
         "ice40" => format!(
-            "{}; {}; synth_ice40 {}{}-run :coarse; addsub1; shiftneg; synth_ice40 {}{}-run coarse: -abc9 -dff",
+            "{}; {}; synth_ice40 {}{}-run :coarse; addsub1; shiftneg; synth_ice40 {}{}-run coarse: {ice_map}",
             read_cmd, top_opt, ice_dev, top_flag, ice_dev, top_flag
         ),
         "artix7" | "spartan7" | "kintex7" | "zynq7" => artix7::synthesis(read_cmd, &top_opt, &top_flag, &hdl_v, artix7::library::Mode::Reference, xc7_fast),
@@ -7204,6 +7212,13 @@ endmodule
         assert!(v["modules"]["t"]["cells"]["f"]["connections"].get("A").is_none());
         assert_eq!(v["modules"]["t"]["cells"]["f"]["connections"]["CE"], serde_json::json!(["1"]));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_a_system_project_uses_the_combinational_mapping_check() {
+        let files = |names: &[&str]| names.iter().map(|n| Path::new("src").join(n)).collect::<Vec<_>>();
+        assert_eq!(ice40_mapping(&files(&["top.v", "picorv32.v"])), "-abc9 -dff");
+        assert_eq!(ice40_mapping(&files(&["top.v", "ff_system_core.v"])), "-abc9");
     }
 
     #[test]

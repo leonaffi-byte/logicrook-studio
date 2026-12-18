@@ -2,12 +2,15 @@
 
 The frame format is implemented here on its own. Nothing is shared with the Rust client."""
 import argparse
+import csv
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import random
 import shutil
 import struct
 import subprocess
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -19,8 +22,8 @@ STOPPED, RUNNING, EXITED, TRAP, FAULT = range(5)
 REPLIES = {0xA0: 24, 0xA1: 6, 0xA3: 2, 0xA4: 6, 0xA5: 6}
 # The receiver drops a partial frame after 4096 bit times of silence.
 GAP_BITS = 4200
-# Reset lasts 1024 clocks, then the program needs a few hundred.
-BOOT = 1200
+# Logic and block RAM as the build report names them.
+BOARDS = {"ice40hx8k": ("ICESTORM_LC", "ICESTORM_RAM"), "ulx3s": ("TRELLIS_COMB", "DP16KD")}
 CPB = 8
 
 
@@ -277,6 +280,68 @@ def assemble(args):
         print(source.name, len(data), "bytes")
 
 
+def board_row(board):
+    lines = [line.split("\t") for line in (ROOT / "lib/boards.tsv").read_text(encoding="utf-8").splitlines()]
+    return dict(zip(lines[0], next(line for line in lines if line[0] == board)))
+
+
+def build(args, project, out, scope):
+    """Build with seed 1 and return the report's figures. Failed checks are figures too."""
+    command = [args.cli, "build", project, "--seeds", "1", "--rebuild", "-o", out, *(["--scope"] if scope else [])]
+    start = time.monotonic()
+    with out.with_suffix(".log").open("wb") as log:
+        code = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=3600).returncode
+    report = json.loads((out / "flow.json").read_bytes()) if (out / "flow.json").is_file() else {}
+    used = {r["name"]: r["used"] for r in report.get("utilization", [])}
+    logic, ram = BOARDS[project.name.split("_")[0]]
+    timing = report.get("timing") or {}
+    return dict(exit=code, verdict=report.get("verdict"), clock=(timing.get("targets") or {}).get("clock"),
+                mhz=timing.get("fmax"), timing=timing.get("state"), logic=logic, count=used.get(logic), bram=ram,
+                blocks=used.get(ram, 0), simulation=(report.get("check") or {}).get("state"),
+                formal=(report.get("formal") or {}).get("state"), seconds=round(time.monotonic() - start),
+                sha256=report.get("sha256"))
+
+
+def check_gate(args):
+    """Does a complete small system fit, meet timing and pass the normal checks?"""
+    rows = []
+    for board, memory in (("ice40hx8k", 8), ("ulx3s", 32)):
+        row = board_row(board)
+        project = args.work / "gate" / f"{board}_{memory}"
+        shutil.rmtree(project, ignore_errors=True)
+        project.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([args.cli, "boards", "--create", board, project, "uart"], check=True, stdout=subprocess.DEVNULL)
+        for old in project.glob("*.v"):
+            old.unlink()
+        mhz = float(row["mhz"])
+        top = (HERE / "core_top.v").read_text().replace("module core_top ", "module demo ").replace(
+            "CLKS_PER_BIT=8", f"CLKS_PER_BIT={round(mhz * 1e6 / 115200)}").replace("MEMORY_KB=8", f"MEMORY_KB={memory}").replace(
+            "32'd12000000", f"32'd{round(mhz * 1e6)}").replace("echo.hex", "firmware.hex")
+        (project / "demo.v").write_text(top)
+        for source in (LIBRARY / "ff_system_link.v", LIBRARY / "ff_system_core.v", CPU):
+            shutil.copy(source, project)
+        words = (PROGRAMS / "faults.hex").read_text().split()
+        (project / "firmware.hex").write_text("\n".join((words + ["00000000"] * 65536)[:memory * 256]) + "\n")
+        pins = next(p for p in project.iterdir() if p.suffix in (".pcf", ".lpf"))
+        receive = f"set_io uart_rx {row['uart_rx']}" if pins.suffix == ".pcf" else \
+            f'LOCATE COMP "uart_rx" SITE "{row["uart_rx"]}";\nIOBUF PORT "uart_rx" IO_TYPE=LVCMOS33;'
+        pins.write_text(pins.read_text() + receive + "\n")
+        probes = [("core.address", 15, 0), ("core.valid", 0, 0), ("core.ready", 0, 0), ("phase", 7, 0), ("core.strobe", 3, 0)]
+        (project / "scope.json").write_text(json.dumps(dict(
+            version=1, board=board, clock="clk", clock_hz=round(mhz * 1e6), depth=256, pre=0, take_uart=True,
+            probes=[dict(name=n, msb=m, lsb=l, trigger="x" * (m - l + 1)) for n, m, l in probes])))
+        for kind in ("normal", "debug"):
+            figures = build(args, project, args.work / "gate" / f"{board}_{memory}_{kind}", kind == "debug")
+            rows.append(dict(system="core", board=board, kind=kind, memory_kb=memory, seed=1, **figures))
+            print(rows[-1], flush=True)
+    with (args.work / "size.csv").open("w", newline="") as file:
+        writer = csv.DictWriter(file, rows[0], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    if bad := [r for r in rows if r["verdict"] != "Verified" or r["timing"] != "met"]:
+        raise SystemExit(f"{len(bad)} of {len(rows)} builds did not pass")
+
+
 def report(args, cases, title):
     def one(item):
         session, check = item
@@ -296,6 +361,8 @@ def report(args, cases, title):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rtl", action="store_true", help="Simulate the system core and its loader")
+    parser.add_argument("--gate", action="store_true", help="Build a complete small system for both boards")
+    parser.add_argument("--cli", type=Path, help="The fpgaflow executable for builds")
     parser.add_argument("--cc", help="Rebuild the checked-in test programs with this clang or GCC")
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--iverilog", default="iverilog")
@@ -303,9 +370,13 @@ def main():
     parser.add_argument("--jobs", type=int, default=8)
     args = parser.parse_args()
     args.work = args.work.resolve()
+    if args.cli:
+        args.cli = args.cli.resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     if args.cc:
         assemble(args)
+    if args.gate:
+        check_gate(args)
     if args.rtl:
         report(args, rtl_cases(), "core")
 
