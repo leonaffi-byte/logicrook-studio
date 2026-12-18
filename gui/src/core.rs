@@ -258,6 +258,19 @@ pub struct BuildReport {
     pub elapsed_s: f64,
     /// Package the design was placed in.
     pub package: String,
+    /// Set for an image with the live analyzer attached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<ScopeBuild>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScopeBuild {
+    /// Name of the probe map, as reported by the device.
+    pub hash: String,
+    pub map: PathBuf,
+    /// User ports whose pins the analyzer uses instead.
+    pub taken: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 impl BuildReport {
@@ -500,7 +513,7 @@ impl Optimization {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct BuildRequest {
     pub force_rebuild: bool,
     pub root: PathBuf,
@@ -520,6 +533,8 @@ pub struct BuildRequest {
     pub allow_unconstrained: bool,
     pub no_check: bool,
     pub no_formal: bool,
+    /// Attach the live analyzer. The normal image does not contain it.
+    pub scope: Option<crate::scope::settings::Settings>,
 }
 
 /// Directories that may hold the project data (lib/devices.tsv): next to the executable and its
@@ -1558,6 +1573,7 @@ pub fn spawn_smoke(
                 allow_unconstrained: false,
                 no_check: false,
                 no_formal: false,
+                scope: None,
             };
             let devices = read_devices(&root);
             let cancel = Arc::new(AtomicBool::new(false));

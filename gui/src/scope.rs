@@ -3,6 +3,12 @@
 use crate::workspace::{generate_project_files, BoardPreset, ProjectLang, ProjectTemplate};
 use std::fmt::Write;
 
+pub mod client;
+pub mod instrument;
+pub mod protocol;
+pub mod settings;
+pub mod signals;
+
 pub const FRAME_LEN: usize = 267;
 
 pub fn to_vcd(frame: &[u8]) -> Result<String, String> {

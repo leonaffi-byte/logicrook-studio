@@ -17,6 +17,8 @@ pub use reuse::copy_build_outputs;
 #[cfg(windows)]
 pub use reuse::prepare_existing_export;
 mod routing;
+mod scope_build;
+pub use scope_build::{list_signals, simulation_source, Simulation, SIMULATED_BIT};
 pub use routing::seed_count;
 mod transition;
 
@@ -3440,6 +3442,60 @@ fn define_startup<R: Fn()>(netlist: &mut Value, top_name: &str, synth_json: &Pat
     Ok(())
 }
 
+/// Converts VHDL sources to one Verilog file. Finds the top entity if `top` is empty. Returns
+/// nothing after logging the errors if GHDL rejects the sources.
+fn convert_vhdl<R: Fn()>(
+    tc: &NativeToolchain, ctx: &Ctx<'_, R>, files: &[PathBuf], src_dir: &Path, top: &mut String,
+) -> Result<Option<PathBuf>, Stop> {
+    let Some(ghdl) = &tc.ghdl else {
+        return Err(Stop::Refused("VHDL sources need GHDL, which is not installed in the toolchain".into()));
+    };
+    if top.is_empty() {
+        for vf in files {
+            if let Ok(txt) = fs::read_to_string(vf) {
+                for l in txt.lines() {
+                    let tl = l.trim().to_lowercase();
+                    if let Some(r) = tl.strip_prefix("entity ") {
+                        if let Some(e) = r.split_whitespace().next() {
+                            if r.split_whitespace().nth(1) == Some("is") {
+                                *top = e.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !valid_identifier(top) {
+        return Err(Stop::Refused("VHDL: cannot tell the top entity; give the top name".into()));
+    }
+    ctx.log(format!("VHDL to Verilog (GHDL): entity {top}"));
+    let mut gc = tc.cmd(ghdl);
+    gc.current_dir(src_dir).args(["--synth", "--std=08", "--out=verilog"]);
+    for vf in files {
+        gc.arg(vf);
+    }
+    gc.args(["-e", top.as_str()]);
+    let gv = src_dir.join("ghdl_synth.v");
+    let gf = fs::File::create(&gv).map_err(|e| Stop::Refused(format!("cannot write {}: {}", gv.display(), e)))?;
+    let o = run_proc_stdout_to(gc, gf, Some(ctx.cancel), None);
+    if o.end == ProcEnd::Cancelled {
+        return Err(Stop::Cancelled);
+    }
+    if !o.success() {
+        for l in o.output.lines().filter(|l| !l.trim().is_empty()).take(8) {
+            ctx.log(format!("  {}", l));
+        }
+        return Ok(None);
+    }
+    Ok(Some(gv))
+}
+
+fn read_verilog_command(out_dir: &Path, files: &[PathBuf]) -> String {
+    let sv = files.iter().any(|p| p.to_string_lossy().to_lowercase().ends_with(".sv"));
+    format!("read_verilog {}-Isrc -Ifw {}", if sv { "-sv " } else { "" }, yosys_file_list(out_dir, files))
+}
+
 fn build_pipeline<R: Fn()>(
     tc: &NativeToolchain,
     devices: &[DeviceRow],
@@ -3503,6 +3559,7 @@ fn build_pipeline<R: Fn()>(
     if !matches!(flow.as_str(), "ice40" | "ecp5" | "machxo2" | "nexus" | "gowin" | "gatemate" | "cyclonev") && !crate::core::is_series7(&flow) {
         return Err(Stop::Refused(format!("{} has no build flow", dev.device)));
     }
+    scope_build::check_request(req, &flow)?;
     if let Some(fam) = crate::chipdb::Family::from_flow(&flow) {
         if tc.db_location(fam).is_none() {
             return Err(Stop::Refused(format!(
@@ -3709,49 +3766,11 @@ fn build_pipeline<R: Fn()>(
     ctx.stage("synth");
     let mut top_name_hint = cfg_top.clone();
     if !hdl_vhd.is_empty() {
-        let Some(ref ghdl) = tc.ghdl else {
-            return Err(Stop::Refused("VHDL sources need GHDL, which is not installed in the toolchain".into()));
-        };
-        if top_name_hint.is_empty() {
-            for vf in &hdl_vhd {
-                if let Ok(txt) = fs::read_to_string(vf) {
-                    for l in txt.lines() {
-                        let tl = l.trim().to_lowercase();
-                        if let Some(r) = tl.strip_prefix("entity ") {
-                            if let Some(e) = r.split_whitespace().next() {
-                                if r.split_whitespace().nth(1) == Some("is") {
-                                    top_name_hint = e.to_string();
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if !valid_identifier(&top_name_hint) {
-            return Err(Stop::Refused("VHDL: cannot tell the top entity; give the top name".into()));
-        }
-        ctx.log(format!("VHDL to Verilog (GHDL): entity {}", top_name_hint));
-        let mut gc = tc.cmd(ghdl);
-        gc.current_dir(&src_dir).args(["--synth", "--std=08", "--out=verilog"]);
-        for vf in &hdl_vhd {
-            gc.arg(vf);
-        }
-        gc.args(["-e", &top_name_hint]);
-        let gv = src_dir.join("ghdl_synth.v");
-        let gf = fs::File::create(&gv).map_err(|e| Stop::Refused(format!("cannot write {}: {}", gv.display(), e)))?;
-        let o = run_proc_stdout_to(gc, gf, Some(ctx.cancel), None);
-        if o.end == ProcEnd::Cancelled {
-            return Err(Stop::Cancelled);
-        }
-        if !o.success() {
-            for l in o.output.lines().filter(|l| !l.trim().is_empty()).take(8) {
-                ctx.log(format!("  {}", l));
-            }
+        let Some(file) = convert_vhdl(tc, ctx, &hdl_vhd, &src_dir, &mut top_name_hint)? else {
             rep.notes = vec!["VHDL synthesis (GHDL) failed".into()];
             return Err(Stop::BuildFailed(Box::new(rep), "VHDL synthesis (GHDL) failed".into()));
-        }
-        hdl_v.push(gv);
+        };
+        hdl_v.push(file);
     }
 
     let out_ext = match flow.as_str() {
@@ -3774,12 +3793,7 @@ fn build_pipeline<R: Fn()>(
         .transpose()?;
 
     let synth_json = out_dir.join("synth.json");
-    let has_sv = hdl_v.iter().any(|p| p.to_string_lossy().to_lowercase().ends_with(".sv"));
-    let read_cmd = format!(
-        "read_verilog {}-Isrc -Ifw {}",
-        if has_sv { "-sv " } else { "" },
-        yosys_file_list(&out_dir, &hdl_v)
-    );
+    let read_cmd = read_verilog_command(&out_dir, &hdl_v);
     let remap = xc7.is_some() && artix7::remap::enabled()?;
     // Keep Performance and the standard area candidate independent. Fast
     // build and alternate mappings can use the registered DSP adder.
@@ -3795,6 +3809,23 @@ fn build_pipeline<R: Fn()>(
     } else {
         (format!("hierarchy -top {}", top_name_hint), format!("-top {} ", top_name_hint))
     };
+    let attached = match &req.scope {
+        Some(s) => Some(scope_build::attach(tc, &synth_exe, ctx, req, s, &out_dir, scope_build::Source {
+            read_cmd, top_opt: &top_opt, flow: &flow, vhdl: !hdl_vhd.is_empty(), port_pins: &merged.pins,
+        }, &mut rep)?),
+        None => None,
+    };
+    let scoped_read = attached.as_ref().map(scope_build::Attached::read_cmd);
+    let read_cmd = scoped_read.as_ref().unwrap_or(read_cmd);
+    let (top_opt, top_flag) = match &attached {
+        Some(a) => (format!("hierarchy -top {}", a.top), format!("-top {} ", a.top)),
+        None => (top_opt, top_flag),
+    };
+    if let Some(a) = &attached {
+        top_name_hint = a.top.clone();
+        a.constrain(&mut merged, &mut native_txt, native_ext);
+        rep.scope = Some(a.build.clone());
+    }
     let yfam = match (dev.yfam_name(), flow.as_str()) {
         ("", "nexus") => "lifcl".to_string(),
         ("", _) => "xo2".to_string(),
@@ -3971,11 +4002,18 @@ fn build_pipeline<R: Fn()>(
 
     // The pin mapper, router, simulator and proof must all see the same synthesized design.
     let mut synthesized = read_netlist(&synth_json).ok();
-    let SynthInterface { top: top_name, ports: port_bits, resources: routing_resources, check_ports } =
+    let SynthInterface { top: top_name, ports: port_bits, resources: routing_resources, mut check_ports } =
         synth_interface(synthesized.as_ref(), &top_name_hint, &flow, dev.nextpnr_name());
     if !valid_identifier(&top_name) {
         return Err(Stop::Refused(format!("top module '{}' cannot be handled (not a plain identifier)", top_name)));
     }
+    if let Some(a) = &attached {
+        a.hide_ports(&mut check_ports);
+        if let Some(netlist) = &synthesized {
+            a.check_memory(tc, &dev, &netlist["modules"][&top_name])?;
+        }
+    }
+    let taken = attached.as_ref().map(|a| &a.taken);
     if matches!(flow.as_str(), "machxo2" | "ecp5") {
         if let Some(netlist) = synthesized.as_mut() {
             define_startup(netlist, &top_name, &synth_json, ctx)?;
@@ -4199,7 +4237,7 @@ fn build_pipeline<R: Fn()>(
             .map_err(|e| Stop::Refused(format!("Could not read the verified post-route model: {e}")))?;
         let program = compile_post_pnr_check(
             tc, ctx, iv, &out_dir, &src_dir, &hdl_v, &top_name, &cfg_clk,
-            &check_ports, &post, reset_cycles, None,
+            &check_ports, &post, reset_cycles, None, taken,
         )?;
         let result = run_compiled_check(tc, ctx, vvp, &out_dir, program, reset_cycles)?;
         hit.check_state = result.state.into();
@@ -4800,7 +4838,7 @@ fn build_pipeline<R: Fn()>(
             };
             let check = compile_post_pnr_check(
                 tc, &worker, iv, &out_dir, &src_dir, &hdl_v, &top_name, &cfg_clk,
-                &check_ports, &post_json_txt, reset_cycles, model,
+                &check_ports, &post_json_txt, reset_cycles, model, taken,
             )?;
             Ok::<_, Stop>(Some((started, check)))
         }));
@@ -5403,6 +5441,9 @@ fn write_flow_json(rep: &BuildReport) -> std::io::Result<()> {
         "verification_reused": rep.verification_reused,
         "implementation_reused": rep.implementation_reused,
     });
+    if let Some(scope) = &rep.scope {
+        v["scope"] = serde_json::json!(scope);
+    }
     if !rep.unverified_gowin_models.is_empty() {
         v["unverified_gowin_models"] = serde_json::json!(rep.unverified_gowin_models);
     }
@@ -5626,7 +5667,7 @@ pub fn generate_check_tb(
     clk: &str,
     cycles: u32,
 ) -> String {
-    check_tb_with_reset(top, Some(gate_mod), inputs, outputs, clk, cycles, CHECK_RESET_CYCLES, None, None)
+    check_tb_with_reset(top, Some(gate_mod), inputs, outputs, clk, cycles, CHECK_RESET_CYCLES, None, None, None)
 }
 
 // Only drive complementary pins when the routed clock actually enters a
@@ -5663,6 +5704,7 @@ fn check_tb_with_reset(
     reset_cycles: u32,
     notify_samples: Option<u64>,
     inverted_clock: Option<&str>,
+    scope: Option<&crate::scope::instrument::Taken>,
 ) -> String {
     let resets: Vec<(String, bool)> = inputs
         .iter()
@@ -5685,11 +5727,19 @@ fn check_tb_with_reset(
     for (n, w) in outputs {
         tb.push_str(&format!("  wire [{0}:0] __rtl_{1}, __gate_{1};\n", w.saturating_sub(1), n));
     }
+    // In a debug image the analyzer replaces some user ports. Both serial lines stay idle.
+    let mut extra: [Vec<String>; 2] = Default::default();
+    if let Some(taken) = scope {
+        extra[0].extend(taken.inputs.iter().map(|n| format!("    .{n}(1'b1)")));
+        extra[0].extend(taken.outputs.iter().map(|n| format!("    .{n}()")));
+        extra[1] = vec!["    .ff_scope_rx(1'b1)".into(), "    .ff_scope_tx()".into()];
+    }
     let conns = |prefix: &str| -> String {
         inputs
             .iter()
             .map(|(n, _)| format!("    .{0}({0})", n))
             .chain(outputs.iter().map(|(n, _)| format!("    .{0}(__{1}_{0})", n, prefix)))
+            .chain(extra[usize::from(prefix == "gate")].iter().cloned())
             .collect::<Vec<_>>()
             .join(",\n")
     };
@@ -5828,6 +5878,7 @@ fn compile_post_pnr_check<R: Fn()>(
     post_json: &str,
     reset_cycles: u32,
     model: Option<Box<clocked::Model>>,
+    scope: Option<&crate::scope::instrument::Taken>,
 ) -> Result<CheckProgram, Stop> {
     let not_run = |why: String| CheckProgram::Unavailable(StepResult {
         state: "not run",
@@ -5852,7 +5903,7 @@ fn compile_post_pnr_check<R: Fn()>(
     let tb = check_tb_with_reset(
         top, model.is_none().then_some(gate_mod.as_str()), inputs, outputs, clk, CHECK_CYCLES,
         reset_cycles, plan.overlap.then_some(plan.samples),
-        differential_partner(post_json, clk).as_deref(),
+        differential_partner(post_json, clk).as_deref(), scope,
     );
     let tb_p = out_dir.join("check_tb.v");
     if let Err(e) = fs::write(&tb_p, tb) {
@@ -6565,7 +6616,7 @@ mod tests {
         assert_eq!(differential_partner(&json.replace("IBUFDS","IBUF"),"clk"), None);
         let inputs = [("clk_n".into(),1), ("clk".into(),1), ("gpio".into(),1)];
         let tb = check_tb_with_reset("demo",Some("routed"),&inputs,&[("led".into(),1)],
-            "clk",32,2,None,Some("clk_n"));
+            "clk",32,2,None,Some("clk_n"),None);
         assert!(tb.contains("wire [0:0] clk_n = ~clk;"));
         assert!(!tb.contains("clk_n = {$random"));
         assert!(tb.contains("gpio = {$random"));
@@ -6576,7 +6627,7 @@ mod tests {
         let cfg = crate::core::parse_cfg_text("CHECK_RST=40  # fill the input shift register");
         let reset = check_reset_cycles(cfg.get("CHECK_RST").map(String::as_str)).unwrap();
         let ins = [("clk".into(), 1), ("rst".into(), 1), ("rst_n".into(), 1)];
-        let tb = check_tb_with_reset("t", Some("__gate_t"), &ins, &[("q".into(), 4)], "clk", CHECK_CYCLES, reset, None, None);
+        let tb = check_tb_with_reset("t", Some("__gate_t"), &ins, &[("q".into(), 4)], "clk", CHECK_CYCLES, reset, None, None, None);
         assert!(tb.contains("if (__cyc == 40) rst = 1'b0;"));
         assert!(tb.contains("if (__cyc == 40) rst_n = 1'b1;"));
         assert!(tb.contains("if (__cyc >= 56)"));
@@ -6600,7 +6651,7 @@ mod tests {
             let plan = CheckPlan { samples: 3948, has_config: true, overlap };
             let mut tb = check_tb_with_reset(
                 "rtl", Some("gate"), &[("mode".into(), 1)], &[("q".into(), 2)], "", CHECK_CYCLES,
-                CHECK_RESET_CYCLES, overlap.then_some(plan.samples), None,
+                CHECK_RESET_CYCLES, overlap.then_some(plan.samples), None, None,
             );
             tb.push_str(&format!(r#"
 module rtl(input mode, output [1:0] q);
@@ -6651,7 +6702,7 @@ endmodule
         // Two four-state bits on each side give 256 combinations. Also
         // exercise a clean bus wider than a machine word and a scalar Z.
         let cycles = CHECK_WARMUP_CYCLES + 256;
-        let mut tb = check_tb_with_reset("rtl", Some("gate"), &[], &outputs, "", cycles, 0, None, None);
+        let mut tb = check_tb_with_reset("rtl", Some("gate"), &[], &outputs, "", cycles, 0, None, None, None);
         let mut reference = tb.clone();
         for (name, width) in &outputs {
             let fast = format!("        if (__rtl_{name} == __gate_{name}) __compared = __compared + {width};\n        else\n");

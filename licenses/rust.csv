@@ -56,6 +56,7 @@ clap_lex,0.2.4,MIT OR Apache-2.0,2850f2f5a82cbf437dd5af4d49848fbdfc27c157c3d0103
 clipboard-win,5.4.3,BSL-1.0,052af7878466feccda12ba7a6a67d019d712f296809559b47c12c8cc196d3a9a,gui/Cargo.lock,,notices/clipboard-win-c9bff757.txt,https://raw.githubusercontent.com/DoumanAsh/clipboard-win/ed27008ae5d1f10cfbb266de039f0fb35fd05a56/LICENSE
 combine,4.6.9,MIT,4356eba6976435498d05a311ee9fc486da3bc81c200d3f0d7dd9703b41913f92,gui/Cargo.lock,LICENSE,,
 concurrent-queue,2.5.0,Apache-2.0 OR MIT,4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
+core-foundation,0.10.1,MIT OR Apache-2.0,b2a6cd9ae233e7f62ba4e9353e81a88df7fc8a5987b8d445b4d90c879bd156f6,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 core-foundation,0.9.4,MIT OR Apache-2.0,91e195e091a93c46f7102ec7818a2aa394e1e1771c3ab4825963fa03e45afb8f,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 core-foundation-sys,0.8.7,MIT OR Apache-2.0,773648b94d0e5d620f64f280777445740e61fe701025087ec8b57f45c791888b,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 core-graphics,0.23.2,MIT OR Apache-2.0,c07782be35f9e1140080c6b96f0d44b739e2278479f64e02fdab4e32dfd8b081,gui/Cargo.lock,COPYRIGHT LICENSE-APACHE LICENSE-MIT,,
@@ -148,6 +149,7 @@ indoc-impl,0.3.6,MIT OR Apache-2.0,ce046d161f000fffde5f432a0d034d0341dc152643b25
 instant,0.1.13,BSD-3-Clause,e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222,patches/prjoxide/Cargo.lock,LICENSE,,
 inventory,0.1.11,MIT OR Apache-2.0,f0eb5160c60ba1e809707918ee329adb99d222888155835c6feedba19f6c3fd4,patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 inventory-impl,0.1.11,MIT OR Apache-2.0,7e41b53715c6f0c4be49510bb82dee2c1e51c8586d885abe65396e82ed518548,patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
+io-kit-sys,0.4.1,MIT / Apache-2.0,617ee6cf8e3f66f3b4ea67a4058564628cde41901316e19f559e14c7c72c5e7b,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 itertools,0.8.2,MIT/Apache-2.0,f56a2d0bc861f9165be4eb3442afd3c236d8a98afd426f65d92324ae1091a484,patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 itoa,1.0.19,MIT OR Apache-2.0,3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4,gui/Cargo.lock patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 jni,0.22.4,MIT OR Apache-2.0,5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498,gui/Cargo.lock,,notices/jni-rs-fea1d5bf.txt,https://raw.githubusercontent.com/jni-rs/jni-rs/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-MIT
@@ -168,6 +170,7 @@ litemap,0.8.3,Unicode-3.0,47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab1098
 litrs,1.1.0,MIT OR Apache-2.0,02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 lock_api,0.4.14,MIT OR Apache-2.0,224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965,gui/Cargo.lock patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 log,0.4.35,MIT OR Apache-2.0,5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c,gui/Cargo.lock patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
+mach2,0.4.3,BSD-2-Clause OR MIT OR Apache-2.0,d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44,gui/Cargo.lock,LICENSE-APACHE LICENSE-BSD LICENSE-MIT,,
 memchr,2.8.3,Unlicense OR MIT,cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98,gui/Cargo.lock patches/prjoxide/Cargo.lock,COPYING LICENSE-MIT UNLICENSE,,
 memmap2,0.9.12,MIT OR Apache-2.0,6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 memoffset,0.9.1,MIT,488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a,gui/Cargo.lock,LICENSE,,
@@ -178,6 +181,7 @@ multimap,0.8.3,MIT/Apache-2.0,e5ce46fe64a9d73be07dcbe690a38ce1b293be448fd8ce1e6c
 ndk,0.9.0,MIT OR Apache-2.0,c3f42e7bbe13d351b6bead8286a43aac9534b82bd3cc43e47037f012ebfd62d4,gui/Cargo.lock,,notices/ndk-508a77d2.txt,https://raw.githubusercontent.com/rust-mobile/ndk/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT
 ndk-context,0.1.1,MIT OR Apache-2.0,27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b,gui/Cargo.lock,,notices/android-ndk-rs-508a77d2.txt,https://raw.githubusercontent.com/rust-windowing/android-ndk-rs/10f2ba388fca20f7349996ebae26ccda7a6fda5c/LICENSE-MIT
 ndk-sys,0.6.0+11769913,MIT OR Apache-2.0,ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873,gui/Cargo.lock,,notices/ndk-508a77d2.txt,https://raw.githubusercontent.com/rust-mobile/ndk/49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25/LICENSE-MIT
+nix,0.26.4,MIT,598beaf3cc6fdd9a5dfb1630c2800c7acd31df7aaf0f565796fba2b53ca1af1b,gui/Cargo.lock,LICENSE,,
 nohash-hasher,0.2.0,Apache-2.0 OR MIT,2bf50223579dc7cdcfb3bfcacf7069ff68243f8c363f62ffa99cf000a6b9c451,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 num-bigint,0.4.8,MIT OR Apache-2.0,c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367,patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 num-integer,0.1.47,MIT OR Apache-2.0,7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b,patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
@@ -272,6 +276,7 @@ serde_core,1.0.229,MIT OR Apache-2.0,67dca2c9c51e58a4791a4b1ed58308b39c64224d349
 serde_derive,1.0.229,MIT OR Apache-2.0,e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348,gui/Cargo.lock patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 serde_json,1.0.154,MIT OR Apache-2.0,e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6,gui/Cargo.lock patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 serde_repr,0.1.21,MIT OR Apache-2.0,8d3b1629de253c70a0508c3899572da79ca359fdab27c7920ff00406df418906,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
+serialport,4.10.1,MPL-2.0,6ba5f8f29aa20853c4e3e85a33ec580eb66be1f057142e77a333834a318bacf2,gui/Cargo.lock,LICENSE.txt,,
 sha2,0.10.9,MIT OR Apache-2.0,a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 shlex,2.0.1,MIT OR Apache-2.0,f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 signal-hook-registry,1.4.8,MIT OR Apache-2.0,c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
@@ -310,6 +315,7 @@ tracing-core,0.1.36,MIT,db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74
 ttf-parser,0.25.1,MIT OR Apache-2.0,d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31,gui/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 typenum,1.20.1,MIT OR Apache-2.0,b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20,gui/Cargo.lock,LICENSE LICENSE-APACHE LICENSE-MIT,,
 uds_windows,1.2.1,MIT,f2f6fb2847f6742cd76af783a2a2c49e9375d0a111c7bef6f71cd9e738c72d6e,gui/Cargo.lock,LICENSE,,
+unescaper,0.1.10,MIT OR GPL-3.0-only,7285e83a80ce76f5e7bce79fa41f68d78ba62d1003cf27bf748ab24413808cf4,gui/Cargo.lock,LICENSE-GPL3 LICENSE-MIT,,
 unicase,2.10.0,MIT OR Apache-2.0,357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f,patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT,,
 unicode-ident,1.0.27,(MIT OR Apache-2.0) AND Unicode-3.0,a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563,gui/Cargo.lock patches/prjoxide/Cargo.lock,LICENSE-APACHE LICENSE-MIT LICENSE-UNICODE,,
 unicode-segmentation,1.13.3,MIT OR Apache-2.0,c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8,gui/Cargo.lock,COPYRIGHT LICENSE-APACHE LICENSE-MIT,,

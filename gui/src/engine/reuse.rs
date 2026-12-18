@@ -518,7 +518,7 @@ pub(super) fn prepare(
 ) -> Result<(Sources, Option<Keys>, Staging), Stop> {
     let mut staging = Staging::default();
     let enabled =
-        !req.no_check && !req.no_formal && std::env::var_os("FPGAFLOW_NO_CACHE").is_none();
+        !req.no_check && !req.no_formal && req.scope.is_none() && std::env::var_os("FPGAFLOW_NO_CACHE").is_none();
     // Start scanning the installation before copying project sources. Only
     // the staged bytes are used to decide whether the build is reusable.
     let (src, inputs, installed) = std::thread::scope(|scope| {

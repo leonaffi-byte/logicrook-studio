@@ -48,7 +48,8 @@ No FPGA, board cable or chip database is needed for this exercise. For synthesis
 | [Virtual boards](results/boards/README.md) | Explore 87 named panels and a generic FPGA. All 50 board lines in the survey can be simulated. Seventeen are simulation-only. |
 | [Portable IP](results/ip/README.md) | Browse 100 editable cores, export HDL and compare the measured cost of pipelining. |
 | [Block diagram](docs/guide/design.md#wire-a-block-diagram) | Connect IP, check port widths and export a single-clock Verilog design. |
-| [Logic analyzer](results/scope/README.md) | Inspect eight probes and a trigger, or open the included simulated UART recording. |
+| [Live logic analyzer](docs/guide/simulation.md#look-inside-a-running-design) | Pick internal signals of an iCE40 or ECP5 design and capture them on the virtual board, or make a debug build for a real one. Physical operation is unverified. |
+| [Analyzer starter](results/scope/README.md#starter-project) | Add eight probes and a trigger in source form, or open the included simulated UART recording. |
 | [Processor examples](results/firmware/README.md) | Run PicoRV32 with C firmware or try the Zynq register interface in emulation. |
 
 The [implementation roadmap](docs/roadmap.md) links features to source files and test evidence. The [maintenance map](docs/guide/map.md) lists which guide sections and screenshots need updating after changes. Open `Guide.html` inside a bundle or `docs/guide/index.html` in a checkout for offline search.

@@ -31,12 +31,20 @@ fn parameters(raw: &Value) -> Option<Value> {
         return None;
     }
     params["RESETMODE"] = reset;
+    // nextpnr configures two 36-bit ports as PDPW16KD, where A only writes and B only reads.
+    let wide = ["A", "B"].iter().all(|port| {
+        source.get(&format!("DATA_WIDTH_{port}")).is_some_and(|width| *width == format!("{:032b}", 36))
+    });
+    if wide {
+        params["MODE"] = json!("PDPW16KD");
+        params["DATA_WIDTH_R"] = json!("36");
+    }
     for port in ["A", "B"] {
         let width = format!("DATA_WIDTH_{port}");
         let value = source.remove(&width)?;
         let bits = value.as_str()?;
         let n = u32::from_str_radix(bits, 2).ok()?;
-        if bits.len() != 32 || !matches!(n, 1 | 2 | 4 | 9 | 18) {
+        if bits.len() != 32 || !(wide || matches!(n, 1 | 2 | 4 | 9 | 18)) {
             return None;
         }
         // In Yosys JSON a space distinguishes the string "1" from a bit.
@@ -56,13 +64,17 @@ fn parameters(raw: &Value) -> Option<Value> {
         let write = format!("WRITEMODE_{port}");
         let clk = format!("CLK{port}MUX");
         params[&reg] = source.remove(&reg)?;
-        params[&write] = source.remove(&write)?;
+        params[&write] = match source.remove(&write) {
+            None if wide => json!("NORMAL"),
+            mode => mode?,
+        };
         params[&clk] = source.remove(&clk)?;
         if !matches!(params[&reg].as_str()?, "NOREG" | "OUTREG")
             || !matches!(
                 params[&write].as_str()?,
                 "NORMAL" | "READBEFOREWRITE" | "WRITETHROUGH"
             )
+            || (wide && params[&write] != "NORMAL")
             || (params[&clk] != format!("CLK{port}") && params[&clk] != "INV")
         {
             return None;
@@ -143,6 +155,11 @@ pub(super) fn convert(cell: &Value, routed: bool) -> Option<(Value, usize)> {
         return None;
     }
     result["parameters"] = parameters(&result["parameters"])?;
+    if result["parameters"]["MODE"] == "PDPW16KD"
+        && (result["connections"]["WEA"] != json!(["1"]) || result["connections"]["WEB"] != json!(["0"]))
+    {
+        return None;
+    }
     result["type"] = json!("ECP5_EBR");
     Some((result, tied))
 }
@@ -200,7 +217,7 @@ pub(super) fn fixture() -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
     #[test]
@@ -260,5 +277,52 @@ mod tests {
             bad["parameters"][param] = json!(value);
             assert!(convert(&bad, true).is_none());
         }
+    }
+    /// The only use of 36 bits that nextpnr writes as PDPW16KD: A writes, B reads.
+    pub(in super::super) fn wide() -> Value {
+        let mut ram = fixture();
+        let params = ram["parameters"].as_object_mut().unwrap();
+        for port in ["A", "B"] {
+            params.insert(format!("DATA_WIDTH_{port}"), json!(format!("{:032b}", 36)));
+            params.remove(&format!("WRITEMODE_{port}"));
+        }
+        ram["connections"]["WEA"] = json!(["1"]);
+        ram["connections"]["WEB"] = json!(["0"]);
+        ram
+    }
+
+    #[test]
+    fn thirty_six_bits_use_one_write_and_one_read_port() {
+        let ram = wide();
+        let (decoded, _) = convert(&ram, true).unwrap();
+        assert_eq!(decoded["parameters"]["MODE"], "PDPW16KD");
+        assert_eq!(decoded["parameters"]["DATA_WIDTH_R"], "36");
+        assert_eq!(decoded["parameters"]["WRITEMODE_A"], "NORMAL");
+        assert!(convert(&fixture(), true).unwrap().0["parameters"].get("MODE").is_none());
+        // The model ignores these pins in this mode, so any other value is refused.
+        for (pin, value) in [("WEA", json!(["0"])), ("WEA", json!([7])), ("WEB", json!(["1"])), ("WEB", json!([7]))] {
+            let mut bad = ram.clone();
+            bad["connections"][pin] = value;
+            assert!(convert(&bad, true).is_none(), "{pin}");
+        }
+        for (param, value) in [
+            ("DATA_WIDTH_A", json!(format!("{:032b}", 18))),
+            ("DATA_WIDTH_B", json!(format!("{:032b}", 18))),
+            ("WRITEMODE_A", json!("WRITETHROUGH")),
+            ("WRITEMODE_B", json!("READBEFOREWRITE")),
+        ] {
+            let mut bad = ram.clone();
+            bad["parameters"][param] = value;
+            assert!(convert(&bad, true).is_none(), "{param}");
+        }
+        for port in ["A", "B"] {
+            let mut bad = ram.clone();
+            bad["parameters"].as_object_mut().unwrap().remove(&format!("DATA_WIDTH_{port}"));
+            assert!(convert(&bad, true).is_none(), "no width on {port}");
+        }
+        // Outside this mode a missing write mode is still not guessed.
+        let mut narrow = fixture();
+        narrow["parameters"].as_object_mut().unwrap().remove("WRITEMODE_A");
+        assert!(convert(&narrow, true).is_none());
     }
 }

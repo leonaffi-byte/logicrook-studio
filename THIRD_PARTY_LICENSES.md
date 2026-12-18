@@ -82,6 +82,7 @@ The Windows workflow collects version-matched MSYS2 source archives for Icarus, 
 ## Rust GUI & CLI Dependencies
 - `egui`, `eframe`, `serde`, `serde_json`, `sha2` — MIT / Apache-2.0 dual-licensed (see `gui/Cargo.lock`).
 - `rfd` 0.15 uses the MIT license. The [Rust inventory](licenses/rust.csv) lists the full dependency graph across lockfiles.
+- **serialport** (serial ports for the live analyzer): MPL-2.0 (`https://github.com/serialport/serialport-rs`), built without its optional libudev feature. Its dependency `unescaper` offers MIT or GPL-3.0-only. LogicRook uses it under MIT.
 - **egui-phosphor** (icon font integration for egui): MIT OR Apache-2.0 (`https://github.com/amPerl/egui-phosphor`).
 
 ## Fonts & Icons (bundled in the GUI, `gui/assets/fonts/`)
