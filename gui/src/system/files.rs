@@ -107,6 +107,24 @@ pub(super) fn is_hardware(name: &str) -> bool {
     [".v", ".sv", ".vh", ".svh", ".inc"].iter().any(|ext| low.ends_with(ext)) && !crate::engine::is_tb_name(name) && name != ID_FILE
 }
 
+/// Copies all hardware sources into a folder. Returns the names of those to compile.
+pub fn copy_sources(project: &Path, to: &Path) -> Result<Vec<String>, String> {
+    let failed = |e: io::Error| format!("Cannot copy the sources of {}: {e}", project.display());
+    let mut names = Vec::new();
+    for entry in fs::read_dir(project).map_err(failed)? {
+        let path = entry.map_err(failed)?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        if path.is_file() && (is_hardware(&name) || name == ID_FILE) {
+            fs::copy(&path, to.join(&name)).map_err(failed)?;
+            let low = name.to_ascii_lowercase();
+            if low.ends_with(".v") || low.ends_with(".sv") {
+                names.push(name);
+            }
+        }
+    }
+    Ok(names)
+}
+
 /// The first 8 bytes of SHA-256 over all hardware sources, without testbenches and `ff_system_id.v`.
 pub fn source_hash(project: &Path) -> Result<[u8; 8], String> {
     let failed = |e: io::Error| format!("Cannot read {}: {e}", project.display());

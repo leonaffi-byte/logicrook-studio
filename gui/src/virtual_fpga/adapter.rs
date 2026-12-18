@@ -13,6 +13,18 @@ pub(super) struct Adapter {
     pub files: Vec<PathBuf>,
     /// Inputs held high.
     pub idle: Vec<String>,
+    pub system: Option<SystemPart>,
+}
+
+/// What only a generated system needs.
+#[derive(Clone, Default)]
+pub(super) struct SystemPart {
+    /// Declares the pins of the blocks, with the levels of unused ones.
+    pub wires: String,
+    pub connections: String,
+    pub parameters: String,
+    /// Its sources and its program are copied from this folder.
+    pub project: Option<PathBuf>,
 }
 
 pub(super) const GROUPS: &[(&str, &str)] = &[
@@ -117,7 +129,9 @@ impl Adapter {
         if used.contains("gpio_out") {
             model += "wire [7:0] gpio_out;\n    always @(gpio_out) $display(\"BUS:GPIO %02x\",gpio_out);\n    ";
         }
-        Ok(format!("{model}{} dut({});", self.top, ports.join(",")))
+        let none = SystemPart::default();
+        let s = self.system.as_ref().unwrap_or(&none);
+        Ok(format!("{}{model}{} {}dut({}{});", s.wires, self.top, s.parameters, ports.join(","), s.connections))
     }
 
     pub fn bench(&self, layout: &Panel, record: bool) -> Result<String, String> {
@@ -194,8 +208,8 @@ impl VirtualFpga {
     }
 
     pub(super) fn instruments(&mut self, ui: &mut egui::Ui) {
-        if self.scope.is_some() {
-            ui.label(theme::strong("The live analyzer uses the UART. Reset runs the source below again."));
+        if let Some(scope) = &self.scope {
+            ui.label(theme::strong(scope.user));
         } else if self.adapter.maps("uart_rx") {
             ui.horizontal_wrapped(|ui| {
                 ui.label(theme::strong("UART RX"));

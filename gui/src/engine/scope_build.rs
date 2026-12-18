@@ -61,7 +61,7 @@ fn in_scratch<T>(
 pub fn list_signals(
     tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, cancel: &AtomicBool,
 ) -> Result<Design, String> {
-    in_scratch("signals", cancel, |ctx, dir| elaborate_project(tc, devices, req, ctx, dir).map(|e| e.design))
+    in_scratch("signals", cancel, |ctx, dir| elaborate_project(tc, devices, req, ctx, dir, false).map(|e| e.design))
 }
 
 /// The ports of one module in a file of the project folder, without reading the modules it uses.
@@ -111,7 +111,7 @@ struct Elaborated {
 }
 
 fn elaborate_project<R: Fn()>(
-    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, ctx: &Ctx<'_, R>, dir: &Path,
+    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, ctx: &Ctx<'_, R>, dir: &Path, simulated: bool,
 ) -> Result<Elaborated, Stop> {
     let project = req.design_dir.as_ref().ok_or_else(|| Stop::Refused("Choose a project directory.".into()))?;
     let cfg = crate::core::parse_cfg(&project.join("design.cfg"));
@@ -143,7 +143,11 @@ fn elaborate_project<R: Fn()>(
     if verilog.is_empty() {
         return Err(Stop::Refused("no Verilog, SystemVerilog or VHDL sources found".into()));
     }
-    let top_opt = if top.is_empty() { "hierarchy -auto-top".into() } else { format!("hierarchy -top {top}") };
+    let mut top_opt = if top.is_empty() { "hierarchy -auto-top".into() } else { format!("hierarchy -top {top}") };
+    if simulated && !top.is_empty() && crate::system::System::exists(project) {
+        // Both sides of the shared line need the same speed.
+        top_opt += &format!(" -chparam CLKS_PER_BIT {SIMULATED_BIT}");
+    }
     let read_cmd = read_verilog_command(dir, &verilog);
     let script = elaborate_script(&read_cmd, &top_opt, &dev.flow, SIGNALS_FILE).map_err(Stop::Refused)?;
     if !run_script(tc, synth_exe, ctx, dir, &script)? {
@@ -170,6 +174,8 @@ pub struct Simulation {
     /// Frequency of the capture clock if it is not an input of the design.
     pub clock_hz: Option<u64>,
     pub warnings: Vec<String>,
+    /// The analyzer uses the serial line of a system, and adds no ports.
+    pub shared: bool,
 }
 
 /// Clocks per bit of the analyzer on the virtual board. The real divider would be far too slow.
@@ -183,7 +189,7 @@ pub fn simulation_source(
     let s = req.scope.as_ref().ok_or("Choose the probes first.")?;
     s.validate()?;
     in_scratch("simulation", cancel, |ctx, dir| {
-        let Elaborated { design, json, synth_exe, read_cmd, top_opt, flow } = elaborate_project(tc, devices, req, ctx, dir)?;
+        let Elaborated { design, json, synth_exe, read_cmd, top_opt, flow } = elaborate_project(tc, devices, req, ctx, dir, true)?;
         let failed = |why: String| Stop::BuildFailed(Box::default(), why);
         let cells = json["modules"][&design.top]["cells"].as_object();
         if let Some(kind) = cells.into_iter().flatten().filter_map(|(_, c)| c["type"].as_str()).find(|t| !t.starts_with('$')) {
@@ -209,6 +215,7 @@ pub fn simulation_source(
         }
         let design_text = fs::read_to_string(dir.join(SIMULATION_FILE)).map_err(|e| failed(format!("Cannot read the debug design: {e}")))?;
         let user = power_up_at_zero(&design_text).ok_or_else(|| failed("Yosys wrote no debug design.".into()))?;
+        let shared = serial == Serial::Joined;
         // The core as written simulates much faster than its netlist.
         let source = format!("{user}{text}{CORE_SOURCE}");
         if let Some(project) = &req.design_dir {
@@ -223,6 +230,7 @@ pub fn simulation_source(
             ports: design.ports,
             clock_hz: (!from_input).then_some(s.clock_hz),
             warnings,
+            shared,
         })
     })
 }

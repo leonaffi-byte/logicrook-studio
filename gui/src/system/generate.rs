@@ -358,7 +358,8 @@ fn shown(text: &str) -> String {
     text.chars().map(|c| if c == ' ' || c.is_ascii_graphic() && !"\"\\%".contains(c) { c } else { '.' }).take(60).collect()
 }
 
-fn testbench(project: &str, s: &System, pins: &[Pin]) -> String {
+/// Verilog that declares the pins of the blocks and gives unused ones their idle level.
+pub fn idle_wires(pins: &[Pin]) -> String {
     let mut wires = String::new();
     for Pin { port: p, idle, .. } in pins {
         let _ = writeln!(wires, "    wire {}{};", range(p), p.name);
@@ -375,7 +376,16 @@ fn testbench(project: &str, s: &System, pins: &[Pin]) -> String {
             _ => {}
         }
     }
-    let connections = pins.iter().map(|p| format!(",.{0}({0})", p.port.name)).collect::<String>();
+    wires
+}
+
+/// The pins in the port list of an instance, after other ports.
+pub fn connections(pins: &[Pin]) -> String {
+    pins.iter().map(|p| format!(",.{0}({0})", p.port.name)).collect()
+}
+
+fn testbench(project: &str, s: &System, pins: &[Pin]) -> String {
+    let (wires, connections) = (idle_wires(pins), connections(pins));
     let mut steps = String::new();
     for step in &s.test {
         match step {

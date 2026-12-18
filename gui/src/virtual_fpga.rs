@@ -34,16 +34,8 @@ const FRAME: usize = 16 + 8 * 7;
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
-        for file in [
-            "source.sv",
-            "source.vhd",
-            "panel.sv",
-            "panel.vvp",
-            "capture.vcd",
-        ] {
-            let _ = fs::remove_file(self.0.join(file));
-        }
-        let _ = fs::remove_dir(&self.0);
+        // `Session::compile` created it under a new name.
+        let _ = fs::remove_dir_all(&self.0);
     }
 }
 
@@ -119,8 +111,17 @@ impl Session {
                 compile.arg("-I").arg(folder);
             }
         }
+        let mut system = Vec::new();
+        if let Some(project) = adapter.system.as_ref().and_then(|s| s.project.as_ref()) {
+            engine::copy_data_files(project, &[&dir.0]);
+            let sources = dir.0.join("src");
+            fs::create_dir(&sources).map_err(|e| e.to_string())?;
+            system = fpgaflow_studio::system::copy_sources(project, &sources)?;
+        }
         compile.current_dir(&dir.0).args([
             "-g2012",
+            "-I",
+            "src",
             "-s",
             "fpgaflow_panel",
             "-o",
@@ -136,6 +137,7 @@ impl Session {
                 compile.arg(path);
             }
         }
+        compile.args(system.iter().map(|name| format!("src/{name}")));
         let mut log = String::new();
         let outcome = engine::run_proc(compile, None, Some(Duration::from_secs(15)), &mut |s| {
             if log.len() < 3000 {
@@ -166,8 +168,8 @@ impl Session {
             .spawn()
             .map_err(|e| e.to_string())?;
         let output = child.stdout.take().unwrap();
-        let (send, replies) = mpsc::sync_channel(1);
-        // Steps are bounded and the board reads this after each one.
+        // Steps are bounded, and the board reads both after each one.
+        let (send, replies) = mpsc::channel();
         let (tx, serial) = mpsc::channel();
         let (events, bus) = mpsc::sync_channel(64);
         let (frames, video) = mpsc::sync_channel(2);
@@ -259,7 +261,8 @@ pub(super) struct VirtualFpga {
     source: String,
     starting: Option<Receiver<Result<Session, String>>>,
     session: Option<Session>,
-    pending: Option<(Instant, u32)>,
+    /// Start, clocks and number of the steps that have not been answered.
+    pending: Option<(Instant, u32, usize)>,
     next: Instant,
     run: bool,
     step: bool,
@@ -467,17 +470,22 @@ impl VirtualFpga {
         if self.serial_text.len() > 2048 {
             self.serial_text.drain(..self.serial_text.len() - 2048);
         }
-        if let Some((t, count)) = self.pending {
+        while let Some((t, count, steps)) = self.pending {
             match session.replies.try_recv() {
                 Ok(led) => {
                     self.led = led;
+                    if steps > 1 {
+                        self.pending = Some((t, count, steps - 1));
+                        continue;
+                    }
                     self.cycles += count as u64;
                     self.pending = None;
-                    if let Some(scope) = self.scope.as_mut().filter(|s| count >= s.batch) {
+                    // Steps that send bytes fill the batch only in part.
+                    if let Some(scope) = self.scope.as_mut().filter(|s| count >= s.batch / 2) {
                         scope.adapt(t.elapsed());
                     }
                 }
-                Err(TryRecvError::Empty) if t.elapsed() < Duration::from_secs(3) => {}
+                Err(TryRecvError::Empty) if t.elapsed() < Duration::from_secs(3) => break,
                 Err(TryRecvError::Empty) => {
                     return Err("Simulator stopped responding. Check for a zero-delay loop.".into())
                 }
@@ -490,38 +498,39 @@ impl VirtualFpga {
         }
         if self.pending.is_none() {
             let change = self.inputs != Some((self.sw, self.btn, self.gpio));
-            let mut byte = None;
-            let count = if self.step {
-                1
+            let mut steps = if self.step {
+                vec![(None, 1)]
             } else if let Some(scope) = self.scope.as_ref().filter(|_| self.run) {
-                let Some((next, count)) = scope.step() else {
+                let Some(steps) = scope.step(self.cycles) else {
                     self.reset();
                     return Ok(());
                 };
-                byte = next;
-                count
+                steps
             } else if self.run && now >= self.next {
-                self.batch
+                vec![(None, self.batch)]
             } else {
-                0
+                vec![(None, 0)]
             };
+            let count = steps.iter().map(|(_, n)| n).sum::<u32>();
             if count > 0 || change {
                 if self.scope.is_none() && count > 0 && std::mem::take(&mut self.send) {
-                    byte = Some(self.tx_byte);
+                    steps[0].0 = Some(self.tx_byte);
                 }
                 let pressed = self.btn | self.pressed;
-                session.drive(
-                    count,
-                    self.sw ^ low_mask(&self.layout.switches),
-                    pressed ^ low_mask(&self.layout.buttons),
-                    self.gpio,
-                    byte,
-                )?;
+                for (byte, n) in &steps {
+                    session.drive(
+                        *n,
+                        self.sw ^ low_mask(&self.layout.switches),
+                        pressed ^ low_mask(&self.layout.buttons),
+                        self.gpio,
+                        *byte,
+                    )?;
+                }
                 if count > 0 {
                     self.pressed = 0;
                 }
                 self.inputs = Some((self.sw, pressed, self.gpio));
-                self.pending = Some((now, count));
+                self.pending = Some((now, count, steps.len()));
                 if count > 0 {
                     self.next = now + Duration::from_millis(100);
                     self.step = false;
@@ -831,7 +840,8 @@ impl VirtualFpga {
                         ui.selectable_value(&mut self.batch,n,format!("{} cycles/s",10*n));
                     }
                 }).response.on_hover_text("Target playback speed. LEDs sample the end of each batch. Step advances exactly one clock.");
-            ui.label(theme::muted(format!("{} cycles", self.cycles())));
+            let ms = self.cycles() as f64 / self.layout.mhz() / 1e3;
+            ui.label(theme::muted(format!("{} cycles, {ms:.3} ms on the board", self.cycles())));
         });
         ui.horizontal_wrapped(|ui| {
             let idle = self.starting.is_none() && self.session.is_none();

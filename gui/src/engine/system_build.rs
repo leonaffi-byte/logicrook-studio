@@ -33,6 +33,55 @@ pub(super) fn prepare<R: Fn()>(
     })
 }
 
+/// A system for the virtual board.
+pub struct SystemSimulation {
+    pub project: PathBuf,
+    pub board: String,
+    pub top: String,
+    /// The pins of the blocks.
+    pub pins: Vec<system::Pin>,
+    /// The same system with the analyzer attached.
+    pub scope: Option<Simulation>,
+    /// Compiler output and warnings.
+    pub notes: Vec<String>,
+}
+
+/// Prepares a system project for the virtual board by the rules of a build, with the analyzer if
+/// the request has settings for it.
+pub fn system_simulation(
+    tc: &NativeToolchain, devices: &[DeviceRow], req: &BuildRequest, cancel: &AtomicBool,
+) -> Result<SystemSimulation, String> {
+    let project = req.design_dir.clone().ok_or("Choose a project directory.")?;
+    let s = System::load(&project)?;
+    let top = system::top_name(&project)?;
+    let (blocks, notes) = (std::cell::RefCell::new(system::Blocks::new()), std::cell::RefCell::new(Vec::new()));
+    let options = Options {
+        blocks: &|s| {
+            let found = system::read_blocks(tc, &project, s, cancel)?;
+            blocks.borrow_mut().clone_from(&found);
+            Ok(found)
+        },
+        find: &|| system::find_compiler(req.compiler.as_deref()),
+        no_program: false,
+        log: &|line| notes.borrow_mut().push(line),
+    };
+    system::prepare_build(&project, &top, s.board()?.device, &options, cancel).map_err(|e| match e {
+        PrepareError::Refused(text) | PrepareError::Failed(text) => text,
+        PrepareError::Cancelled => "Cancelled.".into(),
+    })?;
+    let scope = match &req.scope {
+        Some(_) => Some(simulation_source(tc, devices, req, cancel)?),
+        None => None,
+    };
+    if scope.as_ref().is_some_and(|scope| !scope.shared) {
+        return Err("On the virtual board, the analyzer must capture on the clock of the system, clk.".into());
+    }
+    let mut notes = notes.into_inner();
+    notes.extend(scope.iter().flat_map(|scope| scope.warnings.clone()));
+    let pins = system::pins(&s, &blocks.into_inner())?;
+    Ok(SystemSimulation { project, board: s.board, top, pins, scope, notes })
+}
+
 /// Puts a program into the folders where the tools look for `firmware.hex`.
 pub(super) fn place(hex: &Hex, folders: &[&Path]) -> Result<(), Stop> {
     folders.iter().try_for_each(|dir| hex.write(dir)).map_err(Stop::Refused)

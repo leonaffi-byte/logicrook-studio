@@ -20,6 +20,7 @@ mod routing;
 mod scope_build;
 mod system_build;
 pub use scope_build::{list_signals, module_ports, simulation_source, Simulation, SIMULATED_BIT};
+pub use system_build::{system_simulation, SystemSimulation};
 pub use routing::seed_count;
 mod transition;
 
