@@ -126,6 +126,9 @@ pub struct Pin {
     pub idle: bool,
 }
 
+/// Names in the top module, its testbench and the virtual board that a pin would also have.
+const PIN_NAMES_IN_USE: &[&str] = &["uart_rx", "uart_tx", "expect_text", "waiting_for", "gpio_in", "send_byte", "rx_byte"];
+
 /// The pins of all blocks, in slot order.
 pub fn pins(s: &System, blocks: &Blocks) -> Result<Vec<Pin>, String> {
     let leds = s.board()?.target().led_count() as i64;
@@ -145,7 +148,7 @@ pub fn pins(s: &System, blocks: &Blocks) -> Result<Vec<Pin>, String> {
             if let Some(other) = out.iter().find(|q| q.port.name == name) {
                 return Err(format!("Two blocks need a pin named {}, the second is {}. Rename one.", other.port.name, p.name));
             }
-            if name == "uart_rx" || name == "uart_tx" || s.peripherals.iter().any(|q| q.name == name) {
+            if PIN_NAMES_IN_USE.contains(&name.as_str()) || name.starts_with("wb_") || s.peripherals.iter().any(|q| q.name == name) {
                 return Err(format!("The pin {name} of {} has the name of another part of the system. Rename one.", p.name));
             }
             out.push(Pin { block: p.name.clone(), leds: p.board_leds.as_ref() == Some(&o.name), idle: p.idles_high(), port: UserPort { name, ..o } });
@@ -219,6 +222,9 @@ pub fn check_project_name(name: &str, s: &System) -> Result<(), String> {
             }
             if module.starts_with("ff_") || module == "picorv32" || lower.starts_with("ff_system") || lower == "picorv32.v" {
                 return Err(format!("{}: {module} in {file} clashes with a library module. Rename it.", p.name));
+            }
+            if crate::engine::is_tb_name(file) {
+                return Err(format!("{}: {file} has the name of a testbench, and builds leave testbenches out. Choose another name.", p.name));
             }
         }
     }
