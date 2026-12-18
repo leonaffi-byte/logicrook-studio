@@ -67,6 +67,11 @@ pub struct StudioSettings {
     pub show_console: bool,
     pub wrap_console: bool,
     pub build_history: Vec<BuildHistoryEntry>,
+    /// The C compiler for systems, instead of the first one found.
+    pub riscv_compiler: Option<PathBuf>,
+    /// The file these settings came from. Without one nothing is saved, so a test cannot replace the user's settings.
+    #[serde(skip)]
+    file: Option<PathBuf>,
 }
 
 impl Default for StudioSettings {
@@ -86,6 +91,8 @@ impl Default for StudioSettings {
             show_console: false,
             wrap_console: true,
             build_history: Vec::new(),
+            riscv_compiler: None,
+            file: None,
         }
     }
 }
@@ -133,7 +140,15 @@ pub fn settings_path() -> PathBuf {
 
 impl StudioSettings {
     pub fn load() -> Self {
-        if let Ok(txt) = fs::read_to_string(settings_path()) {
+        Self::load_from(&settings_path())
+    }
+
+    fn load_from(path: &Path) -> Self {
+        Self { file: Some(path.into()), ..Self::read(path) }
+    }
+
+    fn read(path: &Path) -> Self {
+        if let Ok(txt) = fs::read_to_string(path) {
             if let Ok(s) = serde_json::from_str::<Self>(&txt) {
                 return s.sanitized();
             }
@@ -167,15 +182,15 @@ impl StudioSettings {
 
     /// Atomic save (write a temporary file, then rename over the old one).
     pub fn save(&self) {
-        let p = settings_path();
+        let Some(p) = &self.file else { return };
         if let Some(dir) = p.parent() {
             let _ = fs::create_dir_all(dir);
         }
         if let Ok(txt) = serde_json::to_string_pretty(self) {
             let tmp = p.with_extension("json.tmp");
-            if fs::write(&tmp, txt).is_ok() && fs::rename(&tmp, &p).is_err() {
-                let _ = fs::remove_file(&p);
-                let _ = fs::rename(&tmp, &p);
+            if fs::write(&tmp, txt).is_ok() && fs::rename(&tmp, p).is_err() {
+                let _ = fs::remove_file(p);
+                let _ = fs::rename(&tmp, p);
             }
         }
     }
@@ -543,6 +558,19 @@ impl TargetSpec {
 enum Lab {
     Scope,
     RiscV,
+    System,
+}
+
+/// Writes the files of a new project, with their folders.
+pub fn write_files(dir: &Path, files: &[(String, String)]) -> Result<(), String> {
+    for (name, text) in files {
+        let path = dir.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+        }
+        fs::write(path, text).map_err(|e| format!("Cannot write {name}: {e}"))?;
+    }
+    Ok(())
 }
 
 /// A reproducible processor project, including an already compiled boot ROM.
@@ -1223,7 +1251,13 @@ impl NewProjectWizard {
                 }
                 let available = target.as_ref().is_some_and(|t| t.board.is_some() && t.has_uart());
                 let cpu = target.as_ref().and_then(|t|t.board).is_some_and(|b|b.id=="ice40hx8k");
-                if !available || (!cpu && self.lab==Some(Lab::RiscV)) { self.lab = None; }
+                let system = target.as_ref().and_then(|t| t.board).is_some_and(|b| !crate::system::System::memory_sizes(b.id).is_empty());
+                if !available || (!cpu && self.lab==Some(Lab::RiscV)) || (!system && self.lab==Some(Lab::System)) { self.lab = None; }
+                if ui.add_enabled(system, egui::Button::new("System").selected(self.lab==Some(Lab::System)))
+                    .on_disabled_hover_text("Select the HX8K Breakout or the ULX3S preset").clicked() {
+                    self.lab = Some(Lab::System);
+                    self.lang = ProjectLang::Verilog;
+                }
                 if ui.add_enabled(available,egui::Button::new("Logic analyzer").selected(self.lab==Some(Lab::Scope)))
                     .on_disabled_hover_text("Choose a preset with a UART TX pin").clicked() {
                     self.lab = Some(Lab::Scope);
@@ -1238,7 +1272,9 @@ impl NewProjectWizard {
             if !has_uart && self.template == ProjectTemplate::UartHello {
                 self.template = ProjectTemplate::Blinky;
             }
-            ui.label(theme::small(if self.lab==Some(Lab::RiscV) {
+            ui.label(theme::small(if self.lab==Some(Lab::System) {
+                "A small RISC-V computer to extend with your own Verilog block and C program. Not tested on a physical board."
+            } else if self.lab==Some(Lab::RiscV) {
                 "Boot a PicoRV32 processor from ROM. The bundled C example drives LEDs and UART."
             } else if self.lab==Some(Lab::Scope) {
                 "Capture 256 samples of eight probes and send them over UART. Verilog only."
@@ -1338,13 +1374,13 @@ impl NewProjectWizard {
             processor_project(target.board.as_ref().ok_or("Choose the HX8K Breakout.")?,name)?
         } else if self.lab==Some(Lab::Scope) {
             crate::scope::project(target.board.as_ref().ok_or("Choose a board for capture.")?, name)?
+        } else if self.lab==Some(Lab::System) {
+            crate::system::new_project(target.board.as_ref().ok_or("Choose the HX8K Breakout or the ULX3S.")?, name, true)?
         } else {
             generate_project_files(name,target,self.template,self.lang)
         };
         fs::create_dir_all(&dir).map_err(|e| format!("Cannot create the project folder: {e}"))?;
-        for (fname, content) in files {
-            fs::write(dir.join(&fname), content).map_err(|e| format!("Cannot write {fname}: {e}"))?;
-        }
+        write_files(&dir, &files)?;
         Ok(dir)
     }
 }
@@ -1503,6 +1539,9 @@ pub fn build_markdown_report(project: &str, rep: &BuildReport, analysis: &Analys
     md.push_str(&format!("| Formal equivalence | {} — {} |\n", state_word(&rep.formal_state), rep.formal_line));
     if !rep.sha256.is_empty() {
         md.push_str(&format!("| Bitstream SHA-256 | `{}` |\n", rep.sha256));
+    }
+    if let Some(program) = &rep.program {
+        md.push_str(&format!("| Program in the bitstream | {program} |\n"));
     }
     if rep.elapsed_s > 0.0 {
         md.push_str(&format!("| Build time | {:.1} s |\n", rep.elapsed_s));
@@ -1980,6 +2019,23 @@ pub fn spawn_program_hardware(cmd_args: Vec<String>, tx: Sender<ProgEvent>, wake
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_are_saved_only_where_they_were_read() {
+        let dir = std::env::temp_dir().join(format!("studio_settings_{}", std::process::id()));
+        let path = dir.join("settings.json");
+        let mut settings = StudioSettings::load_from(&path);
+        settings.push_recent(Path::new("a"));
+        assert_eq!(StudioSettings::load_from(&path).recent_projects, ["a"]);
+        assert!(!fs::read_to_string(&path).unwrap().contains("\"file\""));
+        fs::remove_dir_all(&dir).unwrap();
+
+        // The defaults that tests use have no file.
+        let real = || fs::metadata(settings_path()).and_then(|m| m.modified()).ok();
+        let before = real();
+        StudioSettings::default().save();
+        assert_eq!(real(), before);
+    }
 
     #[test]
     fn receive_pins() {

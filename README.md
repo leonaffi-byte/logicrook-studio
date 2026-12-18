@@ -50,6 +50,7 @@ No FPGA, board cable or chip database is needed for this exercise. For synthesis
 | [Block diagram](docs/guide/design.md#wire-a-block-diagram) | Connect IP, check port widths and export a single-clock Verilog design. |
 | [Live logic analyzer](docs/guide/simulation.md#look-inside-a-running-design) | Pick internal signals of an iCE40 or ECP5 design and capture them on the virtual board, or make a debug build for a real one. Physical operation is unverified. |
 | [Analyzer starter](results/scope/README.md#starter-project) | Add eight probes and a trigger in source form, or open the included simulated UART recording. |
+| [System builder](docs/guide/system.md) | Build a small RISC-V computer with your own Verilog blocks on the HX8K Breakout or ULX3S. Write the program in C and reload it without a new FPGA build. Physical operation is unverified. |
 | [Processor examples](results/firmware/README.md) | Run PicoRV32 with C firmware or try the Zynq register interface in emulation. |
 
 The [implementation roadmap](docs/roadmap.md) links features to source files and test evidence. The [maintenance map](docs/guide/map.md) lists which guide sections and screenshots need updating after changes. Open `Guide.html` inside a bundle or `docs/guide/index.html` in a checkout for offline search.

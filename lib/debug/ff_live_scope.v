@@ -12,6 +12,8 @@
 //   states:     0 idle, 1 armed, 2 triggered, 3 sending
 //   errors:     1 bad length, 2 bad value or not configured, 3 busy
 // Damaged frames are dropped silently. Commands are ignored while a capture is being sent.
+//
+// hold delays the next frame. busy is high while one is sent. Where the line is not shared, hold is 0.
 module ff_live_scope #(
     parameter integer WIDTH=8,
     parameter integer DEPTH_LOG2=10,
@@ -22,7 +24,9 @@ module ff_live_scope #(
     input wire clk,
     input wire rx,
     input wire [WIDTH-1:0] probes,
-    output wire tx
+    output wire tx,
+    input wire hold,
+    output wire busy
 );
     localparam IDLE=0, ARMED=1, TRIGGERED=2, SENDING=3;
     localparam integer LANES=(WIDTH+7)/8;
@@ -277,7 +281,8 @@ module ff_live_scope #(
     reg [3:0] tx_left;
     reg [9:0] tx_shift=10'h3ff;
     assign tx=tx_shift[0];
-    assign reply_taken = !active && reply;
+    assign busy = active || tx_left!=0;
+    assign reply_taken = !active && !hold && reply;
     wire ready = active && tx_left==0;
     wire [15:0] length = capture ? CAPTURE_BYTES : identity ? 16'd15 : 16'd2;
     wire [31:0] wide = sample;
@@ -343,7 +348,7 @@ module ff_live_scope #(
                 sent_kind <= reply_kind;
                 sent_state <= reply_state;
                 sent_error <= reply_error;
-                active <= reply || (state==SENDING && !capture_done);
+                active <= !hold && (reply || (state==SENDING && !capture_done));
             end else if (ready) begin
                 tx_shift <= {1'b1,value,1'b0};
                 tx_timer <= BIT_TIME;

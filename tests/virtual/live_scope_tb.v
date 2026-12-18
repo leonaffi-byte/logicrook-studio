@@ -36,10 +36,14 @@ module live_scope_tb;
 
     ff_live_scope #(.WIDTH(`WIDTH),.DEPTH_LOG2(`DEPTH_LOG2),.CLKS_PER_BIT(`CPB),
         .PERIOD_PS(`PERIOD),.MAP_HASH(`HASH)) dut(
-        .clk(clk),.rx(rx),.probes(probes[`WIDTH-1:0]),.tx(tx));
+        .clk(clk),.rx(rx),.probes(probes[`WIDTH-1:0]),.tx(tx),.hold(1'b0),.busy());
 
-    integer trace;
-    initial trace=$fopen("trace.txt","w");
+    integer trace, serial;
+    initial begin
+        trace=$fopen("trace.txt","w");
+        serial=$fopen("serial.txt","w");
+    end
+    always @(tx) $fwrite(serial,"%0d %b\n",cycle,tx);
     always @(negedge clk) begin
         $fwrite(trace,"%08x\n",probes);
         if (dut.state==1 && !armed) $display("A %0d",cycle);

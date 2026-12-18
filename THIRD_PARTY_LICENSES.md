@@ -235,7 +235,7 @@ The [additional panel table](lib/virtual_boards.tsv) links to the specific board
 
 ### Processor examples
 
-The RISC-V starter embeds [PicoRV32](designs/rv32i_ecp5/picorv32.v), copyright (C) 2015 Claire Xenia Wolf. The complete ISC permission and disclaimer are preserved in the emitted Verilog. Keep that notice in all copies. See the [firmware notes](results/firmware/README.md#versions-and-licenses) for the external compiler, linker and ARM emulator.
+The RISC-V starter and every project of the System builder embed [PicoRV32](designs/rv32i_ecp5/picorv32.v), copyright (C) 2015 Claire Xenia Wolf. The complete ISC permission and disclaimer are preserved in the emitted Verilog. Keep that notice in all copies. See the [firmware notes](results/firmware/README.md#versions-and-licenses) for the external compiler, linker and ARM emulator.
 
 ### Cyclone V previews
 

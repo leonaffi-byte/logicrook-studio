@@ -15,7 +15,7 @@ Start with the first failing stage. Keep a copy of the project, exact target, to
 | Results or Files vanished | Exit F11 focus, widen the window, use Ctrl+1 or Ctrl+2, or reset the editor layout in Appearance. |
 
 ## Simulation and implementation problems
-<!-- topics: simulation waveforms lint console pins constraints ip build objectives timing verification cache -->
+<!-- topics: simulation waveforms lint console pins constraints ip build objectives timing verification cache system -->
 
 | Symptom | Next check |
 |---|---|
@@ -23,6 +23,7 @@ Start with the first failing stage. Keep a copy of the project, exact target, to
 | Simulation runs forever | Stop it, add a finish condition to the testbench or set a VHDL stop time. |
 | Waveform empty or full of `x` | Check dump scope, time range, clock edges and reset. Confirm the intended testbench was compiled once. [Inspect signals](simulation.md#read-a-waveform). |
 | Analyzer does not connect or capture | Follow the [list of analyzer messages](simulation.md#when-a-capture-does-not-work). |
+| A C program does not compile, load or run | Follow the [list of System messages](system.md#fix-a-problem). |
 | Stimulus only | Supply a test with expected values. See [the counter exercise](projects.md#write-a-self-checking-test). |
 | Invalid or occupied pin | Match the package and port spelling, including bus indices. Resolve conflicts, apply and save. Check converter warnings. |
 | PLL cannot meet the request | Confirm input clock, family, legal output range and divider solution. Review reset and lock handling. |
@@ -53,5 +54,6 @@ If programming is unavailable, first check that a current image exists for the s
 | Seed | Starting choice for a placement trial. |
 | Fmax / slack | Estimated maximum clock frequency / time left before a requirement is missed. |
 | VCD | Value Change Dump. A timestamped recording of changing signals. |
+| Firmware | The C program that runs on a processor in the FPGA. |
 | Bitstream | Configuration data for a specific FPGA implementation. |
 | Equivalence | Agreement between compared models under the stated assumptions. |

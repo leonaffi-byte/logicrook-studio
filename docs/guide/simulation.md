@@ -3,7 +3,9 @@
 Simulation lets you watch a circuit respond to inputs before deploying it. Start with [the FIR walkthrough](first-build.md#3-simulate-before-building) to inspect signals, then [run the counter test](projects.md#write-a-self-checking-test) to see how a failing expectation stops a run.
 
 ## Try a virtual board
-<!-- topics: panel boards -->
+<!-- topics: panel boards system -->
+
+A [System project](system.md) runs on the virtual board from its own page, with a console and program loading.
 
 1. Open **Virtual FPGA** on the start page or in Simulation. In New project, select a development board first to open that profile directly. Use bundled Icarus Verilog and vvp, or put both programs on PATH. A source checkout can run this panel without the synthesis toolchain. VHDL panels also need GHDL. No cable, device database or bitstream is needed.
 2. Pick **Digilent Basys 3**. Click **Step +1**. The first clock lights L0 and the rightmost digit shows 1. Press S15 to flip the top bit even while paused. Press S0 and step to sample the changed digit. Hover over a control to see its package pin.
@@ -94,6 +96,8 @@ For a bus, type a value such as 0x1F, 31 or 0b01x. An x ignores a bit, and every
 4. Load the image with **Program the board**. Back on the Analyzer page, choose the serial port, then **Connect** and **Arm**.
 
 A debug build is larger and slower than the normal one. With 30 probes and 256 samples on an iCEstick, the analyzer took the counter example from 36 to 1180 of 1280 logic cells. Eight probes took 795. See the [measured cost on three boards](../../results/scope/README.md#live-analyzer). Use fewer probes if the image does not fit. The normal **Build** never includes the analyzer.
+
+In a [System project](system.md) the analyzer shares the serial line with the console. Both pages stay connected, and **take_uart** is not needed.
 
 The capture clock can come from a PLL. Studio has no simulation model for an iCE40 PLL, so a design with one is reported as not fully verified, with or without the analyzer. It cannot run on the virtual board.
 

@@ -55,6 +55,10 @@ fn plausible(kind: u8, length: usize) -> bool {
     match kind {
         0x81 => matches!(length, 2 | IDENTITY_LEN),
         0x82..=0x86 => length == 2,
+        // A system: its identity, the states after stop, run and status, and the checksum.
+        0xa0 => length == 24,
+        0xa1 | 0xa4 | 0xa5 => length == 6,
+        0xa3 => length == 2,
         CAPTURE => (CAPTURE_HEAD + 256..=MAX_CAPTURE).contains(&length),
         _ => false,
     }
@@ -68,17 +72,36 @@ fn is_reply(bytes: &[u8]) -> bool {
         && bytes.get(length + 5..length + 7).is_some_and(|crc| crc == crc16(&bytes[2..length + 5]).to_le_bytes())
 }
 
+/// A part of the stream of a board, in its order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    Frame(Frame),
+    /// Console output of a system.
+    Text(Vec<u8>),
+}
+
 /// Finds frames in a byte stream that may start, break off or be damaged anywhere.
 #[derive(Default)]
 pub struct Decoder {
     buffer: Vec<u8>,
+    /// This many bytes of the buffer belong to a damaged frame. They are searched, but are no text.
+    damaged: usize,
 }
 
 impl Decoder {
     pub fn push(&mut self, bytes: &[u8]) -> Vec<Frame> {
+        self.push_all(bytes).into_iter().filter_map(|item| match item {
+            Item::Frame(frame) => Some(frame),
+            Item::Text(_) => None,
+        }).collect()
+    }
+
+    /// Frames, and the text between them. Bytes that may start a frame are held back.
+    pub fn push_all(&mut self, bytes: &[u8]) -> Vec<Item> {
         self.buffer.extend(bytes);
-        let mut frames = Vec::new();
-        let mut at = 0;
+        let mut items = Vec::new();
+        // Everything before `at` is done, and before `taken` it has also been returned.
+        let (mut at, mut taken) = (0, 0);
         loop {
             let rest = &self.buffer[at..];
             let Some(skip) = rest.iter().position(|b| *b == MARKER[0]) else {
@@ -102,18 +125,39 @@ impl Decoder {
             let Some(frame) = rest.get(..length + 7) else {
                 // The core sends no reply during a capture, so a reply means that the capture broke off.
                 let Some(reply) = (5..rest.len()).find(|&i| rest[2] == CAPTURE && is_reply(&rest[i..])) else { break };
+                self.damaged = self.damaged.max(at + reply);
                 at += reply;
                 continue;
             };
             if crc16(&frame[2..length + 5]).to_le_bytes() == frame[length + 5..] {
-                frames.push(Frame { kind: frame[2], payload: frame[5..length + 5].to_vec() });
-                at += frame.len();
+                let frame_item = Item::Frame(Frame { kind: frame[2], payload: frame[5..length + 5].to_vec() });
+                let end = at + frame.len();
+                self.take_text(taken, at, &mut items);
+                items.push(frame_item);
+                (at, taken) = (end, end);
             } else {
+                self.damaged = self.damaged.max(at + frame.len());
                 at += 1;
             }
         }
+        self.take_text(taken, at, &mut items);
         self.buffer.drain(..at);
-        frames
+        self.damaged = self.damaged.saturating_sub(at);
+        items
+    }
+
+    fn take_text(&self, from: usize, to: usize, items: &mut Vec<Item>) {
+        let from = from.max(self.damaged);
+        if from < to {
+            items.push(Item::Text(self.buffer[from..to].to_vec()));
+        }
+    }
+
+    /// Ends the wait for the rest of a frame and returns the bytes held back, if they can be text.
+    pub fn release(&mut self) -> Vec<u8> {
+        let text = if self.capture_started() { Vec::new() } else { self.buffer.split_off(self.damaged.min(self.buffer.len())) };
+        self.give_up();
+        text
     }
 
     /// Whether the bytes held back are the start of a capture.
@@ -124,6 +168,7 @@ impl Decoder {
     /// Drops the bytes held back. They belong to a frame that will not be finished.
     pub fn give_up(&mut self) {
         self.buffer.clear();
+        self.damaged = 0;
     }
 
     /// Bytes held back for an unfinished frame, for progress display.
@@ -382,6 +427,85 @@ mod tests {
         d.give_up();
         assert!(d.pending() == 0 && !d.capture_started());
         assert_eq!(d.push(&stream).len(), 1);
+    }
+
+    /// Text and frames in order, with neighbouring text joined.
+    fn items(chunks: &[&[u8]]) -> Vec<Item> {
+        let mut d = Decoder::default();
+        let mut out: Vec<Item> = Vec::new();
+        let mut add = |item: Item| match (out.last_mut(), item) {
+            (Some(Item::Text(last)), Item::Text(more)) => last.extend(more),
+            (_, item) => out.push(item),
+        };
+        for chunk in chunks {
+            d.push_all(chunk).into_iter().for_each(&mut add);
+        }
+        let rest = d.release();
+        if !rest.is_empty() {
+            add(Item::Text(rest));
+        }
+        out
+    }
+
+    #[test]
+    fn text_and_frames_are_separated() {
+        let reply = |kind, payload: &[u8]| Item::Frame(Frame { kind, payload: payload.into() });
+        let text = |t: &str| Item::Text(t.into());
+        // In UTF-8, "åZ" contains the marker A5 5A.
+        let parts = [
+            (text("åZ one\r\n"), "åZ one\r\n".as_bytes().to_vec()),
+            (reply(0xa5, &[1, 0, 0, 0, 0, 0]), encode(0xa5, &[1, 0, 0, 0, 0, 0])),
+            (text("two åååZåZ"), "two åååZåZ".into()),
+            (reply(0xa0, &[0xa5; 24]), encode(0xa0, &[0xa5; 24])),
+            (reply(0xa3, b"\xa5\x5a"), encode(0xa3, b"\xa5\x5a")),
+            (text("\u{0}three å"), "\u{0}three å".into()),
+        ];
+        let stream = parts.iter().flat_map(|(_, bytes)| bytes.clone()).collect::<Vec<_>>();
+        let expected = parts.into_iter().map(|(item, _)| item).collect::<Vec<_>>();
+        assert_eq!(items(&[&stream]), expected);
+        for at in 0..stream.len() {
+            assert_eq!(items(&[&stream[..at], &stream[at..]]), expected, "split at {at}");
+        }
+        assert_eq!(items(&stream.chunks(1).collect::<Vec<_>>()), expected);
+    }
+
+    #[test]
+    fn damaged_frames_are_not_text() {
+        let good = encode(0xa4, &[1, 0, 0, 0, 0, 0]);
+        let mut bad = good.clone();
+        bad[7] ^= 4;
+        let frame = Item::Frame(Frame { kind: 0xa4, payload: vec![1, 0, 0, 0, 0, 0] });
+        assert_eq!(items(&[b"a", &bad, b"b", &good]), [Item::Text(b"ab".to_vec()), frame.clone()]);
+        // A capture that broke off is no text either.
+        let mut capture = vec![5, 0, 0];
+        capture.extend([0x41; 1024]);
+        assert_eq!(items(&[b"a", &encode(CAPTURE, &capture)[..600], &good, b"b"]),
+            [Item::Text(b"a".to_vec()), frame, Item::Text(b"b".to_vec())]);
+        assert_eq!(items(&[&encode(CAPTURE, &capture)[..600]]), []);
+    }
+
+    /// Bytes that the simulated system core sent, and the split of tests/system/check_system.py.
+    #[test]
+    fn decoder_agrees_with_the_core() {
+        let hex = include_str!("../../../tests/system/recorded.txt");
+        let mut lines = hex.lines().filter(|l| !l.starts_with('#'));
+        let bytes = |text: &str| -> Vec<u8> {
+            (0..text.len() / 2).map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap()).collect()
+        };
+        let mut sessions = 0;
+        while let (Some(stream), Some(text), Some(frames)) = (lines.next(), lines.next(), lines.next()) {
+            let (mut got_text, mut got_frames) = (Vec::new(), Vec::new());
+            for item in items(&bytes(stream).chunks(7).collect::<Vec<_>>()) {
+                match item {
+                    Item::Text(t) => got_text.extend(t),
+                    Item::Frame(f) => got_frames.push(format!("{:02x}:{}", f.kind, f.payload.iter().map(|b| format!("{b:02x}")).collect::<String>())),
+                }
+            }
+            assert_eq!(got_text, bytes(text));
+            assert_eq!(got_frames.join(" "), frames);
+            sessions += 1;
+        }
+        assert!(sessions >= 15, "{sessions}");
     }
 
     #[test]
