@@ -229,15 +229,43 @@ pub(super) fn pin_file_head(board: &BoardPreset) -> String {
     format!("# Pins of the {}\n", board.name)
 }
 
-/// The pin file after a change of the system. Only lines of ports that the system created and
-/// no longer has are removed, and only missing board pins are added. `others` is the text of
-/// any other pin file in the project.
+/// Stands before a line that the user wrote for a pin that the system no longer has.
+const UNUSED: &str = "# unused: ";
+
+/// Puts lines back for pins that the system has again, unless the package pin has another use by now.
+fn restore_lines(ext: &str, text: &str, others: &str, wanted: &BTreeSet<String>) -> String {
+    let kept = |line: &str| line.strip_prefix(UNUSED).map(|l| parse_line(ext, l));
+    let active = text.lines().chain(others.lines()).flat_map(|l| parse_line(ext, l).places).collect::<Vec<_>>();
+    let mut used = active.iter().map(|(_, pin)| pin.to_ascii_uppercase()).collect::<BTreeSet<_>>();
+    let mut back = BTreeSet::new();
+    for (port, pin) in text.lines().filter_map(kept).flat_map(|l| l.places) {
+        if wanted.contains(&port) && active.iter().all(|(p, _)| *p != port) && !back.contains(&port) && used.insert(pin.to_ascii_uppercase()) {
+            back.insert(port);
+        }
+    }
+    text.split_inclusive('\n').map(|line| match kept(line) {
+        Some(l) if !l.ports.is_empty() && l.ports.iter().all(|p| back.contains(p)) => &line[UNUSED.len()..],
+        _ => line,
+    }).collect()
+}
+
+/// The pin file after a change of the system. Only lines of ports that the system created and no
+/// longer has are changed: those that Studio wrote for LEDs are removed, and the user's become
+/// comments. Only missing board pins are added. `others` is the text of any other pin file in the
+/// project.
 pub(super) fn constraint_text(
     ext: &str, old: &str, others: &str, board: &BoardPreset, old_ports: &[String], pins: &[Pin],
 ) -> Result<String, String> {
     let new = top_ports(pins);
     let wanted = new.iter().flat_map(bits).collect::<BTreeSet<_>>();
     let gone = |bit: &str| old_ports.iter().any(|p| p == base(bit)) && !wanted.contains(bit);
+    let leds = board.leds.split(',').collect::<Vec<_>>();
+    let on_its_led = |bit: &str, pin: &str| {
+        let index = bit.split_once('[').map_or(Some(0), |(_, i)| i.trim_end_matches(']').parse().ok());
+        index.and_then(|i: usize| leds.get(i)).is_some_and(|led| led.eq_ignore_ascii_case(pin))
+    };
+    let by_studio = old.lines().flat_map(|l| parse_line(ext, l).places).filter(|(bit, pin)| on_its_led(bit, pin))
+        .map(|(bit, _)| bit).collect::<BTreeSet<_>>();
     let mut text = String::new();
     for line in old.split_inclusive('\n') {
         let parsed = parse_line(ext, line);
@@ -253,8 +281,12 @@ pub(super) fn constraint_text(
         if let Some(names) = renamed {
             let (old, other) = &names[0];
             text += &line.replace(old.as_str(), other);
+        } else if !parsed.ports.iter().all(|p| by_studio.contains(p)) {
+            text += UNUSED;
+            text += line;
         }
     }
+    let mut text = restore_lines(ext, &text, others, &wanted);
 
     let known = text.lines().chain(others.lines()).map(|l| parse_line(ext, l)).collect::<Vec<_>>();
     let placed = |port: &str| known.iter().any(|l| l.places.iter().any(|(p, _)| p == port));
@@ -339,7 +371,7 @@ pub fn rename_pins(project: &Path, old: &System, new: &System, blocks: &Blocks) 
         let old = fs::read_to_string(&path).map_err(|e| format!("Cannot read {file}: {e}"))?;
         let mut text = String::new();
         for line in old.split_inclusive('\n') {
-            match parse_line(ext, line).ports.iter().find_map(|port| names.get_key_value(base(port))) {
+            match parse_line(ext, line.strip_prefix(UNUSED).unwrap_or(line)).ports.iter().find_map(|port| names.get_key_value(base(port))) {
                 Some((before, now)) => text += &line.replace(before.as_str(), now),
                 None => text += line,
             }
@@ -576,10 +608,10 @@ mod tests {
             s.peripherals[1].kind = Kind::Gpio { width: 2 };
             regenerate_with(&p.0, &s, &blocks, false).unwrap();
             assert_eq!(p.read(&name), text.clone() + pin);
-            // Its own lines go with it, in place.
+            // Its own lines go with it, in place. The user chose them, so they stay as comments.
             s.peripherals.remove(1);
             regenerate_with(&p.0, &s, &blocks, false).unwrap();
-            assert_eq!(p.read(&name), text);
+            assert_eq!(p.read(&name), text.clone() + &pin.split_inclusive('\n').map(|l| format!("# unused: {l}")).collect::<String>());
 
             // The LEDs move to another block.
             s.peripherals[0].board_leds = None;
@@ -635,6 +667,110 @@ mod tests {
         assert!(generate("demo", &s, &blocks).unwrap_err().contains("The pin a_b of a"));
         for name in ["one", "picorv32", "ff_x", "tb_x", "wire", "ONE"] {
             assert!(generate(name, &s, &blocks).is_err(), "{name}");
+        }
+    }
+
+    /// The names that a generated file declares in its module.
+    fn declared(text: &str) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        for line in text.lines() {
+            let words = line.split(['(', ';']).next().unwrap().split_whitespace().collect::<Vec<_>>();
+            let skip = words.iter().take_while(|w| ["input", "output", "wire", "reg", "integer", "event", "task"].contains(w)).count();
+            if skip > 0 {
+                let list = words[skip..].join(" ");
+                let list = list.strip_prefix('[').and_then(|l| l.split_once(']')).map_or(list.as_str(), |(_, l)| l);
+                names.extend(list.split(',').map(|n| n.split('=').next().unwrap().trim().to_string()).filter(|n| valid(n)));
+            }
+        }
+        names
+    }
+
+    fn valid(name: &str) -> bool {
+        crate::engine::valid_identifier(name) && !crate::engine::is_keyword(name) && !name.starts_with("ff_")
+    }
+
+    #[test]
+    fn names_inside_generated_files_are_refused() {
+        let mut s = System::new(preset("ice40hx8k")).unwrap();
+        s.peripherals.clear();
+        let files = generate("demo", &s, &Blocks::new()).unwrap();
+        let text = |name: &str| &files.iter().find(|(n, _)| n == name).unwrap().1;
+        let (top, bench) = (declared(text("demo.v")), declared(text("tb_demo.v")));
+        assert!(["irq", "wb_cyc", "wb_dat_r"].iter().all(|n| top.contains(*n)), "{top:?}");
+        assert!(["expect_text", "waiting_for", "rx"].iter().all(|n| bench.contains(*n)), "{bench:?}");
+        for name in top.iter().map(String::as_str).chain(["uart_rx", "uart_tx"]) {
+            let mut s = s.clone();
+            assert!(s.add(name, Kind::Uart).is_err_and(|e| e.contains("reserved") && e.contains(name)), "{name}");
+        }
+        // The virtual board has the last three.
+        for name in top.iter().chain(&bench).map(String::as_str).chain(["gpio_in", "send_byte", "rx_byte"]) {
+            let Some((block, port)) = name.split_once('_') else { continue };
+            let mut s = s.clone();
+            let blocks = Blocks::from([(block.into(), BlockPorts { pins: vec![user_port(port, "output", 0)], irq: false })]);
+            let error = s.add(block, custom("mine")).and_then(|_| generate("demo", &s, &blocks)).expect_err(name);
+            assert!(error.contains(name) || error.contains("reserved"), "{error}");
+        }
+        s.add("gpio", Kind::Gpio { width: 8 }).unwrap();
+        assert!(generate("demo", &s, &Blocks::new()).is_ok());
+    }
+
+    #[test]
+    fn a_block_in_a_testbench_file_is_refused() {
+        let mut s = System::new(preset("ice40hx8k")).unwrap();
+        s.add("lamp", custom("led_test")).unwrap();
+        let blocks = Blocks::from([("lamp".into(), BlockPorts::default())]);
+        let error = generate("demo", &s, &blocks).unwrap_err();
+        assert!(error.contains("lamp") && error.contains("led_test.v") && error.contains("testbench"), "{error}");
+    }
+
+    #[test]
+    fn unused_pins_come_back() {
+        for (board, pins) in [
+            ("ice40hx8k", ["set_io io_pins[2] N1\r\n", "set_io -pullup yes io_pins[3] N2 # door\r\n", "set_io io_pins[1] N3\r\n"]),
+            ("ulx3s", ["LOCATE COMP \"io_pins[2]\" SITE \"R1\";\r\nIOBUF PORT \"io_pins[2]\" IO_TYPE=LVCMOS33;\r\n",
+                "LOCATE COMP \"io_pins[3]\" SITE \"T1\"; IOBUF PORT \"io_pins[3]\" PULLMODE=UP; # door\r\n",
+                "LOCATE COMP \"io_pins[1]\" SITE \"U1\";\r\n"]),
+        ] {
+            let (p, mut s) = Project::new(board);
+            let name = format!("demo.{}", constraints_ext(preset(board).flow));
+            let update = |s: &System| { regenerate_with(&p.0, s, &Blocks::new(), false).unwrap(); p.read(&name) };
+            s.add("io", Kind::Gpio { width: 4 }).unwrap();
+            let chosen = update(&s).replace('\n', "\r\n") + &pins.concat();
+            fs::write(p.0.join(&name), &chosen).unwrap();
+            // A drag over the width passes all values between.
+            for width in [3, 2, 3, 2] {
+                s.peripherals[1].kind = Kind::Gpio { width };
+                update(&s);
+            }
+            let text = p.read(&name);
+            assert_eq!(placed_pins(&p.0, &s).unwrap().iter().filter(|b| b.starts_with("io_")).collect::<Vec<_>>(), ["io_pins[1]"]);
+            assert!(text.contains("N2 # door") || text.contains("PULLMODE=UP; # door"), "{text}");
+            s.peripherals[1].kind = Kind::Gpio { width: 4 };
+            assert_eq!(update(&s), chosen);
+
+            // Also when the block is removed and added again, or renamed in between.
+            let io = s.peripherals.remove(1);
+            assert!(update(&s).contains("# door"));
+            assert!(placed_pins(&p.0, &s).unwrap().iter().all(|b| !b.starts_with("io_")));
+            s.peripherals.push(io);
+            assert_eq!(update(&s), chosen);
+            s.peripherals[1].kind = Kind::Gpio { width: 2 };
+            update(&s);
+            let mut new = s.clone();
+            new.peripherals[1].name = "door".into();
+            rename_pins(&p.0, &s, &new, &Blocks::new()).unwrap();
+            new.peripherals[1].kind = Kind::Gpio { width: 4 };
+            assert_eq!(update(&new), chosen.replace("io_pins", "door_pins"));
+
+            // A pin that something else uses by now stays where it is.
+            new.peripherals[1].kind = Kind::Gpio { width: 2 };
+            let other = if board == "ulx3s" { "LOCATE COMP \"other\" SITE \"R1\";\r\n" } else { "set_io other N1\r\n" };
+            let text = update(&new) + other;
+            fs::write(p.0.join(&name), &text).unwrap();
+            new.peripherals[1].kind = Kind::Gpio { width: 4 };
+            update(&new);
+            let placed = placed_pins(&p.0, &new).unwrap();
+            assert!(placed.contains("door_pins[3]") && !placed.contains("door_pins[2]"), "{placed:?}");
         }
     }
 

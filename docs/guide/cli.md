@@ -138,7 +138,7 @@ fpgaflow system load lab-system --port COM5 --console
 
 Load the image from the output folder into the FPGA before the first **load**. After that, a changed program needs only **load**. It compiles the program first. With **--console** it shows what the program prints and sends each line that you type. **--timeout** ends it after that many seconds. **fpgaflow scope ports** lists the ports.
 
-**generate** writes the Verilog, the C header and the pins again after a change in [system.json](system.md#describe-a-system-as-text). **sim** and **build** also do this. A generated file that you changed stops the command. Add **--replace-edited** to **generate** if you do not need your changes. **new** with **--empty** creates a system with one GPIO for the LEDs.
+Run **generate** after a change in [system.json](system.md#describe-a-system-as-text). It writes the Verilog, the C header and the pins again. **sim** and **build** stop if you forget it. A generated file that you changed stops **generate** and **build**. Add **--replace-edited** to **generate** if you do not need your changes. **new** with **--empty** creates a system with one GPIO for the LEDs.
 
 **compile** uses the first C compiler for RISC-V that it finds. **--cc** names another one.
 

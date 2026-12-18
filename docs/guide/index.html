@@ -1303,6 +1303,7 @@ IOBUF PORT &quot;clk&quot; IO_TYPE=LVCMOS33;
 </tbody>
 </table>
 <p><strong>Board LEDs</strong> connects one output to the LEDs of the board. Every other pin gets the name of its block, for example <code>fan_pins</code>. Press <strong>Choose pins</strong> to place them on the <a href="#design/assign-ports-to-pins">Constraints page</a>. Check the schematic of the board for free pins and their voltage. I2C needs pull-up resistors on both lines.</p>
+<p>When you remove a block or make it narrower, the lines of the pins that you chose stay in the constraint file as comments that start with <code># unused:</code>. They become active again when the pin returns and nothing else uses its place.</p>
 <h3 id="system/write-your-own-block">Write your own block</h3>
 <p>Choose <strong>Custom</strong> and <strong>New file</strong>. The new file works at once and has a comment at each place to edit. An existing module also works if it has these ports, with these names and widths.</p>
 <table>
@@ -1580,6 +1581,14 @@ IOBUF PORT &quot;clk&quot; IO_TYPE=LVCMOS33;
 <tr>
 <td>The program stopped near an address at an instruction that the processor cannot run</td>
 <td>Often a misaligned pointer, an overwritten return address or a full stack</td>
+</tr>
+<tr>
+<td>A file has the name of a testbench</td>
+<td>Builds leave out files named tb_*, <em><em>tb, test</em></em> and *_test. Choose another name for the block's file.</td>
+</tr>
+<tr>
+<td>A name is reserved</td>
+<td>The generated files use it themselves, for example <code>irq</code>, <code>clk</code> and names that start with <code>wb_</code> or <code>ff_</code>. Choose another name.</td>
 </tr>
 <tr>
 <td>Generated files were changed by hand</td>
@@ -2580,7 +2589,7 @@ fpgaflow system compile lab-system
 fpgaflow system load lab-system --port COM5 --console
 </code></pre>
 <p>Load the image from the output folder into the FPGA before the first <strong>load</strong>. After that, a changed program needs only <strong>load</strong>. It compiles the program first. With <strong>--console</strong> it shows what the program prints and sends each line that you type. <strong>--timeout</strong> ends it after that many seconds. <strong>fpgaflow scope ports</strong> lists the ports.</p>
-<p><strong>generate</strong> writes the Verilog, the C header and the pins again after a change in <a href="#system/describe-a-system-as-text">system.json</a>. <strong>sim</strong> and <strong>build</strong> also do this. A generated file that you changed stops the command. Add <strong>--replace-edited</strong> to <strong>generate</strong> if you do not need your changes. <strong>new</strong> with <strong>--empty</strong> creates a system with one GPIO for the LEDs.</p>
+<p>Run <strong>generate</strong> after a change in <a href="#system/describe-a-system-as-text">system.json</a>. It writes the Verilog, the C header and the pins again. <strong>sim</strong> and <strong>build</strong> stop if you forget it. A generated file that you changed stops <strong>generate</strong> and <strong>build</strong>. Add <strong>--replace-edited</strong> to <strong>generate</strong> if you do not need your changes. <strong>new</strong> with <strong>--empty</strong> creates a system with one GPIO for the LEDs.</p>
 <p><strong>compile</strong> uses the first C compiler for RISC-V that it finds. <strong>--cc</strong> names another one.</p>
 <table>
 <thead>

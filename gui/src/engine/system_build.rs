@@ -82,17 +82,29 @@ pub fn system_simulation(
     Ok(SystemSimulation { project, board: s.board, top, pins, scope, notes })
 }
 
-/// Compiles a changed program before a simulation of a system project reads it.
-pub(super) fn prepare_simulation(req: &mut SimRequest, log: &dyn Fn(String)) -> Result<(), (i32, String)> {
+/// Checks the generated files and compiles a changed program before a simulation of a system
+/// project reads them. Files that were changed by hand are simulated as they are.
+pub(super) fn prepare_simulation(tc: &NativeToolchain, req: &mut SimRequest, log: &dyn Fn(String)) -> Result<(), (i32, String)> {
     let Some(project) = req.design_dir.clone().filter(|dir| req.mode == SimMode::Rtl && System::exists(dir)) else { return Ok(()) };
     let refused = |e: String| (EXIT_REFUSED, format!("Error: {e}"));
     let s = System::load(&project).map_err(refused)?;
-    let find = || system::find_compiler(req.compiler.as_deref());
-    system::program_to_load(&project, &s, &find, log, &req.cancel).map_err(|e| match e {
+    let stopped = |e| match e {
         PrepareError::Refused(text) => refused(text),
         PrepareError::Failed(text) => (EXIT_BUILD_FAILED, text),
         PrepareError::Cancelled => (EXIT_CANCELLED, "Cancelled.".into()),
-    })?;
+    };
+    let top = system::top_name(&project).map_err(refused)?;
+    let edited = if tc.synth.is_some() {
+        system::check_generated(&project, &top, &s, &|s| system::read_blocks(tc, &project, s, &req.cancel)).map_err(stopped)?
+    } else {
+        log(format!("Warning: the generated files were not compared with {}, because Yosys is not installed.", system::FILE));
+        String::new()
+    };
+    if !edited.is_empty() {
+        log(format!("Warning: these generated files were changed by hand: {edited}"));
+    }
+    let find = || system::find_compiler(req.compiler.as_deref());
+    system::program_to_load(&project, &s, &find, log, &req.cancel).map_err(stopped)?;
     let text = fs::read_to_string(project.join(HEX_FILE)).map_err(|e| refused(format!("Cannot read {HEX_FILE}: {e}")))?;
     match req.files.iter_mut().find(|(name, _)| name == HEX_FILE) {
         Some((_, old)) => *old = text,
@@ -174,7 +186,7 @@ mod tests {
         let p = example("ice40hx8k");
         let tc = NativeToolchain::detect(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
         let compiler = std::env::var_os("FPGAFLOW_RISCV_CC").and_then(|list| std::env::split_paths(&list).next());
-        let run = |change: (&str, &str)| {
+        let run_with = |tc: &NativeToolchain, change: (&str, &str)| {
             let main = p.dir.join("firmware/main.c");
             fs::write(&main, fs::read_to_string(&main).unwrap().replace(change.0, change.1)).unwrap();
             let files = fs::read_dir(&p.dir).unwrap().map(|e| e.unwrap().path()).filter(|f| f.is_file())
@@ -186,7 +198,7 @@ mod tests {
                 custom_tb: Some(p.dir.join("tb_demo.v")), vhdl_top_tb: String::new(), vhdl_stop_time: String::new(),
                 cancel: Default::default(), max_seconds: 300,
             };
-            run_native_sim(&tc, req, tx, || {});
+            run_native_sim(tc, req, tx, || {});
             let (mut log, mut code) = (String::new(), -1);
             for event in rx {
                 match event {
@@ -197,12 +209,33 @@ mod tests {
             }
             (code, log)
         };
+        let run = |change| run_with(&tc, change);
+        // Simulators alone are enough.
+        let (code, log) = run_with(&NativeToolchain { synth: None, ..tc.clone() }, ("", ""));
+        assert!(code == EXIT_OK && log.contains("Fade speed 4") && log.contains("not compared"), "{code} {log}");
         let (code, log) = run(("", ""));
         assert!(code == EXIT_OK && log.contains("Fade speed 4") && !log.contains("Compiling"), "{code} {log}");
         let (code, log) = run(("print(\"Fade speed \")", "print(\"New. Fade speed \")"));
         assert!(code == EXIT_OK && log.contains("New. Fade speed 4") && log.contains("Compiling"), "{code} {log}");
         let (code, log) = run(("int speed = 4;", "int speed = 4"));
         assert!(code == EXIT_BUILD_FAILED && log.contains("firmware/main.c:"), "{code} {log}");
+
+        // New hardware in system.json that was not generated yet.
+        let mut s = System::load(&p.dir).unwrap();
+        s.add("fan", system::Kind::Pwm { channels: 1, bits: 8 }).unwrap();
+        s.save(&p.dir).unwrap();
+        let before = fs::read(p.dir.join("firmware/system.h")).unwrap();
+        let (code, log) = run(("int speed = 4", "int speed = 4;"));
+        assert!(code == EXIT_REFUSED && log.contains("demo.v") && log.contains("fpgaflow system generate"), "{code} {log}");
+        assert_eq!(fs::read(p.dir.join("firmware/system.h")).unwrap(), before);
+        system::regenerate(&tc, &p.dir, false, &Default::default()).unwrap();
+        let (code, log) = run(("", ""));
+        assert!(code == EXIT_OK && log.contains("New. Fade speed 4"), "{code} {log}");
+        // A testbench that the user changed still runs.
+        let bench = p.dir.join("tb_demo.v");
+        fs::write(&bench, fs::read_to_string(&bench).unwrap().replace("every expected text appeared", "my own words")).unwrap();
+        let (code, log) = run(("", ""));
+        assert!(code == EXIT_OK && log.contains("my own words") && log.contains("changed by hand"), "{code} {log}");
     }
 
     #[test]

@@ -1491,7 +1491,7 @@ pub fn run_native_sim(
         let _ = tx.send(SimEvent::Done(rc, vcd));
         repaint();
     };
-    if let Err((code, text)) = system_build::prepare_simulation(&mut req, &log) {
+    if let Err((code, text)) = system_build::prepare_simulation(&tc, &mut req, &log) {
         log(text);
         finish(false, code, None);
         return;

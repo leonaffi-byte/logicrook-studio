@@ -102,6 +102,8 @@ Press **Add peripheral** on the System page. A system has up to 15 blocks. Every
 
 **Board LEDs** connects one output to the LEDs of the board. Every other pin gets the name of its block, for example `fan_pins`. Press **Choose pins** to place them on the [Constraints page](design.md#assign-ports-to-pins). Check the schematic of the board for free pins and their voltage. I2C needs pull-up resistors on both lines.
 
+When you remove a block or make it narrower, the lines of the pins that you chose stay in the constraint file as comments that start with `# unused:`. They become active again when the pin returns and nothing else uses its place.
+
 ### Write your own block
 
 Choose **Custom** and **New file**. The new file works at once and has a comment at each place to edit. An existing module also works if it has these ports, with these names and widths.
@@ -212,6 +214,8 @@ Studio generates the top module, its testbench, the linker script, `system.h` an
 | Another system. Build and program the FPGA first | The image on the board has other blocks, registers or memory. Build this project and load its image. On the virtual board, connect again. |
 | The program stopped at an access to an address. Nothing answers there. | Compare the address with the Hardware table. A wrong pointer or a block that does not raise `wb_ack` causes this. |
 | The program stopped near an address at an instruction that the processor cannot run | Often a misaligned pointer, an overwritten return address or a full stack |
+| A file has the name of a testbench | Builds leave out files named tb_*, *_tb, test_* and *_test. Choose another name for the block's file. |
+| A name is reserved | The generated files use it themselves, for example `irq`, `clk` and names that start with `wb_` or `ff_`. Choose another name. |
 | Generated files were changed by hand | Keep a copy or replace them. Put your own code in other files. |
 | The FPGA is too small | Use fewer blocks, or turn off **Multiply and divide** and **Fast shifts**. |
 | No text after **Connect** | Check the port and that the image is loaded. Press **Restart** to see the first lines again. |

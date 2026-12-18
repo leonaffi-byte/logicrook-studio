@@ -14,7 +14,8 @@ pub const SLOT_BASE: u32 = 0x1000_0000;
 pub const SLOT_SIZE: u32 = 0x1000;
 
 const NAME_LENGTH: usize = 32;
-const RESERVED: &[&str] = &["picorv32", "system", "uart", "clk", "main"];
+/// Also the names that the generated top module uses itself.
+const RESERVED: &[&str] = &["picorv32", "system", "uart", "clk", "main", "irq", "uart_rx", "uart_tx"];
 const C_KEYWORDS: &[&str] = &[
     "auto", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum",
     "extern", "float", "for", "goto", "if", "inline", "int", "long", "register", "restrict", "return",
@@ -277,7 +278,7 @@ impl System {
         for p in &self.peripherals {
             let name = &p.name;
             check_name("Peripheral", name)?;
-            if RESERVED.contains(&name.as_str()) || name.starts_with("ff_") || C_KEYWORDS.contains(&name.as_str())
+            if RESERVED.contains(&name.as_str()) || name.starts_with("ff_") || name.starts_with("wb_") || C_KEYWORDS.contains(&name.as_str())
                 || crate::engine::is_keyword(name) {
                 return Err(format!("Peripheral name \"{name}\" is reserved. Choose another name."));
             }

@@ -152,6 +152,23 @@ pub struct Options<'a> {
     pub log: &'a dyn Fn(String),
 }
 
+/// Refuses files that were generated from another description. Returns the names of those that were
+/// changed by hand.
+pub fn check_generated(
+    project: &Path, top: &str, s: &System, blocks: &dyn Fn(&System) -> Result<Blocks, String>,
+) -> Result<String, PrepareError> {
+    let files = blocks(s).and_then(|blocks| generate(top, s, &blocks)).map_err(PrepareError::Refused)?;
+    let states = state(project, &files);
+    let named = |wanted: &[FileState]| states.iter().filter(|(_, s)| wanted.contains(s))
+        .map(|(name, _)| name.as_str()).collect::<Vec<_>>().join(", ");
+    let old = named(&[FileState::Missing, FileState::Outdated]);
+    if !old.is_empty() {
+        return Err(PrepareError::Refused(format!("These generated files do not match {FILE}: {old}. \
+            Run fpgaflow system generate, or use Generate on the System page.")));
+    }
+    Ok(named(&[FileState::Edited]))
+}
+
 /// Checks the generated files, compiles a changed program if it can, and refreshes `ff_system_id.v`.
 pub fn prepare_build(
     project: &Path, top: &str, device: &str, options: &Options, cancel: &AtomicBool,
@@ -162,17 +179,10 @@ pub fn prepare_build(
     if !device.eq_ignore_ascii_case(board.device) {
         return Err(refused(format!("{FILE} is for the {} with {}, but the project is set to {device}.", board.name, board.device)));
     }
-    let files = generate(top, &s, &(options.blocks)(&s).map_err(refused)?).map_err(refused)?;
-    let named = |wanted: &[FileState]| state(project, &files).into_iter().filter(|(_, s)| wanted.contains(s))
-        .map(|(name, _)| name).collect::<Vec<_>>().join(", ");
-    let (edited, old) = (named(&[FileState::Edited]), named(&[FileState::Missing, FileState::Outdated]));
+    let edited = check_generated(project, top, &s, options.blocks)?;
     if !edited.is_empty() {
         return Err(refused(format!("These generated files were changed by hand: {edited}. Copy your changes elsewhere, then run \
             fpgaflow system generate --replace-edited, or use Generate on the System page.")));
-    }
-    if !old.is_empty() {
-        return Err(refused(format!("These generated files do not match {FILE}: {old}. \
-            Run fpgaflow system generate, or use Generate on the System page.")));
     }
     let prepared = if options.no_program {
         (options.log)("The bitstream gets a program that only waits.".into());
