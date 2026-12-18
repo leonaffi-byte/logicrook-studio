@@ -26,13 +26,14 @@ pub fn check_family(flow: &str) -> Result<(), String> {
     read_models(flow).map(|_| ())
 }
 
-fn elaborate(read_cmd: &str, top_opt: &str, flow: &str) -> Result<String, String> {
+/// `change` can edit the design while it still has its hierarchy.
+fn elaborate(read_cmd: &str, top_opt: &str, flow: &str, change: &str) -> Result<String, String> {
     // The synthesis flows reject latches in the same way.
-    Ok(format!("{read_cmd}; {}; {top_opt}; proc -latches error; flatten", read_models(flow)?))
+    Ok(format!("{read_cmd}; {}; {top_opt}; proc -latches error; {change}flatten", read_models(flow)?))
 }
 
 pub fn elaborate_script(read_cmd: &str, top_opt: &str, flow: &str, json: &str) -> Result<String, String> {
-    Ok(format!("{}; {DROP_MODELS}; write_json {json}", elaborate(read_cmd, top_opt, flow)?))
+    Ok(format!("{}; {DROP_MODELS}; write_json {json}", elaborate(read_cmd, top_opt, flow, "")?))
 }
 
 /// User ports whose pins the analyzer uses instead.
@@ -42,8 +43,37 @@ pub struct Taken {
     pub outputs: Vec<String>,
 }
 
+/// The serial line of the analyzer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Serial {
+    /// Ports of its own, on pins that the design may have used.
+    Own(Taken),
+    /// The line of a system. Each side waits until the other has finished a frame.
+    Joined,
+}
+
+const LINK_PORTS: [&str; 2] = ["uart_rx", "uart_tx"];
+
+/// Shares the line of a system that runs on the capture clock and has the chosen pins. Otherwise
+/// the analyzer needs pins of its own.
+pub fn serial(design: &Design, port_pins: &BTreeMap<String, String>, s: &Settings) -> Result<Serial, String> {
+    let uart = s.pins()?;
+    let on = |port: &str, pin: &str| port_pins.get(port).is_some_and(|p| p.eq_ignore_ascii_case(pin));
+    if can_join(design, s) && on("uart_rx", &uart.rx) && on("uart_tx", &uart.tx) {
+        return Ok(Serial::Joined);
+    }
+    taken_ports(design, port_pins, s).map(Serial::Own)
+}
+
+/// Whether the design has the serial link of a system, on the capture clock.
+pub fn can_join(design: &Design, s: &Settings) -> bool {
+    let net = |name: &str| design.find(name).ok().and_then(|signal| signal.nets[0]);
+    design.has_link && net("ff_link.clk").is_some() && net("ff_link.clk") == net(&s.clock)
+        && LINK_PORTS.iter().all(|name| design.ports.iter().any(|p| p.name == *name && p.msb == p.lsb))
+}
+
 /// `port_pins` is the constraint file: port or port bit, then pin.
-pub fn taken_ports(design: &Design, port_pins: &BTreeMap<String, String>, s: &Settings) -> Result<Taken, String> {
+fn taken_ports(design: &Design, port_pins: &BTreeMap<String, String>, s: &Settings) -> Result<Taken, String> {
     let uart = s.pins()?;
     let mut taken = Taken::default();
     let mut users = Vec::new();
@@ -104,12 +134,15 @@ pub fn check_probes(design: &Design, s: &Settings) -> Result<Vec<String>, String
 }
 
 /// The new top module. It keeps the user's module name and ports, so constraints still apply.
-pub fn wrapper(design: &Design, s: &Settings, taken: &Taken, clks_per_bit: u32) -> Result<String, String> {
+pub fn wrapper(design: &Design, s: &Settings, serial: &Serial, clks_per_bit: u32) -> Result<String, String> {
     if !(8..=65_535).contains(&clks_per_bit) {
         return Err(format!("Unsupported UART divider {clks_per_bit}."));
     }
     let map = s.map(&design.top);
     let (mut ports, mut pins) = (String::new(), String::new());
+    let joined = *serial == Serial::Joined;
+    let none = Taken::default();
+    let taken = if let Serial::Own(taken) = serial { taken } else { &none };
     for p in &design.ports {
         if taken.inputs.contains(&p.name) {
             // An idle UART line is high.
@@ -119,16 +152,29 @@ pub fn wrapper(design: &Design, s: &Settings, taken: &Taken, clks_per_bit: u32) 
         } else {
             let range = if p.msb == 0 && p.lsb == 0 { String::new() } else { format!("[{}:{}] ", p.msb, p.lsb) };
             let _ = writeln!(ports, "    {} wire {range}\\{} ,", p.direction, p.name);
-            let _ = writeln!(pins, "        .\\{0} (\\{0} ),", p.name);
+            if joined && p.name == "uart_tx" {
+                let _ = writeln!(pins, "        .\\uart_tx (ff_scope_system_tx),");
+            } else {
+                let _ = writeln!(pins, "        .\\{0} (\\{0} ),", p.name);
+            }
         }
     }
+    let (rx, line) = if joined {
+        // The last port has a comma too many.
+        ports.truncate(ports.trim_end().len() - 1);
+        pins += "        .ff_scope_hold(ff_scope_busy),\n        .ff_scope_busy(ff_scope_hold),\n";
+        ("\\uart_rx ", "    wire ff_scope_tx, ff_scope_system_tx, ff_scope_hold, ff_scope_busy;\n    \
+            assign \\uart_tx  = ff_scope_system_tx & ff_scope_tx;\n")
+    } else {
+        ports += "    output wire ff_scope_tx,\n    input wire ff_scope_rx";
+        ("ff_scope_rx", "    wire ff_scope_hold = 1'b0;\n    wire ff_scope_busy;\n")
+    };
     Ok(format!(
         "// Generated by LogicRook Studio. The design with the live analyzer attached.\n\
 module \\{top} (
-{ports}    output wire ff_scope_tx,
-    input wire ff_scope_rx
+{ports}
 );
-    wire ff_scope_clk;
+{line}    wire ff_scope_clk;
     wire [{high}:0] ff_scope_probe;
     ff_scope_user ff_scope_dut (
 {pins}        .ff_scope_clk(ff_scope_clk),
@@ -142,9 +188,11 @@ module \\{top} (
         .MAP_HASH(64'h{hash:016x})
     ) ff_scope_core (
         .clk(ff_scope_clk),
-        .rx(ff_scope_rx),
+        .rx({rx}),
         .probes(ff_scope_probe),
-        .tx(ff_scope_tx)
+        .tx(ff_scope_tx),
+        .hold(ff_scope_hold),
+        .busy(ff_scope_busy)
     );
 endmodule
 ",
@@ -164,8 +212,14 @@ pub enum Target<'a> {
 
 /// Elaborates the design again, brings out the clock and the probes, and puts `WRAPPER_FILE`
 /// and `CORE_FILE` around it.
-pub fn insert_script(read_cmd: &str, top_opt: &str, flow: &str, design: &Design, s: &Settings, out: Target) -> Result<String, String> {
-    let elaborated = elaborate(read_cmd, top_opt, flow)?;
+pub fn insert_script(read_cmd: &str, top_opt: &str, flow: &str, design: &Design, s: &Settings, serial: &Serial, out: Target) -> Result<String, String> {
+    let (inside, busy) = match serial {
+        Serial::Own(_) => (String::new(), ""),
+        // Flattening replaces the constant input of the link by its value, so it is connected first.
+        Serial::Joined => (format!("cd {}; add -input ff_scope_hold 1; connect -port ff_link hold ff_scope_hold; cd ..; ", design.top),
+            "add -output ff_scope_busy 1; connect -set ff_scope_busy \\ff_link.busy; "),
+    };
+    let elaborated = elaborate(read_cmd, top_opt, flow, &inside)?;
     check_probes(design, s)?;
     // The first probe occupies the lowest bits, and a concatenation starts with the highest.
     let mut slices = Vec::new();
@@ -185,7 +239,7 @@ pub fn insert_script(read_cmd: &str, top_opt: &str, flow: &str, design: &Design,
     Ok(format!(
         "{elaborated}; rename -top ff_scope_user; cd ff_scope_user; \
          add -output ff_scope_clk 1; add -output ff_scope_probe {width}; \
-         connect -set ff_scope_clk \\{clock}; connect -set ff_scope_probe {probes}; cd ..; \
+         connect -set ff_scope_clk \\{clock}; connect -set ff_scope_probe {probes}; {busy}cd ..; \
          setattr -mod -unset top ff_scope_user; read_verilog {WRAPPER_FILE} {CORE_FILE}; \
          hierarchy -check -top {top}; proc; {DROP_MODELS}; {write}",
         width = s.width(),
@@ -201,6 +255,7 @@ mod tests {
     use crate::engine::{new_run_dir, NativeToolchain};
     use crate::scope::settings::{Probe, UartPins};
     use crate::scope::signals::{parse_design, tests::sample};
+    use serde_json::json;
     use std::{fs, path::{Path, PathBuf}, process::Command};
 
     fn probe(name: &str, msb: i64, lsb: i64) -> Probe {
@@ -277,14 +332,52 @@ mod tests {
         for flow in ["gowin", "machxo2", "nexus", "artix7", ""] {
             assert_eq!(elaborate_script("read_verilog a.v", "hierarchy -auto-top", flow, "o.json").unwrap_err(), expected);
             let s = settings("clk", vec![probe("hi", 7, 4)]);
-            assert_eq!(insert_script("r", "h", flow, &design(), &s, Target::Rtlil("o.il")).unwrap_err(), expected);
+            assert_eq!(insert_script("r", "h", flow, &design(), &s, &Serial::Joined, Target::Rtlil("o.il")).unwrap_err(), expected);
         }
+    }
+
+    /// A design with the serial link of a system.
+    fn system_design() -> Design {
+        let mut v = sample();
+        let top = &mut v["modules"]["demo"];
+        top["cells"]["ff_link"] = json!({"type": "$scopeinfo", "attributes": {"module": "$paramod\\ff_system_link\\MEMORY_KB=8"}});
+        top["netnames"]["ff_link.clk"] = top["netnames"]["clk"].clone();
+        for (i, name) in ["ff_link.hold", "ff_link.busy"].into_iter().enumerate() {
+            top["netnames"][name] = json!({"bits": [900 + i], "attributes": {}});
+        }
+        parse_design(&v, false).unwrap()
+    }
+
+    #[test]
+    fn joined_wrapper() {
+        let d = system_design();
+        let used = pins(&[("uart_tx", "B12"), ("uart_rx", "B10")]);
+        let s = settings("clk", vec![probe("hi", 7, 4)]);
+        let joined = serial(&d, &used, &s).unwrap();
+        assert_eq!(joined, Serial::Joined);
+        assert_eq!(serial(&d, &used, &settings("core.clk", vec![])).unwrap(), Serial::Joined);
+        let text = wrapper(&d, &s, &joined, 104).unwrap();
+        let header = &text[..text.find(");").unwrap()];
+        assert!(!header.contains("ff_scope") && header.contains("output wire \\uart_tx ") && header.contains("input wire \\uart_rx "), "{text}");
+        assert!(text.contains("assign \\uart_tx  = ff_scope_system_tx & ff_scope_tx;") && text.contains(".rx(\\uart_rx )"), "{text}");
+        let script = insert_script("r", "h", "ice40", &d, &s, &joined, Target::Rtlil("o.il")).unwrap();
+        assert!(script.contains("connect -port ff_link hold"), "{script}");
+
+        // Another clock, other pins, or no link: today's rules.
+        let refused = |d: &Design, used: &BTreeMap<String, String>, s: &Settings| serial(d, used, s).unwrap_err();
+        assert!(refused(&d, &used, &settings("clk2", vec![])).contains("take_uart"));
+        assert!(refused(&design(), &used, &s).contains("take_uart"));
+        assert!(refused(&d, &pins(&[("uart_tx", "B10"), ("uart_rx", "B12")]), &s).contains("take_uart"));
+        assert_eq!(serial(&d, &pins(&[("uart_tx", "A1"), ("uart_rx", "A2")]), &s).unwrap(), Serial::Own(Taken::default()));
+        let mut take = s.clone();
+        take.take_uart = true;
+        assert_eq!(serial(&d, &used, &take).unwrap(), Serial::Joined);
     }
 
     #[test]
     fn wrapper_removes_taken_ports() {
         let s = settings("clk", vec![probe("hi", 7, 4)]);
-        let taken = Taken { inputs: vec!["uart_rx".into()], outputs: vec!["uart_tx".into()] };
+        let taken = Serial::Own(Taken { inputs: vec!["uart_rx".into()], outputs: vec!["uart_tx".into()] });
         let text = wrapper(&design(), &s, &taken, 104).unwrap();
         let header = &text[..text.find(");").unwrap()];
         assert!(!header.contains("uart_"), "{text}");
@@ -329,9 +422,9 @@ mod tests {
             let json = serde_json::from_slice(&fs::read(self.dir.join("signals.json")).unwrap()).unwrap();
             let design = parse_design(&json, vhdl).unwrap();
             check_probes(&design, s).unwrap();
-            self.write(WRAPPER_FILE, &wrapper(&design, s, &Taken::default(), s.clks_per_bit().unwrap()).unwrap());
+            self.write(WRAPPER_FILE, &wrapper(&design, s, &Serial::Own(Taken::default()), s.clks_per_bit().unwrap()).unwrap());
             self.write(CORE_FILE, CORE_SOURCE);
-            self.yosys(&insert_script(read, &top, "ice40", &design, s, out).unwrap());
+            self.yosys(&insert_script(read, &top, "ice40", &design, s, &Serial::Own(Taken::default()), out).unwrap());
             design
         }
 

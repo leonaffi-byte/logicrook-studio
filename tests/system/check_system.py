@@ -29,6 +29,9 @@ GAP_BITS = 4200
 # Logic and block RAM as the build report names them.
 BOARDS = {"ice40hx8k": ("ICESTORM_LC", "ICESTORM_RAM"), "ulx3s": ("TRELLIS_COMB", "DP16KD")}
 CPB = 8
+ANALYZER = ROOT / "lib/debug/ff_live_scope.v"
+# Replies of the analyzer in front of 8 probes and 1024 samples.
+ANALYZER_REPLIES = {0x81: 15, **dict.fromkeys(range(0x82, 0x87), 2), 0x90: 3 + 1024}
 
 
 def crc16(data):
@@ -45,7 +48,7 @@ def frame(kind, payload=b""):
     return b"\xa5\x5a" + body + crc16(body).to_bytes(2, "little")
 
 
-def split(data):
+def split(data, replies=REPLIES):
     """Frames and console text of the board, strictly."""
     frames, text = [], b""
     while data:
@@ -53,7 +56,7 @@ def split(data):
             text, data = text + data[:1], data[1:]
             continue
         kind, size = data[2], int.from_bytes(data[3:5], "little")
-        assert REPLIES.get(kind) == size, f"unexpected reply {data[:8].hex()}"
+        assert replies.get(kind) == size, f"unexpected reply {data[:8].hex()}"
         body, check = data[2:5 + size], data[5 + size:7 + size]
         assert len(check) == 2 and crc16(body).to_bytes(2, "little") == check, "device CRC"
         frames.append((kind, data[5:5 + size]))
@@ -110,6 +113,9 @@ class Session:
         self.send(frame(STOP), 13).send(writes(data)).send(check_frame(len(data)), 9)
         return self.send(frame(RUN), 13) if run else self
 
+    def split(self, data):
+        return split(data)
+
     def prepare(self, args, work):
         """Put the program into the folder and return the compiler's arguments for the system."""
         shutil.copy(PROGRAMS / f"{self.first}.hex", work / "program.hex")
@@ -139,7 +145,7 @@ class Session:
         assert not unknown, f"unknown byte at {unknown[2]}"
         self.received = [(int(line[1], 16), int(line[2])) for line in lines if line and line[0] == "D"]
         self.sent = [(int(line[1], 16), int(line[2])) for line in lines if line and line[0] == "S"]
-        return split(bytes(b for b, _ in self.received))
+        return self.split(bytes(b for b, _ in self.received))
 
 
 def rtl_cases():
@@ -263,6 +269,102 @@ def rtl_cases():
     return cases
 
 
+class JoinedSession(Session):
+    """The same system with the analyzer on its serial line. The probes are a counter that never stops."""
+
+    def prepare(self, args, work):
+        sources = super().prepare(args, work)
+        path, text = work / "core_top.v", (work / "core_top.v").read_text()
+        for old, new in ((".tx(uart_tx)", ".tx(system_tx)"), ("wire hold=1'b0;", "wire hold, system_tx, scope_tx;\n"
+                "    assign uart_tx=system_tx&scope_tx;\n"
+                "    always @(posedge clk) if (!system_tx && !scope_tx) $display(\"E both cores send\");\n"
+                f"    ff_live_scope #(.WIDTH(8),.DEPTH_LOG2(10),.CLKS_PER_BIT({CPB})) scope(\n"
+                "        .clk(clk),.rx(uart_rx),.probes(phase),.tx(scope_tx),.hold(busy),.busy(hold));\n")):
+            assert text.count(old) == 1, old
+            text = text.replace(old, new)
+        path.write_text(text)
+        return [*sources, ANALYZER]
+
+    def split(self, data):
+        return split(data, REPLIES | ANALYZER_REPLIES)
+
+
+def joined_cases():
+    scope = lambda kind, payload=b"": frame(kind, payload)
+    # Trigger when the counter is 0x5a, with 100 samples before it.
+    trigger = bytes(b for at in range(0, 8, 2) for b in [sum((2 if 0x5A >> at + k & 1 else 1) << 4 * k for k in (0, 1))])
+    configure = scope(2, (100).to_bytes(2, "little") + trigger + bytes(12))
+    arm, ack = scope(3), lambda kind, state: (0x80 | kind, bytes([state, 0]))
+    capture = 7 + 3 + 1024
+
+    def samples(frames):
+        captures = [p for k, p in frames if k == 0x90]
+        for p in captures:
+            assert p[:3] == bytes([100, 0, 0]), p[:3].hex()
+            data = p[3:]
+            assert data[100] == 0x5A and all((a + 1) % 256 == b for a, b in zip(data, data[1:])), "damaged samples"
+        return len(captures)
+
+    irq, cases = program("irq"), []
+    passed = b"Rtmsbw\n"
+
+    # Each step of a load falls into a capture. At first the replaced program prints without a pause.
+    s = JoinedSession("load_during_captures", first="faults").wait(1).send(b"p").idle(5000).send(configure).idle(3000)
+    for step in (frame(STOP), writes(irq) + check_frame(len(irq)), frame(RUN)):
+        s.send(arm).idle(5000).send(step).idle((capture + 200) * 10 * CPB)
+
+    def check(s, frames, text):
+        system = [f for f in frames if f[0] >= 0xA0]
+        analyzer = [f for f in frames if f[0] < 0xA0 and f[0] != 0x90]
+        assert system == [status(STOP, STOPPED), checked(irq), status(RUN, RUNNING)], system
+        assert analyzer == [ack(2, 0)] + [ack(3, 1)] * 3 and samples(frames) == 3, analyzer
+        assert text.startswith(b"fxxx") and text.endswith(passed) and set(text[1:-len(passed)]) == {ord("x")}, text[-20:]
+    cases.append((s, check))
+
+    # Text keeps coming during captures that are requested one after the other.
+    s = JoinedSession("captures_while_printing", first="faults").wait(1).send(b"p").send(configure)
+    for _ in range(4):
+        s.idle(3000).send(arm).idle((capture + 100) * 10 * CPB)
+        s.send(frame(STATUS))
+    s.idle(5000)
+
+    def check_text(s, frames, text):
+        assert samples(frames) == 4 and set(text[1:]) == {ord("x")} and len(text) > 200, len(text)
+        assert [f for f in frames if f[0] != 0x90] == [ack(2, 0), *[ack(3, 1), status(STATUS, RUNNING)] * 4], frames
+    cases.append((s, check_text))
+
+    # Typed text reaches the program, and frames of both cores do not.
+    s = JoinedSession("typing_with_the_analyzer").wait(7)
+    s.send(b"ab").send(scope(1), 22).send(b"c", 1).send(frame(IDENTIFY), 31).send(b"d", 1)
+
+    def check_typing(s, frames, text):
+        assert text == b"ready\r\nabcd" and [k for k, _ in frames] == [0x81, 0xA0], (frames, text)
+    cases.append((s, check_typing))
+    return cases
+
+
+def check_joined(args):
+    work = args.work / "joined"
+    work.mkdir(exist_ok=True)
+    asks = [frame(6), frame(STATUS)]
+    (work / "ask.hex").write_text("\n".join(a[::-1].hex() for a in asks) + "\n")
+    subprocess.run([args.iverilog, "-g2012", "-Wno-timescale", "-o", "sim.vvp", "-s", "joined_tb", HERE / "joined_tb.v",
+                    LIBRARY / "ff_system_link.v", ANALYZER], cwd=work, check=True)
+    out = subprocess.run([args.vvp, "-n", "sim.vvp"], cwd=work, check=True, capture_output=True, text=True).stdout
+    lines = [line.split() for line in out.splitlines()]
+    if errors := [" ".join(line) for line in lines if line[0] == "E"]:
+        raise SystemExit("\n".join(errors[:5]))
+    frames, text = split(bytes(int(line[1], 16) for line in lines if line[0] == "D"), REPLIES | ANALYZER_REPLIES)
+    both = sorted(frames[64:])
+    if text != bytes(range(0x10, 0x50)) or frames[:64] != [(0x86, bytes(2))] * 64 or \
+            both != [(0x86, bytes(2))] * 64 + [status(STATUS, RUNNING)] * 64:
+        raise SystemExit("a reply or text was lost when both cores sent at once")
+    same = next(int(line[1]) for line in lines if line[0] == "SAME")
+    assert same >= 2, f"{same}: both cores never wanted to send in the same clock"
+    print(f"128 offsets passed, with {same} clocks in which both cores wanted to send")
+    report(args, joined_cases(), "joined")
+
+
 def image(elf):
     """The loaded bytes of a 32-bit little-endian ELF file that starts at address 0."""
     start, (size, count) = int.from_bytes(elf[28:32], "little"), struct.unpack("<HH", elf[42:46])
@@ -384,6 +486,7 @@ def report(args, cases, title):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rtl", action="store_true", help="Simulate the system core and its loader")
+    parser.add_argument("--joined", action="store_true", help="Simulate a system that shares its serial line with the analyzer")
     parser.add_argument("--peripherals", action="store_true", help="Test the library blocks on their bus")
     parser.add_argument("--gate", action="store_true", help="Build a complete small system for both boards")
     parser.add_argument("--c", action="store_true", help="Compile C programs with --cc and run them on the simulated CPU")
@@ -407,6 +510,8 @@ def main():
         check_gate(args)
     if args.rtl:
         report(args, rtl_cases(), "core")
+    if args.joined:
+        check_joined(args)
     if args.c:
         report(args, programs.cases(args, sys.modules[__name__]), "C program")
 
