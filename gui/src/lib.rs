@@ -10,6 +10,7 @@ pub mod graph;
 mod graph_ui;
 pub mod ip;
 pub mod scope;
+pub mod system;
 pub mod theme;
 pub mod waveform;
 pub mod widgets;
