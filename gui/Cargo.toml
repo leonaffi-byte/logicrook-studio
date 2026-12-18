@@ -23,9 +23,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10.9"
 egui-phosphor = "0.7"
+serialport = { version = "4.10.1", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console", "Win32_System_SystemInformation"] }
 
 [profile.release]
 opt-level = "s"

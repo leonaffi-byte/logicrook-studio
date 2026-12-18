@@ -1,11 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // SPDX-License-Identifier: MPL-2.0
 
-use fpgaflow_studio::{analysis, chip_planner, chipdb, core, db_panel, editor, engine, theme, waveform, widgets, wizards, workspace};
+use fpgaflow_studio::{analysis, chip_planner, chipdb, core, db_panel, editor, engine, scope, theme, waveform, widgets, wizards, workspace};
 
 mod start;
 #[cfg(test)]
 mod artix_ip;
+mod scope_ui;
 mod virtual_fpga;
 mod commands;
 mod search;
@@ -51,6 +52,7 @@ enum Page {
     Constraints,
     Ip,
     Simulation,
+    Analyzer,
     Reports,
     Timing,
     Chip,
@@ -65,6 +67,7 @@ impl Page {
             Page::Constraints => "Constraints",
             Page::Ip => "IP catalog",
             Page::Simulation => "Simulation",
+            Page::Analyzer => "Analyzer",
             Page::Reports => "Reports",
             Page::Timing => "Timing",
             Page::Chip => "Chip view",
@@ -78,6 +81,7 @@ impl Page {
             Page::Constraints => icon::PUSH_PIN,
             Page::Ip => icon::PUZZLE_PIECE,
             Page::Simulation => icon::WAVEFORM,
+            Page::Analyzer => icon::PULSE,
             Page::Reports => icon::CHART_BAR,
             Page::Timing => icon::TIMER,
             Page::Chip => icon::GRID_FOUR,
@@ -400,6 +404,7 @@ struct StudioApp {
 
     // Dialogs
     virtual_fpga: virtual_fpga::VirtualFpga,
+    analyzer: scope_ui::Analyzer,
     new_project: NewProjectWizard,
     show_settings: bool,
     settings_tab: SettingsTab,
@@ -545,6 +550,7 @@ impl StudioApp {
             prog_rx: None,
             prog_tool: String::new(),
             virtual_fpga: Default::default(),
+            analyzer: Default::default(),
             new_project,
             show_settings: false,
             settings_tab: SettingsTab::Appearance,
@@ -589,6 +595,12 @@ impl StudioApp {
 
     fn project_name(&self) -> String {
         self.project.as_ref().map(|p| p.name.clone()).unwrap_or_default()
+    }
+
+    /// Names the last build, and tells a debug image from a normal one.
+    fn build_name(&self) -> String {
+        let debug = self.last_report.as_ref().is_some_and(|r| r.scope.is_some());
+        self.project_name() + if debug { " with live analyzer" } else { "" }
     }
 
     fn resolve_device(&self, name: &str) -> Option<&DeviceRow> {
@@ -656,6 +668,7 @@ impl StudioApp {
         self.auto_pins = workspace::find_constraints_file(dir).is_none();
         self.editor.load_project(dir);
         self.waveform.set_preset_dir(Some(dir.to_path_buf()));
+        self.analyzer.open(dir);
         self.settings.push_recent(dir);
         self.page = Page::Editor;
         self.toasts.info(format!("Opened {name}"));
@@ -708,6 +721,7 @@ impl StudioApp {
         if saved.contains(&dir.join("design.cfg")) {
             self.load_target(&dir);
         }
+        self.analyzer.sources_changed();
         self.rescan_files();
     }
 
@@ -732,6 +746,7 @@ impl StudioApp {
         self.chip_planner = ChipPlanner::new();
         self.pin_planner = PinPlanner::default();
         self.analysis = AnalysisView::new();
+        self.analyzer = Default::default();
         self.wizards = WizardsHub::default();
         self.programmer = ProgrammerState::default();
         self.reports_tab = ReportsTab::Summary;
@@ -873,10 +888,11 @@ impl StudioApp {
     }
 
     fn build_project(&mut self, ctx: &egui::Context, force_rebuild: bool) {
-        self.build_at_effort(ctx, force_rebuild, self.effort);
+        self.build_at_effort(ctx, force_rebuild, self.effort, None);
     }
 
-    fn build_at_effort(&mut self, ctx: &egui::Context, force_rebuild: bool, effort: Effort) {
+    /// `scope` attaches the live analyzer.
+    fn build_at_effort(&mut self, ctx: &egui::Context, force_rebuild: bool, effort: Effort, scope: Option<scope::settings::Settings>) {
         if self.building {
             return;
         }
@@ -897,8 +913,9 @@ impl StudioApp {
         }
         self.out_log.clear();
         self.out_log.push(format!(
-            "Building {} for {} · {} at {} MHz",
+            "Building {}{} for {} · {} at {} MHz",
             self.project_name(),
+            if scope.is_some() { " with the live analyzer" } else { "" },
             self.device,
             self.package,
             trim_num(self.freq_mhz)
@@ -911,6 +928,9 @@ impl StudioApp {
         self.programmer.last_result = None;
         if self.page == Page::Home {
             self.page = Page::Editor;
+        }
+        if scope.is_some() {
+            self.analyzer.start_build();
         }
         self.building = true;
         self.active_stage = "synth".into();
@@ -939,6 +959,7 @@ impl StudioApp {
             allow_unconstrained: self.allow_unconstrained,
             no_check: !self.run_check,
             no_formal: !self.run_formal,
+            scope,
         };
         let (tx, rx) = mpsc::channel();
         self.build_rx = Some(rx);
@@ -1161,7 +1182,10 @@ impl StudioApp {
             let mut keep = true;
             loop {
                 match rx.try_recv() {
-                    Ok(BuildEvent::Log(l)) => self.out_log.push(l),
+                    Ok(BuildEvent::Log(l)) => {
+                        self.analyzer.build_log(&l);
+                        self.out_log.push(l);
+                    }
                     Ok(BuildEvent::Stage(s)) => self.active_stage = s,
                     Ok(BuildEvent::Progress(update)) => self.live_build.update(update),
                     Ok(BuildEvent::Done(rc, rep)) => {
@@ -1336,6 +1360,7 @@ impl StudioApp {
 
     fn finish_build(&mut self, rc: i32, rep: Option<BuildReport>) {
         self.building = false;
+        self.analyzer.finish_build(rc, rep.as_ref());
         if let Some(started) = self.build_started.take() {
             self.build_elapsed = started.elapsed().as_secs_f32();
         }
@@ -1353,8 +1378,8 @@ impl StudioApp {
             Some(r) => {
                 // Leave large post-route netlists on disk until a view needs them.
                 // A new build has already cleared both views and their selection state.
-                let name = self.project_name();
-                self.settings.record_build(&name, &r, self.build_elapsed);
+                self.last_report = Some(r.clone());
+                self.settings.record_build(&self.build_name(), &r, self.build_elapsed);
                 self.report_time = workspace::now_secs();
                 self.toasts.push(report::result_status(&r).0, report::completion_message(&r));
                 if !r.build_ok {
@@ -1362,7 +1387,6 @@ impl StudioApp {
                     self.reveal_console();
                     self.console_tab = ConsoleTab::Output;
                 }
-                self.last_report = Some(r);
             }
             None => {
                 let stage = if self.active_stage.is_empty() { "synth".to_string() } else { self.active_stage.clone() };
@@ -1523,6 +1547,7 @@ fn is_hdl(name: &str) -> bool {
 impl eframe::App for StudioApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
+        self.poll_analyzer(ctx);
         self.handle_close_request(ctx);
         self.handle_editor_requests(ctx);
         if !self.dialog_open() {
@@ -1550,6 +1575,7 @@ impl eframe::App for StudioApp {
                 Page::Constraints => self.page_constraints(ui),
                 Page::Ip => self.page_ip(ui),
                 Page::Simulation => self.page_simulation(ui, ctx),
+                Page::Analyzer => self.page_analyzer(ui, ctx),
                 Page::Reports => self.page_reports(ui),
                 Page::Timing => self.page_timing(ui, ctx),
                 Page::Chip => self.page_chip(ui, ctx),
@@ -1952,7 +1978,7 @@ impl StudioApp {
                 let groups: [(&str, &[Page]); 5] = [
                     ("", &[Page::Home]),
                     ("Design", &[Page::Editor, Page::Constraints, Page::Ip]),
-                    ("Verify", &[Page::Simulation]),
+                    ("Verify", &[Page::Simulation, Page::Analyzer]),
                     ("Implement", &[Page::Reports, Page::Timing, Page::Chip]),
                     ("Deploy", &[Page::Program]),
                 ];
@@ -3001,7 +3027,7 @@ impl StudioApp {
             Some(Action::ExportArchive) => self.export_zip(),
             Some(Action::SaveBitstream) => self.save_bitstream(),
             Some(Action::Timing) => self.show_timing_summary(),
-            Some(Action::Search(effort)) => self.build_at_effort(ui.ctx(), false, effort),
+            Some(Action::Search(effort)) => self.build_at_effort(ui.ctx(), false, effort, None),
             Some(Action::Copied) => self.toasts.info("Copied to clipboard"),
             None => {}
         }
@@ -3137,6 +3163,7 @@ impl StudioApp {
                         let fname = b.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                         let size = fs::metadata(b).map(|m| m.len()).unwrap_or(0);
                         egui::Grid::new("bit_info").num_columns(2).spacing(Vec2::new(18.0, 6.0)).show(ui, |ui| {
+                            theme::kv_row(ui, "Design", self.build_name());
                             theme::kv_row(ui, "File", theme::mono(fname));
                             theme::kv_row(ui, "Size", theme::muted(theme::human_bytes(size)));
                             theme::kv_row(ui, "Built for", theme::muted(format!("{} · {}", r.device, if r.package.is_empty() { self.package.as_str() } else { r.package.as_str() })));
@@ -3304,7 +3331,7 @@ impl StudioApp {
 
     fn save_bitstream(&mut self) {
         let Some(r) = &self.last_report else { return };
-        let stem = self.project_name();
+        let stem = self.build_name();
         match workspace::export_bitstream_dialog(r, if stem.is_empty() { "design" } else { &stem }) {
             Ok(Some(p)) => self.toasts.success(format!("Saved {}", p.display())),
             Ok(None) => {}
@@ -3314,7 +3341,7 @@ impl StudioApp {
 
     fn export_report(&mut self, html: bool) {
         let Some(r) = &self.last_report else { return };
-        let name = self.project_name();
+        let name = self.build_name();
         let (content, ext, filter) = if html {
             (workspace::build_html_report(&name, r, &self.analysis), "html", "HTML report")
         } else {

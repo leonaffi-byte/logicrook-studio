@@ -24,7 +24,7 @@ pub(super) fn summary(ui: &mut Ui, app: &StudioApp, r: &BuildReport) -> Option<A
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.set_max_width((ui.available_width() - 268.0).max(120.0));
-                    let title = format!("{} build report", app.project_name());
+                    let title = format!("{} build report", app.build_name());
                     ui.add(egui::Label::new(theme::page_title(&title)).truncate())
                         .on_hover_text(title);
                     ui.label(theme::muted(format!(

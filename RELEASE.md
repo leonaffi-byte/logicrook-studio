@@ -21,7 +21,8 @@ Use the [source quick start](README.md#try-it-without-hardware) for the first pu
 
 - 87 named virtual panels and one generic FPGA. All 50 boards in the repository survey have simulations. There are 70 build presets. The 17 simulation-only profiles produce no constraints or bitstreams.
 - 100 IP cores, including eight generators, with a shared CLI and Studio catalog. Diagram v1 supports single-clock designs without feedback.
-- An eight-probe logic analyzer, serial frame reader and waveform viewer. The stock capture was checked on 33 simulated UART presets, with complete routed packet comparisons on four boards.
+- A live logic analyzer for iCE40 and ECP5. Pick up to 32 internal bits by name, capture, change the trigger and capture again without a new build. It also runs on the virtual board. Routed netlists for three boards reproduced the RTL in simulation. It has not been tested on a physical board.
+- A starter project with an eight-probe logic analyzer, serial frame reader and waveform viewer. The stock capture was checked on 33 simulated UART presets, with complete routed packet comparisons on four boards.
 - A PicoRV32 starter for the HX8K Breakout and a separate Zynq register example. Zynq processor boot and DDR initialization are outside this example.
 - Four bundled Lattice tool families. AMD/Xilinx 7-series, Gowin, GateMate EVB A1 and the five Cyclone V presets require additional external tools. Preview support is limited to the devices, packages and cell configurations described in the guide.
 

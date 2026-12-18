@@ -2,6 +2,8 @@
 use super::*;
 use std::time::SystemTime;
 
+mod analyzer;
+
 #[test]
 fn gowin_objectives_use_physical_placement() {
     use crate::core::Objective;

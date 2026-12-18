@@ -101,6 +101,28 @@ When using `--tb`, pass the design source files separately and give an absolute 
 
 For VHDL use `--vhdl --top-tb ENTITY --stop 100us`. For a routed Verilog model use `--post BUILD_DIR` with a working directory containing `post_pnr.v`. `--timeout S` limits wall time, default 600 seconds. Zero removes that limit. `--vcd FILE` copies a waveform when available. Verify the destination independently in automation.
 
+## Capture with the live analyzer
+<!-- topics: analyzer cli -->
+
+List the signals, describe the probes in [scope.json](simulation.md#edit-the-settings-as-text) and make a debug build. Replace COM5 with your port. The analyzer has not been tested on a physical board.
+
+```text
+fpgaflow scope signals lab-rv
+fpgaflow build lab-rv --scope -o lab-rv-debug
+fpgaflow scope ports
+fpgaflow scope capture lab-rv --port COM5 -o first.vcd
+fpgaflow scope capture lab-rv --port COM5 --trigger core.mem_valid=f --pre 100 -o second.ffs
+```
+
+Load the image from the output folder before the first capture. **capture** starts with the trigger in scope.json, and **--trigger** and **--pre** replace parts of it without a build. **--now** does not wait for the trigger. The output ends in .vcd or .ffs, and an existing file is never replaced. **--raw** decodes bytes that another program recorded from the analyzer.
+
+| Code of scope capture | Meaning |
+|---|---|
+| 0 | The capture was saved. |
+| 1 | No capture before the timeout, or a problem with the port or the board. |
+| 2 | Refused, for example because of unknown probes or an existing output file. |
+| 130 | Cancelled with Ctrl+C. |
+
 ## Interpret build exit codes
 <!-- topics: cli verification reports -->
 

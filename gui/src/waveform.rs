@@ -530,7 +530,7 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
 pub fn parse_vcd_file(path: &Path) -> Result<VcdData, String> {
     let bytes = fs::read(path).map_err(|e| format!("cannot read the file ({e})"))?;
     if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("ffs")) {
-        return parse_vcd_str(&crate::scope::to_vcd(&bytes)?, Some(path.to_path_buf()));
+        return parse_vcd_str(&crate::scope::protocol::ffs_to_vcd(&bytes)?, Some(path.to_path_buf()));
     }
     let text = String::from_utf8_lossy(&bytes);
     parse_vcd_str(&text, Some(path.to_path_buf()))
@@ -1255,6 +1255,8 @@ enum UiAction {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Source {
     File,
+    /// From the live analyzer. The next one replaces it in the same view.
+    Capture,
     CurrentRun,
     PreviousRun,
 }
@@ -1568,6 +1570,11 @@ impl WaveformViewer {
         self.load(path, Source::File);
     }
 
+    /// A new capture of the same probes keeps the zoom, the scroll position and the cursors.
+    pub fn load_capture(&mut self, path: &Path) {
+        self.load(path, Source::Capture);
+    }
+
     pub fn load_simulation(&mut self, path: &Path) {
         self.load(path, Source::CurrentRun);
     }
@@ -1588,7 +1595,7 @@ impl WaveformViewer {
     pub fn trace_label(&self) -> Option<String> {
         let trace = self.data.as_ref()?;
         match self.source {
-            Source::File => Some(format!("Viewing {}", file_label(trace.path.as_deref()))),
+            Source::File | Source::Capture => Some(format!("Viewing {}", file_label(trace.path.as_deref()))),
             Source::PreviousRun => Some("Viewing previous run".into()),
             Source::CurrentRun => None,
         }
@@ -1635,6 +1642,9 @@ impl WaveformViewer {
     }
 
     fn install(&mut self, vcd: VcdData, source: Source) {
+        let view = (source == Source::Capture && self.source == Source::Capture && self.data.is_some())
+            .then_some((self.view_start, self.view_span, self.scroll_y, self.cursor_t1, self.cursor_t2));
+        let selected = self.selected.and_then(|i| Some(self.data.as_ref()?.signals.get(i)?.full_name.clone()));
         self.source = source;
         // Remember the current view by name so a re-run keeps the user's signal list.
         let prev: Vec<(String, RowStyle)> = match &self.data {
@@ -1693,6 +1703,14 @@ impl WaveformViewer {
         }
         self.data = Some(vcd);
         self.fit_all();
+        if let (Some((start, span, scroll, t1, t2)), true, Some(data)) = (view, kept > 0, &self.data) {
+            let tmax = Self::extent(data);
+            self.selected = data.signals.iter().position(|s| Some(&s.full_name) == selected.as_ref());
+            (self.view_start, self.view_span, self.scroll_y) = (start, span, scroll);
+            self.cursor_t1 = t1.min(tmax as u64);
+            self.cursor_t2 = t2.map(|t| t.min(tmax as u64));
+            self.clamp_view(tmax);
+        }
 
         let mut msg = if kept > 0 {
             format!("Reloaded {name}, kept {kept} signals in view")
@@ -3002,6 +3020,25 @@ $comment ignored 1! $end
         viewer.remove_signals(&HashSet::from([alias]));
         rows.rebuild(viewer.data.as_ref().unwrap(), &viewer.visible_indices, 26.0, &viewer.styles);
         assert!(rows.scoped.is_empty());
+    }
+
+    #[test]
+    fn a_new_capture_keeps_the_whole_view() {
+        let mut v = WaveformViewer::default();
+        v.install(sample(), Source::Capture);
+        let n = v.visible_indices.len();
+        assert!(n > 1);
+        v.zoom(0.5, 0.5);
+        (v.scroll_y, v.selected, v.cursor_t1, v.cursor_t2) = (12.0, Some(v.visible_indices[1]), 3, Some(7));
+        let state = |v: &WaveformViewer| {
+            (v.visible_indices.clone(), v.view_start, v.view_span, v.scroll_y, v.selected, v.cursor_t1, v.cursor_t2)
+        };
+        let before = state(&v);
+        v.install(sample(), Source::Capture);
+        assert_eq!(state(&v), before);
+        // A file opens from the start.
+        v.install(sample(), Source::File);
+        assert_eq!((v.view_start, v.scroll_y, v.selected, v.cursor_t2), (0.0, 0.0, None, None));
     }
 
     #[test]
