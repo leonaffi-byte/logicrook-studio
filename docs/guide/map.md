@@ -11,6 +11,8 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Primary · [Projects and files](projects.md)
 - Primary · [Projects and files / Run firmware without a board](projects.md#run-firmware-without-a-board)
 - Overview · [Start here / Find a task](README.md#find-a-task)
+- Related procedure · [System builder / Change the C program](system.md#change-the-c-program)
+- Related procedure · [System builder / Registers and C helpers](system.md#registers-and-c-helpers)
 - Automation · [Command line / List boards and create a project](cli.md#list-boards-and-create-a-project)
 
 ## Boards
@@ -23,6 +25,8 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Primary · [Projects and files / Find a development board](projects.md#find-a-development-board)
 - Overview · [Start here / Find a task](README.md#find-a-task)
 - Related procedure · [Setup and devices / Choose a supported part](setup.md#choose-a-supported-part)
+- Related procedure · [System builder / Build your first system](system.md#build-your-first-system)
+- Related procedure · [System builder / Use a real board](system.md#use-a-real-board)
 - Related procedure · [Simulation and waveforms / Try a virtual board](simulation.md#try-a-virtual-board)
 - Related procedure · [Simulation and waveforms / Capture signals with the logic analyzer](simulation.md#capture-signals-with-the-logic-analyzer)
 - Automation · [Command line / List boards and create a project](cli.md#list-boards-and-create-a-project)
@@ -40,6 +44,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Overview · [Start here / Find a task](README.md#find-a-task)
 - Related procedure · [Projects and files / Find a development board](projects.md#find-a-development-board)
 - Related procedure · [Projects and files / Run firmware without a board](projects.md#run-firmware-without-a-board)
+- Related procedure · [System builder / Build your first system](system.md#build-your-first-system)
 
 **Review images** — [popular-boards](images/popular-boards.png), [virtual-board](images/virtual-board.png)
 
@@ -54,6 +59,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Primary · [Setup and devices / Install chip data](setup.md#install-chip-data)
 - Overview · [LogicRook Studio handbook](README.md)
 - Overview · [Start here / Find a task](README.md#find-a-task)
+- Related procedure · [System builder / Fix a problem](system.md#fix-a-problem)
 - Automation · [Command line / Choose the executable](cli.md#choose-the-executable)
 - Recovery or definition · [Troubleshooting / Installation and project problems](help.md#installation-and-project-problems)
 - Maintenance · [Updating the guide / Capture real screens](maintain.md#capture-real-screens)
@@ -151,6 +157,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Related procedure · [Constraints and IP / Assign ports to pins](design.md#assign-ports-to-pins)
 - Related procedure · [Constraints and IP / Generate a PLL](design.md#generate-a-pll)
 - Related procedure · [Constraints and IP / Add a core or a memory image](design.md#add-a-core-or-a-memory-image)
+- Related procedure · [System builder / Describe a system as text](system.md#describe-a-system-as-text)
 - Related procedure · [Simulation and waveforms / Choose a model](simulation.md#choose-a-model)
 - Related procedure · [Build and optimization / Choose an ECP5 objective](build.md#choose-an-ecp5-objective)
 - Related procedure · [Build and optimization / Choose a Gowin objective](build.md#choose-a-gowin-objective)
@@ -177,6 +184,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Walkthrough · [First build · FIR filter / 4. Configure and build](first-build.md#4-configure-and-build)
 - Related procedure · [Projects and files / Create a project](projects.md#create-a-project)
 - Related procedure · [Projects and files / Open an existing design](projects.md#open-an-existing-design)
+- Related procedure · [System builder / Add a register](system.md#add-a-register)
 - Related procedure · [Simulation and waveforms / Read a waveform](simulation.md#read-a-waveform)
 - Related procedure · [Reports, timing and chip / Explore the physical layout](analysis.md#explore-the-physical-layout)
 - Recovery or definition · [Troubleshooting / Installation and project problems](help.md#installation-and-project-problems)
@@ -239,6 +247,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Related procedure · [Setup and devices / Gowin with OSS CAD Suite](setup.md#gowin-with-oss-cad-suite)
 - Walkthrough · [First build · FIR filter / 2. Read the source and check it](first-build.md#2-read-the-source-and-check-it)
 - Related procedure · [Projects and files / Understand design.cfg](projects.md#understand-designcfg)
+- Related procedure · [System builder / Add hardware blocks](system.md#add-hardware-blocks)
 - Related procedure · [Build and optimization / Follow the stages](build.md#follow-the-stages)
 - Related procedure · [Export and programming / Hardware workflow and limits](delivery.md#hardware-workflow-and-limits)
 - Recovery or definition · [Troubleshooting / Simulation and implementation problems](help.md#simulation-and-implementation-problems)
@@ -270,6 +279,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Primary · [Constraints and IP / Add a core or a memory image](design.md#add-a-core-or-a-memory-image)
 - Primary · [Constraints and IP / Wire a block diagram](design.md#wire-a-block-diagram)
 - Overview · [Start here / Find a task](README.md#find-a-task)
+- Related procedure · [System builder / Add hardware blocks](system.md#add-hardware-blocks)
 - Automation · [Command line / Build a block diagram](cli.md#build-a-block-diagram)
 - Automation · [Command line / Export IP from the library](cli.md#export-ip-from-the-library)
 - Recovery or definition · [Troubleshooting / Simulation and implementation problems](help.md#simulation-and-implementation-problems)
@@ -291,6 +301,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Related procedure · [Projects and files / Write a self-checking test](projects.md#write-a-self-checking-test)
 - Related procedure · [Editor and shortcuts / Keyboard reference](editor.md#keyboard-reference)
 - Related procedure · [Constraints and IP / Add a core or a memory image](design.md#add-a-core-or-a-memory-image)
+- Related procedure · [System builder / Describe a system as text](system.md#describe-a-system-as-text)
 - Automation · [Command line / Run a specific simulation](cli.md#run-a-specific-simulation)
 - Recovery or definition · [Troubleshooting / Simulation and implementation problems](help.md#simulation-and-implementation-problems)
 
@@ -305,6 +316,29 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Primary · [Simulation and waveforms](simulation.md)
 - Primary · [Simulation and waveforms / Look inside a running design](simulation.md#look-inside-a-running-design)
 - Automation · [Command line / Capture with the live analyzer](cli.md#capture-with-the-live-analyzer)
+
+## System
+
+**Verify** — Create the example, follow the tutorial on the virtual board, run every mode of check_system.py and compare the tables with runtime.h and the block headers.
+
+**Code and related references** — [`gui/src/system.rs`](../../gui/src/system.rs), [`gui/src/system/config.rs`](../../gui/src/system/config.rs) · `System`, [`gui/src/system/generate.rs`](../../gui/src/system/generate.rs) · `check_block`, [`gui/src/system/files.rs`](../../gui/src/system/files.rs) · `FileState`, [`gui/src/system/project.rs`](../../gui/src/system/project.rs), [`gui/src/system/firmware.rs`](../../gui/src/system/firmware.rs) · `find_compiler`, [`gui/src/system/loader.rs`](../../gui/src/system/loader.rs) · `Follower`, [`gui/src/system_ui.rs`](../../gui/src/system_ui.rs), [`gui/src/system_ui/hardware.rs`](../../gui/src/system_ui/hardware.rs), [`gui/src/system_ui/program.rs`](../../gui/src/system_ui/program.rs), [`gui/src/connection.rs`](../../gui/src/connection.rs) · `Connection`, [`gui/src/engine/system_build.rs`](../../gui/src/engine/system_build.rs), [`gui/src/virtual_fpga/scope.rs`](../../gui/src/virtual_fpga/scope.rs) · `SystemSimulation`, [`gui/src/bin/fpgaflow/system.rs`](../../gui/src/bin/fpgaflow/system.rs) · `HELP`, [`lib/system/ff_system_core.v`](../../lib/system/ff_system_core.v), [`lib/system/ff_system_link.v`](../../lib/system/ff_system_link.v), [`lib/system/ff_system_gpio.v`](../../lib/system/ff_system_gpio.v), [`lib/system/ff_system_uart.v`](../../lib/system/ff_system_uart.v), [`lib/system/ff_system_spi.v`](../../lib/system/ff_system_spi.v), [`lib/system/ff_system_i2c.v`](../../lib/system/ff_system_i2c.v), [`lib/system/ff_system_pwm.v`](../../lib/system/ff_system_pwm.v), [`lib/system/example/fade.v`](../../lib/system/example/fade.v), [`lib/system/firmware/runtime.h`](../../lib/system/firmware/runtime.h), [`lib/system/firmware/runtime.c`](../../lib/system/firmware/runtime.c), [`lib/system/firmware/start.S`](../../lib/system/firmware/start.S), [`tests/system/check_system.py`](../../tests/system/check_system.py), [`tests/system/system_tb.v`](../../tests/system/system_tb.v), [`results/system/README.md`](../../results/system/README.md), [`results/system/size.csv`](../../results/system/size.csv)
+
+- Primary · [System builder](system.md)
+- Primary · [System builder / Build your first system](system.md#build-your-first-system)
+- Primary · [System builder / Change the C program](system.md#change-the-c-program)
+- Primary · [System builder / Add a register](system.md#add-a-register)
+- Primary · [System builder / Use a real board](system.md#use-a-real-board)
+- Primary · [System builder / Add hardware blocks](system.md#add-hardware-blocks)
+- Primary · [System builder / Registers and C helpers](system.md#registers-and-c-helpers)
+- Primary · [System builder / Describe a system as text](system.md#describe-a-system-as-text)
+- Primary · [System builder / Fix a problem](system.md#fix-a-problem)
+- Overview · [Start here / Find a task](README.md#find-a-task)
+- Related procedure · [Projects and files / Run firmware without a board](projects.md#run-firmware-without-a-board)
+- Related procedure · [Simulation and waveforms / Try a virtual board](simulation.md#try-a-virtual-board)
+- Automation · [Command line / Build and load a system](cli.md#build-and-load-a-system)
+- Recovery or definition · [Troubleshooting / Simulation and implementation problems](help.md#simulation-and-implementation-problems)
+
+**Review images** — [virtual-board](images/virtual-board.png)
 
 ## Waveforms
 
@@ -500,6 +534,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Overview · [Start here / Find a task](README.md#find-a-task)
 - Overview · [Start here / What a build produces](README.md#what-a-build-produces)
 - Walkthrough · [First build · FIR filter / 6. Follow a path and save your work](first-build.md#6-follow-a-path-and-save-your-work)
+- Related procedure · [System builder / Use a real board](system.md#use-a-real-board)
 - Recovery or definition · [Troubleshooting / Sharing a failure](help.md#sharing-a-failure)
 
 **Review images** — [program](images/program.png)
@@ -518,6 +553,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Primary · [Command line / Repeat the FIR build](cli.md#repeat-the-fir-build)
 - Primary · [Command line / Run a specific simulation](cli.md#run-a-specific-simulation)
 - Primary · [Command line / Capture with the live analyzer](cli.md#capture-with-the-live-analyzer)
+- Primary · [Command line / Build and load a system](cli.md#build-and-load-a-system)
 - Primary · [Command line / Interpret build exit codes](cli.md#interpret-build-exit-codes)
 - Overview · [Start here / Find a task](README.md#find-a-task)
 - Related procedure · [Setup and devices / Install a release](setup.md#install-a-release)
@@ -528,6 +564,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Related procedure · [Setup and devices / Artix-7 mapping](setup.md#artix-7-mapping)
 - Related procedure · [Projects and files / Write a self-checking test](projects.md#write-a-self-checking-test)
 - Related procedure · [Constraints and IP / Translate a constraint file](design.md#translate-a-constraint-file)
+- Related procedure · [System builder / Describe a system as text](system.md#describe-a-system-as-text)
 - Related procedure · [Build and optimization / Set effort and seeds](build.md#set-effort-and-seeds)
 - Related procedure · [Build and optimization / Choose an ECP5 objective](build.md#choose-an-ecp5-objective)
 - Related procedure · [Build and optimization / Choose a Gowin objective](build.md#choose-a-gowin-objective)
