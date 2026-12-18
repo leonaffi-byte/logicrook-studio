@@ -12,6 +12,8 @@ import struct
 import subprocess
 import time
 
+import peripherals
+
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 LIBRARY = ROOT / "lib/system"
@@ -342,11 +344,24 @@ def check_gate(args):
         raise SystemExit(f"{len(bad)} of {len(rows)} builds did not pass")
 
 
+def check_peripherals(args):
+    work = args.work / "peripherals"
+    work.mkdir(exist_ok=True)
+    blocks = sorted(set(LIBRARY.glob("ff_system_*.v")) - {LIBRARY / "ff_system_core.v", LIBRARY / "ff_system_link.v"})
+    made = subprocess.run([args.iverilog, "-g2005", "-Wall", "-Wno-timescale", "-o", str(work / "sim.vvp"), "-s", "peripherals_tb",
+                           str(HERE / "peripherals_tb.v"), str(HERE / "devices.v"), *map(str, blocks)], capture_output=True, text=True)
+    messages = [line for line in (made.stdout + made.stderr).splitlines() if "ff_system" in line or "error" in line]
+    if made.returncode or messages:
+        raise SystemExit("\n".join(messages) or made.stderr)
+    report(args, peripherals.cases(), "peripheral")
+
+
 def report(args, cases, title):
     def one(item):
         session, check = item
         try:
-            check(session, *session.run(args))
+            result = session.run(args)
+            check(session, *result) if isinstance(result, tuple) else check(result)
         except (AssertionError, subprocess.TimeoutExpired) as error:
             return f"FAIL {session.name}: {error}"
         return f"PASS {session.name}"
@@ -361,6 +376,7 @@ def report(args, cases, title):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rtl", action="store_true", help="Simulate the system core and its loader")
+    parser.add_argument("--peripherals", action="store_true", help="Test the library blocks on their bus")
     parser.add_argument("--gate", action="store_true", help="Build a complete small system for both boards")
     parser.add_argument("--cli", type=Path, help="The fpgaflow executable for builds")
     parser.add_argument("--cc", help="Rebuild the checked-in test programs with this clang or GCC")
@@ -375,6 +391,8 @@ def main():
     args.work.mkdir(parents=True, exist_ok=True)
     if args.cc:
         assemble(args)
+    if args.peripherals:
+        check_peripherals(args)
     if args.gate:
         check_gate(args)
     if args.rtl:

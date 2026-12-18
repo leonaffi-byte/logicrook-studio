@@ -104,7 +104,7 @@ impl Kind {
 
     pub fn registers(&self) -> Vec<Register> {
         use Access::*;
-        let named = |list: &[(&str, Access)]| {
+        let named = |list: &[(&str, Access)]| -> Vec<Register> {
             list.iter().zip((0..).step_by(4))
                 .map(|((name, access), offset)| Register { name: name.to_string(), offset, access: *access })
                 .collect()
@@ -119,7 +119,9 @@ impl Kind {
                 let names = (0..*channels).map(|i| format!("level{i}")).collect::<Vec<_>>();
                 let mut list = vec![("period", ReadWrite)];
                 list.extend(names.iter().map(|n| (n.as_str(), ReadWrite)));
-                named(&list)
+                let mut list = named(&list);
+                list.push(Register { name: "wrapped".into(), offset: 0x24, access: ReadWrite });
+                list
             }
             Self::Custom { registers, .. } => registers.clone(),
         }
