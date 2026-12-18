@@ -6,10 +6,12 @@ mod config;
 mod files;
 mod firmware;
 mod generate;
+mod loader;
 mod project;
 
 pub use config::*;
 pub use files::*;
 pub use firmware::*;
 pub use generate::*;
+pub use loader::*;
 pub use project::*;

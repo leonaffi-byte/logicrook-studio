@@ -5,6 +5,7 @@ use fpgaflow_studio::scope::client::Event;
 use fpgaflow_studio::scope::protocol::{Capture, Identity};
 use fpgaflow_studio::scope::settings::{ScopeMap, Settings};
 use fpgaflow_studio::scope::signals::{Design, Signal};
+use fpgaflow_studio::system::{Board, RunState, SystemEvent};
 
 #[test]
 fn trigger_text() {
@@ -275,6 +276,21 @@ fn recapture_keeps_view() {
     // Every capture stays in the project.
     let saved = fs::read_dir(scratch.0.join(".scope/captures")).unwrap().count();
     assert_eq!(saved, 2);
+}
+
+#[test]
+fn a_system_without_an_analyzer_is_explained() {
+    let scratch = Scratch::new();
+    let ctx = egui::Context::default();
+    let mut app = app(&ctx, &scratch.0);
+    let (commands, _inbox) = mpsc::channel();
+    let (events, rx) = mpsc::channel();
+    app.analyzer.attach(commands, rx);
+    let board = Board { memory_kb: 8, clock_hz: 12_000_000, interface: [0; 8], sources: [0; 8], state: RunState::Running };
+    events.send(Event::System(SystemEvent::Connected(board))).unwrap();
+    app.analyzer.poll(&ctx);
+    assert_eq!(app.analyzer.state(), Some(SessionState::Idle));
+    assert!(shows(&draw(&mut app, &ctx, Vec2::new(1200.0, 800.0), vec![]), "has no analyzer"));
 }
 
 /// The complete flow of the page, through its own buttons.

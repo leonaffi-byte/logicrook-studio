@@ -3,13 +3,14 @@
 //! Tools, ports and captures run on other threads. The page only polls channels.
 use super::*;
 use fpgaflow_studio::scope::client::{
-    check_image, ports, spawn, ChannelLink, Command, Event, Link, PortInfo, SerialLink, OTHER_PROJECT, SERIAL_REPLY,
+    check_image, ports, spawn, ChannelLink, Command, Event, Link, PortInfo, SerialLink, NO_ANALYZER, OTHER_PROJECT, SERIAL_REPLY,
     VIRTUAL_REPLY,
 };
 use fpgaflow_studio::scope::instrument::check_family;
 use fpgaflow_studio::scope::protocol::Capture;
 use fpgaflow_studio::scope::settings::{Probe, ScopeMap, Settings, MAP_DIR, MAX_PROBES, SETTINGS_FILE};
 use fpgaflow_studio::scope::signals::{Design, Signal};
+use fpgaflow_studio::system::SystemEvent;
 use std::collections::{BTreeMap, HashSet};
 
 #[path = "scope_ui/setup.rs"]
@@ -523,6 +524,12 @@ impl Analyzer {
                     session.state = SessionState::Idle;
                     self.show_capture(&capture);
                 }
+                // The analyzer's identity comes first, so there is none.
+                Ok(Event::System(SystemEvent::Connected(_))) if session.state == SessionState::Connecting => {
+                    session.state = SessionState::Idle;
+                    self.message = Some((Status::Warn, NO_ANALYZER.into()));
+                }
+                Ok(Event::System(_)) => {}
                 Ok(Event::Failed(e)) => {
                     session.state = SessionState::Idle;
                     self.message = Some((Status::Fail, e));

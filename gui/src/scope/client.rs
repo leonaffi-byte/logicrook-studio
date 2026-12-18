@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Talks to `lib/debug/ff_live_scope.v` over a serial port, the virtual board or a recording.
+//! Talks to `lib/debug/ff_live_scope.v` over a serial port, the virtual board or a recording, and to a
+//! system (`lib/system/ff_system_link.v`) on the same line.
 
 use super::protocol::{
-    capture_len, configure_payload, encode, parse_identity, Capture, Decoder, Frame, Identity, ARM, CAPTURE, CONFIGURE, ERROR_BUSY,
+    capture_len, configure_payload, encode, parse_identity, Capture, Decoder, Frame, Identity, Item, ARM, CAPTURE, CONFIGURE, ERROR_BUSY,
     IDENTIFY, REPLY, STATE_ARMED, STATE_IDLE, STOP, TRIGGER_NOW,
 };
 use super::settings::{ScopeMap, Settings, BAUD};
+use crate::system::{self, Board, SystemCommand, SystemEvent};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -18,7 +21,10 @@ pub const VIRTUAL_REPLY: Duration = Duration::from_secs(10);
 
 const TRIES: u32 = 3;
 const CUT_SHORT: &str = "The capture was cut short. Check the connection, then arm again.";
-const NO_RESPONSE: &str = "No response. Check the port, the capture clock and its frequency.";
+pub const NO_RESPONSE: &str = "No response. Check the port, the capture clock and its frequency.";
+pub const NO_ANALYZER: &str = "This image has no analyzer. Make a debug build and load it.";
+/// Console text that waits to be taken. The oldest is dropped beyond this.
+const MAX_TEXT: usize = 1 << 20;
 
 /// A byte stream to and from the capture core. `read` returns as soon as it has data, or with
 /// nothing after `wait`. An error means that the link is gone.
@@ -158,10 +164,14 @@ pub struct Client<L: Link> {
     heard: Instant,
     frames: VecDeque<Frame>,
     captures: VecDeque<Frame>,
+    /// Console output of a system. Other images send none, only noise.
+    text: Vec<u8>,
     /// The last command went out more than once, so the device may have run it already.
     repeated: bool,
+    /// The last typed byte was the first one of a frame marker.
+    typed_a5: bool,
     /// Set after a link error. No further command can work.
-    lost: bool,
+    pub lost: bool,
 }
 
 impl<L: Link> Client<L> {
@@ -173,22 +183,105 @@ impl<L: Link> Client<L> {
             heard: Instant::now(),
             frames: VecDeque::new(),
             captures: VecDeque::new(),
+            text: Vec::new(),
             repeated: false,
+            typed_a5: false,
             lost: false,
         }
     }
 
     /// Returns whether any bytes arrived.
-    fn receive(&mut self, wait: Duration) -> Result<bool, String> {
+    pub fn receive(&mut self, wait: Duration) -> Result<bool, String> {
         let bytes = self.link.read(wait).inspect_err(|_| self.lost = true)?;
-        for frame in self.decoder.push(&bytes) {
-            let queue = if frame.kind == CAPTURE { &mut self.captures } else { &mut self.frames };
-            queue.push_back(frame);
+        for item in self.decoder.push_all(&bytes) {
+            match item {
+                Item::Frame(frame) if frame.kind == CAPTURE => self.captures.push_back(frame),
+                Item::Frame(frame) => self.frames.push_back(frame),
+                Item::Text(text) => self.text.extend(text),
+            }
         }
         if !bytes.is_empty() {
             self.heard = Instant::now();
+        } else if self.quiet() && !self.decoder.capture_started() {
+            // A frame has no pauses, so this was text.
+            self.text.extend(self.decoder.release());
         }
+        let excess = self.text.len().saturating_sub(MAX_TEXT);
+        self.text.drain(..excess);
         Ok(!bytes.is_empty())
+    }
+
+    /// Whether nothing arrived for a while.
+    pub fn quiet(&self) -> bool {
+        self.heard.elapsed() >= self.reply / 5
+    }
+
+    pub fn take_text(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.text)
+    }
+
+    /// Takes the latest reply of this kind that nobody waited for.
+    pub fn late_reply(&mut self, kind: u8) -> Option<Frame> {
+        self.frames.drain(..).rfind(|frame| frame.kind == kind | REPLY)
+    }
+
+    /// Sends a command without waiting for a reply.
+    pub fn send(&mut self, kind: u8, payload: &[u8]) -> Result<(), String> {
+        self.write(&encode(kind, payload))
+    }
+
+    fn write(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.link.write(bytes).inspect_err(|_| self.lost = true)
+    }
+
+    /// Sends typed bytes to a system. Its receiver takes A5 5A for the start of a frame, unless
+    /// there is a pause between the two.
+    pub fn send_text(&mut self, text: &[u8]) -> Result<(), String> {
+        for part in text.split_inclusive(|b| *b == 0xa5) {
+            if self.typed_a5 && part[0] == 0x5a {
+                std::thread::sleep(self.reply / 5);
+            }
+            self.write(part)?;
+            self.typed_a5 = part.ends_with(&[0xa5]);
+        }
+        Ok(())
+    }
+
+    /// Asks for an analyzer and a system, and returns the identity of each that answers.
+    fn hello(&mut self) -> Result<(Option<Frame>, Option<Frame>), String> {
+        let end = Instant::now() + self.reply * 15 / 4;
+        let mut found = (None, None);
+        for _ in 0..TRIES {
+            self.send(IDENTIFY, &[])?;
+            self.send(system::IDENTIFY, &[])?;
+            let mut deadline = end.min(Instant::now() + self.reply);
+            loop {
+                while let Some(frame) = self.frames.pop_front() {
+                    let place = match frame.kind {
+                        k if k == IDENTIFY | REPLY => &mut found.0,
+                        k if k == system::IDENTIFY | REPLY => &mut found.1,
+                        _ => continue,
+                    };
+                    if place.is_none() {
+                        *place = Some(frame);
+                        // The other one answers next, if there is one.
+                        deadline = deadline.min(Instant::now() + self.reply / 4);
+                    }
+                }
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() || found.0.is_some() && found.1.is_some() {
+                    break;
+                }
+                match self.receive(left.min(self.reply / 10)) {
+                    Err(_) if found != (None, None) => return Ok(found),
+                    result => result?,
+                };
+            }
+            if found != (None, None) {
+                return Ok(found);
+            }
+        }
+        Err(NO_RESPONSE.into())
     }
 
     /// Forgets an unfinished frame after a long silence. Returns whether it was a capture.
@@ -204,13 +297,13 @@ impl<L: Link> Client<L> {
     /// Sends a command until its reply arrives. The core ignores commands while it sends a
     /// capture, so after other traffic the command is repeated as soon as the line is quiet.
     /// Returns nothing when a capture arrives instead of the reply to a capture command.
-    fn request(&mut self, kind: u8, payload: &[u8]) -> Result<Option<Frame>, String> {
+    pub fn request(&mut self, kind: u8, payload: &[u8]) -> Result<Option<Frame>, String> {
         let bytes = encode(kind, payload);
         let end = Instant::now() + self.reply * 15 / 4;
         let mut silent = 0;
         let mut sent = 0;
         while silent < TRIES && Instant::now() < end {
-            self.link.write(&bytes).inspect_err(|_| self.lost = true)?;
+            self.write(&bytes)?;
             sent += 1;
             self.repeated = sent > 1;
             let deadline = end.min(Instant::now() + self.reply);
@@ -329,6 +422,7 @@ pub enum Command {
     Start(Settings),
     TriggerNow,
     Stop,
+    System(SystemCommand),
     Close,
 }
 
@@ -341,6 +435,8 @@ pub enum Event {
     Receiving { received: usize, total: usize },
     Captured(Capture),
     Stopped,
+    /// From the system on the same line. It may be there with or without an analyzer.
+    System(SystemEvent),
     /// The worker continues unless the link is gone. Then it closes the event channel.
     Failed(String),
 }
@@ -378,17 +474,43 @@ fn session(
     inbox: &Receiver<Command>,
     send: &impl Fn(Event),
 ) -> Result<(), String> {
-    let id = client.identify()?;
-    let mut map = ScopeMap::find(project, &id.hash)?;
-    send(Event::Connected(id, map.clone()));
+    let (analyzer, found) = client.hello()?;
+    let mut has_analyzer = analyzer.is_some();
+    let mut map = None;
+    if let Some(frame) = analyzer {
+        let id = parse_identity(&frame.payload)?;
+        map = ScopeMap::find(project, &id.hash)?;
+        send(Event::Connected(id, map.clone()));
+    }
+    let tell = |event| send(Event::System(event));
+    let mut system = system::Follower::default();
+    if let Some(frame) = found {
+        match Board::parse(&frame.payload) {
+            Ok(board) => system.connected(board, &tell),
+            Err(e) => tell(SystemEvent::Failed(e)),
+        }
+    }
     let mut armed = false;
     let mut received = 0;
+    // Commands that arrived while a program was loaded.
+    let waiting = RefCell::new(VecDeque::new());
+    let take = || match inbox.try_recv() {
+        Ok(command) => Some(command),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(Command::Close),
+    };
+    let interrupted = || {
+        let mut waiting = waiting.borrow_mut();
+        let ends = |c: &Command| matches!(c, Command::Close | Command::System(SystemCommand::Stop));
+        while !waiting.iter().any(ends) {
+            let Some(command) = take() else { return false };
+            waiting.push_back(command);
+        }
+        true
+    };
     loop {
-        let command = match inbox.try_recv() {
-            Ok(command) => Some(command),
-            Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(Command::Close),
-        };
+        let queued = waiting.borrow_mut().pop_front();
+        let command = queued.or_else(take);
         let command_given = command.is_some();
         let result = match command {
             Some(Command::Close) => {
@@ -397,7 +519,13 @@ fn session(
                 }
                 return Ok(());
             }
-            Some(Command::Start(s)) => start(client, project, &mut map, &s, send).map(|_| {
+            Some(Command::System(command)) => match system.run(client, project, command, &interrupted, &tell) {
+                Err(e) if client.lost => Err(e),
+                // Already reported.
+                _ => Ok(()),
+            },
+            Some(Command::Stop | Command::TriggerNow) if !has_analyzer => Err(NO_ANALYZER.into()),
+            Some(Command::Start(s)) => start(client, project, &mut has_analyzer, &mut map, &s, send).map(|_| {
                 armed = true;
                 send(Event::Armed);
             }),
@@ -406,7 +534,7 @@ fn session(
                 send(Event::Stopped);
             }),
             Some(Command::TriggerNow) => client.trigger_now(),
-            None => match &map {
+            None => system.follow(client, !armed, &tell).and_then(|_| match &map {
                 Some(map) if armed => client.poll(map, POLL).map(|capture| {
                     if let Some(capture) = capture {
                         armed = false;
@@ -419,11 +547,13 @@ fn session(
                 // Reading also notices an unplugged cable.
                 _ => client.receive(POLL).map(|_| {
                     client.drop_stalled();
+                    system.look(client, &tell);
                     client.frames.clear();
                     client.captures.clear();
                 }),
-            },
+            }),
         };
+        system.pass_text(client, &tell);
         if let Err(e) = result {
             if client.lost {
                 return Err(e);
@@ -438,15 +568,19 @@ fn session(
 fn start(
     client: &mut Client<Box<dyn Link>>,
     project: &Path,
+    has_analyzer: &mut bool,
     map: &mut Option<ScopeMap>,
     s: &Settings,
     send: &impl Fn(Event),
 ) -> Result<(), String> {
     // The board may have been programmed with another image while the port stayed open.
-    let id = client.identify()?;
+    let id = match client.identify() {
+        Err(_) if !*has_analyzer && !client.lost => return Err(NO_ANALYZER.into()),
+        result => result?,
+    };
     let found = ScopeMap::find(project, &id.hash)?;
-    if found != *map {
-        *map = found;
+    if found != *map || !*has_analyzer {
+        (*map, *has_analyzer) = (found, true);
         send(Event::Connected(id, map.clone()));
     }
     let Some(map) = map else {

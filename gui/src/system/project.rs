@@ -94,22 +94,35 @@ pub fn prepare_build(
         (options.log)("The bitstream gets a program that only waits.".into());
         Prepared { program: "none", idle: Some(idle(&s)) }
     } else {
-        Prepared { program: prepare_program(project, &s, options, cancel)?, idle: None }
+        Prepared { program: prepare_program(project, &s, options.find, options.log, cancel, WITHOUT)?, idle: None }
     };
     refresh_id(project, &s).map_err(refused)?;
     Ok(prepared)
 }
 
-fn prepare_program(project: &Path, s: &System, options: &Options, cancel: &AtomicBool) -> Result<&'static str, PrepareError> {
+const WITHOUT: &str = "\nOr build without a program (--no-program) and load one later.";
+
+/// The program to load, by the rules of a build.
+pub fn program_to_load(
+    project: &Path, s: &System, find: &dyn Fn() -> Result<Compiler, String>, log: &dyn Fn(String), cancel: &AtomicBool,
+) -> Result<Hex, PrepareError> {
+    prepare_program(project, s, find, log, cancel, "")?;
+    Hex::read(project).and_then(|hex| hex.ok_or_else(|| format!("{HEX_FILE} is missing."))).map_err(PrepareError::Refused)
+}
+
+/// Compiles a changed program if it can. `otherwise` tells what else one can do without a compiler.
+fn prepare_program(
+    project: &Path, s: &System, find: &dyn Fn() -> Result<Compiler, String>, log: &dyn Fn(String), cancel: &AtomicBool, otherwise: &str,
+) -> Result<&'static str, PrepareError> {
     let refused = PrepareError::Refused;
     let state = program_state(project, s);
     if state == Ok(ProgramState::Current) {
         return Ok("current");
     }
-    let compiler = match (options.find)() {
+    let compiler = match find() {
         Ok(compiler) => compiler,
         Err(install) if state == Ok(ProgramState::SourceNewer) => {
-            (options.log)(format!("Warning: the bitstream gets the older program in {HEX_FILE}, because the C source changed and cannot be compiled.\n{install}"));
+            log(format!("Warning: this uses the older program in {HEX_FILE}, because the C source changed and cannot be compiled.\n{install}"));
             return Ok("older source");
         }
         Err(install) => {
@@ -118,21 +131,21 @@ fn prepare_program(project: &Path, s: &System, options: &Options, cancel: &Atomi
                 Ok(_) => format!("There is no compiled program {HEX_FILE}."),
                 Err(e) => e,
             };
-            return Err(refused(format!("{why}\n{install}\nOr build without a program (--no-program) and load one later.")));
+            return Err(refused(format!("{why}\n{install}{otherwise}")));
         }
     };
-    (options.log)(format!("Compiling the program: {}", compiler.version));
+    log(format!("Compiling the program: {}", compiler.version));
     let (hex, warnings) = compile(project, s, &compiler, cancel).map_err(|e| match e {
         CompileError::Cancelled => PrepareError::Cancelled,
         CompileError::Failed(_) | CompileError::TooLarge { .. } => PrepareError::Failed(e.to_string()),
         CompileError::NoCompiler(text) | CompileError::Other(text) => refused(text),
     })?;
     for warning in warnings {
-        (options.log)(warning.to_string());
+        log(warning.to_string());
     }
-    (options.log)(format!("The program uses {} of {} bytes.", hex.program.data_end, s.memory_kb * 1024));
+    log(format!("The program uses {} of {} bytes.", hex.program.data_end, s.memory_kb * 1024));
     if let Some(text) = hex.program.stack_warning(s.memory_kb) {
-        (options.log)(format!("Warning: {text}"));
+        log(format!("Warning: {text}"));
     }
     hex.write(project).map_err(refused)?;
     Ok("current")
