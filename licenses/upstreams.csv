@@ -4,12 +4,12 @@ yosys/abc,6c5104934c90eb3cdef9ea063318f7588908a185,yosys/abc/copyright.txt,notic
 yosys/frontends/slang/lib,9dcee13ea3862347e1715dc51f63e9f845cdd222,yosys/frontends/slang/lib/LICENSE,
 yosys/frontends/slang/lib/third_party/fmt,1be298e1bd68957e4cd352e1f676f00e07dcfb57,yosys/frontends/slang/lib/third_party/fmt/LICENSE,
 yosys/frontends/slang/lib/third_party/slang,545f88b2ed3a2d20325fbd17413af177a6bca72f,yosys/frontends/slang/lib/third_party/slang/LICENSE,
-yosys/libs/boost_regex,2b3ac0834f31086c6e3c0e0ceb8516e427d5c39d,see source headers,
-yosys/libs/cxxopts,4bf61f08697b110d9e3991864650a405b3dd515d,yosys/libs/cxxopts/LICENSE,
-yosys/libs/fmt,a00f82c6b66dcae15503ba19c1598b2733057dea,yosys/libs/fmt/LICENSE,
+yosys/libs/boost_regex,2b3ac0834f31086c6e3c0e0ceb8516e427d5c39d,see source headers,notices/boost.txt
+yosys/libs/cxxopts,4bf61f08697b110d9e3991864650a405b3dd515d,yosys/libs/cxxopts/LICENSE,notices/yosys-libs.txt
+yosys/libs/fmt,a00f82c6b66dcae15503ba19c1598b2733057dea,yosys/libs/fmt/LICENSE,notices/yosys-libs.txt
 yosys/libs/slang,545f88b2ed3a2d20325fbd17413af177a6bca72f,yosys/libs/slang/LICENSE,
-yosys/libs/symfpu,5d5e50867437fe5cabd6ab5aad3b3808ec86701f,yosys/libs/symfpu/LICENSE yosys/libs/symfpu/LICENSE-BSD yosys/libs/symfpu/LICENSE-GPL3,
-yosys/libs/tomlplusplus,a43ad3787293f4a46b1d70c0924b5a25d10e79fc,yosys/libs/tomlplusplus/LICENSE,
+yosys/libs/symfpu,5d5e50867437fe5cabd6ab5aad3b3808ec86701f,yosys/libs/symfpu/LICENSE yosys/libs/symfpu/LICENSE-BSD yosys/libs/symfpu/LICENSE-GPL3,notices/yosys-libs.txt
+yosys/libs/tomlplusplus,a43ad3787293f4a46b1d70c0924b5a25d10e79fc,yosys/libs/tomlplusplus/LICENSE,notices/yosys-libs.txt
 icestorm,ee340bb2cec60e0d01948076537a9bb3d08aea26,icestorm/COPYING,notices/icestorm.txt
 prjtrellis,a31ff7042e712c0e2ad217054116ce2c4995f5c7,prjtrellis/COPYING,notices/prjtrellis.txt
 prjtrellis/database,9754ff473bfaa1e6edfaf57ce13bd447c76a88f6,prjtrellis/database/COPYING,notices/prjtrellis-database.txt
