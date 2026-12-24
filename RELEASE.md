@@ -40,6 +40,8 @@ Studio and its command line now use [MPL-2.0](LICENSE). The IP library and expor
 
 A verified build passed the implementation checks for its modeled logic. It does not establish electrical compatibility, physical operation or a measured clock speed. An unsupported check can produce a bitstream with exit code 3. Inspect the report. Cyclone V routing requires the pin-state exporter for complete checks and its timing model omits speed grades.
 
+Only build projects you trust. The checks simulate the HDL, and HDL can write files anywhere you can, for example with `$fopen`.
+
 Use a fresh installation folder. Keep existing projects and previous releases until you have verified the new version. Database packs are version-specific. Use `fpgaflow db install --file <pack>` for a local file, including on builds without a configured download URL.
 
 For the test records, installation steps and known limits, see the board catalog, IP results and implementation roadmap in the source tree. Report problems with the app version, OS, board preset, minimal design, build command, seed and redacted diagnostic output. Do not attach private designs or proprietary tools.

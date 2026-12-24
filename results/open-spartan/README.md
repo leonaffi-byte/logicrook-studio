@@ -82,7 +82,7 @@ Open **Synthesis and bitstreams → Open bitstream tools** in Studio, choose the
 | PROM output | `--prom-bin` | Also export header-stripped `design.bin`. |
 | Synthesis backend | `--yosys auto\|wasm\|PATH` | Default `auto` (uses native `fpgaflow-synth`/`yosys` when found, else `@yowasp/yosys`). |
 | Parallel workers | `--jobs N` | Max parallel PnR workers / native Yosys jobs (`0` = auto up to 4). |
-| Cache directory | `--cache-dir PATH\|off` | Cache for unpacked chipdbs, devices, and Node V8 compile cache (default `<toolchain>/.cache/lr-v1`). |
+| Cache directory | `--cache-dir PATH\|off` | Cache for unpacked chipdbs, devices, and Node V8 compile cache (default `<toolchain>/.cache/lr-v1`). If that folder is read-only, the driver uses a private folder in your user profile. |
 
 ## Tool versions
 

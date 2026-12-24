@@ -34,6 +34,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -3121,6 +3122,23 @@ def resolve_native_yosys(raw: str | None) -> str | None:
     return None
 
 
+def private_cache_dir() -> Path | None:
+    """A cache folder that only this user can change. Node runs code from it, so a shared folder is no option."""
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        return Path(local) / "LogicRook" / "spartan-cache" if local else None
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    folder = base / "logicrook" / "spartan"
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = folder.lstat()
+    except OSError:
+        return None
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+        return None
+    return folder
+
+
 def resolve_cache_dir(raw: str | None, toolchain: Path) -> Path | None:
     if raw is not None:
         if raw.strip().lower() in ("none", "off", ""):
@@ -3130,8 +3148,10 @@ def resolve_cache_dir(raw: str | None, toolchain: Path) -> Path | None:
         return p
     for cand in (
         toolchain / ".cache" / "lr-v1",
-        Path(tempfile.gettempdir()) / "logicrook-spartan-cache",
+        private_cache_dir(),
     ):
+        if cand is None:
+            continue
         try:
             cand.mkdir(parents=True, exist_ok=True)
             probe = cand / f".probe_{os.getpid()}"
@@ -3517,7 +3537,7 @@ def parse_cli(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument(
         "--cache-dir",
         default=None,
-        help="Directory for unpacked chipdb/device/V8 compile caches (default: <toolchain>/.cache/lr-v1, or 'off')",
+        help="Directory for unpacked chipdb/device/V8 compile caches (default: <toolchain>/.cache/lr-v1, else a private folder of the user, or 'off')",
     )
     p.add_argument("--timeout", type=int, default=300, help="Subprocess timeout in seconds")
     p.add_argument(
