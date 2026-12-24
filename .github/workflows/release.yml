@@ -431,6 +431,7 @@ jobs:
             "$STAGE/fpgaflow.exe" acc8_hx1k acc8_ecp5 acc8_xo2 acc8_lifcl \
             --require-compact-json --same-output --repeats 1
           python3 -B scripts/release_files.py --stage "$STAGE" --src .cache/backend-windows/upstream-licenses --target x86_64-pc-windows-gnu
+          python3 -B scripts/windows_notices.py --stage "$STAGE"
           bash ./scripts/package_release.sh --platform windows-x64 --stage "$STAGE"
           python3 -B scripts/windows_sources.py "dist/releases/fpgaflow-windows-sources-$VERSION.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

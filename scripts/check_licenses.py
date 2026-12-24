@@ -33,7 +33,10 @@ def check():
     if len(recorded) != len(rust) or recorded != locked:
         raise SystemExit("Update licenses/rust.csv against both lockfiles and inspect new crates")
     required = {"gui/assets/fonts/Inter-OFL.txt", "gui/assets/fonts/JetBrainsMono-OFL.txt",
-                "designs/vox_ul1k/LICENSE", "patches/nextpnr-artix7/yosys-dsp-COPYING.txt"}
+                "designs/vox_ul1k/LICENSE", "patches/nextpnr-artix7/yosys-dsp-COPYING.txt",
+                # Libraries inside the packaged tools, and the Tcl notice that windows_notices.py adds
+                "licenses/notices/yosys-libs.txt", "licenses/notices/yosys-abc-libs.txt",
+                "licenses/notices/nextpnr-libs.txt", "licenses/notices/boost.txt", "licenses/notices/tcl.txt"}
     for row in rust:
         if not row["declared_license"]:
             raise SystemExit(f"Missing license for {row['crate']}")

@@ -50,6 +50,6 @@ jobs:
           python3 -B scripts/report_ip.py --cli gui/target/debug/fpgaflow --check
       - name: Tests that need no FPGA toolchain (device table, constraints, installers, privacy scan)
         env:
-          RUN_ALL_ONLY: '^(fpgaflow_table|fpgaflow_constraints|install_deps_dry|install_sh|package_release|privacy_scan)$'
+          RUN_ALL_ONLY: '^(fpgaflow_table|fpgaflow_constraints|install_deps_dry|install_sh|package_release|windows_notices|privacy_scan)$'
           RUN_ALL_WORK: ${{ runner.temp }}/fpgaflow_tests
         run: bash tests/run_all.sh quick

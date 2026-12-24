@@ -69,6 +69,15 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ## Berkeley ABC
 - **ABC** (`yosys-abc`), copyright (c) The Regents of the University of California. The Windows version includes changes to truth table construction and SAT solver allocation. The Windows bundle includes ABC's original notice in `toolchain/abc-copyright.txt`.
 
+## Libraries inside the packaged tools
+- **Yosys** contains MiniSat, SymFPU, json11, fmt, cxxopts, toml++, BigInt, SHA-1, the FST library and FlexLexer.h. On Windows it also contains dlfcn-win32. See [their notices](licenses/notices/yosys-libs.txt).
+- **ABC** contains CaDiCaL, Kissat, Glucose, MiniSat, Satoko, xSAT, CUDD, the Boolector BTOR format, bzip2 and zlib. See [their notices](licenses/notices/yosys-abc-libs.txt).
+- **nextpnr** contains json11 and the Ooura FFT package. See [their notices](licenses/notices/nextpnr-libs.txt). It also uses [Eigen](https://gitlab.com/libeigen/eigen) headers under MPL-2.0.
+- **Boost** is used by nextpnr, Project Trellis and Yosys under the [Boost Software License 1.0](licenses/notices/boost.txt).
+
+## Windows runtime libraries
+The Windows bundle includes DLLs from MSYS2: the GCC runtime, winpthreads, Boost, Readline, Termcap, Tcl, libffi, zlib, bzip2, xz and Zstandard. The [notices script](scripts/windows_notices.py) copies the license files of their packages, and of the simulators, to `licenses/msys2/`. `PACKAGES.csv` in that folder gives the package, version, license and checksum of each file. The Linux bundle uses the libraries of the system it runs on. The macOS bundle uses system libraries and contains a static Boost.
+
 ## Windows C++ allocator (MIT License)
 - **mimalloc** v2.3.2, copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen. The Windows builder links it into Yosys and nextpnr by default. The bundle includes the [upstream license](https://github.com/microsoft/mimalloc/blob/v2.3.2/LICENSE) in `toolchain/mimalloc-LICENSE.txt`.
 
