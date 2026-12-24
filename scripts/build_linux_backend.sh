@@ -14,7 +14,7 @@
 #   # Plus rustc + cargo (https://rustup.rs)
 #
 # Usage:
-#   ./scripts/build_linux_backend.sh [--src DIR] [--out DIR] [--jobs N] [--skip-backend] [--package]
+#   ./scripts/build_linux_backend.sh [--src DIR] [--out DIR] [--jobs N] [--skip-backend] [--backend-only] [--package] [--no-db-packs]
 
 set -euo pipefail
 
@@ -33,7 +33,9 @@ SRC_DIR="${SRC_DIR:-$HOME/fpgaflow-src}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist/linux-$ARCH}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 SKIP_BACKEND=0
+BACKEND_ONLY=0
 DO_PACKAGE=0
+DO_DB_PACKS=1
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -41,12 +43,19 @@ while [ $# -gt 0 ]; do
         --out)          OUT_DIR="$2"; shift ;;
         --jobs|-j)      JOBS="$2"; shift ;;
         --skip-backend) SKIP_BACKEND=1 ;;
+        --backend-only) BACKEND_ONLY=1 ;;
         --package)      DO_PACKAGE=1 ;;
+        --no-db-packs)  DO_DB_PACKS=0 ;;
         -h|--help)      sed -n '2,18p' "$0"; exit 0 ;;
         *)              echo "build_linux_backend.sh: unknown option $1" >&2; exit 2 ;;
     esac
     shift
 done
+
+if [ "$SKIP_BACKEND" = 1 ] && [ "$BACKEND_ONLY" = 1 ]; then
+    echo "build_linux_backend.sh: --skip-backend and --backend-only cannot be combined" >&2
+    exit 2
+fi
 
 # pins, device lists and the clone/patch steps: scripts/fetch_sources.sh (the same commits and patches as scripts/install_deps.sh)
 source "$ROOT/scripts/fetch_sources.sh"
@@ -141,6 +150,11 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     build_nextpnr nexus nextpnr-nexus "-DOXIDE_INSTALL_PREFIX=$SRC_DIR/stage-oxide"
 fi
 
+if [ "$BACKEND_ONLY" = 1 ]; then
+    echo "==> Linux backend complete: $TC"
+    exit 0
+fi
+
 echo "==> Building native Rust GUI (fpgaflow-studio) & CLI (fpgaflow)"
 (cd "$ROOT/gui" && cargo build --locked --release --bins)
 cp -f "$ROOT/gui/target/release/fpgaflow-studio" "$OUT_DIR/fpgaflow-studio"
@@ -158,7 +172,11 @@ echo "==> Verifying Linux bundle with doctor"
 if [ "$DO_PACKAGE" = 1 ]; then
     # the chip database packs are the same on every OS: this build makes them for the release
     python3 -B "$ROOT/scripts/release_files.py" --stage "$OUT_DIR" --src "$SRC_DIR"
-    bash "$ROOT/scripts/package_release.sh" --platform "linux-$ARCH" --stage "$OUT_DIR" --db-packs
+    if [ "$DO_DB_PACKS" = 1 ]; then
+        bash "$ROOT/scripts/package_release.sh" --platform "linux-$ARCH" --stage "$OUT_DIR" --db-packs
+    else
+        bash "$ROOT/scripts/package_release.sh" --platform "linux-$ARCH" --stage "$OUT_DIR"
+    fi
 fi
 
 echo "==> Linux build complete: $OUT_DIR"

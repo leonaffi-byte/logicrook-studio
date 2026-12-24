@@ -9,7 +9,7 @@
 # Env: VERSION (the bundle version, X.Y.Z[-pre]; default 0.0.0-dev).
 #
 # Usage:
-#   ./scripts/build_macos_backend.sh [--src DIR] [--out DIR] [--jobs N] [--skip-brew] [--skip-backend] [--package]
+#   ./scripts/build_macos_backend.sh [--src DIR] [--out DIR] [--jobs N] [--skip-brew] [--skip-backend] [--backend-only] [--package]
 
 set -euo pipefail
 
@@ -39,6 +39,7 @@ OUT_DIR="${OUT_DIR:-$ROOT/dist/macos-$ARCH}"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 SKIP_BREW=0
 SKIP_BACKEND=0
+BACKEND_ONLY=0
 DO_PACKAGE=0
 
 while [ $# -gt 0 ]; do
@@ -48,6 +49,7 @@ while [ $# -gt 0 ]; do
         --jobs|-j)      JOBS="$2"; shift ;;
         --skip-brew)    SKIP_BREW=1 ;;
         --skip-backend) SKIP_BACKEND=1 ;;
+        --backend-only) BACKEND_ONLY=1 ;;
         --package)      DO_PACKAGE=1 ;;
         -h|--help)      sed -n '2,13p' "$0"; exit 0 ;;
         *)              echo "build_macos_backend.sh: unknown option $1" >&2; exit 2 ;;
@@ -55,19 +57,65 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+if [ "$SKIP_BACKEND" = 1 ] && [ "$BACKEND_ONLY" = 1 ]; then
+    echo "build_macos_backend.sh: --skip-backend and --backend-only cannot be combined" >&2
+    exit 2
+fi
+
+check_macho_dir() {
+    local dir="$1" bad=0 f ext minos
+    echo "==> Checking every program in $dir loads only system libraries and runs on macOS $MACOSX_DEPLOYMENT_TARGET"
+    while IFS= read -r f; do
+        file -b "$f" | grep -q Mach-O || continue
+        ext=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/)' || true)
+        minos=$(otool -l "$f" | awk '/minos/ {print $2; exit}')
+        [ -z "$ext" ] || { echo "  $f links outside the system: $ext" >&2; bad=1; }
+        [ "$(printf '%s\n' "$minos" "$MACOSX_DEPLOYMENT_TARGET" | sort -V | tail -1)" = "$MACOSX_DEPLOYMENT_TARGET" ] || { echo "  $f needs macOS $minos" >&2; bad=1; }
+    done < <(find "$dir" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \))
+    [ "$bad" = 0 ] || { echo "build_macos_backend.sh: the bundle is not self-contained (above)" >&2; exit 1; }
+}
+
+BREW_PREFIX="$(brew --prefix 2>/dev/null || true)"
+if [ -n "$BREW_PREFIX" ]; then
+    export PATH="$BREW_PREFIX/opt/bison/bin:$BREW_PREFIX/opt/flex/bin:$BREW_PREFIX/bin:$PATH"
+fi
 if [ "$SKIP_BREW" = 0 ]; then
     command -v brew >/dev/null 2>&1 || {
         echo "Homebrew not found. Install it from https://brew.sh first." >&2
         exit 1
     }
-    echo "==> Installing macOS build & simulation dependencies via Homebrew"
-    brew install cmake ninja boost boost-python3 eigen readline libffi bison flex pkg-config python@3.12 icarus-verilog
-    # GHDL (VHDL simulation) is optional; its Homebrew cask is disabled since 2026-09-01 (Gatekeeper)
-    brew install ghdl || echo "==> GHDL not installed: VHDL simulation stays optional"
+    BREW_PREFIX="$(brew --prefix)"
+    export PATH="$BREW_PREFIX/opt/bison/bin:$BREW_PREFIX/opt/flex/bin:$BREW_PREFIX/bin:$PATH"
+    # Install only what this build actually uses, without upgrading preinstalled formulae from source
+    # (critical on Intel macOS where Homebrew no longer ships bottles). Static Boost 1.92.0 is built below,
+    # prjtrellis uses its bundled pybind11 (not boost-python3), and Yosys disables readline/libffi/Tcl.
+    BREW_PKGS=()
+    if [ "$SKIP_BACKEND" = 0 ]; then
+        command -v cmake >/dev/null 2>&1 || BREW_PKGS+=(cmake)
+        command -v ninja >/dev/null 2>&1 || BREW_PKGS+=(ninja)
+        command -v pkg-config >/dev/null 2>&1 || BREW_PKGS+=(pkg-config)
+        [ -d "$BREW_PREFIX/opt/eigen/include" ] || BREW_PKGS+=(eigen)
+        [ -x "$BREW_PREFIX/opt/bison/bin/bison" ] || BREW_PKGS+=(bison)
+        [ -x "$BREW_PREFIX/opt/flex/bin/flex" ] || BREW_PKGS+=(flex)
+        python3 -c 'import os, sys, sysconfig; sys.exit(0 if sys.version_info >= (3, 7) and os.path.isfile(os.path.join(sysconfig.get_path("include") or "", "Python.h")) else 1)' 2>/dev/null || BREW_PKGS+=(python@3.12)
+    fi
+    if [ "$BACKEND_ONLY" = 0 ]; then
+        command -v iverilog >/dev/null 2>&1 || BREW_PKGS+=(icarus-verilog)
+    fi
+    if [ ${#BREW_PKGS[@]} -gt 0 ]; then
+        echo "==> Installing macOS build & simulation dependencies via Homebrew: ${BREW_PKGS[*]}"
+        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
+            brew install "${BREW_PKGS[@]}"
+    fi
+    if [ -d "$BREW_PREFIX/opt/python@3.12/bin" ]; then
+        export PATH="$BREW_PREFIX/opt/python@3.12/bin:$PATH"
+    fi
+    if [ "$BACKEND_ONLY" = 0 ] && ! command -v ghdl >/dev/null 2>&1; then
+        # GHDL (VHDL simulation) is optional; its Homebrew cask is disabled since 2026-09-01 (Gatekeeper)
+        HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
+            brew install ghdl || echo "==> GHDL not installed: VHDL simulation stays optional"
+    fi
 fi
-
-BREW_PREFIX="$(brew --prefix)"
-export PATH="$BREW_PREFIX/opt/bison/bin:$BREW_PREFIX/opt/flex/bin:$BREW_PREFIX/bin:$PATH"
 # The shipped tools link no Homebrew library (they must run without it): Boost is built static below,
 # Yosys is built without readline/libffi/Tcl and with its bundled fmt.
 
@@ -187,6 +235,12 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     build_nextpnr nexus nextpnr-nexus "-DOXIDE_INSTALL_PREFIX=$SRC_DIR/stage-oxide"
 fi
 
+if [ "$BACKEND_ONLY" = 1 ]; then
+    check_macho_dir "$TC"
+    echo "==> macOS backend complete: $TC"
+    exit 0
+fi
+
 echo "==> Building native Rust GUI (fpgaflow-studio) & CLI (fpgaflow) for macOS ($ARCH)"
 (cd "$ROOT/gui" && cargo build --locked --release --bins)
 cp -f "$ROOT/gui/target/release/fpgaflow-studio" "$APP_DIR/Contents/MacOS/fpgaflow-studio"
@@ -233,16 +287,7 @@ cp -f "$ROOT/lib/devices.tsv" "$APP_DIR/Contents/Resources/devices.tsv"
 cp -f "$ROOT/LICENSE" "$OUT_DIR/LICENSE"
 cp -f "$ROOT/THIRD_PARTY_LICENSES.md" "$OUT_DIR/THIRD_PARTY_LICENSES.md"
 
-echo "==> Checking every program in the bundle loads only system libraries and runs on macOS $MACOSX_DEPLOYMENT_TARGET"
-bad=0
-while IFS= read -r f; do
-    file -b "$f" | grep -q Mach-O || continue
-    ext=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -Ev '^(/usr/lib/|/System/)' || true)
-    minos=$(otool -l "$f" | awk '/minos/ {print $2; exit}')
-    [ -z "$ext" ] || { echo "  $f links outside the system: $ext" >&2; bad=1; }
-    [ "$(printf '%s\n' "$minos" "$MACOSX_DEPLOYMENT_TARGET" | sort -V | tail -1)" = "$MACOSX_DEPLOYMENT_TARGET" ] || { echo "  $f needs macOS $minos" >&2; bad=1; }
-done < <(find "$APP_DIR" -type f \( -perm -u+x -o -name '*.dylib' -o -name '*.so' \))
-[ "$bad" = 0 ] || { echo "build_macos_backend.sh: the bundle is not self-contained (above)" >&2; exit 1; }
+check_macho_dir "$APP_DIR"
 
 echo "==> Verifying macOS bundle with doctor"
 "$TC/bin/fpgaflow" doctor
