@@ -2,6 +2,12 @@ name: Release
 
 # A tag vX.Y.Z (or vX.Y.Z-pre) builds, tests and prepares a draft release. A manual run builds and tests
 # with the version given, and publishes nothing.
+#
+# Cache trust boundary: this workflow runs only on tag pushes and maintainer workflow_dispatch (never
+# pull_request or pull_request_target). GitHub Actions isolates fork PR caches to refs/pull/<n>/merge,
+# so tags and main can only read caches written on refs/heads/main or the same ref. Every cache uses a
+# dedicated release-* key with exact primary-key matching (no restore-keys fallback) and is saved
+# immediately after its build step so failures in later steps still keep the built cache.
 on:
   push:
     tags:
@@ -67,17 +73,108 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-      - name: Build and verify the Linux x64 bundle and the chip database packs
+      - name: Compute Linux cache keys
+        id: keys
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          BACKEND=$(python3 -B scripts/ci_cache_key.py backend --platform linux-x86_64 --verbose)
+          DB_PACKS=$(python3 -B scripts/ci_cache_key.py db-packs --backend-key "$BACKEND" --version "$VERSION" --verbose)
+          RUST=$(python3 -B scripts/ci_cache_key.py rust --platform linux-x86_64 --verbose)
+          {
+            echo "backend=$BACKEND"
+            echo "db_packs=$DB_PACKS"
+            echo "rust=$RUST"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore Linux backend cache
+        id: backend-cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            dist/linux-x86_64/toolchain
+            .cache/backend-linux
+          key: ${{ steps.keys.outputs.backend }}
+      - name: Build pinned Linux backend
+        if: steps.backend-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          bash ./scripts/build_linux_backend.sh --backend-only
+          mkdir -p .cache/backend-linux
+          rm -f "$RUNNER_TEMP/fpgaflow-core-upstreams.tar.gz"
+          python3 -B scripts/archive_upstreams.py --src "$HOME/fpgaflow-src" --output "$RUNNER_TEMP/fpgaflow-core-upstreams.tar.gz"
+          cp -f "$RUNNER_TEMP/fpgaflow-core-upstreams.tar.gz" .cache/backend-linux/fpgaflow-core-upstreams.tar.gz
+          python3 -B scripts/ci_cache_key.py stage-licenses --src "$HOME/fpgaflow-src" --out .cache/backend-linux/upstream-licenses
+      - name: Save Linux backend cache
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.backend-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            dist/linux-x86_64/toolchain
+            .cache/backend-linux
+          key: ${{ steps.keys.outputs.backend }}
+      - name: Restore Linux Rust cache
+        id: rust-cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry/index
+            ${{ env.CARGO_HOME }}/registry/cache
+            ${{ env.CARGO_HOME }}/registry/src
+            gui/target
+          key: ${{ steps.keys.outputs.rust }}
+      - name: Build Linux GUI and CLI
+        env:
+          # where the app downloads chip database packs from: this release
+          FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
+        run: cargo build --locked --release --manifest-path gui/Cargo.toml --bins
+      - name: Save Linux Rust cache
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry/index
+            ${{ env.CARGO_HOME }}/registry/cache
+            ${{ env.CARGO_HOME }}/registry/src
+            gui/target
+          key: ${{ steps.keys.outputs.rust }}
+      - name: Restore Linux chip database packs cache
+        id: db-packs-cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache/db-packs-linux
+          key: ${{ steps.keys.outputs.db_packs }}
+      - name: Package the Linux x64 bundle and the chip database packs
         env:
           VERSION: ${{ needs.version.outputs.version }}
           # where the app downloads chip database packs from: this release
           FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
+          DB_PACKS_HIT: ${{ steps.db-packs-cache.outputs.cache-hit }}
         run: |
-          bash ./scripts/build_linux_backend.sh --package
-          python3 -B scripts/archive_upstreams.py --src "$HOME/fpgaflow-src" --output "$RUNNER_TEMP/fpgaflow-core-upstreams-$VERSION.tar.gz"
-          cp "$RUNNER_TEMP/fpgaflow-core-upstreams-$VERSION.tar.gz" dist/releases/
+          set -euo pipefail
+          EXTRA=()
+          if [ "$DB_PACKS_HIT" = "true" ]; then
+            mkdir -p dist/releases
+            cp -f .cache/db-packs-linux/fpgaflow-db-*.tar.gz .cache/db-packs-linux/fpgaflow-db.json dist/releases/
+            EXTRA+=(--no-db-packs)
+          fi
+          bash ./scripts/build_linux_backend.sh --skip-backend --src .cache/backend-linux/upstream-licenses --package ${EXTRA[@]+"${EXTRA[@]}"}
+          if [ "$DB_PACKS_HIT" != "true" ]; then
+            rm -rf .cache/db-packs-linux && mkdir -p .cache/db-packs-linux
+            cp -f dist/releases/fpgaflow-db-*.tar.gz dist/releases/fpgaflow-db.json .cache/db-packs-linux/
+          fi
+          cp -f .cache/backend-linux/fpgaflow-core-upstreams.tar.gz "dist/releases/fpgaflow-core-upstreams-$VERSION.tar.gz"
           git archive --format=tar.gz --prefix="logicrook-studio-$VERSION/" -o "dist/releases/fpgaflow-source-$VERSION.tar.gz" HEAD
-          ./dist/linux-x86_64/fpgaflow build designs/crc8_hx1k --seeds 2 --freq 50
+      - name: Save Linux chip database packs cache
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.db-packs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: .cache/db-packs-linux
+          key: ${{ steps.keys.outputs.db_packs }}
+      - name: Verify the Linux x64 bundle
+        run: ./dist/linux-x86_64/fpgaflow build designs/crc8_hx1k --seeds 2 --freq 50
       - name: Verify the app-only bundle with a chip database pack installed from its file
         env:
           VERSION: ${{ needs.version.outputs.version }}
@@ -115,9 +212,10 @@ jobs:
             arch: x86_64
             optional: true
     runs-on: ${{ matrix.runner }}
-    # The Intel runner ran past three hours without finishing. It must not hold back the other platforms.
+    # Time out at the step level below (120m backend + 30m package) so an optional Intel timeout ends as
+    # step failure (masked by continue-on-error) rather than job cancellation (which skips publish).
     continue-on-error: ${{ matrix.optional || false }}
-    timeout-minutes: 150
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -125,13 +223,80 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
-      - name: Build and verify the macOS bundle (.app, app-only and full .dmg)
+      - name: Compute macOS cache keys
+        id: keys
+        env:
+          ARCH: ${{ matrix.arch }}
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+        run: |
+          BACKEND=$(python3 -B scripts/ci_cache_key.py backend --platform "macos-$ARCH" --verbose)
+          RUST=$(python3 -B scripts/ci_cache_key.py rust --platform "macos-$ARCH" --verbose)
+          {
+            echo "backend=$BACKEND"
+            echo "rust=$RUST"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore macOS backend cache
+        id: backend-cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            dist/macos-${{ matrix.arch }}/LogicRook Studio.app/Contents/Resources/toolchain
+            .cache/backend-macos-${{ matrix.arch }}
+          key: ${{ steps.keys.outputs.backend }}
+      - name: Build pinned macOS backend
+        if: steps.backend-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 120
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          bash ./scripts/build_macos_backend.sh --backend-only
+          python3 -B scripts/ci_cache_key.py stage-licenses --src "$HOME/fpgaflow-src" --out ".cache/backend-macos-$ARCH/upstream-licenses"
+      - name: Save macOS backend cache
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.backend-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            dist/macos-${{ matrix.arch }}/LogicRook Studio.app/Contents/Resources/toolchain
+            .cache/backend-macos-${{ matrix.arch }}
+          key: ${{ steps.keys.outputs.backend }}
+      - name: Restore macOS Rust cache
+        id: rust-cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry/index
+            ${{ env.CARGO_HOME }}/registry/cache
+            ${{ env.CARGO_HOME }}/registry/src
+            gui/target
+          key: ${{ steps.keys.outputs.rust }}
+      - name: Build macOS GUI and CLI
+        timeout-minutes: 30
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '13.0'
+          FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
+        run: cargo build --locked --release --manifest-path gui/Cargo.toml --bins
+      - name: Save macOS Rust cache
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry/index
+            ${{ env.CARGO_HOME }}/registry/cache
+            ${{ env.CARGO_HOME }}/registry/src
+            gui/target
+          key: ${{ steps.keys.outputs.rust }}
+      - name: Package and verify the macOS bundle (.app, app-only and full .dmg)
+        timeout-minutes: 30
         env:
           VERSION: ${{ needs.version.outputs.version }}
           ARCH: ${{ matrix.arch }}
           FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
         run: |
-          bash ./scripts/build_macos_backend.sh --package
+          set -euo pipefail
+          bash ./scripts/build_macos_backend.sh --skip-backend --src ".cache/backend-macos-$ARCH/upstream-licenses" --package
           "./dist/macos-$ARCH/fpgaflow" build designs/crc8_hx1k --seeds 2 --freq 50
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -179,15 +344,74 @@ jobs:
             https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-ghdl-mcode-6.0.0-3-any.pkg.tar.zst
           iverilog -V | head -1
           ghdl --version | head -1
-      - name: Build and verify the Windows x64 bundle
+      - name: Compute Windows cache keys
+        id: keys
+        run: |
+          set -euo pipefail
+          BACKEND=$(python3 -B scripts/ci_cache_key.py backend --platform windows-x64 --verbose)
+          RUST=$(python3 -B scripts/ci_cache_key.py rust --platform windows-x64 --verbose)
+          {
+            echo "backend=$BACKEND"
+            echo "rust=$RUST"
+          } >> "$GITHUB_OUTPUT"
+      - name: Restore Windows backend cache
+        id: backend-cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            toolchain
+            .cache/backend-windows
+          key: ${{ steps.keys.outputs.backend }}
+      - name: Build pinned Windows backend
+        if: steps.backend-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          command -v cargo || { echo "cargo is not on PATH in the MSYS2 shell"; exit 1; }
+          bash ./scripts/build_win64_backend.sh
+          python3 -B scripts/ci_cache_key.py stage-licenses --src "$HOME/fpgaflow-src" --out .cache/backend-windows/upstream-licenses
+      - name: Save Windows backend cache
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.backend-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            toolchain
+            .cache/backend-windows
+          key: ${{ steps.keys.outputs.backend }}
+      - name: Restore Windows Rust cache
+        id: rust-cache
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry/index
+            ${{ env.CARGO_HOME }}/registry/cache
+            ${{ env.CARGO_HOME }}/registry/src
+            gui/target
+          key: ${{ steps.keys.outputs.rust }}
+      - name: Build Windows GUI and CLI
+        env:
+          FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          command -v cargo || { echo "cargo is not on PATH in the MSYS2 shell"; exit 1; }
+          cargo build --locked --release --manifest-path gui/Cargo.toml --bins --target x86_64-pc-windows-gnu
+      - name: Save Windows Rust cache
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ env.CARGO_HOME }}/registry/index
+            ${{ env.CARGO_HOME }}/registry/cache
+            ${{ env.CARGO_HOME }}/registry/src
+            gui/target
+          key: ${{ steps.keys.outputs.rust }}
+      - name: Stage, verify, and package the Windows x64 bundle
         env:
           VERSION: ${{ needs.version.outputs.version }}
           FPGAFLOW_DB_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/v${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
-          command -v cargo || { echo "cargo is not on PATH in the MSYS2 shell"; exit 1; }
-          bash ./scripts/build_win64_backend.sh
-          cargo build --locked --release --manifest-path gui/Cargo.toml --bins --target x86_64-pc-windows-gnu
           STAGE="$PWD/dist/windows-x64"
           rm -rf "$STAGE" && mkdir -p "$STAGE/lib"
           cp -r toolchain "$STAGE/toolchain"
@@ -202,7 +426,7 @@ jobs:
           FPGAFLOW_TOOLCHAIN="$(cygpath -w "$STAGE/toolchain")" python3 -B scripts/benchmark_native.py \
             "$STAGE/fpgaflow.exe" acc8_hx1k acc8_ecp5 acc8_xo2 acc8_lifcl \
             --require-compact-json --same-output --repeats 1
-          python3 -B scripts/release_files.py --stage "$STAGE" --src "$HOME/fpgaflow-src" --target x86_64-pc-windows-gnu
+          python3 -B scripts/release_files.py --stage "$STAGE" --src .cache/backend-windows/upstream-licenses --target x86_64-pc-windows-gnu
           bash ./scripts/package_release.sh --platform windows-x64 --stage "$STAGE"
           python3 -B scripts/windows_sources.py "dist/releases/fpgaflow-windows-sources-$VERSION.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
