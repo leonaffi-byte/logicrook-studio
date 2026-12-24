@@ -1,19 +1,28 @@
-# LogicRook Studio 1.0.0-beta.1
+# LogicRook Studio 1.0.0-beta.2
 
 This is a software-tested beta for designing and simulating FPGA projects. The desktop app and native CLI share the build engine. No physical FPGA was used for these results. Treat timing as an estimate and check the exact board revision, oscillator, bank voltages and constraints before using a generated image.
 
-The dark theme now separates the editor, files and results with neutral shades of charcoal and slate. Blue highlights the current selection. [Compare the workflows](docs/comparison.md) with other open-source and vendor tools.
+## Rebuild designs with pins that float
+
+In 1.0.0-beta.1 a pin could drive 0 or 1 where the source lets it float. This happened when the `z` came from a nested choice, a `case`, part of a word, a constant or a register. The report did not always show it and could say **Verified**. A plain `assign y = enable ? value : 1'bz;` was not affected. Rebuild any image with such an output before you use it. This release builds these forms correctly and stops with a message for the few that it does not support. See [Let a pin float](docs/guide/design.md#let-a-pin-float).
+
+## New since 1.0.0-beta.1
+
+- **Archives for each platform.** Windows x64, Linux x86-64 and macOS archives now contain Studio, the `fpgaflow` command and the native Lattice tools.
+- **More devices.** `build --native` covers 4,846 targets across 533 models without vendor tools. They range from small PAL and GAL parts to the Spartan and Virtex families up to Virtex-7. These images are always marked Unverified. The new FPGA routes do not check timing. See the [device list and limits](results/native/README.md).
+- **Block RAM and multipliers** on Spartan-3, the larger Spartan-6 parts, Virtex-II and Virtex-4 to Virtex-7.
+- **Vendor tools as an option.** The `synth` and `bitstream` commands map a design for further families or run a vendor flow you have installed.
+- **Live logic analyzer** for iCE40 and ECP5, and a **System builder** for small RISC-V computers. Neither has been tested on a physical board.
+- **Faster builds.** The summed build time of eight regular targets fell by 22% compared with the development build of December 24, mostly on Cyclone V, Gowin and GateMate. Images stayed the same. See the [measurements](results/build-performance/README.md).
+
+[Compare the workflows](docs/comparison.md) with other open-source and vendor tools.
 
 Studio and its command line now use [MPL-2.0](LICENSE). The IP library and exported cores remain [ISC](lib/ip/LICENSE). Earlier ISC releases keep their original terms. See [license scope](licenses/README.md).
-
-## Start with the source
-
-Use the [source quick start](README.md#try-it-without-hardware) for the first public beta. The instructions below also cover platform archives produced by the release workflow when available.
 
 ## Using a platform archive
 
 1. Choose the full archive for your platform for offline Lattice builds. The smaller archive requires separate chip databases. Verify the archive against `SHA256SUMS.txt` from the release. On Windows use `Get-FileHash -Algorithm SHA256 <file>`. Linux and macOS users can use `shasum -a 256 <file>`.
-2. Extract the entire directory. Launch `fpgaflow-studio.exe` on Windows, `fpgaflow-studio` on Linux or the app on macOS. Run `fpgaflow doctor` from a terminal in that folder. Use `.\fpgaflow.exe` in PowerShell or `./fpgaflow` in a POSIX shell.
+2. Extract the entire directory. Launch `fpgaflow-studio.exe` on Windows, `fpgaflow-studio` on Linux or the app on macOS. The files are not signed by a publisher, so Windows SmartScreen or macOS may ask you to confirm the first start. Run `fpgaflow doctor` from a terminal in that folder. Use `.\fpgaflow.exe` in PowerShell or `./fpgaflow` in a POSIX shell.
 3. Open **Virtual FPGA**, choose **Basys 3** and click **Step +1**. L0 lights and the rightmost digit reads 1. Simulation needs Icarus Verilog and vvp. VHDL needs GHDL. Check the platform setup instructions if a simulator is missing.
 4. Open `Guide.html` in the bundle or `docs/guide/index.html` in a source checkout. The first build walks through a complete project.
 
@@ -25,7 +34,7 @@ Use the [source quick start](README.md#try-it-without-hardware) for the first pu
 - A starter project with an eight-probe logic analyzer, serial frame reader and waveform viewer. The stock capture was checked on 33 simulated UART presets, with complete routed packet comparisons on four boards.
 - A System builder for the HX8K Breakout and the ULX3S. Combine a RISC-V processor with library blocks and your own Verilog, write the program in C and load a changed program over the serial line without a new build. The virtual board runs it too. C programs need LLVM or a RISC-V GCC, which is not included. It has not been tested on a physical board.
 - A PicoRV32 starter for the HX8K Breakout and a separate Zynq register example. Zynq processor boot and DDR initialization are outside this example.
-- Four bundled Lattice tool families. AMD/Xilinx 7-series, Gowin, GateMate EVB A1 and the five Cyclone V presets require additional external tools. Preview support is limited to the devices, packages and cell configurations described in the guide.
+- Four bundled Lattice tool families. AMD/Xilinx 7-series, Gowin, GateMate A1 and A2 and 417 Cyclone V parts (including five board presets) require additional external tools. The native `synth` command maps 416 additional targets. Separate [external bitstream drivers](results/bitstreams/README.md) cover 409 of them. Of those external drivers, Quartus and EOS-S3 have produced images in software tests. The separate [open routes](results/native/README.md) cover 4,846 targets across 533 models, from small PAL and GAL parts to the Spartan and Virtex families up to Virtex-7. Use `build --native` with an exact part. GateMate A2 uses the regular build command. External builds require separate tools and remain unverified. Preview support is limited to the devices, packages and cell configurations described in the guide.
 
 ## Interpreting results
 

@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/source-v1.0.0-beta.1)
+[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.2)
 
 **LogicRook Studio is a one-stop, open-source FPGA development environment for hobbyists and professionals.**
 
@@ -15,7 +15,7 @@ We want FPGA design to be easy to learn and fast to iterate. Our goal is state-o
 
 [Get started](docs/guide/first-build.md) · [Install](docs/install.md) · [Compare FPGA tools](docs/comparison.md) · [Boards](results/boards/README.md) · [IP library](results/ip/README.md) · [Contribute](CONTRIBUTING.md)
 
-> **1.0.0-beta.1** has been tested in software. Physical board operation and programming have not been validated. Read the [release notes](RELEASE.md) for the limits of each preview.
+> **1.0.0-beta.2** has been tested in software. Physical board operation and programming have not been validated. Read the [release notes](RELEASE.md) for the limits of each preview.
 
 ![Virtual Basys 3 in LogicRook Studio showing switches, LEDs and a seven-segment display](docs/guide/images/virtual-board.png)
 
@@ -27,7 +27,7 @@ In our [December 14 ECP5 benchmark](results/external-ecp5-2026-12-14/README.md),
 
 ## Try it without hardware
 
-On Windows you can skip the build. Download the [Studio-only archive](https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-1.0.0-beta.1-windows-x64-studio.zip), extract it and run `fpgaflow-studio.exe`. It leaves out the synthesis and routing tools. On other systems, or for the complete flow, build from source. Install stable Rust and the [desktop build dependencies](docs/install.md). For the virtual board, install Icarus Verilog and make sure both `iverilog` and `vvp` are on PATH. Add GHDL to run VHDL panels. From a terminal run the following commands.
+You can skip the build. Download the archive for your platform from the [release page](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.2), extract it and start Studio. The archives include the synthesis and routing tools. See [Install](#install) for the two forms and each platform. To build from source, install stable Rust and the [desktop build dependencies](docs/install.md). For the virtual board, install Icarus Verilog and make sure both `iverilog` and `vvp` are on PATH. Add GHDL to run VHDL panels. From a terminal run the following commands.
 
 ```sh
 git clone https://github.com/leonaffi-byte/logicrook-studio.git
@@ -60,8 +60,18 @@ The [implementation roadmap](docs/roadmap.md) links features to source files and
 These previews have separate installers and device-specific limits. Check your exact part and package first.
 
 - [AMD/Xilinx 7-series](docs/guide/setup.md#artix-7-with-openxc7) covers Artix-7, Spartan-7, Kintex-7 and Zynq-7000 programmable logic. All eight standard Artix-7 models have software builds. Four require the [additional router](scripts/build_artix7_router.py). See [package coverage](results/series7/README.md) and [router results](results/series7/router/README.md).
-- [Gowin](docs/guide/setup.md#gowin-with-oss-cad-suite) uses OSS CAD Suite and optional LogicRook extensions. Check [part coverage](results/gowin/README.md).
-- [GateMate EVB A1](results/gatemate/README.md) and [five Cyclone V boards](results/cyclonev/README.md) have separate routed simulation and equivalence records. Cyclone V requires the pin-state exporter.
+- [Gowin](docs/guide/setup.md#gowin-with-oss-cad-suite) can run with local LogicRook routing graphs and Apicula after setup. Check [part coverage](results/gowin/README.md).
+- [GateMate A1 and A2](results/gatemate/README.md) and [417 Cyclone V order codes, including five board presets](results/cyclonev/README.md) have separate routed simulation and equivalence records. Cyclone V requires the pin-state exporter.
+
+## Additional builds with open tools
+
+Use **Synthesis and bitstreams → Open bitstream tools** or run `fpgaflow devices --status native --long` to list exact parts for `build --native`. [Setup, examples and test limits](results/native/README.md) cover 4,846 targets across 533 models, plus the existing EOS-S3 route. These include Lattice ispMACH 4000, Xilinx XC9500, XC9500XL, XC9500XV and XPLA3, fixed-output PAL16 and PAL20, AMD PALCE, Lattice GAL, Microchip ATF including ATF15xx, Altera MAX including MAX II and MAX V, Cyclone IV E, Cyclone 10 LP, CoolRunner-II, GreenPAK4, Certus-NX, iCE65, small PAL, PEEL and FPLA parts, the XC2000 to XC5200 series, every Spartan family up to Spartan-6 and Virtex to Virtex-7. These routes require open tools and produce **Unverified** images. GateMate A2 uses the regular build command. No hardware was tested.
+
+## Synthesis for additional families
+
+Choose **Synthesis and bitstreams…** in Studio’s project menu. The [synthesis catalog](results/synthesis/README.md) adds 416 targets across 51 family labels. For example, run `fpgaflow synth tests/nextpnr/serial_crc.v --top serial_crc --device XC6SLX9 -o mapped-crc` for a Spartan-6 netlist.
+
+Run `fpgaflow devices --status external` to find 409 targets with [optional bitstream drivers](results/bitstreams/README.md). Actual software builds cover [71 Intel order codes](results/quartus/README.md) across 57 models and [QuickLogic EOS-S3](results/quicklogic/README.md). The other nine drivers are experimental and have only offline tests. Supply your own toolchain, licensed where required, and trusted constraints. Studio and the native CLI label every external image **Unverified**.
 
 ## Bundled Lattice targets
 
@@ -74,8 +84,7 @@ These previews have separate installers and device-specific limits. Check your e
 | CrossLink-NX, Certus-NX | LIFCL-17, LIFCL-40, LFD2NX-40 | yes | [`results/nexus-coverage.md`](results/nexus-coverage.md) |
 | Other Lattice families | MachXO, XP2, ECP2/3, MachXO4/5, CertusPro-NX, Avant, ... | refused: no open bitstream database | [`docs/families.md`](docs/families.md) |
 
-`fpgaflow devices` prints the table row by row (it is `lib/devices.tsv`); limits per family are in
-[`docs/families.md`](docs/families.md).
+Run `fpgaflow devices` for the combined catalog or `fpgaflow devices --device LCMXO3L-640E-6MG121I` for an exact part. See the [Lattice order codes and validation results](results/lattice-parts/README.md) and [family limits](docs/families.md).
 
 ## Install
 
@@ -283,7 +292,7 @@ fpgaflow build designs/counter_artix7 --objective minimum-area --seeds 1
 
 ## Gowin placement
 
-Studio and the native CLI can build all 318 listed Gowin order codes with the required optional tools. [Nine grades build without timing](docs/guide/setup.md#gowin-builds-without-timing). For these nine codes LogicRook checks the device ID, frame CRCs and configuration checksum in `design.fs` as well as running simulation and formal checks. The CLI returns 3 on an otherwise successful untimed build. The [timing study](results/gowin/README.md#what-would-enable-timing-on-the-nine-remaining-grades) explains what is missing for those nine grades. No Gowin trial has been validated on hardware.
+Studio and the native CLI can build all 460 listed Gowin revision-specific targets (363 distinct printed order codes) with the required optional tools. [Nine grades build without timing](docs/guide/setup.md#gowin-builds-without-timing). For these nine codes LogicRook checks the device ID, frame CRCs and configuration checksum in `design.fs` as well as running simulation and formal checks. The CLI returns 3 on an otherwise successful untimed build. The [timing study](results/gowin/README.md#what-would-enable-timing-on-the-nine-remaining-grades) explains what is missing for those nine grades. No Gowin trial has been validated on hardware.
 
 Use **Files → Build settings → Objective** or the CLI option `--objective`.
 [Performance, Minimum area and Fast build](docs/guide/build.md#choose-a-gowin-objective)
