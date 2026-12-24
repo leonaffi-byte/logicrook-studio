@@ -9,6 +9,8 @@ mod artix_ip;
 mod connection;
 mod scope_ui;
 mod system_ui;
+mod synth_ui;
+mod vendor_ui;
 mod virtual_fpga;
 mod commands;
 mod search;
@@ -177,6 +179,8 @@ enum FamilyFilter {
     Kintex7,
     Zynq7,
     Gowin,
+    GateMate,
+    CycloneV,
 }
 
 impl FamilyFilter {
@@ -192,6 +196,8 @@ impl FamilyFilter {
             FamilyFilter::Kintex7 => flow == "kintex7",
             FamilyFilter::Zynq7 => flow == "zynq7",
             FamilyFilter::Gowin => flow == "gowin",
+            FamilyFilter::GateMate => flow == "gatemate",
+            FamilyFilter::CycloneV => flow == "cyclonev",
         }
     }
 
@@ -207,6 +213,8 @@ impl FamilyFilter {
             (FamilyFilter::Kintex7, "Kintex-7"),
             (FamilyFilter::Zynq7, "Zynq-7000 PL"),
             (FamilyFilter::Gowin, "Gowin"),
+            (FamilyFilter::GateMate, "GateMate"),
+            (FamilyFilter::CycloneV, "Cyclone V"),
         ];
         let label = CHOICES.iter().find(|(choice, _)| choice == self).map_or("All families", |c| c.1);
         egui::ComboBox::from_id_salt(id).selected_text(label).width(142.0).show_ui(ui, |ui| {
@@ -220,6 +228,9 @@ impl FamilyFilter {
 // A full part number or exact alias should still explain why the device
 // cannot be selected, even when unavailable parts are hidden by default.
 fn picker_match(d: &DeviceRow, query: &str, exact: Option<&str>, show_unsupported: bool) -> bool {
+    if matches!(d.flow.as_str(), "synth" | "open") {
+        return false;
+    }
     let named = exact == Some(d.device.as_str());
     if d.status == "blocked" && !show_unsupported && !named {
         return false;
@@ -255,6 +266,9 @@ fn picker_untimed(code: &str) -> bool {
 /// Keep the order code in DEVICE so reopening a project preserves the
 /// selected silicon revision, voltage variant, package and speed grade.
 fn picker_parts(d: &DeviceRow, package: &str) -> Vec<String> {
+    if engine::lattice_parts::supports(&d.flow) {
+        return engine::lattice_parts::codes(d, package);
+    }
     if d.flow == "gowin" {
         let mut parts: Vec<_> = engine::gowin::parts().filter(|p|
             p.model == d.device && p.package == package && p.supported()
@@ -263,9 +277,10 @@ fn picker_parts(d: &DeviceRow, package: &str) -> Vec<String> {
         return parts.into_iter().map(|p| format!("{}:{}", d.device, p.code)).collect();
     }
     if core::is_series7(&d.flow) {
-        let grades = if d.flow == "artix7" { "1,2,2L,3" } else {
-            core::series7_package(&d.device,package).map(|p|p.0).unwrap_or("")
-        };
+        let grades = core::series7_package(&d.device, package).map(|p| p.0)
+            .unwrap_or_else(|| if d.flow == "artix7" && d.device.starts_with("XC") && d.device.ends_with('T') {
+                "1,2,2L,3"
+            } else { "" });
         return grades.split(',').filter(|s|!s.is_empty())
             .map(|grade|format!("{}{package}-{grade}",d.device)).collect();
     }
@@ -342,6 +357,7 @@ struct StudioApp {
     allow_unconstrained: bool,
 
     // Build
+    synth_ui: synth_ui::Panel,
     building: bool,
     /// Set while a build without a program is started.
     no_program: bool,
@@ -483,6 +499,7 @@ impl StudioApp {
             root,
             wsl_distro,
             devices,
+            synth_ui: Default::default(),
             examples,
             page: Page::Home,
             project: None,
@@ -677,7 +694,7 @@ impl StudioApp {
             explorer: explorer::FileList::default(),
         });
         self.rescan_files();
-        self.auto_pins = workspace::find_constraints_file(dir).is_none();
+        self.auto_pins = !matches!(self.flow().as_str(), "cyclonev" | "gatemate") && workspace::find_constraints_file(dir).is_none();
         self.editor.load_project(dir);
         self.waveform.set_preset_dir(Some(dir.to_path_buf()));
         self.analyzer.open(dir);
@@ -741,6 +758,7 @@ impl StudioApp {
     }
 
     fn reset_project_views(&mut self) {
+        self.synth_ui = Default::default();
         self.focus_editor = false;
         self.compact_build = false;
         self.console_expanded = false;
@@ -829,8 +847,9 @@ impl StudioApp {
             }
             updates.push(("OBJECTIVE", self.objective.key().into()));
         }
-        if (core::is_series7(&self.flow()) || self.flow()=="gowin")
-            && engine::resolve_device(&self.devices, &self.device).is_ok_and(|(_,rest)|!rest.is_empty()) {
+        if matches!(self.flow().as_str(), "cyclonev" | "gatemate") ||
+            ((core::is_series7(&self.flow()) || self.flow()=="gowin" || engine::lattice_parts::supports(&self.flow()))
+            && engine::resolve_device(&self.devices, &self.device).is_ok_and(|(_,rest)|!rest.is_empty())) {
             // A full DEVICE already includes the grade. Do not retain a
             // conflicting SPEED entry from the previously selected device.
             updates.push(("SPEED", String::new()));
@@ -852,6 +871,10 @@ impl StudioApp {
         self.package = package.to_string();
         if !self.save_project_cfg() { return; }
         let new_flow = self.flow();
+        if matches!(new_flow.as_str(), "cyclonev" | "gatemate") {
+            self.auto_pins = false;
+            self.allow_unconstrained = false;
+        }
         if old_flow != new_flow {
             if let Some(dir) = self.project_dir() {
                 if let Some(c) = workspace::find_constraints_file(&dir) {
@@ -929,6 +952,10 @@ impl StudioApp {
             return;
         };
         if !self.save_dirty() {
+            return;
+        }
+        if self.current_device_row().is_some_and(|d| matches!(d.flow.as_str(), "synth" | "open")) {
+            self.open_synthesis();
             return;
         }
         if self.current_device_row().is_none_or(|d| d.status == "blocked" || engine::normalize_package(d, &self.package).is_none()) {
@@ -1669,7 +1696,7 @@ impl StudioApp {
     }
 
     fn dialog_open(&self) -> bool {
-        self.commands.open || self.new_project.open || self.show_devices || self.show_examples
+        self.commands.open || self.new_project.open || self.show_devices || self.show_examples || self.synth_ui.open
             || self.show_settings || self.show_help || self.search.open || self.show_new_file
             || self.system_dialog_open() || self.show_unsaved || self.show_overwrite || self.programmer.confirm_open || self.db.prompt_open()
     }
@@ -1882,6 +1909,10 @@ impl StudioApp {
                             if ui.button(format!("{}  Export archive…", icon::EXPORT)).clicked() {
                                 ui.close_menu();
                                 self.export_zip();
+                            }
+                            if ui.button(format!("{}  Synthesis and bitstreams…", icon::CPU)).clicked() {
+                                ui.close_menu();
+                                self.open_synthesis();
                             }
                             ui.separator();
                             if ui.button(format!("{}  Close project", icon::X)).clicked() {
@@ -2576,8 +2607,16 @@ impl StudioApp {
             .on_hover_text("Prove the routed netlist equivalent to the synthesized netlist.").changed() {
             self.run_formal = formal;
         }
-        ui.checkbox(&mut self.auto_pins, "Auto-assign pins (trial build)")
-            .on_hover_text("Place unconstrained ports on free pins. Use only to evaluate timing and size; the bitstream will not match your board.");
+        if matches!(self.flow().as_str(), "cyclonev" | "gatemate") {
+            ui.label(theme::small("Assign every pin explicitly in Constraints."));
+        } else {
+            ui.checkbox(&mut self.auto_pins, "Auto-assign pins (trial build)")
+                .on_hover_text("Place unconstrained ports on free pins. Use only to evaluate timing and size; the bitstream will not match your board.");
+        }
+        if theme::ghost_button(ui, icon::CPU, "Synthesis and bitstreams…")
+            .on_hover_text("Map a design to a netlist or run a separate vendor implementation.").clicked() {
+            self.open_synthesis();
+        }
     }
 
     fn flow_panel(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -3253,7 +3292,9 @@ impl StudioApp {
                             .filter(|t| self.programmer.tools.iter().any(|(x, _)| x == *t))
                             .map(|t| t.to_string())
                             .collect();
-                        if flow == "gowin" {
+                        if matches!(flow.as_str(), "cyclonev" | "gatemate" | "synth" | "open") {
+                            ui.label(theme::muted("Programming is unavailable for this target. Hardware operation has not been validated."));
+                        } else if flow == "gowin" {
                             ui.label(theme::muted("Gowin programming has not been validated. Export the .fs file for independent review. Never load an image with trial pins."));
                         } else if core::is_series7(&flow) {
                             ui.label(theme::muted("Xilinx 7-series builds are experimental. Hardware programming has not been validated. Export the bitstream for independent review. Never load an image with trial pins."));
@@ -3422,6 +3463,7 @@ impl StudioApp {
             self.waveform.load_file(&path);
         }
         self.device_dialog(ctx);
+        self.synthesis_dialog(ctx);
         self.examples_dialog(ctx);
         self.settings_dialog(ctx);
         self.help_dialog(ctx);
@@ -3446,7 +3488,9 @@ impl StudioApp {
             let grade = cfg.get("SPEED").map_or("",String::as_str);
             if let Ok(choice) = engine::resolve_part(row, &rest, &self.device, &self.package, grade, None) {
                 if row.flow == "gowin" { self.picker_part = format!("{}:{}",row.device,choice.part); }
-                if core::is_series7(&row.flow) { self.picker_part = choice.part.to_ascii_uppercase(); }
+                if core::is_series7(&row.flow) || engine::lattice_parts::supports(&row.flow) {
+                    self.picker_part = choice.part.to_ascii_uppercase();
+                }
             }
         }
         self.picker_search.clear();
@@ -3472,7 +3516,8 @@ impl StudioApp {
             let resolved = engine::resolve_device(&self.devices, &q).ok();
             let exact = resolved.as_ref().map(|(d, _)| d.device.as_str());
             if let Some((row, suffix)) = &resolved {
-                if !suffix.is_empty() && (row.flow == "gowin" || core::is_series7(&row.flow))
+                if !suffix.is_empty() && (row.flow == "gowin" || core::is_series7(&row.flow)
+                    || engine::lattice_parts::supports(&row.flow))
                     && self.picker_family.matches(&row.flow)
                 {
                     self.picker_device = row.device.clone();
@@ -3486,7 +3531,22 @@ impl StudioApp {
                 .cloned()
                 .collect();
             if rows.is_empty() {
-                ui.label(theme::muted("No matching devices. Try a shorter name or another family."));
+                if self.devices.iter().any(|d| matches!(d.flow.as_str(), "synth" | "open") && (d.family.to_lowercase().contains(&q)
+                    || d.device.to_lowercase().contains(&q) || d.aliases.iter().any(|a| a.to_lowercase().contains(&q)))) {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(theme::muted("See matching targets and their available tools."));
+                        if theme::button(ui, icon::CPU, "Synthesis and bitstreams").clicked() {
+                            self.show_devices = false;
+                            self.synth_ui.query.clone_from(&self.picker_search);
+                            self.synth_ui.family.clear();
+                            self.synth_ui.external_only = false;
+                            self.synth_ui.native_only = false;
+                            self.synth_ui.open = true;
+                        }
+                    });
+                } else {
+                    ui.label(theme::muted("No matching devices. Try a shorter name or another family."));
+                }
             }
             // families whose chip database is not installed yet (installed on the first build for them)
             let no_db: Vec<&str> = ["ice40", "ecp5", "machxo2", "nexus"]
@@ -3594,7 +3654,8 @@ impl StudioApp {
             let target = sel_row.as_ref().map_or(Ok(None), |d| {
                 picker_target(d, &q, resolved.as_ref().map(|(row, suffix)| (*row, suffix.as_str())))
             });
-            let exact_part = sel_row.as_ref().is_some_and(|d|core::is_series7(&d.flow) || d.flow == "gowin");
+            let pin_list = sel_row.as_ref().is_some_and(|d|core::is_series7(&d.flow) || d.flow == "gowin");
+            let exact_part = pin_list || sel_row.as_ref().is_some_and(|d| engine::lattice_parts::supports(&d.flow));
             let mut ok = sel_row.is_some() && !self.picker_package.is_empty();
             if let Ok(Some(part)) = &target {
                 self.picker_package = part.package.clone();
@@ -3630,6 +3691,7 @@ impl StudioApp {
                     if let Some(d) = &sel_row {
                         ui.add_space(8.0);
                         let (st, txt, tip) = match d.status.as_str() {
+                            "checked" if d.check == "same" => (Status::Info, "Related part checked", "Simulation and formal checks ran on a related part with the same image ID and package."),
                             "checked" => (Status::Pass, "Software checked", "A sample build on this model passed simulation and formal checks. Hardware has not been tested."),
                             "check-only" => (Status::Pass, "Simulation-checked", "Builds and the post-route simulation check have been run on this device; the formal check is not available."),
                             "build-only" => (Status::Warn, "Builds only", "Bitstreams build for this device, but results are not checked automatically."),
@@ -3644,7 +3706,10 @@ impl StudioApp {
                     if !options.contains(&self.picker_part) {
                         self.picker_part = options.first().cloned().unwrap_or_default();
                     }
-                    if options.is_empty() {
+                    if options.is_empty() && d.flow == "ice40" {
+                        // Some engineering packages have no published order code.
+                        self.picker_part = d.device.clone();
+                    } else if options.is_empty() {
                         ui.label(theme::muted("Pin lookup only. Choose a package with a supported speed grade."));
                         ok = false;
                     } else {
@@ -3669,7 +3734,7 @@ impl StudioApp {
                 });
             }
             theme::dialog_footer(ui, |ui| {
-                if let Some(d) = sel_row.as_ref().filter(|_| exact_part && target.is_ok()) {
+                if let Some(d) = sel_row.as_ref().filter(|d| (pin_list || d.flow == "cyclonev") && target.is_ok()) {
                     if theme::button(ui, "", "Copy pin list").on_hover_text("Copy package pins and banks as tab-separated text").clicked() {
                         match engine::catalog_pins(d, &self.picker_package) {
                             Ok(pins) => {
@@ -3974,7 +4039,7 @@ impl StudioApp {
             for (n, (t, d)) in [
                 ("Create or open a project", "Start from a board preset, a device, or one of the examples."),
                 ("Write your design", "Edit Verilog, SystemVerilog or VHDL. Lint with F7 to catch errors early."),
-                ("Assign pins", "Use Constraints › Pin planner, or edit the .pcf/.lpf/.pdc/.xdc/.cst file directly."),
+                ("Assign pins", "Use Constraints › Pin planner, or edit the .pcf/.lpf/.pdc/.xdc/.cst/.qsf/.ccf file directly."),
                 ("Simulate", "Press F5 to run your testbench and inspect the waveforms."),
                 ("Build", "Press Ctrl+B to synthesize, place and route, generate the bitstream and verify it."),
                 ("Program", "Load the bitstream onto your board from the Program page."),
@@ -4035,7 +4100,7 @@ impl StudioApp {
         let mut open = self.show_new_file;
         let mut create = false;
         theme::modal(ctx, "new_file", "New file", 460.0, &mut open, |ui| {
-            ui.label(theme::muted("File name, including the extension (.v, .sv, .vhd, .pcf, .lpf, .pdc, .sdc, .xdc, .cst, .hex)"));
+            ui.label(theme::muted("File name, including the extension (.v, .sv, .vhd, .pcf, .lpf, .pdc, .sdc, .xdc, .cst, .qsf, .ccf, .hex)"));
             ui.add_space(6.0);
             let r = ui.add(egui::TextEdit::singleline(&mut self.new_file_name).hint_text("uart_tx.v").desired_width(f32::INFINITY));
             r.request_focus();

@@ -187,7 +187,7 @@ fn simulation_coverage(line: &str) -> Option<String> {
     let mut runs = line.splitn(2, ". With configuration held at zero, ");
     let first = unknown(runs.next()?)?;
     if let Some(extra) = runs.next() {
-        let second = unknown(extra).or_else(|| extra.ends_with(", 0 mismatches").then_some(0))?;
+        let second = unknown(extra).or_else(|| extra.contains(", 0 mismatches").then_some(0))?;
         Some(format!("Unknown samples · {first}% then {second}%"))
     } else {
         Some(format!("{first}% unknown · known outputs match"))
@@ -202,6 +202,8 @@ fn simulation_step(state: &str, line: &str) -> (Status, String) {
         ),
         "not run" if line.contains("no output bit was ever known") =>
             (Status::Warn, "No known outputs to compare".into()),
+        "pass" if line.contains("floating in both") =>
+            (Status::Pass, "Levels and floating outputs match RTL".into()),
         "pass" => (Status::Pass, "Routed netlist matches RTL".into()),
         "fail" => (Status::Fail, short_detail(line)),
         _ => (Status::Warn, "Not run".into()),
@@ -773,6 +775,12 @@ mod tests {
         assert_eq!(simulation_step("pass", line).1, "Unknown samples · 57% then 0%");
         let partial = format!("{line} (4% of output samples unknown in RTL, not compared)");
         assert_eq!(simulation_step("pass", &partial).1, "Unknown samples · 57% then 4%");
+        let floating = "Simulation: post-route netlist matches RTL, 2000 cycles, 0 mismatches, 24% of output samples floating in both";
+        assert_eq!(simulation_step("pass", floating), (Status::Pass, "Levels and floating outputs match RTL".into()));
+        assert_eq!(simulation_step("pass", &format!("{floating} (3% of output samples unknown in RTL, not compared)")).1,
+            "3% unknown · known outputs match");
+        let replay = line.replace("RTL, 2000 cycles, 0 mismatches", "RTL, 2000 cycles, 0 mismatches, 24% of output samples floating in both");
+        assert_eq!(simulation_step("pass", &replay).1, "Unknown samples · 57% then 0%");
         assert_eq!(simulation_step("fail", line).0, Status::Fail);
         assert_eq!(simulation_step("pass", "Some signals unknown in RTL").1, "Known outputs match RTL");
         assert_eq!(simulation_step("not run", "no output bit was ever known").1, "No known outputs to compare");

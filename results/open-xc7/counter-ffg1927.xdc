@@ -1,0 +1,8 @@
+set_property PACKAGE_PIN AU30 [get_ports en]
+set_property IOSTANDARD LVCMOS18 [get_ports en]
+set_property PACKAGE_PIN AU13 [get_ports clk_p]
+set_property IOSTANDARD LVDS [get_ports clk_p]
+set_property PACKAGE_PIN AV13 [get_ports clk_n]
+set_property IOSTANDARD LVDS [get_ports clk_n]
+set_property PACKAGE_PIN AW30 [get_ports led]
+set_property IOSTANDARD LVCMOS18 [get_ports led]

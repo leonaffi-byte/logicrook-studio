@@ -1,0 +1,11 @@
+set_io clk AL25
+set_io a AM11
+set_io b AM12
+set_io en AN9
+set_io rst AM10
+set_io q[0] AP9
+set_io q[1] AH13
+set_io q[2] AL10
+set_io q[3] AH12
+set_io bus AK11
+set_io z AK12

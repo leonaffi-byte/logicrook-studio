@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 pub mod artix7;
 pub mod gowin;
+pub mod lattice_parts;
 mod gatemate;
 mod cyclonev;
+pub(crate) use cyclonev::user_pins as cyclonev_pins;
 mod clocked;
 mod distributed_ram;
 mod ecp5_ram;
@@ -19,10 +21,13 @@ pub use reuse::prepare_existing_export;
 mod routing;
 mod scope_build;
 mod system_build;
+pub mod synthesis;
+pub mod vendor;
 pub use scope_build::{list_signals, module_ports, simulation_source, Simulation, SIMULATED_BIT};
 pub use system_build::{system_simulation, SystemSimulation};
 pub use routing::seed_count;
 mod transition;
+mod tristate;
 
 use crate::core::{
     ArtifactInfo, BuildEvent, BuildProgress, BuildReport, BuildRequest, DeviceRow, DoctorItem, DoctorReport,
@@ -438,7 +443,7 @@ impl NativeToolchain {
                 format!("{} ({grades}, {area})", tools.root.display())
             }).unwrap_or_else(|s|s),
         });
-        let cv = cyclonev::router();
+        let cv = cyclonev::router(&self.root);
         any_db |= cv.is_ok();
         items.push(DoctorItem {
             name: "Cyclone V (optional)".into(),
@@ -446,12 +451,13 @@ impl NativeToolchain {
             detail: cv.map(|path| format!("{} (routed checks need exported pin states)", path.display()))
                 .unwrap_or_else(|e| e),
         });
-        let gm = gatemate::Tools::find(self);
+        let gm = gatemate::Tools::find(self, "CCGM1A1");
         any_db |= gm.is_ok();
         items.push(DoctorItem {
             name: "GateMate (optional)".into(),
             ok: gm.is_ok(),
-            detail: gm.map(|tools| format!("{} and gmpack (EVB A1)", tools.pnr.display()))
+            detail: gm.map(|tools| format!("{} and gmpack ({})", tools.pnr.display(),
+                if gatemate::Tools::find(self,"CCGM1A2").is_ok() {"EVB A1, A2"} else {"EVB A1"}))
                 .unwrap_or_else(|e| e),
         });
         for fam in crate::chipdb::Family::ALL {
@@ -774,7 +780,8 @@ static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub const KEEP_RUN_DIRS: usize = 20;
 
 /// A fresh, unique run directory `<kind>_<millis>_<pid>_<n>` under the run root. The oldest
-/// directories of the same kind beyond the newest KEEP_RUN_DIRS are removed.
+/// directories of the same kind beyond the newest KEEP_RUN_DIRS are removed, except those of
+/// another build that is still running.
 pub fn new_run_dir(kind: &str) -> std::io::Result<PathBuf> {
     let base = native_run_root();
     let expired = expired_run_dirs(&base, kind);
@@ -817,7 +824,43 @@ fn expired_run_dirs(base: &Path, kind: &str) -> Vec<PathBuf> {
         return Vec::new();
     }
     dirs.sort_by_key(|d| std::cmp::Reverse(d.0));
-    dirs.into_iter().skip(KEEP_RUN_DIRS.saturating_sub(1)).map(|(_, path)| path).collect()
+    dirs.into_iter()
+        .skip(KEEP_RUN_DIRS.saturating_sub(1))
+        .map(|(_, path)| path)
+        .filter(|path| !owner_is_running(path))
+        .collect()
+}
+
+// A long build must not lose its folder when many short ones start beside it.
+fn owner_is_running(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut fields = name.rsplit('_');
+    let (Some(_), Some(pid), Some(_), Some(_)) = (fields.next(), fields.next(), fields.next(), fields.next()) else {
+        return false;
+    };
+    pid.parse().is_ok_and(|pid: u32| pid != std::process::id() && process_is_running(pid))
+}
+
+#[cfg(windows)]
+fn process_is_running(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: the handle is checked, used only here and closed once. `code` outlives the call.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return false;
+        }
+        let mut code = 0;
+        let running = GetExitCodeProcess(handle, &mut code) != 0 && code == STILL_ACTIVE as u32;
+        CloseHandle(handle);
+        running
+    }
+}
+
+#[cfg(not(windows))]
+fn process_is_running(pid: u32) -> bool {
+    Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 fn remove_expired(expired: &[PathBuf]) {
@@ -904,6 +947,9 @@ pub struct ParsedConstraints {
     pub io_types: BTreeMap<String, String>,
     /// Single-ended I/O settings, keyed by XDC port and property.
     pub xdc_io: BTreeMap<String, BTreeMap<String, String>>,
+    pub ccf_io: BTreeMap<String, BTreeMap<String, String>>,
+    /// Explicit Gowin electrical properties, indexed by port bit.
+    pub cst_io: BTreeMap<String, BTreeMap<String, String>>,
     pub clocks: BTreeMap<String, f64>, // port -> MHz
     pub notes: Vec<String>,
 }
@@ -1076,7 +1122,7 @@ pub fn native_translate_constraints(from_fmt: &str, to_fmt: &str, text: &str) ->
                 false,
                 String::new(),
                 format!(
-                    "Unknown {} constraint format '{}': expected one of pcf, lpf, pdc, sdc, xdc, cst",
+                    "Unknown {} constraint format '{}': expected one of pcf, lpf, pdc, sdc, xdc, cst, ccf, qsf",
                     role, f
                 ),
             );
@@ -1181,26 +1227,19 @@ fn load_package_pins(tc: &NativeToolchain, dev: &DeviceRow, pkg: &str) -> Vec<St
     match dev.flow.as_str() {
         "ice40" => {
             let path = tc.icebox_dir().join(format!("chipdb-{}.txt", dev.die_name()));
-            let key = ice40_pins_key(dev, pkg);
             if let Ok(txt) = fs::read_to_string(path) {
-                let mut in_pkg = false;
-                for line in txt.lines() {
-                    if line.starts_with('.') {
-                        let mut w = line.split_whitespace();
-                        in_pkg = w.next() == Some(".pins") && w.next() == Some(key.as_str());
-                        continue;
-                    }
-                    if in_pkg {
-                        if let Some(pin) = line.split_whitespace().next() {
-                            pins.push(pin.to_string());
-                        }
-                    }
-                }
+                pins.extend(ice40_trial_pins(dev, pkg, &txt).into_iter().map(|(pin, ..)| pin));
             }
         }
         "ecp5" | "machxo2" => {
+            let mut mapped = lattice_parts::translated_pins(&dev.device, pkg);
+            if !mapped.is_empty() {
+                mapped.sort_by_key(|p| pin_sort_key(p));
+                return mapped;
+            }
             let fam = if dev.flow == "ecp5" { "ECP5" } else { dev.family.as_str() };
-            let path = tc.trellis_db_for(&dev.flow).join(fam).join(dev.die_name()).join("iodb.json");
+            let die = lattice_parts::machxo_die(&dev.device, pkg).unwrap_or_else(|| dev.die_name());
+            let path = tc.trellis_db_for(&dev.flow).join(fam).join(die).join("iodb.json");
             if let Ok(txt) = fs::read_to_string(path) {
                 if let Ok(v) = serde_json::from_str::<Value>(&txt) {
                     if let Some(obj) = v.get("packages").and_then(|p| p.get(pkg)).and_then(|o| o.as_object()) {
@@ -1256,31 +1295,51 @@ fn ice40_pins_key(dev: &DeviceRow, pkg: &str) -> String {
     }
 }
 
+/// Read the installed chip database first. Patched nextpnr has additional
+/// packages supplied by Project Combine. UltraLite LED pads require an
+/// explicitly instantiated SB_IO_OD, so never auto-assign ordinary I/O there.
+fn ice40_trial_pins(dev: &DeviceRow, pkg: &str, text: &str) -> Vec<(String, (u32, u32))> {
+    let key = ice40_pins_key(dev, pkg);
+    let mut pins = Vec::new();
+    let mut active = false;
+    for line in text.lines() {
+        if line.starts_with('.') {
+            if active { break; }
+            active = line.strip_prefix(".pins ").is_some_and(|p| p.trim() == key);
+        } else if active {
+            let mut fields = line.split_whitespace();
+            if let (Some(pin), Some(x), Some(y), Some(z)) =
+                (fields.next(), fields.next(), fields.next(), fields.next()) {
+                if let (Ok(x), Ok(y), Ok(z)) = (x.parse(), y.parse(), z.parse()) {
+                    pins.push((pin, x, y, z));
+                }
+            }
+        }
+    }
+    if pins.is_empty() {
+        pins = lattice_parts::extra_ice40_pins(dev.die_name(), &key);
+    }
+    pins.into_iter()
+        .filter(|&(_, x, y, z)| !(dev.die_name() == "ul1k" && y == 15
+            && (x == 2 || x == 10 || (x == 3 && z == 0))))
+        .map(|(pin, x, y, _)| (pin.to_string(), (x, y)))
+        .collect()
+}
+
 /// iCE40 package pins that feed a global buffer (best for the clock).
 fn ice40_gbuf_pins(tc: &NativeToolchain, dev: &DeviceRow, pkg: &str) -> Vec<String> {
     let path = tc.icebox_dir().join(format!("chipdb-{}.txt", dev.die_name()));
-    let key = ice40_pins_key(dev, pkg);
     let Ok(txt) = fs::read_to_string(path) else {
         return Vec::new();
     };
-    let mut pin_xy: Vec<(String, (String, String))> = Vec::new();
-    let mut gbuf_xy: HashSet<(String, String)> = HashSet::new();
-    let (mut on_p, mut on_g) = (false, false);
-    for l in txt.lines() {
-        if l.starts_with('.') {
-            let mut w = l.split_whitespace();
-            let head = w.next();
-            on_p = head == Some(".pins") && w.next() == Some(key.as_str());
-            on_g = head == Some(".gbufin");
-            continue;
-        }
-        let w: Vec<&str> = l.split_whitespace().collect();
-        if on_p && w.len() >= 3 {
-            pin_xy.push((w[0].to_string(), (w[1].to_string(), w[2].to_string())));
-        } else if on_g && w.len() >= 2 {
-            gbuf_xy.insert((w[0].to_string(), w[1].to_string()));
-        }
-    }
+    let pin_xy = ice40_trial_pins(dev, pkg, &txt);
+    let gbuf_xy: HashSet<(u32, u32)> = txt.lines()
+        .skip_while(|l| l.trim() != ".gbufin").skip(1)
+        .take_while(|l| !l.starts_with('.'))
+        .filter_map(|l| {
+            let mut fields = l.split_whitespace();
+            Some((fields.next()?.parse().ok()?, fields.next()?.parse().ok()?))
+        }).collect();
     let mut out: Vec<String> = pin_xy
         .into_iter()
         .filter(|(_, xy)| gbuf_xy.contains(xy))
@@ -2654,7 +2713,7 @@ pub fn resolve_device<'a>(rows: &'a [DeviceRow], name: &str) -> Result<(&'a Devi
         return Err("no device given (`fpgaflow devices` lists them)".into());
     }
     for d in rows {
-        if n == d.device.to_lowercase() || d.aliases.iter().any(|a| a.to_lowercase() == n) {
+        if d.device.eq_ignore_ascii_case(&n) || d.aliases.iter().any(|a| a.eq_ignore_ascii_case(&n)) {
             return Ok((d, String::new()));
         }
     }
@@ -2665,6 +2724,11 @@ pub fn resolve_device<'a>(rows: &'a [DeviceRow], name: &str) -> Result<(&'a Devi
     }
     let mut best: Option<(&DeviceRow, usize)> = None;
     for d in rows {
+        // These catalogs use exact model names and explicit aliases. A suffix
+        // must never silently turn an unknown part into a supported one.
+        if matches!(d.flow.as_str(), "synth" | "open" | "cyclonev" | "gatemate") {
+            continue;
+        }
         for k in std::iter::once(&d.device).chain(d.aliases.iter()) {
             let kl = k.to_lowercase();
             if kl.is_empty() || !n.starts_with(&kl) {
@@ -2727,6 +2791,9 @@ fn split_alpha_num(s: &str) -> Option<(String, String)> {
 /// The device's package named by an ordering code (BG256 -> CABGA256).
 pub fn package_from_code(dev: &DeviceRow, code: &str) -> Option<String> {
     let (letters, digits) = split_alpha_num(&code.to_uppercase())?;
+    if letters.len() + digits.len() != code.len() {
+        return None;
+    }
     let fams = pkg_families(&letters);
     dev.packages
         .iter()
@@ -2740,24 +2807,6 @@ pub fn package_from_code(dev: &DeviceRow, code: &str) -> Option<String> {
         .cloned()
 }
 
-/// Ordering code of a package (CABGA256 -> BG256), for composing part numbers.
-fn package_code(pkg: &str) -> Option<String> {
-    let (letters, digits) = split_alpha_num(&pkg.to_uppercase())?;
-    let code = match letters.as_str() {
-        "TQFP" => "TG",
-        "CABGA" => "BG",
-        "CSBGA" | "CSFBGA" => "MG",
-        "QFN" if digits == "84" => "QN",
-        "QFN" => "SG",
-        "FTBGA" => "FTG",
-        "FPBGA" => "FG",
-        "WLCSP" => "UWG",
-        "UCBGA" => "UMG",
-        _ => return None,
-    };
-    Some(format!("{}{}", code, digits))
-}
-
 /// A user's package name for this device: a listed package (any case) or an ordering code.
 pub fn normalize_package(dev: &DeviceRow, given: &str) -> Option<String> {
     let g = given.trim();
@@ -2767,19 +2816,10 @@ pub fn normalize_package(dev: &DeviceRow, given: &str) -> Option<String> {
     if let Some(p) = dev.packages.iter().find(|p| p.eq_ignore_ascii_case(g)) {
         return Some(p.clone());
     }
+    if dev.device == "iCE40LP384" && g.eq_ignore_ascii_case("SG32") {
+        return dev.packages.iter().find(|p| p.as_str() == "qn32").cloned();
+    }
     package_from_code(dev, g)
-}
-
-/// Package and speed grade read from a full part number (LIFCL-40-9BG400C -> CABGA400, 9).
-fn package_of_part(dev: &DeviceRow, part: &str) -> Option<(String, String)> {
-    let up = part.to_uppercase();
-    let bytes = up.as_bytes();
-    let pos = (0..bytes.len().saturating_sub(1))
-        .rev()
-        .find(|&i| bytes[i] == b'-' && bytes[i + 1].is_ascii_digit())?;
-    let speed = (bytes[pos + 1] as char).to_string();
-    let (letters, digits) = split_alpha_num(&up[pos + 2..])?;
-    Some((package_from_code(dev, &format!("{}{}", letters, digits))?, speed))
 }
 
 fn valid_packages(dev: &DeviceRow) -> String {
@@ -2822,8 +2862,8 @@ pub fn catalog_part(dev: &DeviceRow, rest: &str) -> Result<Option<CatalogPart>, 
             untimed: p.untimed(),
         }));
     }
-    if crate::core::is_series7(&dev.flow) {
-        let p = artix7::resolve(dev, rest, None, "")?;
+    if crate::core::is_series7(&dev.flow) || lattice_parts::supports(&dev.flow) {
+        let p = resolve_part(dev, rest, &format!("{}{rest}", dev.device), "", "", None)?;
         return Ok(Some(CatalogPart {
             code: p.part.to_ascii_uppercase(),
             package: p.package,
@@ -2839,7 +2879,14 @@ pub fn catalog_part(dev: &DeviceRow, rest: &str) -> Result<Option<CatalogPart>, 
 pub fn catalog_pins(dev: &DeviceRow, package: &str) -> Result<String, String> {
     use std::fmt::Write;
     let mut table = String::new();
-    if dev.flow == "gowin" {
+    if dev.flow == "machxo2" {
+        table = lattice_parts::pin_table(&dev.device, package);
+    } else if dev.flow == "cyclonev" {
+        table.push_str("pin\tfunction\n");
+        for (pin, role) in cyclonev_pins(&dev.device, package)? {
+            writeln!(table, "{pin}\t{role}").unwrap();
+        }
+    } else if dev.flow == "gowin" {
         for p in gowin::pins(&dev.device, package) {
             if table.is_empty() {
                 table.push_str("pin\tbank\tsite\tfunctions\treserved\n");
@@ -2887,229 +2934,18 @@ pub fn resolve_part(
     };
     match dev.flow.as_str() {
         "artix7" | "spartan7" | "kintex7" | "zynq7" => artix7::resolve(dev, rest, user_pkg, speed),
-        "cyclonev" => {
-            if !rest.is_empty() || !speed.trim().is_empty() {
-                return Err("Cyclone V requires the exact part, including its speed grade.".into());
-            }
-            let profile=crate::workspace::BOARD_PRESETS.iter().find(|b|b.flow=="cyclonev" && b.device==dev.device)
-                .ok_or("Missing Cyclone V board mapping")?;
-            Ok(PartChoice{part:dev.device.clone(),package:profile.package.into(),speed:String::new(),message:None})
-        }
+        "cyclonev" => cyclonev::resolve(dev, rest, speed),
         "gatemate" => {
-            if !rest.is_empty() || !speed.trim().is_empty() {
-                return Err("GateMate EVB requires CCGM1A1, FBGA324 and no speed suffix.".into());
+            if !matches!(dev.device.as_str(),"CCGM1A1"|"CCGM1A2") || !rest.is_empty() || !speed.trim().is_empty() {
+                return Err("GateMate requires CCGM1A1 or CCGM1A2, FBGA324 and no speed suffix.".into());
             }
-            Ok(PartChoice{part:"CCGM1A1".into(),package:"FBGA324".into(),speed:String::new(),message:None})
+            Ok(PartChoice{part:dev.device.clone(),package:"FBGA324".into(),speed:String::new(),message:None})
         }
         "gowin" => gowin::resolve(dev, rest, user_pkg, speed),
-        "ice40" => {
-            let mut pk = user_pkg;
-            if !rest.is_empty() {
-                let c = rest.trim_start_matches('-').to_lowercase();
-                let from_rest = [c.clone(), c.get(..c.len().saturating_sub(1)).unwrap_or("").to_string()]
-                    .into_iter()
-                    .find(|cand| dev.packages.iter().any(|p| p == cand));
-                match from_rest {
-                    Some(p) => {
-                        if pk.is_none() {
-                            pk = Some(p);
-                        }
-                    }
-                    None => {
-                        return Err(format!(
-                            "{}: cannot read a package from '{}'. Valid packages: {}",
-                            dev.device,
-                            rest,
-                            valid_packages(dev)
-                        ))
-                    }
-                }
-            }
-            let pk = pk.ok_or_else(|| {
-                format!("{} needs a package (--package), one of: {}", dev.device, valid_packages(dev))
-            })?;
-            Ok(PartChoice {
-                part: dev.device.clone(),
-                package: pk,
-                speed: String::new(),
-                message: None,
-            })
-        }
-        "ecp5" => {
-            let mut sp = if speed.trim().is_empty() { dev.speed.clone() } else { speed.trim().to_string() };
-            let mut pk = user_pkg;
-            if !rest.is_empty() {
-                let r = rest.trim_start_matches('-').to_uppercase();
-                let mut ch = r.chars();
-                let grade = ch.next().filter(|c| c.is_ascii_digit());
-                let code = split_alpha_num(ch.as_str());
-                let (Some(g), Some((l, d))) = (grade, code) else {
-                    return Err(format!("{}: cannot read a speed grade and package from '{}'", dev.device, rest));
-                };
-                if speed.trim().is_empty() {
-                    sp = g.to_string();
-                }
-                let pc = package_from_code(dev, &format!("{}{}", l, d)).ok_or_else(|| {
-                    format!("{}: package code {}{} is none of {}", dev.device, l, d, valid_packages(dev))
-                })?;
-                if pk.is_none() {
-                    pk = Some(pc);
-                }
-            }
-            if sp.is_empty() {
-                sp = "6".into();
-            }
-            let pk = pk.ok_or_else(|| {
-                format!("{} needs a package (--package), one of: {}", dev.device, valid_packages(dev))
-            })?;
-            let part = match package_code(&pk) {
-                Some(code) => format!("{}-{}{}C", dev.device, sp, code),
-                None => dev.device.clone(),
-            };
-            Ok(PartChoice {
-                part,
-                package: pk,
-                speed: sp,
-                message: None,
-            })
-        }
-        "machxo2" | "nexus" => resolve_full_part(dev, given, user_pkg, speed.trim(), parts),
+        "ice40" => lattice_parts::resolve_ice40(dev, rest, given, user_pkg),
+        "ecp5" | "machxo2" | "nexus" => lattice_parts::resolve(dev, rest, given, user_pkg, speed.trim(), parts),
         other => Err(format!("{}: no flow for '{}'", dev.device, other)),
     }
-}
-
-fn is_es_part(p: &str) -> bool {
-    let u = p.to_uppercase();
-    u.ends_with("ES") || u.ends_with("ES2") || u.ends_with("ES1")
-}
-
-/// MachXO2/3/3D and Nexus: nextpnr wants the full part number; the package follows from it.
-fn resolve_full_part(
-    dev: &DeviceRow,
-    given: &str,
-    user_pkg: Option<String>,
-    speed: &str,
-    parts: Option<&[String]>,
-) -> Result<PartChoice, String> {
-    let given = given.trim();
-    let Some(parts) = parts else {
-        // nextpnr cannot list its parts: compose the usual part number from the package.
-        if given.len() > dev.device.len() + 2 {
-            let (pk, sp) = package_of_part(dev, given)
-                .ok_or_else(|| format!("{}: cannot read its package from the part number", given))?;
-            return Ok(PartChoice {
-                part: given.to_uppercase(),
-                package: pk,
-                speed: sp,
-                message: None,
-            });
-        }
-        let pk = user_pkg.ok_or_else(|| {
-            format!("{} needs a package (--package), one of: {}", dev.device, valid_packages(dev))
-        })?;
-        let code = package_code(&pk).ok_or_else(|| format!("{}: no part number known for package {}", dev.device, pk))?;
-        let d = dev.device.to_uppercase();
-        let (sp, part) = if dev.flow == "nexus" {
-            let sp = if speed.is_empty() { "9" } else { speed };
-            (sp.to_string(), format!("{}-{}{}C", d, sp, code))
-        } else {
-            let sp = if speed.is_empty() { "6" } else { speed };
-            let mid = if d.starts_with("LCMXO3L") { "C" } else { "HC" };
-            (sp.to_string(), format!("{}{}-{}{}C", d, mid, sp, code))
-        };
-        return Ok(PartChoice {
-            message: Some(format!(
-                "Part: {} (composed from the package: this nextpnr cannot list its parts)",
-                part
-            )),
-            part,
-            package: pk,
-            speed: sp,
-        });
-    };
-
-    let gl = given.to_lowercase();
-    let mut prefix = given.to_string();
-    let mut speed = speed.to_string();
-    if let Some(full) = parts.iter().find(|p| p.to_lowercase() == gl) {
-        let (pk, sp) = package_of_part(dev, full).ok_or_else(|| {
-            format!(
-                "{}: the package of this part number is none of {} (lib/devices.tsv)",
-                full,
-                valid_packages(dev)
-            )
-        })?;
-        match &user_pkg {
-            Some(up) if *up != pk => {
-                // honour the user's package: the same part family and grade in that package
-                let cut = full.rfind('-').unwrap_or(full.len());
-                prefix = full[..cut].to_string();
-                if speed.is_empty() {
-                    speed = sp;
-                }
-            }
-            _ => {
-                return Ok(PartChoice {
-                    part: full.clone(),
-                    package: pk,
-                    speed: sp,
-                    message: None,
-                })
-            }
-        }
-    }
-    let pl = prefix.to_lowercase();
-    let cand: Vec<&String> = parts
-        .iter()
-        .filter(|p| p.to_lowercase().starts_with(&pl) && !is_es_part(p))
-        .collect();
-    if cand.is_empty() {
-        return Err(format!("{}: nextpnr has no part starting with '{}'", dev.device, prefix));
-    }
-    let Some(pk) = user_pkg else {
-        let mut pks: Vec<String> = cand.iter().filter_map(|p| package_of_part(dev, p).map(|x| x.0)).collect();
-        pks.sort();
-        pks.dedup();
-        return Err(format!(
-            "{} needs a package (--package), one of: {}",
-            prefix,
-            if pks.is_empty() { valid_packages(dev) } else { pks.join(", ") }
-        ));
-    };
-    let mut sel: Vec<(&String, String)> = cand
-        .iter()
-        .filter_map(|p| package_of_part(dev, p).map(|(k, s)| (*p, k, s)))
-        .filter(|(_, k, s)| *k == pk && (speed.is_empty() || *s == speed))
-        .map(|(p, _, s)| (p, s))
-        .collect();
-    if sel.is_empty() {
-        return Err(format!(
-            "no part of {} in {}{}",
-            prefix,
-            pk,
-            if speed.is_empty() { String::new() } else { format!(" at speed {}", speed) }
-        ));
-    }
-    // the fastest grade, commercial, HC before HE and ZE
-    sel.sort_by_key(|(p, s)| {
-        (
-            std::cmp::Reverse(s.parse::<u32>().unwrap_or(0)),
-            !p.ends_with('C'),
-            !p.contains("HC-"),
-            (*p).clone(),
-        )
-    });
-    let n = sel.len();
-    let (part, sp) = sel.swap_remove(0);
-    Ok(PartChoice {
-        message: Some(format!(
-            "Part: {} chosen from {} matching (give the full part number to choose another)",
-            part, n
-        )),
-        part: part.clone(),
-        package: pk,
-        speed: sp,
-    })
 }
 
 /// nextpnr's part list (`--list-devices`), None when this nextpnr has no such option.
@@ -3466,13 +3302,16 @@ fn convert_vhdl<R: Fn()>(
     if top.is_empty() {
         for vf in files {
             if let Ok(txt) = fs::read_to_string(vf) {
-                for l in txt.lines() {
-                    let tl = l.trim().to_lowercase();
-                    if let Some(r) = tl.strip_prefix("entity ") {
-                        if let Some(e) = r.split_whitespace().next() {
-                            if r.split_whitespace().nth(1) == Some("is") {
-                                *top = e.to_string();
-                            }
+                let mut words = txt.lines()
+                    .flat_map(|line| line.split("--").next().unwrap_or_default().split_whitespace());
+                while let Some(word) = words.next() {
+                    if !word.eq_ignore_ascii_case("entity") {
+                        continue;
+                    }
+                    let mut declaration = words.clone();
+                    if let (Some(name), Some(keyword)) = (declaration.next(), declaration.next()) {
+                        if keyword.eq_ignore_ascii_case("is") && valid_identifier(name) {
+                            *top = name.to_string();
                         }
                     }
                 }
@@ -3501,6 +3340,19 @@ fn convert_vhdl<R: Fn()>(
         }
         return Ok(None);
     }
+    // VHDL identifiers ignore case. GHDL preserves the entity declaration's
+    // spelling for its Verilog module, which Yosys looks up case-sensitively.
+    let generated = fs::File::open(&gv)
+        .map_err(|e| Stop::Refused(format!("cannot read {}: {e}", gv.display())))?;
+    for line in BufReader::new(generated).lines().map_while(Result::ok) {
+        let mut tokens = line.split_whitespace();
+        if tokens.next() == Some("module") {
+            if let Some(name) = tokens.next().filter(|name| name.eq_ignore_ascii_case(top)) {
+                *top = name.to_string();
+                break;
+            }
+        }
+    }
     Ok(Some(gv))
 }
 
@@ -3509,6 +3361,13 @@ fn convert_vhdl<R: Fn()>(
 fn ice40_mapping(sources: &[PathBuf]) -> &'static str {
     let system = sources.iter().any(|f| f.file_name().is_some_and(|n| n == "ff_system_core.v"));
     if system { "-abc9" } else { "-abc9 -dff" }
+}
+
+/// ABC9 stops with an internal error if a register always drives a bidirectional pin that is also another output.
+/// Returns the script without the optimization across registers, which avoids it.
+fn ice40_retry(script: &str, log: &str) -> Option<String> {
+    let known = ["`!aig_map.count(", "Visited AIG node more than once"].iter().any(|error| log.contains(error));
+    (known && script.contains("-abc9 -dff")).then(|| script.replace("-abc9 -dff", "-abc9"))
 }
 
 fn read_verilog_command(out_dir: &Path, files: &[PathBuf]) -> String {
@@ -3547,6 +3406,21 @@ fn build_pipeline<R: Fn()>(
     };
     let (dev, rest) = resolve_device(devices, &given).map_err(Stop::Refused)?;
     let dev = dev.clone();
+    if let Some(tool) = vendor::Backend::native_for_device(&dev) {
+        return Err(Stop::Refused(format!("{} supports {} via 'fpgaflow build --native'. See 'fpgaflow help bitstream'.", dev.device, tool.name())));
+    }
+    if dev.flow == "synth" {
+        if let Some(tool) = vendor::Backend::for_device(&dev) {
+            return Err(Stop::Refused(format!(
+                "{} uses {} for external implementation. Use 'fpgaflow help bitstream' or 'fpgaflow synth' for a netlist.",
+                dev.device, tool.name()
+            )));
+        }
+        return Err(Stop::Refused(format!(
+            "{} supports synthesis only. Use `fpgaflow synth --device {} <sources>` for a mapped netlist.",
+            dev.device, dev.device
+        )));
+    }
     if dev.status == "blocked" {
         return Err(Stop::Refused(format!(
             "{} ({}) is blocked: {}",
@@ -3600,14 +3474,14 @@ fn build_pipeline<R: Fn()>(
     } else { None };
     let mut gw = (flow == "gowin").then(|| gowin::Tools::find(tc, &dev.die))
         .transpose().map_err(Stop::Refused)?;
-    let cv = (flow == "cyclonev").then(cyclonev::router).transpose().map_err(Stop::Refused)?;
+    let cv = (flow == "cyclonev").then(|| cyclonev::router(&tc.root)).transpose().map_err(Stop::Refused)?;
     if cv.is_some() && (req.auto_pins || req.allow_unconstrained) {
         return Err(Stop::Refused("Cyclone V previews require explicit QSF pins.".into()));
     }
-    let gm = (flow == "gatemate").then(|| gatemate::Tools::find(tc))
+    let gm = (flow == "gatemate").then(|| gatemate::Tools::find(tc, &dev.device))
         .transpose().map_err(Stop::Refused)?;
     if gm.is_some() && (req.auto_pins || req.allow_unconstrained) {
-        return Err(Stop::Refused("GateMate EVB requires explicit CCF pins.".into()));
+        return Err(Stop::Refused("GateMate requires explicit CCF pins.".into()));
     }
     let Some(pnr_exe) = xc7.as_ref().map(|tools| &tools.pnr)
         .or(cv.as_ref())
@@ -3634,12 +3508,15 @@ fn build_pipeline<R: Fn()>(
             dev.family
         )));
     };
-    let package_in = if req.package.trim().is_empty() {
+    // A full order code overrides the previous project's package and grade.
+    let new_part = ((lattice_parts::supports(&flow) && !rest.is_empty()) || flow == "cyclonev")
+        && cfg.get("DEVICE").is_some_and(|old| !old.eq_ignore_ascii_case(&given));
+    let package_in = if req.package.trim().is_empty() && !new_part {
         cfg.get("PACKAGE").cloned().unwrap_or_default()
     } else {
         req.package.trim().to_string()
     };
-    let speed_in = cfg.get("SPEED").cloned().unwrap_or_default();
+    let speed_in = if new_part { String::new() } else { cfg.get("SPEED").cloned().unwrap_or_default() };
     let system = system_build::prepare(tc, ctx, req, &cfg_top, &dev.device)?;
     let program = system.as_ref().map(|s| s.program.to_string());
     let image = match (&system, &req.design_dir) {
@@ -3736,6 +3613,13 @@ fn build_pipeline<R: Fn()>(
     ));
     if let Some(m) = &choice.message {
         ctx.log(m.clone());
+        if (flow == "nexus" && choice.part.ends_with("ES2")) || lattice_parts::router_code(&choice.part) != choice.part {
+            notes.push(m.clone());
+        }
+    }
+    if let Some(note) = lattice_parts::capacity_note(&dev.device, &pkg) {
+        ctx.log(&note);
+        notes.push(note);
     }
     if gowin_untimed {
         let warning = format!("Untimed build for {}. No verified delay table. The target is for model comparisons only. Timing cannot be verified.", choice.part);
@@ -3828,15 +3712,6 @@ fn build_pipeline<R: Fn()>(
     let synth_json = out_dir.join("synth.json");
     let read_cmd = read_verilog_command(&out_dir, &hdl_v);
     let remap = xc7.is_some() && artix7::remap::enabled()?;
-    // Keep Performance and the standard area candidate independent. Fast
-    // build and alternate mappings can use the registered DSP adder.
-    let pair_read = if remap && artix7::remap::product_pairs()?
-        && xc7.as_ref().is_some_and(artix7::Tools::times_product_pairs) {
-        format!("scratchpad -set fpgaflow.xc7.product_pairs 1; {read_cmd}")
-    } else {
-        read_cmd.clone()
-    };
-    let read_cmd = if xc7_fast { &pair_read } else { &read_cmd };
     let (top_opt, top_flag) = if top_name_hint.is_empty() {
         ("hierarchy -auto-top".to_string(), String::new())
     } else {
@@ -3844,12 +3719,11 @@ fn build_pipeline<R: Fn()>(
     };
     let attached = match &req.scope {
         Some(s) => Some(scope_build::attach(tc, &synth_exe, ctx, req, s, &out_dir, scope_build::Source {
-            read_cmd, top_opt: &top_opt, flow: &flow, vhdl: !hdl_vhd.is_empty(), port_pins: &merged.pins,
+            read_cmd: &read_cmd, top_opt: &top_opt, flow: &flow, vhdl: !hdl_vhd.is_empty(), port_pins: &merged.pins,
         }, &mut rep)?),
         None => None,
     };
-    let scoped_read = attached.as_ref().map(scope_build::Attached::read_cmd);
-    let read_cmd = scoped_read.as_ref().unwrap_or(read_cmd);
+    let read_cmd = attached.as_ref().map_or(read_cmd, scope_build::Attached::read_cmd);
     let (top_opt, top_flag) = match &attached {
         Some(a) => (format!("hierarchy -top {}", a.top), format!("-top {} ", a.top)),
         None => (top_opt, top_flag),
@@ -3859,6 +3733,21 @@ fn build_pipeline<R: Fn()>(
         a.constrain(&mut merged, &mut native_txt, native_ext);
         rep.scope = Some(a.build.clone());
     }
+    // Yosys maps only the simplest description of a floating pin. Give every other one a value and an enable first.
+    let tristate = tristate::prepare(
+        tc, &synth_exe, ctx, &out_dir, &hdl_v, &read_cmd, &top_opt, &synthesis::mapper(&dev).unwrap_or_default(),
+    )?;
+    notes.extend(tristate.notes);
+    let read_cmd = tristate.read.unwrap_or(read_cmd);
+    // Keep Performance and the standard area candidate independent. Fast
+    // build and alternate mappings can use the registered DSP adder.
+    let pair_read = if remap && artix7::remap::product_pairs()?
+        && xc7.as_ref().is_some_and(artix7::Tools::times_product_pairs) {
+        format!("scratchpad -set fpgaflow.xc7.product_pairs 1; {read_cmd}")
+    } else {
+        read_cmd.clone()
+    };
+    let read_cmd = if xc7_fast { &pair_read } else { &read_cmd };
     let yfam = match (dev.yfam_name(), flow.as_str()) {
         ("", "nexus") => "lifcl".to_string(),
         ("", _) => "xo2".to_string(),
@@ -3910,7 +3799,7 @@ fn build_pipeline<R: Fn()>(
             // DSP eligibility. Keep other operators on the standard path.
             format!("{read_cmd}; {top_opt}; {synth}-run :coarse; proc; wreduce t:$mul; techmap -map fpgaflow_mult27.v t:$mul; {synth}-run coarse:")
         }
-        "cyclonev" => format!("{read_cmd}; {top_opt}; synth_intel_alm -family cyclonev {top_flag}"),
+        "cyclonev" => format!("{read_cmd}; {top_opt}; synth_intel_alm -family cyclonev -nodsp {top_flag}"),
         "gatemate" => format!("{read_cmd}; {top_opt}; synth_gatemate -luttree {top_flag}"),
         "gowin" => format!("{read_cmd}; {top_opt}; synth_gowin -family {yfam} {gowin_opts}{top_flag}"),
         "ecp5" => format!("{read_cmd}; {top_opt}; synth_ecp5 {top_flag}"),
@@ -4002,13 +3891,33 @@ fn build_pipeline<R: Fn()>(
         let mut so = if let Some(search) = &mut search {
             search.synthesize(tc, &synth_exe, &out_dir, ctx, sc, &pair_read, &top_opt, &top_flag, library)?
         } else {
-            ctx.run(sc, None)?
+            let given: Vec<_> = sc.get_args().map(std::ffi::OsStr::to_owned).collect();
+            let first = ctx.run(sc, None)?;
+            match ice40_retry(&synth_script, &first.output).filter(|_| flow == "ice40" && !first.success() && !ctx.cancelled()) {
+                Some(script) => {
+                    ctx.log("ABC9 cannot optimize across the registers of this design. Mapping again without that step.");
+                    let mut retry = objective::synthesis_command(tc, &synth_exe, &out_dir);
+                    // The last argument is the script. Plugins come before it.
+                    retry.args(&given[..given.len() - 1]).arg(script);
+                    ctx.run(retry, None)?
+                }
+                None => first,
+            }
         };
         if library != Xc7Library::Reference && !so.success() && !ctx.cancelled() {
             ctx.log("Precompiled library synthesis failed. Retrying the original Verilog library.");
             let mut retry = objective::synthesis_command(tc, &synth_exe, &out_dir);
             retry.args(["-q", "-p", &synth_script]);
             so = ctx.run(retry, None)?;
+        }
+        if so.success() && (cv.is_some() || gm.is_some()) {
+            if let Some((script,message)) = cyclonev::pad::remap(&synth_json,&synth_script,cv.is_some()) {
+                ctx.log(message);
+                notes.push(message.into());
+                let mut retry = objective::synthesis_command(tc, &synth_exe, &out_dir);
+                retry.args(["-q","-p",&script]);
+                so = ctx.run(retry,None)?;
+            }
         }
         let _ = fs::write(out_dir.join("synth.log"), &so.output);
         if !so.success() || !synth_json.is_file() {
@@ -4151,6 +4060,16 @@ fn build_pipeline<R: Fn()>(
         }
     }
 
+    // Include each bidirectional pad in the four-state comparison.
+    if (gm.is_some() || cv.is_some()) && !check_ports.inouts.is_empty() {
+        cyclonev::pad::observe(&mut check_ports,&port_bits).map_err(Stop::Refused)?;
+    }
+    // What the simulation compares. The router and the mapping search keep the plain port list.
+    let mut compared = check_ports.clone();
+    if gm.is_none() && cv.is_none() {
+        cyclonev::pad::observe(&mut compared, &port_bits).map_err(Stop::Refused)?;
+    }
+    compared.floating = tristate.floating.clone();
     // ---- 5. pins
     let native_cons = out_dir.join(format!("pins.{}", native_ext));
     let use_verbatim = !req.auto_pins && !native_txt.trim().is_empty();
@@ -4162,18 +4081,28 @@ fn build_pipeline<R: Fn()>(
         notes.push(tools.router_detail.to_string());
         notes.push("OpenXC7 experimental timing estimate. Validate the selected speed grade and board independently.".into());
     } else if cv.is_some() {
-        cyclonev::validate(&dev.device,&merged,&check_ports).map_err(Stop::Refused)?;
-        fs::write(&native_cons,&native_txt).map_err(|e|Stop::Refused(e.to_string()))?;
+        let mapping = "Mistral has no DSP placement or encoding. Mapping multipliers to logic (-nodsp).";
+        ctx.log(mapping);
+        notes.push(mapping.into());
+        cyclonev::validate_project(&dev.device,&merged,&check_ports, cfg.get("BOARD").is_some_and(|v| v == "custom")).map_err(Stop::Refused)?;
+        fs::write(&native_cons,cyclonev::write(&merged)).map_err(|e|Stop::Refused(e.to_string()))?;
         notes.push("Experimental Cyclone V FPGA logic only. Timing does not model speed grades. No hardware or HPS validation.".into());
     } else if gm.is_some() {
-        gatemate::validate(&merged,&check_ports).map_err(Stop::Refused)?;
+        gatemate::validate(&dev.device,&merged,&check_ports, cfg.get("BOARD").is_some_and(|v| v == "custom"), &cfg_clk).map_err(Stop::Refused)?;
+        if merged.pins.values().any(|pin|pin.starts_with("IO_WA_")) {
+            notes.push("GateMate WA pins also serve configuration. Check external drivers and boot wiring before using these pins.".into());
+        }
         fs::write(&native_cons,&native_txt).map_err(|e|Stop::Refused(e.to_string()))?;
-        notes.push("GateMate EVB preview. No hardware validation. Routed checks cover supported logic and I/O modes.".into());
+        notes.push("GateMate preview. No hardware validation. Routed checks cover supported logic and I/O modes.".into());
     } else if gw.is_some() {
         let trial = req.auto_pins || req.allow_unconstrained;
         gowin::prepare(&dev.device, &pkg, &mut merged, &port_bits, &cfg_clk, trial).map_err(Stop::Refused)?;
+        gowin::validate_io(&dev.device, &merged, &check_ports).map_err(Stop::Refused)?;
         fs::write(&native_cons, gowin::write(&merged)).map_err(|e|Stop::Refused(e.to_string()))?;
         if trial { notes.push("Trial CST pin assignments. Do not load this image on a board.".into()); }
+        if let Some(graph) = gowin::legacy_graph(&dev.device, &choice.part) {
+            notes.push(format!("Archived Apicula 0.18 order code {}. Router target {graph} on {}. Use pins.cst for the actual package.", choice.part, dev.die));
+        }
         notes.push(format!("Apicula {}. No board validation.", dev.die));
     } else if use_verbatim {
         fs::write(&native_cons, &native_txt).map_err(|e| Stop::Refused(format!("cannot write {}: {}", native_cons.display(), e)))?;
@@ -4241,6 +4170,12 @@ fn build_pipeline<R: Fn()>(
         notes.push("Unconstrained ports were allowed: nextpnr chose their pins".into());
     }
 
+    let native_cons = if flow == "machxo2" {
+        lattice_parts::router_lpf(&choice, &native_cons, &port_bits).map_err(Stop::Refused)?
+    } else if gw.is_some() {
+        gowin::router_constraints(&dev.device, &pkg, &merged, &native_cons).map_err(Stop::Refused)?
+    } else { native_cons };
+
     // ---- 6. place & route, seeds in parallel
     ctx.stage("pnr");
     // A source edit can disappear in synthesis but still change the RTL
@@ -4271,7 +4206,7 @@ fn build_pipeline<R: Fn()>(
             .map_err(|e| Stop::Refused(format!("Could not read the verified post-route model: {e}")))?;
         let program = compile_post_pnr_check(
             tc, ctx, iv, &out_dir, &src_dir, &hdl_v, &top_name, &cfg_clk,
-            &check_ports, &post, reset_cycles, None, taken,
+            &compared, &post, reset_cycles, None, taken,
         )?;
         let result = run_compiled_check(tc, ctx, vvp, &out_dir, program, reset_cycles)?;
         hit.check_state = result.state.into();
@@ -4341,14 +4276,15 @@ fn build_pipeline<R: Fn()>(
                 }
                 "gatemate" => {
                     gm.as_ref().unwrap().configure(&mut c);
-                    c.args(["--device","CCGM1A1"])
+                    c.args(["--device",&choice.part])
                         .arg("--vopt").arg(format!("ccf={}",native_cons.display()))
                         .arg("--vopt").arg(format!("out={}",seed_out.display()))
                         .arg("--report").arg(folder.join(format!("s{seed}.report.json")));
                 }
                 "gowin" => {
                     gw.as_ref().unwrap().configure_router(&mut c, pnr_exe);
-                    c.arg("--device").arg(&choice.part).arg("--vopt").arg(format!("family={}", dev.die))
+                    let graph = gowin::legacy_graph(&dev.device, &choice.part).unwrap_or(&choice.part);
+                    c.arg("--device").arg(graph).arg("--vopt").arg(format!("family={}", dev.die))
                         .arg("--vopt").arg(format!("cst={}", native_cons.display()))
                         .arg("--report").arg(folder.join(format!("s{seed}.report.json")));
                 }
@@ -4369,7 +4305,7 @@ fn build_pipeline<R: Fn()>(
                     c.arg("--textcfg").arg(&seed_out);
                 }
                 "machxo2" => {
-                    c.args(["--device", choice.part.as_str()])
+                    c.args(["--device", lattice_parts::router_code(&choice.part)])
                         .arg("--lpf")
                         .arg(native_cons)
                         .arg("--textcfg")
@@ -4382,7 +4318,7 @@ fn build_pipeline<R: Fn()>(
                     }
                 }
                 _ => {
-                    c.args(["--device", choice.part.as_str()])
+                    c.args(["--device", lattice_parts::router_code(&choice.part)])
                         .arg("--pdc")
                         .arg(native_cons)
                         .arg("--fasm")
@@ -4722,7 +4658,7 @@ fn build_pipeline<R: Fn()>(
             if let Some(ref tools)=gm {tools.configure(&mut pc);}
             if cv.is_some(){
                 let routed=fs::read(&best.json).map_err(|err| Stop::BuildFailed(Box::new(rep.clone()),err.to_string()))?;
-                cyclonev::check_pads(&routed,&merged).map_err(|e|Stop::BuildFailed(Box::new(rep.clone()),e))?;
+                cyclonev::check_routed(&dev.device,&routed,&merged).map_err(|e|Stop::BuildFailed(Box::new(rep.clone()),e))?;
                 notes.push("Routed Cyclone V pad assignments match every QSF location.".into());
             }
             let metrics=out_dir.join(format!("s{}.report.json",best.seed));
@@ -4733,6 +4669,8 @@ fn build_pipeline<R: Fn()>(
         }
         "gowin" => {
             let packer = gowin_packer.as_ref().expect("Gowin tools");
+            gowin::check_pads(&dev, &choice, &merged, &best.json)
+                .map_err(|why| Stop::BuildFailed(Box::new(rep.clone()), why))?;
             if dev.die == "GW1N-2" {
                 notes.push("Experimental GW1N-1P5C digital logic. This graph lacks dedicated clock routes and PLL support. Treat timing as provisional. No hardware validation.".into());
             }
@@ -4742,18 +4680,24 @@ fn build_pipeline<R: Fn()>(
             let metrics = best.json.with_file_name(format!("s{}.report.json",best.seed));
             let bytes = fs::read(&metrics)
                 .map_err(|e| Stop::BuildFailed(Box::new(rep.clone()), format!("Missing Gowin route metrics: {e}")))?;
+            let bytes = gowin::package_metrics(&dev.device, &pkg, bytes)
+                .map_err(|why| Stop::BuildFailed(Box::new(rep.clone()), why))?;
             rep.utilization = crate::core::gowin_utilization(&bytes)
                 .map_err(|e| Stop::BuildFailed(Box::new(rep.clone()), format!("Invalid Gowin route metrics: {e}")))?;
             fs::write(out_dir.join("route.report.json"), bytes)
                 .map_err(|e| Stop::BuildFailed(Box::new(rep.clone()), format!("Saving Gowin route metrics failed: {e}")))?;
         }
         "ice40" => {
+            lattice_parts::ice40_capacity(&dev.device, &mut rep.utilization)
+                .map_err(|why| Stop::BuildFailed(Box::new(rep.clone()), why))?;
             pc.arg(&best_design_out).arg(&bit_path);
         }
         "ecp5" => {
             pc.arg("--db").arg(tc.trellis_db_for(&flow)).args(["--compress", "--input"]).arg(&best_design_out).arg("--bit").arg(&bit_path);
         }
         "machxo2" => {
+            lattice_parts::prepare_machxo_config(&choice, &best_design_out, &best.json, &merged, &mut pc)
+                .map_err(|why| Stop::BuildFailed(Box::new(rep.clone()), why))?;
             pc.arg("--db").arg(tc.trellis_db_for(&flow)).arg("--input").arg(&best_design_out).arg("--bit").arg(&bit_path);
         }
         _ => {
@@ -4767,6 +4711,7 @@ fn build_pipeline<R: Fn()>(
     let mut post_json_txt = String::new();
     let mut sim_model_read = String::new();
     let mut formal_lib = String::new();
+    let mut separate = None;
     let fast_proof = std::thread::scope(|scope| -> Result<Option<StepResult>, Stop> {
         // Packing only consumes the selected configuration. Run it while we
         // prepare the routed netlist, then validate the image before simulation.
@@ -4795,7 +4740,7 @@ fn build_pipeline<R: Fn()>(
         } else if gm.is_some() {
             fs::read(&best.json).and_then(|data| {
                 fs::write(out_dir.join("post_pnr.json"), &data)?;
-                Ok(gatemate::netlist::prepare(&data, &out_dir))
+                Ok(gatemate::netlist::prepare(&data, &out_dir, &merged, &dev.device, (req.freq == 10.0).then_some(cfg_clk.as_str()), &mut notes))
             })
         } else if gw.is_some() {
             gowin::prepare_netlist(&best.json, &out_dir, &mut notes, &best_log_txt)
@@ -4813,6 +4758,9 @@ fn build_pipeline<R: Fn()>(
                 String::new()
             }
         };
+        if gm.is_some() && post_json_txt.contains(r#""type":"CC_PLL""#) {
+            notes.push("GateMate static 10 to 50 MHz PLL. Simulation uses an ideal 5x clock. Lock, jitter, startup and phase behavior are unverified.".into());
+        }
         sim_model_read = simulation_models(&flow, &yfam, &post_json_txt);
         formal_lib = sim_model_read.replace("io_stubs.v", "-DFPGAFLOW_FORMAL io_stubs.v");
         let netlist_ready = models_ready && !post_json_txt.is_empty();
@@ -4823,10 +4771,35 @@ fn build_pipeline<R: Fn()>(
         }));
         if formal_ready {
             ctx.log("Checking register transitions and outputs alongside simulation…");
+            // GateMate and Cyclone V separate their pads together with their memories.
+            let blocks = (cv.is_some() || gm.is_some()) && cyclonev::ram_proof::needed(&post_json_txt);
+            if tristate.floating != Default::default() && !blocks {
+                separate = tristate::separate(&out_dir, &top_name, &formal_lib, &post_json_txt);
+            }
         }
         let proof = formal_ready.then(|| scope.spawn(|| {
             let worker = Ctx { tx, repaint: &|| {}, cancel };
-            let result = transition::prove(tc, &worker, &out_dir, &top_name, &formal_lib, &post_json_txt, formal_limit.min(Duration::from_secs(30)));
+            let limit = formal_limit.min(Duration::from_secs(30));
+            let begun = Instant::now();
+            let split = (cv.is_some() || gm.is_some())
+                && (cyclonev::ram_proof::needed(&post_json_txt) || cyclonev::pad::needed(&post_json_txt));
+            let mut result = if split {
+                cyclonev::ram_proof::prove(tc, &worker, &out_dir, &top_name, &formal_lib, &post_json_txt, limit)
+                    // Without memories the other proofs can still decide.
+                    .map(|step| step.filter(|step| step.state == "pass" || separate.is_none()))
+            } else {
+                Ok(None)
+            };
+            if let (Ok(None), Some(pins)) = (&result, &separate) {
+                let left = limit.saturating_sub(begun.elapsed());
+                result = transition::prove(tc, &worker, &pins.dir, &top_name, &formal_lib, &pins.post, left);
+                let _ = fs::copy(pins.dir.join("formal.log"), out_dir.join("formal.log"));
+                if let Ok(Some(step)) = &mut result {
+                    if step.state == "pass" { pins.describe(&mut step.line); }
+                }
+            } else if !split {
+                result = transition::prove(tc, &worker, &out_dir, &top_name, &formal_lib, &post_json_txt, limit);
+            }
             for file in ["normalized_gold.json", "normalized_gate.json", "transition_comb.json", "transition_gold.json", "transition_gate.json"] {
                 let _ = fs::remove_file(out_dir.join(file));
             }
@@ -4842,15 +4815,39 @@ fn build_pipeline<R: Fn()>(
             // Export exactly the flattened gate model from this invocation.
             // The verifier sees the selected routed model in every objective.
             // Reused builds retain the full Icarus check.
-            let clocked = (xc7.is_some() || gw.is_some()) && clocked::eligible(
-                &check_ports, &cfg_clk, &hdl_v, post_json_txt.len(),
+            // Skip models with carry chains, RAM, or ECP5 floating
+            // pad tests. They need event simulation, so avoid the export.
+            let lattice = taken.is_none() && hdl_vhd.is_empty()
+                && match flow.as_str() {
+                    "ice40" => routing_resources == routing::Resources::Logic
+                        && !post_json_txt.contains("ICESTORM_RAM"),
+                    "machxo2" => matches!(routing_resources, routing::Resources::MachXo { block_ram: false, .. })
+                        && !post_json_txt.contains("CCU2") && !post_json_txt.contains("DPRAM"),
+                    "nexus" => routing_resources == routing::Resources::Logic
+                        && !post_json_txt.contains("CCU2") && !post_json_txt.contains("NX_EBR"),
+                    _ => false,
+                };
+            let clocked = (xc7.is_some() || gw.is_some() || lattice) && clocked::eligible(
+                &compared, &cfg_clk, &hdl_v, post_json_txt.len(),
             );
-            if clocked {
+            if clocked && lattice {
+                // Exclude unused library black boxes. Every cell in the
+                // flattened top still has to pass the synchronous model checks.
+                script.push_str(&format!("; select __gate_{top_name}; write_json -selected check_gates.json"));
+            } else if clocked {
                 script.push_str("; write_json check_gates.json");
             }
             gc.current_dir(&out_dir).args(["-q", "-p", &script]);
             let o = worker.run(gc, Some(Duration::from_secs(1800)))?;
             let _ = fs::write(out_dir.join("post_pnr_v.log"), &o.output);
+            if o.success() && !check_ports.inouts.is_empty() {
+                for name in ["post_pnr.v", "gate_check.v"] {
+                    let path = out_dir.join(name);
+                    if let Some(text) = fs::read_to_string(&path).ok().and_then(|t| tristate::separate_registers(&t)) {
+                        fs::write(&path, text).map_err(|e| Stop::Refused(format!("Cannot write {name}: {e}")))?;
+                    }
+                }
+            }
             if !o.success() || !post_v.is_file() || !out_dir.join("gate_check.v").is_file()
                 || dev.check == "no" || tc.vvp.is_none()
             {
@@ -4863,7 +4860,7 @@ fn build_pipeline<R: Fn()>(
             let model = if clocked {
                 let path = out_dir.join("check_gates.json");
                 let model = clocked::Model::load(
-                    &path, &format!("__gate_{top_name}"), &check_ports, &cfg_clk, reset_cycles,
+                    &path, &format!("__gate_{top_name}"), &compared, &cfg_clk, reset_cycles,
                 );
                 let _ = fs::remove_file(path);
                 model.map(Box::new)
@@ -4872,7 +4869,7 @@ fn build_pipeline<R: Fn()>(
             };
             let check = compile_post_pnr_check(
                 tc, &worker, iv, &out_dir, &src_dir, &hdl_v, &top_name, &cfg_clk,
-                &check_ports, &post_json_txt, reset_cycles, model, taken,
+                &compared, &post_json_txt, reset_cycles, model, taken,
             )?;
             Ok::<_, Stop>(Some((started, check)))
         }));
@@ -4895,6 +4892,17 @@ fn build_pipeline<R: Fn()>(
             }
             rep.notes = vec![format!("Bitstream packing failed ({})", why)];
             return Err(Stop::BuildFailed(Box::new(rep.clone()), "bitstream packing failed".into()));
+        }
+        if flow == "machxo2" {
+            lattice_parts::check_machxo_image(&choice.part, &bit_path)
+                .map_err(|why| Stop::BuildFailed(Box::new(rep.clone()), why))?;
+        }
+        if gm.is_some() && choice.part=="CCGM1A2" {
+            let count = gatemate::check_a2(&bit_path).map_err(|why| {
+                rep.notes = vec![why.clone()];
+                Stop::BuildFailed(Box::new(rep.clone()), why)
+            })?;
+            notes.push(format!("Checked both CCGM1A2 configuration paths and header/data CRCs for {count} commands."));
         }
         if gowin_untimed {
             let checked = gowin::check_untimed_image(&bit_path, &dev.die).map_err(|error| {
@@ -5013,13 +5021,6 @@ fn build_pipeline<R: Fn()>(
             notes.push("Simulation check skipped: --no-check".into());
             rep.check_line = "Simulation: not run (--no-check)".into();
             ctx.log("Simulation check: skipped (--no-check)");
-        } else if xc7.is_some() && !check_ports.inouts.is_empty() {
-            // The generic stimulus does not drive external bidirectional pads.
-            // An output comparison alone would overstate verification coverage.
-            let pads = check_ports.inouts.join(", ");
-            rep.check_line = format!("Simulation: external pad stimulus needed for {pads}");
-            notes.push(format!("Use a board-specific testbench to check bidirectional ports: {pads}."));
-            ctx.log(&rep.check_line);
         } else if dev.check == "no" {
             notes.push(format!("Simulation check not run: no functional check exists for {}", dev.family));
             rep.check_line = format!("Simulation: not run (not available for {})", dev.family);
@@ -5109,12 +5110,16 @@ fn build_pipeline<R: Fn()>(
             "{} equiv_make -inames gold gate equiv; hierarchy -top equiv; async2sync; equiv_simple -undef; equiv_induct -seq 2; equiv_status -assert",
             prep
         );
+        let formal_dir = separate.as_ref().map_or(&out_dir, |pins| &pins.dir);
         let mut fc = tc.standalone_cmd(&synth_exe);
-        fc.current_dir(&out_dir).args(["-q", "-p", &eq_script]);
+        fc.current_dir(formal_dir).args(["-q", "-p", &eq_script]);
         let limit = formal_limit;
         let o = ctx.run(fc, Some(limit))?;
         let _ = fs::write(out_dir.join("formal.log"), &o.output);
         let mut r = classify_formal(&o.end, &o.output, limit.as_secs());
+        if let Some(pins) = separate.as_ref().filter(|_| r.state == "pass") {
+            pins.describe(&mut r.line);
+        }
         if r.state == "unproven" {
             // The proof is inconclusive: search for a real difference from power-up, bounded.
             let cycles = env_secs("FPGAFLOW_FORMAL_BMC_CYCLES", 10).as_secs().clamp(1, 1000);
@@ -5123,15 +5128,19 @@ fn build_pipeline<R: Fn()>(
                 "  Proof inconclusive; searching for a counterexample ({} cycles from power-up)…",
                 cycles
             ));
-            let bmc_script = format!(
-                "{} miter -equiv -flatten -make_assert -ignore_gold_x gold gate miter; hierarchy -top miter; sat -verify -prove-asserts -set-init-zero -show-inputs -show-outputs -seq {} -timeout {} miter",
-                prep,
-                cycles,
-                bmc_limit.as_secs()
-            );
-            let mut bc = tc.standalone_cmd(&synth_exe);
-            bc.current_dir(&out_dir).args(["-p", &bmc_script]);
-            let b = ctx.run(bc, Some(bmc_limit + Duration::from_secs(30)))?;
+            // `sat` takes an undefined level for 0 unless it models such levels, which costs time. So compare every
+            // level first. A difference counts only where the synthesized netlist defines the level.
+            let begun = Instant::now();
+            let search = |levels: BmcLevels| {
+                let left = bmc_limit.saturating_sub(begun.elapsed()).max(Duration::from_secs(1));
+                let mut bc = tc.standalone_cmd(&synth_exe);
+                bc.current_dir(formal_dir).args(["-p", &format!("{prep} {}", bmc_script(levels, cycles, left.as_secs().max(1)))]);
+                ctx.run(bc, Some(left + Duration::from_secs(30)))
+            };
+            let mut b = search(BmcLevels::All)?;
+            if classify_bmc(&b.end, &b.output) == Some(true) {
+                b = search(BmcLevels::Defined)?;
+            }
             let _ = fs::write(out_dir.join("formal_bmc.log"), &b.output);
             match classify_bmc(&b.end, &b.output) {
                 Some(true) => {
@@ -5148,11 +5157,7 @@ fn build_pipeline<R: Fn()>(
                     r.line = format!("{}; no difference within {} cycles from power-up", r.line, cycles);
                 }
                 None => {
-                    r.line = format!(
-                        "{}; the bounded counterexample search gave no verdict within {} s",
-                        r.line,
-                        bmc_limit.as_secs()
-                    );
+                    r.line = format!("{}; {}", r.line, bmc_problem(&b.end, &b.output, bmc_limit.as_secs()));
                 }
             }
         }
@@ -5286,11 +5291,22 @@ fn simulation_models(flow: &str, yfam: &str, post_json_txt: &str) -> String {
             if post_json_txt.contains("IBUFDS") { libs.push_str(" artix7_clock.v"); }
             libs
         }
-        "gatemate" => "read_verilog -defer -overwrite +/gatemate/cells_sim.v".to_string(),
-        "cyclonev" => "read_verilog -overwrite +/intel_alm/common/alm_sim.v +/intel_alm/common/dff_sim.v +/intel_alm/common/misc_sim.v; setattr -mod -unset whitebox *; setattr -mod -unset lib_whitebox *".to_string(),
-        "gowin" if post_json_txt.contains("FPGAFLOW_GW_SP9") =>
-            "read_verilog -defer -overwrite +/gowin/cells_sim.v gowin_sp9.v".to_string(),
-        "gowin" => "read_verilog -defer -overwrite +/gowin/cells_sim.v".to_string(),
+        "gatemate" => {
+            let mut lib="read_verilog -defer -overwrite +/gatemate/cells_sim.v".to_string();
+            if post_json_txt.contains("CC_BRAM_") {lib.push_str(" gatemate_ram.v");}
+            if post_json_txt.contains(r#""type":"CC_PLL""#) {lib.push_str("; read_verilog -lib +/gatemate/cells_bb.v");}
+            lib
+        },
+        "cyclonev" => { let mut lib = "read_verilog -overwrite +/intel_alm/common/alm_sim.v +/intel_alm/common/dff_sim.v +/intel_alm/common/misc_sim.v; setattr -mod -unset whitebox *; setattr -mod -unset lib_whitebox *".to_string();
+            if cyclonev::ram_proof::needed(post_json_txt) {lib.push_str("; read_verilog -defer -overwrite cyclonev_ram.v");}
+            lib
+        },
+        "gowin" => {
+            let mut libs = "read_verilog -defer -overwrite +/gowin/cells_sim.v".to_string();
+            if post_json_txt.contains("FPGAFLOW_GW_SP9") { libs.push_str(" gowin_sp9.v"); }
+            if post_json_txt.contains(r#""type":"IOBUF""#) { libs.push_str(" gowin_iobuf.v"); }
+            libs
+        }
         "ice40" if !ice40_needs_hard_sim => "read_verilog -overwrite io_stubs.v".to_string(),
         // Elaborate only instantiated models. Otherwise Yosys expands a
         // 16,384-word reset loop in SB_SPRAM256KA even on LP1K designs.
@@ -5498,6 +5514,25 @@ pub struct StepResult {
     pub note: Option<String>,
 }
 
+/// Which output levels of the synthesized netlist the bounded search compares.
+#[derive(Clone, Copy)]
+enum BmcLevels {
+    All,
+    Defined,
+}
+
+/// Compares the modules `gold` and `gate` from power-up. `sat` has no model of an asynchronous reset.
+fn bmc_script(levels: BmcLevels, cycles: u64, limit_s: u64) -> String {
+    let (miter, sat) = match levels {
+        BmcLevels::All => ("", ""),
+        BmcLevels::Defined => ("-ignore_gold_x ", "-enable_undef -set-def-inputs "),
+    };
+    format!(
+        "miter -equiv -flatten -make_assert {miter}gold gate miter; hierarchy -top miter; async2sync; \
+         sat -verify -prove-asserts {sat}-set-init-zero -show-inputs -show-outputs -seq {cycles} -timeout {limit_s} miter"
+    )
+}
+
 /// The bounded counterexample search run after an inconclusive proof: `Some(true)` when Yosys
 /// found inputs for which the two netlists differ, `Some(false)` when none exists within the
 /// searched cycles, `None` without a verdict (timeout, tool error).
@@ -5509,6 +5544,17 @@ pub fn classify_bmc(end: &ProcEnd, output: &str) -> Option<bool> {
         ProcEnd::Exited(0) if output.contains("no model found: SUCCESS") => Some(false),
         _ => None,
     }
+}
+
+/// Why the bounded search has no verdict.
+fn bmc_problem(end: &ProcEnd, output: &str, limit_s: u64) -> String {
+    let error = output.lines().map(str::trim).find(|l| l.starts_with("ERROR"));
+    // `sat` reports its own time limit as an error too.
+    if *end == ProcEnd::TimedOut || output.contains("SAT solver: TIMEOUT") || error.is_some_and(|e| e.contains("time out")) {
+        return format!("the bounded counterexample search gave no verdict within {limit_s} s");
+    }
+    format!("the bounded counterexample search stopped without a verdict: {}. See formal_bmc.log",
+        error.unwrap_or("Yosys failed").trim_end_matches('.'))
 }
 
 /// The formal check's verdict from Yosys' exit status and output. Only exit 0 is a pass; unproven
@@ -5644,13 +5690,17 @@ fn classify_samples(end: &ProcEnd, output: &str, cycles: u32, expected: Option<u
             .find(|l| l.contains("MISMATCH"))
             .map(|l| format!("; first: {}", l.trim()))
             .unwrap_or_default();
+        let drives = first.contains("RTL=z ");
         return StepResult {
             state: "fail",
             line: format!(
                 "Simulation: post-route netlist differs from RTL: {} mismatching output bits in {} cycles{}",
                 mism, cycles, first
             ),
-            note: Some(format!("Simulation check failed: {} mismatching output bits", mism)),
+            note: Some(format!(
+                "Simulation check failed: {mism} mismatching output bits{}",
+                if drives { ". The pin drives where the source lets it float" } else { "" }
+            )),
         };
     }
     if *end != ProcEnd::Exited(0) {
@@ -5673,6 +5723,9 @@ fn classify_samples(end: &ProcEnd, output: &str, cycles: u32, expected: Option<u
         "Simulation: post-route netlist matches RTL, {} cycles, 0 mismatches",
         cycles
     );
+    if let Some(n) = field("floating=").filter(|n| *n > 0) {
+        line.push_str(&format!(", {}% of output samples floating in both", (u128::from(n) * 100 / (u128::from(cmp) + u128::from(unk))).max(1)));
+    }
     let mut note = None;
     if unk > 0 {
         line.push_str(&format!(" ({}% of output samples unknown in RTL, not compared)", pct_unknown.max(1)));
@@ -5743,6 +5796,26 @@ fn check_tb_with_reset(
     inverted_clock: Option<&str>,
     scope: Option<&crate::scope::instrument::Taken>,
 ) -> String {
+    check_tb_with_pads(top, gate_mod, inputs, outputs, clk, cycles, reset_cycles,
+        notify_samples, inverted_clock, None, scope)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_tb_with_pads(
+    top: &str,
+    gate_mod: Option<&str>,
+    inputs: &[(String, usize)],
+    outputs: &[(String, usize)],
+    clk: &str,
+    cycles: u32,
+    reset_cycles: u32,
+    notify_samples: Option<u64>,
+    inverted_clock: Option<&str>,
+    pads: Option<&CheckPorts>,
+    scope: Option<&crate::scope::instrument::Taken>,
+) -> String {
+    let no_pads = CheckPorts::default();
+    let pads = pads.unwrap_or(&no_pads);
     let resets: Vec<(String, bool)> = inputs
         .iter()
         .filter(|(n, w)| *w == 1 && n != clk)
@@ -5785,6 +5858,12 @@ fn check_tb_with_reset(
         tb.push_str(&format!("  {} u_gate (\n{}\n  );\n", gate_mod, conns("gate")));
     }
     tb.push_str("  integer __cyc, __b, __errs, __unknown, __compared;\n  integer __seed = 1;\n");
+    let strict = outputs.iter().any(|(n, w)| (0..*w).any(|i| pads.floating.compared(n, i)));
+    if strict {
+        let widest = outputs.iter().map(|(_, w)| *w).max().unwrap_or(1);
+        tb.push_str(&format!("  integer __floating = 0;\n  reg [{}:0] __undriven;\n", widest.max(1) - 1));
+    }
+    tb.push_str(&cyclonev::pad::drivers(pads));
     if let Some(samples) = notify_samples {
         // Unknown counts only increase. Once 25% of the entire check is
         // unknown, even a fully known tail cannot avoid the second pass.
@@ -5811,6 +5890,7 @@ fn check_tb_with_reset(
         let guard = if configuration_input(n) { "if (!$test$plusargs(\"FPGAFLOW_STABLE_CONFIG\")) " } else { "" };
         tb.push_str(&format!("      {guard}{} = {{{}}};\n", n, vec!["$random(__seed)"; words].join(", ")));
     }
+    tb.push_str(&cyclonev::pad::stimulus(pads));
     if clk.is_empty() {
         tb.push_str("      #9;\n");
     } else {
@@ -5832,15 +5912,26 @@ fn check_tb_with_reset(
         reset_cycles + CHECK_WARMUP_CYCLES
     ));
     for (n, w) in outputs {
+        // A 'z' in the RTL means that the pin must float, unless a net without any driver can cause it.
+        let must_float: Vec<bool> = (0..*w).map(|i| pads.floating.compared(n, i)).collect();
+        let some = must_float.contains(&true);
+        let ignore_z = if !must_float.contains(&false) {
+            String::new()
+        } else if some {
+            let mask: String = must_float.iter().rev().map(|f| if *f { '0' } else { '1' }).collect();
+            tb.push_str(&format!("        __undriven = {w}'b{mask};\n"));
+            format!(" || (__rtl_{n}[__b] === 1'bz && __undriven[__b])")
+        } else {
+            format!(" || __rtl_{n}[__b] === 1'bz")
+        };
+        let count = if some { format!("            if (__rtl_{n}[__b] === 1'bz) __floating = __floating + 1;\n") } else { String::new() };
         // Verilog == can be true only when both vectors are entirely known.
         // X, Z and differences all take the original per-bit diagnostic path.
         if *w > 1 {
             tb.push_str(&format!("        if (__rtl_{n} == __gate_{n}) __compared = __compared + {w};\n        else\n"));
         }
         tb.push_str(&format!(
-            "        for (__b = 0; __b < {w}; __b = __b + 1) begin\n          if (__rtl_{n}[__b] === 1'bx || __rtl_{n}[__b] === 1'bz) __unknown = __unknown + 1;\n          else begin\n            __compared = __compared + 1;\n            if (__rtl_{n}[__b] !== __gate_{n}[__b]) begin\n              __errs = __errs + 1;\n              if (__errs <= 5) $display(\"MISMATCH cycle %0d: {n}[%0d] RTL=%b post-route=%b\", __cyc, __b, __rtl_{n}[__b], __gate_{n}[__b]);\n            end\n          end\n        end\n",
-            w = w,
-            n = n
+            "        for (__b = 0; __b < {w}; __b = __b + 1) begin\n          if (__rtl_{n}[__b] === 1'bx{ignore_z}) __unknown = __unknown + 1;\n          else begin\n            __compared = __compared + 1;\n{count}            if (__rtl_{n}[__b] !== __gate_{n}[__b]) begin\n              __errs = __errs + 1;\n              if (__errs <= 5) $display(\"MISMATCH cycle %0d: {n}[%0d] RTL=%b post-route=%b\", __cyc, __b, __rtl_{n}[__b], __gate_{n}[__b]);\n            end\n          end\n        end\n",
         ));
     }
     tb.push_str("      end\n");
@@ -5849,9 +5940,9 @@ fn check_tb_with_reset(
     } else {
         tb.push_str(&format!("      #1 {} = 1'b0;\n", clk));
     }
+    let (label, value) = if strict { (" floating=%0d", ", __floating") } else { ("", "") };
     tb.push_str(&format!(
-        "    end\n    $display(\"CHECK RESULT cycles={} compared=%0d unknown=%0d mismatches=%0d\", __compared, __unknown, __errs);\n    $finish;\n  end\nendmodule\n",
-        cycles
+        "    end\n    $display(\"CHECK RESULT cycles={cycles} compared=%0d unknown=%0d mismatches=%0d{label}\", __compared, __unknown, __errs{value});\n    $finish;\n  end\nendmodule\n"
     ));
     tb
 }
@@ -5925,7 +6016,7 @@ fn compile_post_pnr_check<R: Fn()>(
     let gate_mod = format!("__gate_{}", top);
     let gate_p = out_dir.join("gate_check.v");
 
-    let CheckPorts { inputs, outputs, inouts } = ports;
+    let CheckPorts { inputs, outputs, .. } = ports;
     if outputs.is_empty() {
         return Ok(not_run(format!("{} has no outputs to compare", top)));
     }
@@ -5933,18 +6024,24 @@ fn compile_post_pnr_check<R: Fn()>(
         return Ok(not_run(format!("port name '{}' is not a plain identifier", bad)));
     }
     let clk = if inputs.iter().any(|(n, w)| n == clk && *w == 1) { clk } else { "" };
-    if !inouts.is_empty() {
-        ctx.log(format!("  note: inout ports are not compared ({})", inouts.join(", ")));
-    }
     let plan = CheckPlan::new(ports, clk, reset_cycles, hdl_v);
-    let tb = check_tb_with_reset(
-        top, model.is_none().then_some(gate_mod.as_str()), inputs, outputs, clk, CHECK_CYCLES,
-        reset_cycles, plan.overlap.then_some(plan.samples),
-        differential_partner(post_json, clk).as_deref(), scope,
+    let partner = differential_partner(post_json, clk);
+    let testbench = |gate| check_tb_with_pads(
+        top, gate, inputs, outputs, clk, CHECK_CYCLES,
+        reset_cycles, plan.overlap.then_some(plan.samples), partner.as_deref(), Some(ports), scope,
     );
-    let tb_p = out_dir.join("check_tb.v");
-    if let Err(e) = fs::write(&tb_p, tb) {
+    // Preserve the four-state testbench for independent replay against
+    // gate_check.v, including after an implementation-only restore. Keep
+    // the exact stimulus program compiled for the native checker separately.
+    let mut tb_p = out_dir.join("check_tb.v");
+    if let Err(e) = fs::write(&tb_p, testbench(Some(&gate_mod))) {
         return Ok(not_run(format!("could not write the simulation testbench: {e}")));
+    }
+    if model.is_some() {
+        tb_p = out_dir.join("check_trace.v");
+        if let Err(e) = fs::write(&tb_p, testbench(None)) {
+            return Ok(not_run(format!("could not write the simulation trace driver: {e}")));
+        }
     }
     let exe = out_dir.join("check.vvp");
 
@@ -5955,6 +6052,9 @@ fn compile_post_pnr_check<R: Fn()>(
         .arg(format!("-I{}", out_dir.join("fw").display()))
         .arg("-o")
         .arg(&exe);
+    if post_json.contains(r#""type":"CC_PLL""#) {
+        cc.arg(out_dir.join("gatemate_pll.v"));
+    }
     if post_json.contains("SB_MAC16") {
         if let Err(e) = primitives::attach_mac(&mut cc, tc, out_dir) {
             return Ok(not_run(format!("could not load the iCE40 model: {e}")));
@@ -6104,11 +6204,12 @@ const WRITE_SYNTH_NETLIST: &str =
 
 type PortList = Vec<(String, usize)>;
 
-#[derive(Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct CheckPorts {
     inputs: PortList,
     outputs: PortList,
     inouts: Vec<String>,
+    floating: tristate::Floating,
 }
 
 struct SynthInterface {
@@ -6431,6 +6532,31 @@ mod tests {
         assert_eq!(classify_formal(&ProcEnd::SpawnFailed("x".into()), "", 60).state, "not run");
     }
 
+    /// The registers have an asynchronous reset, as in the models of GateMate.
+    #[test]
+    #[ignore = "requires bundled Yosys"]
+    fn bounded_search_finds_every_difference_and_accepts_undefined_levels() {
+        let tc = NativeToolchain::detect(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).unwrap();
+        let dir = new_run_dir("bmc").unwrap();
+        let good = "q <= {q[0], d}";
+        for body in [good, "q <= {q[0], ~d}", "q <= {q[0], 1'b1}", "q <= {q[0], 1'b0}", "q <= {q[1], d}"] {
+            for start in ["1'bx", "1'b0"] {
+                // The undefined output of the first netlist allows any level in the second.
+                let module = |name: &str, body: &str, x: &str| format!(
+                    "module {name}(input clk, r, d, output reg [1:0] q, output u); initial q = 0; assign u = {x};
+                     always @(posedge clk or posedge r) if (r) q <= 0; else {body}; endmodule\n");
+                fs::write(dir.join("t.v"), module("gold", good, start) + &module("gate", body, "1'b1")).unwrap();
+                for (levels, differs) in [(BmcLevels::All, true), (BmcLevels::Defined, body != good || start == "1'b0")] {
+                    let mut cmd = tc.standalone_cmd(tc.synth.as_ref().unwrap());
+                    cmd.current_dir(&dir).args(["-p", &format!("read_verilog t.v; proc; opt_clean; {}", bmc_script(levels, 6, 20))]);
+                    let run = run_quiet(cmd, None, Some(Duration::from_secs(30)));
+                    assert_eq!(classify_bmc(&run.end, &run.output), Some(differs), "{body} {start}: {}", run.output);
+                }
+            }
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn bmc_classification() {
         assert_eq!(
@@ -6440,6 +6566,13 @@ mod tests {
         assert_eq!(classify_bmc(&ProcEnd::Exited(0), "SAT proof finished - no model found: SUCCESS!\n"), Some(false));
         assert_eq!(classify_bmc(&ProcEnd::TimedOut, ""), None);
         assert_eq!(classify_bmc(&ProcEnd::Exited(1), "ERROR: Module `gate' not found\n"), None);
+        let timeout = "the bounded counterexample search gave no verdict within 9 s";
+        assert_eq!(bmc_problem(&ProcEnd::TimedOut, "", 9), timeout);
+        let log = "Interrupted SAT solver: TIMEOUT!\nERROR: Called with -verify and proof did time out!\n";
+        assert_eq!(classify_bmc(&ProcEnd::Exited(1), log), None);
+        assert_eq!(bmc_problem(&ProcEnd::Exited(1), log, 9), timeout);
+        assert_eq!(bmc_problem(&ProcEnd::Exited(1), "ERROR: Module `gate' not found.\n", 9),
+            "the bounded counterexample search stopped without a verdict: ERROR: Module `gate' not found. See formal_bmc.log");
     }
 
     #[test]
@@ -6450,6 +6583,7 @@ mod tests {
             inputs: vec![("clk".into(), 1), ("mode".into(), 2)],
             outputs: vec![("led".into(), 4), ("data".into(), 5)],
             inouts: vec!["pad".into()],
+            ..Default::default()
         };
         let plan = || CheckPlan::new(&ports, "clk", 40, std::slice::from_ref(&source));
         assert!(!plan().overlap);
@@ -6480,6 +6614,30 @@ mod tests {
             assert!(incomplete.line.contains("expected 15792 output samples"));
         }
         assert_eq!(classify(8, 0, 1).state, "fail");
+    }
+
+    #[test]
+    fn check_reports_floating_outputs_on_both_sides() {
+        let classify = |text: &str| classify_samples(&ProcEnd::Exited(0), text, 2000, Some(1000));
+        let same = classify("CHECK RESULT cycles=2000 compared=900 unknown=100 mismatches=0 floating=240\n");
+        assert_eq!(same.state, "pass");
+        assert_eq!(
+            same.line,
+            "Simulation: post-route netlist matches RTL, 2000 cycles, 0 mismatches, 24% of output samples floating in both \
+             (10% of output samples unknown in RTL, not compared)"
+        );
+        let never = classify("CHECK RESULT cycles=2000 compared=1000 unknown=0 mismatches=0 floating=0\n");
+        assert_eq!(never.line, "Simulation: post-route netlist matches RTL, 2000 cycles, 0 mismatches");
+        let drives = classify(
+            "MISMATCH cycle 30: y RTL=z post-route=0\nCHECK RESULT cycles=2000 compared=1000 unknown=0 mismatches=9 floating=0\n",
+        );
+        assert_eq!(drives.state, "fail");
+        assert!(drives.note.unwrap().ends_with("The pin drives where the source lets it float"));
+        let level = classify(
+            "MISMATCH cycle 30: y RTL=1 post-route=z\nCHECK RESULT cycles=2000 compared=1000 unknown=0 mismatches=9 floating=0\n",
+        );
+        assert_eq!(level.state, "fail");
+        assert!(!level.note.unwrap().contains("float"));
     }
 
     #[test]
@@ -6774,6 +6932,24 @@ endmodule
         assert_eq!(observed, run(&reference));
         assert_eq!(observed.len(), 6);
         assert_eq!(observed[5], format!("CHECK RESULT cycles={cycles} compared=25088 unknown=512 mismatches=192"));
+
+        // With tri-state sources an RTL 'z' must match a 'z', and only 'x' stays unknown. Of the 256 states of q, 64 have
+        // an RTL 'z' in each bit, and the netlist floats in a quarter of them. The scalar floats on both sides.
+        let strict = |undriven: &[(&str, usize)]| {
+            let ports = CheckPorts { floating: tristate::Floating::all_but(undriven), ..Default::default() };
+            let mut text = check_tb_with_pads("rtl", Some("gate"), &[], &outputs, "", cycles, 0, None, None, Some(&ports), None);
+            text.push_str(&tb[tb.find("\nmodule rtl").unwrap()..]);
+            run(&text)
+        };
+        let compared = 256 * 98 + 2 * 192;
+        let result = |compared: u32, unknown: u32, mismatches: u32, floating: u32| format!(
+            "CHECK RESULT cycles={cycles} compared={compared} unknown={unknown} mismatches={mismatches} floating={floating}"
+        );
+        let all = strict(&[]);
+        assert!(all.iter().any(|l| l.contains("RTL=z post-route=")), "{all:?}");
+        assert_eq!(all[5], result(compared, 128, 2 * 144, 256 + 2 * 64));
+        assert_eq!(strict(&[("q", 1)])[5], result(compared - 64, 128 + 64, 2 * 144 - 48, 256 + 64));
+        assert_eq!(strict(&[("single", 0)])[5], result(compared - 256, 128 + 256, 2 * 144, 2 * 64));
         let _ = fs::remove_dir_all(dir);
     }
 
@@ -7018,6 +7194,28 @@ endmodule
     }
 
     #[test]
+    fn pruning_keeps_the_folder_of_a_build_that_is_still_running() {
+        let root = test_dir().unwrap();
+        #[cfg(windows)]
+        let mut other = Command::new("ping").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        #[cfg(not(windows))]
+        let mut other = Command::new("sleep").arg("30").spawn().unwrap();
+        let active = root.join(format!("vendor_1_{}_0", other.id()));
+        fs::create_dir(&active).unwrap();
+        std::thread::sleep(Duration::from_millis(35));
+        for i in 0..KEEP_RUN_DIRS {
+            fs::create_dir(root.join(format!("vendor_2_{}_{i}", std::process::id()))).unwrap();
+        }
+        let running = expired_run_dirs(&root, "vendor");
+        other.kill().unwrap();
+        other.wait().unwrap();
+        assert_eq!(running.len(), 1);
+        assert!(!running.contains(&active));
+        assert!(expired_run_dirs(&root, "vendor").contains(&active));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn run_dirs_are_unique() {
         let a = new_run_dir("unique").unwrap();
         let b = new_run_dir("unique").unwrap();
@@ -7108,7 +7306,8 @@ endmodule
         assert_eq!(get(&ecp5, "ICESTORM_LC", "CEN"), Some("1"));
         assert_eq!(get(&ecp5, "ICESTORM_LC", "I3"), Some("0"));
         assert_eq!(get(&ecp5, "ICESTORM_LC", "CIN"), Some("0"));
-        assert!(ecp5.get("TRELLIS_IO").is_none());
+        assert_eq!(get(&ecp5, "TRELLIS_IO", "T"), Some("0"));
+        assert_eq!(get(&xo, "TRELLIS_IO", "T"), Some("0"));
     }
 
     #[test]

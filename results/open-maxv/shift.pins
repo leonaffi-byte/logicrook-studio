@@ -1,0 +1,13 @@
+clk 7
+rst_n 9
+en 2
+d 3
+a[0] 4
+a[1] 5
+a[2] 10
+a[3] 11
+q 49
+flags[0] 43
+flags[1] 44
+flags[2] 45
+flags[3] 46

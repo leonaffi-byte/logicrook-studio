@@ -124,12 +124,24 @@ pub(super) fn resolve(
         return Err(format!("{} is unavailable. {}", dev.device, dev.blocked_on));
     }
     // Accept both xc7a35tcpg236-1 and the ordering form XC7A35T-1CPG236C.
-    let suffix = rest.to_ascii_uppercase();
+    let mut suffix = rest.to_ascii_uppercase();
+    // XA/XQ use a temperature letter as part of the catalog grade. Preserve
+    // that letter in e.g. XA7A35T-1CPG236I -> xa7a35tcpg236-1I.
+    let qualified = dev.device.starts_with("XA") || dev.device.starts_with("XQ");
+    if qualified && suffix.starts_with('-') {
+        let order = &suffix[1..];
+        let (speed, body) = order.split_at_checked(1)
+            .ok_or_else(|| format!("Invalid qualified 7-series suffix {suffix}"))?;
+        let (package, temp) = body.split_at_checked(body.len().saturating_sub(1))
+            .filter(|(_, t)| matches!(*t, "I" | "Q" | "M"))
+            .ok_or_else(|| format!("Use a catalog grade for {} (package-grade)", dev.device))?;
+        suffix = format!("{package}-{speed}{temp}");
+    }
     let mut grade = String::new();
     let mut pkg = package;
     if !suffix.is_empty() {
         let (raw, g) = if let Some(order) = suffix.strip_prefix('-') {
-            let len = ["1IL", "1Q", "2L"].iter()
+            let len = ["1IL", "1Q", "1L", "2L"].iter()
                 .find(|grade| order.starts_with(**grade)).map_or(1, |grade| grade.len());
             let rest = order
                 .get(len..)
@@ -166,13 +178,11 @@ pub(super) fn resolve(
     if !speed.is_empty() && !grade.is_empty() && speed != grade {
         return Err("The 7-series speed grade conflicts with SPEED in design.cfg".into());
     }
-    let grades = if dev.flow == "artix7" {
-        "1,2,2L,3"
-    } else {
-        crate::core::series7_package(&dev.device, &package)
-            .map(|(grades, _)| grades).filter(|s| !s.is_empty())
-            .ok_or_else(|| format!("No routing data for {} {package}", dev.device))?
-    };
+    let grades = crate::core::series7_package(&dev.device, &package)
+        .map(|(grades, _)| grades)
+        .or_else(|| (dev.flow == "artix7" && !qualified && !dev.device.ends_with('I')).then_some("1,2,2L,3"))
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| format!("No routing data for {} {package}", dev.device))?;
     if grade.is_empty() {
         grade = if speed.is_empty() { grades.split(',').next().unwrap().into() } else { speed };
     }
@@ -184,11 +194,14 @@ pub(super) fn resolve(
         dev.device.to_ascii_lowercase(),
         package.to_ascii_lowercase()
     );
+    let message = parts::reference_part(&part).map(|reference| format!(
+        "{part} uses {reference} routing and timing estimates. No speed, voltage or temperature qualification."
+    ));
     Ok(PartChoice {
         part,
         package,
         speed: grade,
-        message: None,
+        message,
     })
 }
 
@@ -288,7 +301,8 @@ impl Tools {
         let chipdb = if die == "xc7s25" && parts::needs_extension(&part) {
             router::small_database(&tc.root, &pins)?
         } else if let Some(folder) = extension(&tc.root, die) {
-            router::extra_database(&tc.root, folder, die, &part, driver.optimized)?
+            let reference = parts::reference_part(&part);
+            router::extra_database(&tc.root, folder, die, reference.as_deref().unwrap_or(&part), driver.optimized)?
         } else {
             path.join("share/nextpnr/himbaechel/xilinx")
                 .join(format!("chipdb-{die}.bin"))
@@ -360,9 +374,10 @@ impl Tools {
             c.arg("--chipdb").arg(chipdb);
         }
         // Use paths relative to the job directory. Do not send a shell or Tcl interpreter a path.
+        let reference = parts::reference_part(&self.part);
         c.args([
             "--device",
-            &self.part,
+            reference.as_deref().unwrap_or(&self.part),
             "-o",
             "xdc=pins.xdc",
             "-o",
@@ -814,10 +829,50 @@ mod tests {
     }
 
     #[test]
+    fn qualified_targets_keep_their_own_identity_and_use_exact_bonds() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let devices = crate::core::read_devices_checked(root).unwrap();
+        let mut count = 0;
+        for [model, pkg, grades, _, device, package, speeds] in crate::core::qualified_series7() {
+            let pins = crate::core::artix_io_banks(model, pkg);
+            assert!(!pins.is_empty());
+            assert_eq!(pins, crate::core::artix_io_banks(device, package));
+            assert_eq!(grades.split(',').count(), speeds.split(',').count());
+            for (grade, speed) in grades.split(',').zip(speeds.split(',')) {
+                let code = format!("{model}{pkg}-{grade}");
+                let (row, rest) = resolve_device(&devices, &code).unwrap();
+                let target = resolve(row, &rest, None, "").unwrap();
+                assert_eq!(target.part.to_ascii_uppercase(), code);
+                let reference = parts::reference_part(&target.part).unwrap();
+                assert_eq!(reference.to_ascii_uppercase(), format!("{device}{package}-{speed}"));
+                assert!(parts::idcode(&target.part).is_some());
+                assert_eq!(parts::idcode(&target.part), parts::idcode(&reference));
+                assert_eq!(layout_part(&target.part), layout_part(&reference));
+                count += 1;
+            }
+        }
+        assert_eq!(count, 287);
+        let (row, rest) = resolve_device(&devices, "XC7A12TI-1LCPG238I").unwrap();
+        let part = resolve(row, &rest, None, "").unwrap().part;
+        assert_eq!(part, "xc7a12ticpg238-1L");
+        assert!(package_file(root, root, &part).unwrap().ends_with("xc7-router/cpg238.csv"));
+        let (row, rest) = resolve_device(&devices, "XA7A35T-1CPG236I").unwrap();
+        assert_eq!(resolve(row, &rest, None, "").unwrap().part, "xa7a35tcpg236-1I");
+        for invalid in ["XC7A35TICPG236-2L", "XC7Z020ICLG484-2", "XC7K325TIFFG900-1L",
+                        "XA7A35TCPG236-3", "XA7A35T-1CPG236C", "XQ7K325TRF900-1ML",
+                        "XQ7Z020CLG400-2I", "XQ7K410TRF676-2"] {
+            let (row, rest) = resolve_device(&devices, invalid).unwrap();
+            assert!(resolve(row, &rest, None, "").is_err());
+            assert_eq!(parts::reference_part(invalid), None);
+        }
+    }
+
+    #[test]
     fn artix_part_number_formats_and_conflicts() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let devices = crate::core::read_devices_checked(root).unwrap();
-        let artix: Vec<_> = devices.iter().filter(|d| d.flow == "artix7").collect();
+        let artix: Vec<_> = devices.iter()
+            .filter(|d| d.flow == "artix7" && d.device.starts_with("XC") && d.device.ends_with('T')).collect();
         assert_eq!(artix.len(), 8);
         let available: Vec<_> = artix.iter().filter(|d| d.status != "blocked").collect();
         assert_eq!(available.len(), 8);

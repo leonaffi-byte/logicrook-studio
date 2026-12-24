@@ -1,10 +1,24 @@
 # Limits per family
 
-The device-by-device table is `lib/devices.tsv` (`fpgaflow devices`). This page says what the table's columns cannot. Each statement comes from the file named with it; if the two disagree, trust the results file. Nothing here has run on hardware.
+The native `fpgaflow devices` command combines `lib/devices.tsv` with the additional catalogs below. This page says what the table's columns cannot. Each statement comes from the file named with it; if the two disagree, trust the results file. Nothing here has run on hardware.
+
+## Additional open targets
+
+The [open implementation guide](../results/native/README.md) lists 4,846 targets across 533 base models. Use `fpgaflow devices --status native --long` for those models and EOS-S3. Some also have vendor drivers. The open builds never fall back to those drivers. [GateMate A2](../results/gatemate/README.md) adds a dual-die target to the regular build command.
 
 ## Optional native families
 
 The native CLI and Studio also load [Artix-7](../lib/artix7.tsv), [Spartan-7, Kintex-7 and Zynq-7000 PL](../lib/series7.tsv) and [Gowin](../lib/gowin.tsv). Check each exact device and package before starting a project. A model can have both routable packages and packages with pin information only. See the [handbook](guide/setup.md), [Artix-7 tests](../results/artix7/README.md), [other Xilinx tests](../results/series7/README.md) and [Gowin tests](../results/gowin/README.md). No hardware programming is enabled for these experimental families.
+
+[Cyclone V](../results/cyclonev/README.md) supports 417 order codes with external nextpnr-mistral. The five Terasic presets restrict pins to the clock and LEDs. Other parts require explicit QSF locations for each port bit. The router fixes outputs to 3.3 V LVTTL at 16 mA and does not check bank voltages or model speed grades. [GateMate](../results/gatemate/README.md) covers EVB A1 with CCF constraints. Neither preview supports hardware programming in Studio.
+
+## Family-level synthesis
+
+Run `fpgaflow devices --family synth` for 416 additional targets. See the [synthesis guide](../results/synthesis/README.md) for usage and evidence. A mapped netlist carries no guarantee of device fit, timing or pin compatibility. Run `fpgaflow devices --status external` for 409 entries with [external implementation drivers](../results/bitstreams/README.md). The [Intel sweep](../results/quartus/README.md) and [QuickLogic experiments](../results/quicklogic/README.md) produced programming files. Nine other drivers have offline tests only.
+
+## Lattice order codes
+
+The [native index](../results/lattice-parts/README.md) resolves 810 MachXO2 and MachXO3 order codes, 174 Nexus order codes and 95 ECP5 die, package and speed combinations. This adds 76 previously unresolved MachXO codes. For variants sharing a larger die, check capacity separately. The router may expose more resources than the ordered part provides. Nexus ES2 names select production IDCODEs. ES names without a matching IDCODE are refused.
 
 ## iCE40
 
@@ -42,7 +56,7 @@ Blocked. The Trellis database has grids and IO for them and no configuration bit
 
 ## CrossLink-NX, Certus-NX
 
-LIFCL-17, LIFCL-40, LFD2NX-40: `results/nexus-coverage.md`, primitives and IO per bank `results/nexus_probes.md`.
+Nine additional [Certus-NX, CrossLink-NX and CrossLinkU-NX models](../results/synthesis/other.md) accept family-level synthesis and have an experimental [Radiant driver](../results/radiant/README.md). Built-in physical builds are available for LIFCL-17, LIFCL-40 and LFD2NX-40. See [Nexus coverage](../results/nexus-coverage.md) and [primitive and bank tests](../results/nexus_probes.md).
 
 - Check passes on all 15 designs; formal uses FF-cutpoint combinational equivalence (`scripts/equiv_cec.sh` + `yosys-abc`) across ECP5, MachXO2/3/3D and Nexus, proving even full RISC-V CPUs in seconds (automatic fallback to Yosys `equiv_induct` for latches). Timer `tools/nexus_time.py` equals nextpnr on every bitstream it times (same database).
 - The default nextpnr carries `patches/nextpnr-nexus`: upstream writes LUT RAM start contents in the wrong order (0002) and builds a DSP macro instantiated without register parameters with those registers bypassed (0004); it ignored a large RAM's reset-release setting (0005), wrote an INITVAL given as a Verilog number bit-reversed (0006), and gave a large RAM (0007) or a clock switch (0008) left without parameters other defaults than the primitive declares. Yosys carries `patches/yosys`: upstream's `lattice_dsp_nexus` deletes registers that have other loads (0001) or that feed themselves, as a shift register does (0002), and its pre-adder, multiply-add and dot-product rules gave wrong netlists (0003; `tests/yosys_dsp`). The installed binary lacked patch 0003 until 2026-11-03, so any PLL ended in an assertion failure; rebuilt from 0001-0003 as `scripts/install_deps.sh` builds it, same bitstreams on all 38 designs (old one kept as `nextpnr-nexus-patched.pre-0003`).

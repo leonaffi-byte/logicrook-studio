@@ -363,6 +363,7 @@ mod tests {
             inputs: vec![("rst".into(), 1)],
             outputs: vec![("led".into(), 8)],
             inouts: vec!["gpio".into()],
+            ..Default::default()
         };
         let text = "set_property -dict {PACKAGE_PIN U16 IOSTANDARD LVCMOS33 DRIVE 4 SLEW fast} [get_ports {led[0]}]\n\
                     set_property -dict {PACKAGE_PIN U18 IOSTANDARD LVCMOS33 PULLUP true} [get_ports rst]\n\

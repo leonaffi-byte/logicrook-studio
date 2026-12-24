@@ -1,0 +1,4 @@
+part,design,slices_normal,luts_normal,s1_period_ns,s1_fmax_mhz,s1_pips,s4_seed,s4_period_ns,s4_fmax_mhz,s4_pips,s4_fmax_gain_pct,high_s8_seed,high_s8_period_ns,high_s8_fmax_mhz,high_s8_pips,high_s8_fmax_gain_pct,sha256_s4
+XC3S250E-CP132-4,alu_crc_bench.v,102,204,15.219,65.707,2464,1,15.219,65.707,2464,0.0,1,15.219,65.707,2464,0.0,77ed5335377d821d
+XC6SLX9-CSG324-2,alu_crc_bench.v,48,187,14.053,71.157,3338,2,13.461,74.288,3403,4.4,2,13.461,74.288,3403,4.4,09f887367a117d62
+XC6SLX9-CSG324-3,alu_crc_bench.v,48,187,11.659,85.772,3327,2,11.633,85.963,3369,0.22,6,11.484,87.081,3329,1.53,965c74e47035f756

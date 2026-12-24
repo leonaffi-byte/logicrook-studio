@@ -2,7 +2,49 @@
 
 See the [setup tutorial](../../docs/guide/setup.md#gowin-with-oss-cad-suite) for tool discovery, a first build, CST syntax and the optional accelerated packer. LogicRook Studio and the native CLI use the bundled Yosys `synth_gowin` pass, external nextpnr-himbaechel and Project Apicula. The tested OSS CAD Suite contains nextpnr 43d068fb and Apicula 924a00aff. Check [the license inventory](../../THIRD_PARTY_LICENSES.md) before redistributing components.
 
-## What the tables mean
+## Local tools for all 460 revision-specific order codes
+
+The CLI and Studio can run without a suite installation at build time. During setup, use the pinned open OSS CAD Suite as the source of the Apicula files. Keep Python available for packing. Use the same `--toolchain` directory for all three installation scripts. Run the database command once per needed die, using the die from the table, not an order code.
+
+    python scripts/build_gowin_router.py
+    python scripts/build_gowin_packer.py --suite PATH_TO_OSS_CAD_SUITE
+    python scripts/build_gowin_databases.py --die GW1N-1
+
+Available graphs are GW1N-1, GW1NZ-1, GW1N-2, GW1N-4, GW1N-9, GW1N-9C, GW1NS-4, GW2A-18, GW2A-18C, GW5A-25A, GW5AT-60B and GW5AST-138C. The exact local graph, router and accelerated packer are preferred when no suite or reference packer is requested. Set `FPGAFLOW_GOWIN_NATIVE=1` to require these local components and fail if one is missing. Unset it before using the reference packer. The optional suite fallback also searches `%LOCALAPPDATA%\LogicRook\OSS-2026-12-13\oss-cad-suite` on Windows.
+
+    python tests/nextpnr/check_gowin.py --native --cli gui/target/release/fpgaflow.exe --work local-timed
+    python tests/nextpnr/check_gowin.py --native --cli gui/target/release/fpgaflow.exe --work local-untimed --untimed
+
+The original local sweep built 309 timed and nine untimed images. All passed the 2,000-cycle simulation and formal checks. Of 318 SHA-256 hashes, 309 match the historical tables below. The [nine changed rows](native_changes.csv) are timed GW1N-9 and GW1N-9C routes with different frequency estimates. The existing timing limits still apply. No hardware was programmed.
+
+## Archived Gowin packages and grades
+
+The native build path accepts [142 additional targets](legacy.csv) identified by model revision and order code. These correspond to 103 additional printed codes, for a total of 363 unique printed codes. The catalog contains 451 timed entries and nine untimed entries. The additions include nine GW1NS-4 codes across QFN48, MBGA64 and WLCSP49, nine GW2A-18, GW2A-18C or GW2AR-18C codes in LQFP144 and LQFP176, and 124 more grades on existing package graphs. The numbers count revision-specific entries. Some printed part numbers occur on more than one die. Supply the model prefix when needed.
+
+The [legacy table](../../lib/gowin_legacy.tsv) comes from the MIT-licensed [Apicula 0.18 wheel](https://pypi.org/project/Apycula/0.18/#files). Each additional grade must exist in the pinned newer timing database. Every bond must match the die site, bank and required pad functions. Two disputed maps, GW1NR-9C MBGA100PA and GW2AR-18C PBGA256S, were excluded from the import. The earlier GW1NS-2 device also lacks a current graph.
+
+The GW1NS-4 graph is shared with GW1NSR-4C. QFN48 and MBGA64 have identical site and ball assignments to their P-suffix graph packages. WLCSP49 uses [42 bonded sites](../../lib/gowin_wlcsp49.tsv) from the 56-site MBGA64P graph. For this package the CLI writes physical ball labels to `pins.cst`, translates by site for the internal router file and reports 42 available pads. The older GW2A and GW2AR LQFP layouts match their eLQFP graph equivalents. The route check validates the selected graph, the inherited grade and each physical I/O location before packing an archived target. These checks cover the FPGA fabric. They do not validate hard processors, in-package memory, electrical characteristics, silicon revisions or board wiring on hardware.
+
+The [counter sweep](legacy.csv) used one seed at 100 MHz on the native stack. All 142 entries produced a packed image, passed 2,000 simulated cycles against the routed design and passed the formal check. Use a new work directory to repeat the builds.
+
+    python tests/nextpnr/check_gowin.py --native --cli gui/target/release/fpgaflow.exe --work local-legacy --legacy
+    python scripts/gowin_legacy.py --wheel Apycula-0.18-py3-none-any.whl --apycula TOOLCHAIN/gowin-pack/apycula --check
+    python scripts/gowin_catalog.py --apycula TOOLCHAIN/gowin-pack/apycula --check
+
+The wheel is needed only to reproduce the import. The generator verifies its SHA-256 before reading data and never installs its code. Regular builds use the embedded catalogs, current router, current timing database and current packer. No vendor tools are needed.
+
+### Electrical settings in CST
+
+GW1 and GW2 LVCMOS33 ports accept `PULL_MODE=UP`, `DOWN` or `NONE`. Outputs also accept `DRIVE=4` or `8` and `SLEW_RATE=FAST` or `SLOW`. Multiple properties can share a directive or be split across lines. The build checks that these settings reached the routed I/O buffers. The existing reserved pin and bank checks still apply.
+
+    IO_PORT "rst" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+    IO_PORT "led[0]" IO_TYPE=LVCMOS33 DRIVE=4 SLEW_RATE=SLOW;
+
+The [electrical regression](../../tests/nextpnr/check_gowin_io.py) builds WLCSP49 and LQFP144 examples, compares each changed property with a default image, and exercises conflicting assignments, unknown ports, input drive and unbonded balls.
+
+    python tests/nextpnr/check_gowin_io.py --cli gui/target/release/fpgaflow.exe
+
+## What the historical tables mean
 
 **GW5A timing update.** The [current multiplier checks](#gw5a-25a-multiplier-paths)
 and [register trials](#gw5a-output-registers) include the output ALU on
@@ -10,7 +52,7 @@ unregistered GW5A-25A products. Earlier FIR, arithmetic and Fast build
 comparisons below retain the original measurements. Their GW5A multiplier
 clock estimates omit that delay. Use the current checks for timing.
 
-LogicRook builds all 318 listed order codes across 15 models. Of these,
+The original matrix covers 318 listed order codes across 15 models. Of these,
 309 have timing estimates and [nine build without timing](#untimed-order-codes).
 The timed set includes [298 codes](counter.csv) supported by the stock packer
 and [eleven](gw1n2.csv) that require the GW1N-1P5C extension described below.
@@ -55,12 +97,12 @@ image if its installation folder contained a space. LogicRook now runs the
 suite's own script with its bundled Python in that case. All eight GW5AT-60B
 Performance images matched a separate stock installation byte for byte.
 
-The [model list](../../lib/gowin.tsv) has 15 models. The [order-code table](../../lib/gowin_parts.tsv) contains 318 revision-specific entries across 122 device and package pairs. The [pin index](../../lib/gowin_io.tsv) contains 15,496 records, including configuration functions and alternate pads. The planner excludes reserved configuration pads and alternate names for the same ball. The complete pin list is available offline with `fpgaflow devices --device GW1NR-9C --pins QFN88P`.
+The [model list](../../lib/gowin.tsv) has 16 models. The [order-code table](../../lib/gowin_parts.tsv) contains 460 revision-specific entries across 129 device and package pairs. The [pin index](../../lib/gowin_io.tsv) contains 16,131 records, including configuration functions and alternate pads. The planner excludes reserved configuration pads and alternate names for the same ball. The complete pin list is available offline with `fpgaflow devices --device GW1NR-9C --pins QFN88P`.
 
-* All 15 models have build and check results. The supported set spans 122 device and package pairs. The router database name can differ from the printed model. For example, GW1NR-9C uses GW1N-9C. A revision prefix disambiguates identical printed codes.
+* All 16 models have build and check results. The supported set spans 129 device and package pairs. The router database name can differ from the printed model. For example, GW1NR-9C uses GW1N-9C. A revision prefix disambiguates identical printed codes.
 * The [stock speed parser](https://github.com/YosysHQ/nextpnr/blob/43d068fb/himbaechel/uarch/gowin/gowin.cc#L205-L223) reads standalone A or I grades as engineering samples. The [LogicRook router](../../scripts/build_gowin_router.py) selects A0, A4 and A6 from the matching database. Nine automotive grades require it. The test checks the selected grade in the routed JSON.
 * The nine entries marked `build=untimed` require the updated LogicRook router. The router refuses to use a substitute grade. Packages with a timed option default to that option.
-* Use `fpgaflow devices --device GW1NZ-ZV1FN32I2 --pins` or **Target device → Copy pin list** to look up a package by exact code. The [catalog check](../../tests/nextpnr/check_catalog_pins.py) tests all 318 Gowin entries and all 441 Xilinx 7-series entries against the installed CLI. It checks the grade, package, build status and pin tables, including Gowin site, functions and reserved pads.
+* Use `fpgaflow devices --device GW1NZ-ZV1FN32I2 --pins` or **Target device → Copy pin list** to look up a package by exact code. The [catalog check](../../tests/nextpnr/check_catalog_pins.py) checks the Gowin and Xilinx 7-series entries against the installed CLI. It checks the grade, package, build status and pin tables, including Gowin site, functions and reserved pads.
 * A passing trial checks a single-clock counter. It does not validate every package pad or establish board timing, voltage compatibility, startup behavior or hard IP coverage. Never program a trial assignment.
 
 ## Untimed order codes

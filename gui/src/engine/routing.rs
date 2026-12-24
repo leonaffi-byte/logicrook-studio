@@ -58,7 +58,7 @@ pub(super) fn jobs(flow: &str, pending: usize, netlist: &Path) -> usize {
 }
 
 #[cfg(windows)]
-fn available_memory() -> Option<u64> {
+pub(super) fn available_memory() -> Option<u64> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut status = MEMORYSTATUSEX {
         dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
@@ -70,7 +70,7 @@ fn available_memory() -> Option<u64> {
 }
 
 #[cfg(target_os = "linux")]
-fn available_memory() -> Option<u64> {
+pub(super) fn available_memory() -> Option<u64> {
     let info = fs::read_to_string("/proc/meminfo").ok()?;
     let mem = info
         .lines()
@@ -120,7 +120,7 @@ fn cgroup_available(mut available: u64, root: &Path, group: &Path) -> Option<u64
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
-fn available_memory() -> Option<u64> {
+pub(super) fn available_memory() -> Option<u64> {
     None
 }
 

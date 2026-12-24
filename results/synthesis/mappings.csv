@@ -1,0 +1,35 @@
+device,yfam,mapper,register,registers,cells
+10CL006,cyclone10lp,synth_intel -family cyclone10lp,dffeas,8,18
+EP4CE10,cycloneive,synth_intel -family cycloneive,dffeas,8,18
+EP4CGX110,cycloneiv,synth_intel -family cycloneiv,dffeas,8,18
+10M02DC,max10,synth_intel -family max10,dffeas,8,18
+XCSU10P,xcup,synth_xilinx -family xcup,FDRE,8,22
+XCKU025,xcu,synth_xilinx -family xcu,FDRE,8,22
+XC7V585T,xc7,synth_xilinx -family xc7,FDRE,8,22
+XC6SLX4,xc6s,synth_xilinx -family xc6s,FDRE,8,22
+XC6VLX75T,xc6v,synth_xilinx -family xc6v,FDRE,8,22
+XC5VLX30,xc5v,synth_xilinx -family xc5v,FDRE,8,22
+XC4VLX15,xc4v,synth_xilinx -family xc4v,FDRE,8,35
+XC3SD1800A,xc3sda,synth_xilinx -family xc3sda,FDRE,8,35
+XC3S50A,xc3sa,synth_xilinx -family xc3sa,FDRE,8,35
+XC3S100E,xc3se,synth_xilinx -family xc3se,FDRE,8,35
+XC3S50,xc3s,synth_xilinx -family xc3s,FDRE,8,35
+XC2VP2,xc2vp,synth_xilinx -family xc2vp,FDRE,8,35
+XC2V40,xc2v,synth_xilinx -family xc2v,FDRE,8,35
+XCV50E,xcve,synth_xilinx -family xcve,FDRE,8,35
+XCV50,xcv,synth_xilinx -family xcv,FDRE,8,35
+HD680,achronix,synth_achronix,DFF,8,28
+T40LP,t40lp,synth_analogdevices -tech t40lp,FFRE,8,22
+T16FFC,t16ffc,synth_analogdevices -tech t16ffc,FFRE,8,22
+EG4A15,anlogic,synth_anlogic,AL_MAP_SEQ,8,17
+T4,efinix,synth_efinix,EFX_FF,8,18
+Ti35,efinix_logic,synth_efinix -nobram,EFX_FF,8,18
+LFD2NX-9,lfd2nx,synth_lattice -family lfd2nx,FD1P3IX,8,26
+LIFCL-33,lifcl,synth_lattice -family lifcl,FD1P3IX,8,26
+M2GL005,sf2,synth_sf2,SLE,8,27
+MPF050T,polarfire,synth_microchip -family polarfire,SLE,8,28
+NX1H35AS,medium,synth_nanoxplore -family medium,NX_DFF,8,20
+NX1H140ATSP,large,synth_nanoxplore -family large,NX_DFF,8,20
+NX2H540TSC,ultra,synth_nanoxplore -family ultra,NX_DFF,8,20
+CSSP-CDWDN,pp3,synth_quicklogic -family pp3,dffepc,8,29
+QLF_K6N10F,qlf_k6n10f,synth_quicklogic -family qlf_k6n10f,sdffsre,8,19

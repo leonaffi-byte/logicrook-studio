@@ -1,0 +1,8 @@
+set_property PACKAGE_PIN AK28 [get_ports en]
+set_property IOSTANDARD LVCMOS18 [get_ports en]
+set_property PACKAGE_PIN AJ22 [get_ports clk_p]
+set_property IOSTANDARD LVDS [get_ports clk_p]
+set_property PACKAGE_PIN AK22 [get_ports clk_n]
+set_property IOSTANDARD LVDS [get_ports clk_n]
+set_property PACKAGE_PIN AL31 [get_ports led]
+set_property IOSTANDARD LVCMOS18 [get_ports led]

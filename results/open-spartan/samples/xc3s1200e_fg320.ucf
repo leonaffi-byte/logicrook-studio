@@ -1,0 +1,13 @@
+# Spartan-3E XC3S1200E-FG320-4 (Digilent Nexys2-1200 pinout)
+NET "clk" LOC = "B8";
+NET "clk" PERIOD = 20 ns;
+NET "rst" LOC = "B18";
+NET "en"  LOC = "G18";
+NET "led<0>" LOC = "J14";
+NET "led<1>" LOC = "J15";
+NET "led<2>" LOC = "K15";
+NET "led<3>" LOC = "K14";
+NET "led<4>" LOC = "E16";
+NET "led<5>" LOC = "P16";
+NET "led<6>" LOC = "E4";
+NET "led<7>" LOC = "P4";

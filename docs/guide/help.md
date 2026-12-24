@@ -27,6 +27,7 @@ Start with the first failing stage. Keep a copy of the project, exact target, to
 | Stimulus only | Supply a test with expected values. See [the counter exercise](projects.md#write-a-self-checking-test). |
 | Invalid or occupied pin | Match the package and port spelling, including bus indices. Resolve conflicts, apply and save. Check converter warnings. |
 | PLL cannot meet the request | Confirm input clock, family, legal output range and divider solution. Review reset and lock handling. |
+| An output floats in the source, but the build refuses it | See [Let a pin float](design.md#let-a-pin-float) for forms that work. |
 | Objective disabled | Confirm ECP5 or Artix-7 and the native toolchain. Effort changes placement trials independently. |
 | Timing missed | Identify the failing domain and inspect [the critical path](analysis.md#trace-a-timing-miss). Keep the original target for comparisons. |
 | Check mismatch or proof inconclusive | Inspect the first failing sample, initialization, unsupported primitives and logs. On 7-series, check [register startup](build.md#check-register-startup) before the first mismatch. Keep the failing report. A skipped check leaves the result unverified. |

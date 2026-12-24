@@ -1,0 +1,265 @@
+family	device	aliases	yfam
+Spartan UltraScale+	XCSU10P	su10p	xcup
+Spartan UltraScale+	XCSU25P	su25p	xcup
+Spartan UltraScale+	XCSU35P	su35p	xcup
+Spartan UltraScale+	XCSU45P	su45p	xcup
+Spartan UltraScale+	XCSU60P	su60p	xcup
+Spartan UltraScale+	XCSU65P	su65p	xcup
+Spartan UltraScale+	XCSU100P	su100p	xcup
+Spartan UltraScale+	XCSU150P	su150p	xcup
+Spartan UltraScale+	XCSU200P	su200p	xcup
+Artix UltraScale+	XCAU7P	au7p	xcup
+Artix UltraScale+	XCAU10P	au10p	xcup
+Artix UltraScale+	XCAU15P	au15p	xcup
+Artix UltraScale+	XCAU20P	au20p	xcup
+Artix UltraScale+	XCAU25P	au25p	xcup
+Kintex UltraScale+	XCKU3P	ku3p	xcup
+Kintex UltraScale+	XCKU5P	ku5p	xcup
+Kintex UltraScale+	XCKU9P	ku9p	xcup
+Kintex UltraScale+	XCKU11P	ku11p	xcup
+Kintex UltraScale+	XCKU13P	ku13p	xcup
+Kintex UltraScale+	XCKU15P	ku15p	xcup
+Kintex UltraScale+	XCKU19P	ku19p	xcup
+Virtex UltraScale+	XCVU3P	vu3p	xcup
+Virtex UltraScale+	XCVU5P	vu5p	xcup
+Virtex UltraScale+	XCVU7P	vu7p	xcup
+Virtex UltraScale+	XCVU9P	vu9p	xcup
+Virtex UltraScale+	XCVU11P	vu11p	xcup
+Virtex UltraScale+	XCVU13P	vu13p	xcup
+Virtex UltraScale+	XCVU19P	vu19p	xcup
+Virtex UltraScale+	XCVU23P	vu23p	xcup
+Virtex UltraScale+	XCVU27P	vu27p	xcup
+Virtex UltraScale+	XCVU29P	vu29p	xcup
+Virtex UltraScale+	XCVU31P	vu31p	xcup
+Virtex UltraScale+	XCVU33P	vu33p	xcup
+Virtex UltraScale+	XCVU35P	vu35p	xcup
+Virtex UltraScale+	XCVU37P	vu37p	xcup
+Virtex UltraScale+	XCVU45P	vu45p	xcup
+Virtex UltraScale+	XCVU47P	vu47p	xcup
+Virtex UltraScale+	XCVU57P	vu57p	xcup
+Zynq UltraScale+ MPSoC	XCZU1CG	zu1cg	xcup
+Zynq UltraScale+ MPSoC	XCZU2CG	zu2cg	xcup
+Zynq UltraScale+ MPSoC	XCZU3CG	zu3cg	xcup
+Zynq UltraScale+ MPSoC	XCZU3TCG	zu3tcg	xcup
+Zynq UltraScale+ MPSoC	XCZU4CG	zu4cg	xcup
+Zynq UltraScale+ MPSoC	XCZU5CG	zu5cg	xcup
+Zynq UltraScale+ MPSoC	XCZU6CG	zu6cg	xcup
+Zynq UltraScale+ MPSoC	XCZU7CG	zu7cg	xcup
+Zynq UltraScale+ MPSoC	XCZU9CG	zu9cg	xcup
+Zynq UltraScale+ MPSoC	XCZU1EG	zu1eg	xcup
+Zynq UltraScale+ MPSoC	XCZU2EG	zu2eg	xcup
+Zynq UltraScale+ MPSoC	XCZU3EG	zu3eg	xcup
+Zynq UltraScale+ MPSoC	XCZU3TEG	zu3teg	xcup
+Zynq UltraScale+ MPSoC	XCZU4EG	zu4eg	xcup
+Zynq UltraScale+ MPSoC	XCZU5EG	zu5eg	xcup
+Zynq UltraScale+ MPSoC	XCZU6EG	zu6eg	xcup
+Zynq UltraScale+ MPSoC	XCZU7EG	zu7eg	xcup
+Zynq UltraScale+ MPSoC	XCZU9EG	zu9eg	xcup
+Zynq UltraScale+ MPSoC	XCZU11EG	zu11eg	xcup
+Zynq UltraScale+ MPSoC	XCZU15EG	zu15eg	xcup
+Zynq UltraScale+ MPSoC	XCZU17EG	zu17eg	xcup
+Zynq UltraScale+ MPSoC	XCZU19EG	zu19eg	xcup
+Zynq UltraScale+ MPSoC	XCZU4EV	zu4ev	xcup
+Zynq UltraScale+ MPSoC	XCZU5EV	zu5ev	xcup
+Zynq UltraScale+ MPSoC	XCZU7EV	zu7ev	xcup
+Zynq UltraScale+ MPSoC	XCK24	k24,XCK24-UBVA530-2LV	xcup
+Zynq UltraScale+ MPSoC	XCK26	k26,XCK26-SFVC784-2LV	xcup
+Zynq UltraScale+ RFSoC	XCZU21DR	zu21dr	xcup
+Zynq UltraScale+ RFSoC	XCZU25DR	zu25dr	xcup
+Zynq UltraScale+ RFSoC	XCZU27DR	zu27dr	xcup
+Zynq UltraScale+ RFSoC	XCZU28DR	zu28dr	xcup
+Zynq UltraScale+ RFSoC	XCZU29DR	zu29dr	xcup
+Zynq UltraScale+ RFSoC	XCZU39DR	zu39dr	xcup
+Zynq UltraScale+ RFSoC	XCZU42DR	zu42dr	xcup
+Zynq UltraScale+ RFSoC	XCZU43DR	zu43dr	xcup
+Zynq UltraScale+ RFSoC	XCZU46DR	zu46dr	xcup
+Zynq UltraScale+ RFSoC	XCZU47DR	zu47dr	xcup
+Zynq UltraScale+ RFSoC	XCZU48DR	zu48dr	xcup
+Zynq UltraScale+ RFSoC	XCZU49DR	zu49dr	xcup
+Zynq UltraScale+ RFSoC	XCZU63DR	zu63dr	xcup
+Zynq UltraScale+ RFSoC	XCZU64DR	zu64dr	xcup
+Zynq UltraScale+ RFSoC	XCZU65DR	zu65dr	xcup
+Zynq UltraScale+ RFSoC	XCZU67DR	zu67dr	xcup
+Kintex UltraScale	XCKU025	ku025	xcu
+Kintex UltraScale	XCKU035	ku035	xcu
+Kintex UltraScale	XCKU040	ku040	xcu
+Kintex UltraScale	XCKU060	ku060	xcu
+Kintex UltraScale	XCKU085	ku085	xcu
+Kintex UltraScale	XCKU095	ku095	xcu
+Kintex UltraScale	XCKU115	ku115	xcu
+Virtex UltraScale	XCVU065	vu065	xcu
+Virtex UltraScale	XCVU080	vu080	xcu
+Virtex UltraScale	XCVU095	vu095	xcu
+Virtex UltraScale	XCVU125	vu125	xcu
+Virtex UltraScale	XCVU160	vu160	xcu
+Virtex UltraScale	XCVU190	vu190	xcu
+Virtex UltraScale	XCVU440	vu440	xcu
+Virtex-7	XC7V585T	7v585t	xc7
+Virtex-7	XC7V2000T	7v2000t	xc7
+Virtex-7	XC7VX330T	7vx330t	xc7
+Virtex-7	XC7VX415T	7vx415t	xc7
+Virtex-7	XC7VX485T	7vx485t	xc7
+Virtex-7	XC7VX550T	7vx550t	xc7
+Virtex-7	XC7VX690T	7vx690t	xc7
+Virtex-7	XC7VX980T	7vx980t	xc7
+Virtex-7	XC7VX1140T	7vx1140t	xc7
+Virtex-7	XC7VH580T	7vh580t	xc7
+Virtex-7	XC7VH870T	7vh870t	xc7
+Spartan-6	XC6SLX4	6slx4	xc6s
+Spartan-6	XC6SLX9	6slx9	xc6s
+Spartan-6	XC6SLX16	6slx16	xc6s
+Spartan-6	XC6SLX25	6slx25	xc6s
+Spartan-6	XC6SLX25T	6slx25t	xc6s
+Spartan-6	XC6SLX45	6slx45	xc6s
+Spartan-6	XC6SLX45T	6slx45t	xc6s
+Spartan-6	XC6SLX75	6slx75	xc6s
+Spartan-6	XC6SLX75T	6slx75t	xc6s
+Spartan-6	XC6SLX100	6slx100	xc6s
+Spartan-6	XC6SLX100T	6slx100t	xc6s
+Spartan-6	XC6SLX150	6slx150	xc6s
+Spartan-6	XC6SLX150T	6slx150t	xc6s
+Virtex-6	XC6VLX75T	6vlx75t	xc6v
+Virtex-6	XC6VLX130T	6vlx130t	xc6v
+Virtex-6	XC6VLX195T	6vlx195t	xc6v
+Virtex-6	XC6VLX240T	6vlx240t	xc6v
+Virtex-6	XC6VLX365T	6vlx365t	xc6v
+Virtex-6	XC6VLX550T	6vlx550t	xc6v
+Virtex-6	XC6VLX760	6vlx760	xc6v
+Virtex-6	XC6VSX315T	6vsx315t	xc6v
+Virtex-6	XC6VSX475T	6vsx475t	xc6v
+Virtex-6	XC6VHX250T	6vhx250t	xc6v
+Virtex-6	XC6VHX255T	6vhx255t	xc6v
+Virtex-6	XC6VHX380T	6vhx380t	xc6v
+Virtex-6	XC6VHX565T	6vhx565t	xc6v
+Virtex-6	XC6VCX75T	6vcx75t	xc6v
+Virtex-6	XC6VCX130T	6vcx130t	xc6v
+Virtex-6	XC6VCX195T	6vcx195t	xc6v
+Virtex-6	XC6VCX240T	6vcx240t	xc6v
+Virtex-5	XC5VLX30	5vlx30	xc5v
+Virtex-5	XC5VLX50	5vlx50	xc5v
+Virtex-5	XC5VLX85	5vlx85	xc5v
+Virtex-5	XC5VLX110	5vlx110	xc5v
+Virtex-5	XC5VLX155	5vlx155	xc5v
+Virtex-5	XC5VLX220	5vlx220	xc5v
+Virtex-5	XC5VLX330	5vlx330	xc5v
+Virtex-5	XC5VLX20T	5vlx20t	xc5v
+Virtex-5	XC5VLX30T	5vlx30t	xc5v
+Virtex-5	XC5VLX50T	5vlx50t	xc5v
+Virtex-5	XC5VLX85T	5vlx85t	xc5v
+Virtex-5	XC5VLX110T	5vlx110t	xc5v
+Virtex-5	XC5VLX155T	5vlx155t	xc5v
+Virtex-5	XC5VLX220T	5vlx220t	xc5v
+Virtex-5	XC5VLX330T	5vlx330t	xc5v
+Virtex-5	XC5VSX35T	5vsx35t	xc5v
+Virtex-5	XC5VSX50T	5vsx50t	xc5v
+Virtex-5	XC5VSX95T	5vsx95t	xc5v
+Virtex-5	XC5VSX240T	5vsx240t	xc5v
+Virtex-5	XC5VTX150T	5vtx150t	xc5v
+Virtex-5	XC5VTX240T	5vtx240t	xc5v
+Virtex-5	XC5VFX30T	5vfx30t	xc5v
+Virtex-5	XC5VFX70T	5vfx70t	xc5v
+Virtex-5	XC5VFX100T	5vfx100t	xc5v
+Virtex-5	XC5VFX130T	5vfx130t	xc5v
+Virtex-5	XC5VFX200T	5vfx200t	xc5v
+Virtex-4	XC4VLX15	4vlx15	xc4v
+Virtex-4	XC4VLX25	4vlx25	xc4v
+Virtex-4	XC4VLX40	4vlx40	xc4v
+Virtex-4	XC4VLX60	4vlx60	xc4v
+Virtex-4	XC4VLX80	4vlx80	xc4v
+Virtex-4	XC4VLX100	4vlx100	xc4v
+Virtex-4	XC4VLX160	4vlx160	xc4v
+Virtex-4	XC4VLX200	4vlx200	xc4v
+Virtex-4	XC4VSX25	4vsx25	xc4v
+Virtex-4	XC4VSX35	4vsx35	xc4v
+Virtex-4	XC4VSX55	4vsx55	xc4v
+Virtex-4	XC4VFX12	4vfx12	xc4v
+Virtex-4	XC4VFX20	4vfx20	xc4v
+Virtex-4	XC4VFX40	4vfx40	xc4v
+Virtex-4	XC4VFX60	4vfx60	xc4v
+Virtex-4	XC4VFX100	4vfx100	xc4v
+Virtex-4	XC4VFX140	4vfx140	xc4v
+Spartan-3A DSP	XC3SD1800A	3sd1800a	xc3sda
+Spartan-3A DSP	XC3SD3400A	3sd3400a	xc3sda
+Spartan-3A	XC3S50A	3s50a	xc3sa
+Spartan-3A	XC3S200A	3s200a	xc3sa
+Spartan-3A	XC3S400A	3s400a	xc3sa
+Spartan-3A	XC3S700A	3s700a	xc3sa
+Spartan-3A	XC3S1400A	3s1400a	xc3sa
+Spartan-3AN	XC3S50AN	3s50an	xc3sa
+Spartan-3AN	XC3S200AN	3s200an	xc3sa
+Spartan-3AN	XC3S400AN	3s400an	xc3sa
+Spartan-3AN	XC3S700AN	3s700an	xc3sa
+Spartan-3AN	XC3S1400AN	3s1400an	xc3sa
+Spartan-3E	XC3S100E	3s100e	xc3se
+Spartan-3E	XC3S250E	3s250e	xc3se
+Spartan-3E	XC3S500E	3s500e	xc3se
+Spartan-3E	XC3S1200E	3s1200e	xc3se
+Spartan-3E	XC3S1600E	3s1600e	xc3se
+Spartan-3	XC3S50	3s50	xc3s
+Spartan-3	XC3S200	3s200	xc3s
+Spartan-3	XC3S400	3s400	xc3s
+Spartan-3	XC3S1000	3s1000	xc3s
+Spartan-3	XC3S1500	3s1500	xc3s
+Spartan-3	XC3S2000	3s2000	xc3s
+Spartan-3	XC3S4000	3s4000	xc3s
+Spartan-3	XC3S5000	3s5000	xc3s
+Spartan-3L	XC3S1000L	3s1000l	xc3s
+Spartan-3L	XC3S1500L	3s1500l	xc3s
+Spartan-3L	XC3S4000L	3s4000l	xc3s
+Virtex-II Pro	XC2VP2	2vp2	xc2vp
+Virtex-II Pro	XC2VP4	2vp4	xc2vp
+Virtex-II Pro	XC2VP7	2vp7	xc2vp
+Virtex-II Pro	XC2VP20	2vp20	xc2vp
+Virtex-II Pro	XC2VP30	2vp30	xc2vp
+Virtex-II Pro	XC2VP40	2vp40	xc2vp
+Virtex-II Pro	XC2VP50	2vp50	xc2vp
+Virtex-II Pro	XC2VP70	2vp70	xc2vp
+Virtex-II Pro	XC2VP100	2vp100	xc2vp
+Virtex-II Pro	XC2VPX20	2vpx20	xc2vp
+Virtex-II Pro	XC2VPX70	2vpx70	xc2vp
+Virtex-II	XC2V40	2v40	xc2v
+Virtex-II	XC2V80	2v80	xc2v
+Virtex-II	XC2V250	2v250	xc2v
+Virtex-II	XC2V500	2v500	xc2v
+Virtex-II	XC2V1000	2v1000	xc2v
+Virtex-II	XC2V1500	2v1500	xc2v
+Virtex-II	XC2V2000	2v2000	xc2v
+Virtex-II	XC2V3000	2v3000	xc2v
+Virtex-II	XC2V4000	2v4000	xc2v
+Virtex-II	XC2V6000	2v6000	xc2v
+Virtex-II	XC2V8000	2v8000	xc2v
+Virtex-E	XCV50E	-	xcve
+Virtex-E	XCV100E	-	xcve
+Virtex-E	XCV200E	-	xcve
+Virtex-E	XCV300E	-	xcve
+Virtex-E	XCV400E	-	xcve
+Virtex-E	XCV405E	-	xcve
+Virtex-E	XCV600E	-	xcve
+Virtex-E	XCV812E	-	xcve
+Virtex-E	XCV1000E	-	xcve
+Virtex-E	XCV1600E	-	xcve
+Virtex-E	XCV2000E	-	xcve
+Virtex-E	XCV2600E	-	xcve
+Virtex-E	XCV3200E	-	xcve
+Spartan-IIE	XC2S50E	2s50e	xcve
+Spartan-IIE	XC2S100E	2s100e	xcve
+Spartan-IIE	XC2S150E	2s150e	xcve
+Spartan-IIE	XC2S200E	2s200e	xcve
+Spartan-IIE	XC2S300E	2s300e	xcve
+Spartan-IIE	XC2S400E	2s400e	xcve
+Spartan-IIE	XC2S600E	2s600e	xcve
+Virtex	XCV50	-	xcv
+Virtex	XCV100	-	xcv
+Virtex	XCV150	-	xcv
+Virtex	XCV200	-	xcv
+Virtex	XCV300	-	xcv
+Virtex	XCV400	-	xcv
+Virtex	XCV600	-	xcv
+Virtex	XCV800	-	xcv
+Virtex	XCV1000	-	xcv
+Spartan-II	XC2S15	2s15	xcv
+Spartan-II	XC2S30	2s30	xcv
+Spartan-II	XC2S50	2s50	xcv
+Spartan-II	XC2S100	2s100	xcv
+Spartan-II	XC2S150	2s150	xcv
+Spartan-II	XC2S200	2s200	xcv

@@ -12,6 +12,7 @@ fn fixture() -> (Value, CheckPorts) {
         ],
         outputs: vec![("q".into(), 2)],
         inouts: Vec::new(),
+        ..Default::default()
     };
     let module = json!({
         "ports":{"clk":{"bits":[2],"direction":"input"},"d":{"bits":[3],"direction":"input"},
@@ -26,6 +27,57 @@ fn fixture() -> (Value, CheckPorts) {
         }
     });
     (module, ports)
+}
+
+#[test]
+fn lut4_schedule_preserves_bit_order_and_requires_binary_tables() {
+    let (mut m, ports) = fixture();
+    m["cells"]["b"] = json!({
+        "type":"$shiftx",
+        "parameters":{"A_WIDTH":"10000","B_WIDTH":"100","Y_WIDTH":"1","A_SIGNED":"0","B_SIGNED":"0"},
+        "connections":{"A":["1","1","0","1","0","1","0","0","1","0","0","1","0","1","1","0"],
+                       "B":[3,4,5,6],"Y":[8]}
+    });
+    let model = Model::compile(&m, &ports, "clk", 0).unwrap();
+    for i in 0..16 {
+        let mut bits = model.bits.clone();
+        for k in 0..4 {
+            bits[k + 3] = (i >> k) & 1;
+        }
+        Model::evaluate(&model.schedule.ops, &mut bits);
+        assert_eq!(bits[8], ((0x692bu16 >> i) & 1) as u8);
+    }
+    for (path, value) in [
+        ("/cells/b/connections/A/2", json!("x")),
+        ("/cells/b/connections/A/9", json!(3)),
+        ("/cells/b/connections/B/1", json!("z")),
+        ("/cells/b/connections/B/0", json!(8)),
+        ("/cells/b/parameters/B_SIGNED", json!("1")),
+        ("/cells/b/parameters/B_WIDTH", json!("11")),
+    ] {
+        let mut bad = m.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        assert!(Model::compile(&bad, &ports, "clk", 0).is_none(), "{path}");
+    }
+}
+
+#[test]
+fn case_equality_requires_driven_binary_operands() {
+    let (mut m, ports) = fixture();
+    m["cells"]["b"]["type"] = json!("$eqx");
+    let mut model = Model::compile(&m, &ports, "clk", 0).unwrap();
+    for a in 0..=1 {
+        for b in 0..=1 {
+            model.bits[6] = a;
+            model.bits[3] = b;
+            Model::evaluate(&model.schedule.ops, &mut model.bits);
+            assert_eq!(model.bits[8], u8::from(a == b));
+        }
+    }
+    for v in [json!(111), json!("x"), json!("z")] {
+        m["cells"]["b"]["connections"]["A"] = json!([v]);
+        assert!(Model::compile(&m, &ports, "clk", 0).is_none());
+    }
 }
 
 #[test]
@@ -101,6 +153,15 @@ fn trace_checks_each_sample_and_rejects_incomplete_runs() {
     let bad = compare(&trace.replace("FFTRACE 27 1101 01", "FFTRACE 27 1101 10")).unwrap();
     assert!(bad.contains("MISMATCH cycle 27: q[0] RTL=0 post-route=1"));
     assert!(bad.contains("mismatches=2"));
+    // The model always drives, so a 'z' that the source asks for is a difference. A net without a driver is not.
+    let strict = |undriven: &[(&str, usize)]| {
+        let ports = CheckPorts { floating: crate::engine::tristate::Floating::all_but(undriven), ..p.clone() };
+        Model::compile(&m, &ports, "clk", 10).unwrap().compare(&trace, || false).unwrap()
+    };
+    let floats = strict(&[]);
+    assert!(floats.contains("MISMATCH cycle 26: q[0] RTL=z post-route="), "{floats}");
+    assert!(floats.contains("compared=3947 unknown=1 mismatches=1"), "{floats}");
+    assert!(strict(&[("q", 0)]).contains("compared=3946 unknown=2 mismatches=0"));
     for changed in [
         trace.replace("FFTRACE 50 ", "FFTRACE 51 "),
         trace.replace("FFTRACE DONE", ""),
@@ -271,6 +332,7 @@ fn clocked_matches_icarus_with_faults_and_unknown_bits() {
         ],
         outputs: vec![("q".into(), 10), ("flag".into(), 1)],
         inouts: Vec::new(),
+        ..Default::default()
     };
     let design = r#"
 module dut(input clk, input signed [5:0] a, input signed [3:0] b, input rst, ce,
@@ -306,7 +368,24 @@ module dut(input clk, input signed [5:0] a, input signed [3:0] b, input reset_n,
     assign flag = ce ? sum[0] : product[4];
 endmodule
 "#;
+    // Same form as the iCE40 gate model, including an input pad test
+    // and a literal LUT indexed from its least significant bit.
+    let lut_design = design
+        .replace(
+            "flag <= ce ? sum[0] ^ product[4] : ~flag;",
+            "flag <= LUT[{ce === 1'b1, sum[0], product[4], flag}];",
+        )
+        .replace(
+            "reg [9:0] product",
+            "localparam [15:0] LUT = 16'h692b; reg [9:0] product",
+        );
     for (design, reset_name, output, unknown) in [
+        (
+            lut_design.as_str(),
+            "rst",
+            "assign q = sum;",
+            "assign q = {2'bxz, sum[7:0]};",
+        ),
         (
             design,
             "rst",

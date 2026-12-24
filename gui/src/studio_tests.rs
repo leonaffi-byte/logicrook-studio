@@ -102,7 +102,7 @@ fn exact_catalog_queries_keep_the_revision_package_and_grade() {
             }
         }
     }
-    assert_eq!(counts, [309, 9, 441]);
+    assert_eq!(counts, [451, 9, 728]);
     for bad in ["XC7A12TCPG238-9", "GW1NZ-1:GW1NZ-ZV1FN32I9"] {
         let (d, suffix) = engine::resolve_device(&rows, bad).unwrap();
         assert!(picker_target(d, bad, Some((d, &suffix))).is_err());

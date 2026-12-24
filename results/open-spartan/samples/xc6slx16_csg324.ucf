@@ -1,0 +1,13 @@
+# Spartan-6 XC6SLX16-CSG324-3 (Digilent Nexys3 pinout)
+NET "clk" LOC = "V10";
+NET "clk" PERIOD = 10 ns;
+NET "rst" LOC = "B8";
+NET "en"  LOC = "T10";
+NET "led<0>" LOC = "U16";
+NET "led<1>" LOC = "V16";
+NET "led<2>" LOC = "U15";
+NET "led<3>" LOC = "V15";
+NET "led<4>" LOC = "M11";
+NET "led<5>" LOC = "N11";
+NET "led<6>" LOC = "R11";
+NET "led<7>" LOC = "T11";

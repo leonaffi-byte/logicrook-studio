@@ -1,0 +1,6 @@
+set_io a 2
+set_io b 3
+set_io c 4
+set_io ce_n 19
+set_io y0 18
+set_io y1 10

@@ -31,7 +31,7 @@ fi
 # The original grep already applies local expressions. Test those separately
 # after filtering, so an explicit private pattern is never masked.
 clean_tokens() {
-    sed -E 's#([Cc]:[/\\]+lscc|scratchpad -|scratchpad_(get|set)_[a-z]+|scratchpad\.count|scratchpad (key|flag)|"(LOCAL)?APPDATA"|%LOCALAPPDATA%)##g'
+    sed -E 's#([Cc]:[/\\]+(lscc|intelFPGA)|https://ww1\.microchip\.com/downloads/|\$env:LOCALAPPDATA|scratchpad -|scratchpad_(get|set)_[a-z]+|scratchpad\.count|scratchpad (key|flag)|"(LOCAL)?APPDATA"|%LOCALAPPDATA%)##g'
 }
 tr '\n' '\0' < "$T/files" | xargs -0 grep -I -n -i -E "$PATTERNS" 2> "$T/read-errors" \
     | grep -v -E '^(scripts/privacy_scan\.sh|\.gitignore):' > "$T/candidates"

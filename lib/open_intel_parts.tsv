@@ -1,0 +1,7 @@
+# Exact part codes accepted by scripts/open_intel.py. Geometry from docs/RESULTS.md in c10lp 2fd701a.
+# Only C8G was measured upstream. The other grades share its die, package, core voltage and file.
+code	family	device	rbf_bytes	frame_bytes	first_crc_frame	crc_start
+10CL016YU256A7G	Cyclone 10 LP	10CL016	510856	255	37	0xFE54
+10CL016YU256C6G	Cyclone 10 LP	10CL016	510856	255	37	0xFE54
+10CL016YU256C8G	Cyclone 10 LP	10CL016	510856	255	37	0xFE54
+10CL016YU256I7G	Cyclone 10 LP	10CL016	510856	255	37	0xFE54

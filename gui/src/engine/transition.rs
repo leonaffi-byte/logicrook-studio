@@ -62,9 +62,11 @@ fn registers(module: &Value) -> Option<BTreeMap<u64, Register>> {
         match kind {
             "$and" | "$or" | "$not" | "$xor" | "$xnor" | "$mux" | "$logic_and" | "$logic_or"
             | "$logic_not" | "$reduce_and" | "$reduce_or" | "$reduce_xor" | "$reduce_bool"
-            // Combinational products stay in the SAT miter with both
-            // operands and their original width and signedness parameters.
-            | "$eq" | "$ne" | "$mul" => continue,
+            // Keep arithmetic and the logical right shifts used for ALM
+            // lookup tables in the SAT miter, with both operands and all
+            // width and signedness parameters. Do not accept $shiftx,
+            // which can introduce unknown bits for out-of-range indices.
+            | "$eq" | "$ne" | "$mul" | "$add" | "$shr" => continue,
             "$dff" if pins.as_object()?.len() == 3 => {}
             "$adff" if pins.as_object()?.len() == 4 && binary_bit(&cell["parameters"]["WIDTH"])? => {}
             _ => return None,
@@ -103,21 +105,13 @@ fn registers(module: &Value) -> Option<BTreeMap<u64, Register>> {
     Some(regs)
 }
 
-#[cfg(test)]
+// A design can have no register. A matched memory then holds the only state,
+// with its inputs and outputs exposed as miter ports, or there is no state.
 fn cut(modules: &mut Value) -> Option<usize> {
-    cut_with_blocks(modules, false)
-}
-
-// A matched memory can hold the only state in a design. Its inputs and
-// outputs are already exposed as miter ports, even with no external FFs.
-fn cut_with_blocks(modules: &mut Value, matched_blocks: bool) -> Option<usize> {
     let a = &modules["gold"];
     let b = &modules["gate"];
     let ga = registers(a)?;
     let gb = registers(b)?;
-    if ga.is_empty() && !matched_blocks {
-        return None;
-    }
     if ga.len() != gb.len() || a["ports"].as_object()?.len() != b["ports"].as_object()?.len() {
         return None;
     }
@@ -403,7 +397,7 @@ pub(super) fn prove<R: Fn()>(
         let Some(mut netlist) = load(left, right) else {
             return Ok(None);
         };
-        let Some(n) = cut_with_blocks(&mut netlist["modules"], blocks > 0 || memories > 0) else {
+        let Some(n) = cut(&mut netlist["modules"]) else {
             return Ok(None);
         };
         Ok(Some((netlist, n)))
@@ -588,6 +582,13 @@ pub(super) fn prove<R: Fn()>(
             plural(memories)
         ));
     }
+    if n == 0 && blocks == 0 && memories == 0 {
+        return Ok(Some(StepResult {
+            state: "pass",
+            line: "Formal: equivalent outputs for all inputs (SAT)".into(),
+            note: None,
+        }));
+    }
     Ok(Some(StepResult {
         state: "pass",
         line: format!(
@@ -733,6 +734,63 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires bundled synthesis tool"]
+    fn sat_proof_rejects_changed_adder_or_alm_table() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let tc = NativeToolchain::detect(root).unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let ctx = Ctx { tx: &tx, repaint: &|| {}, cancel: &AtomicBool::new(false) };
+        let dir = new_run_dir("alm_transition").unwrap();
+        fs::write(dir.join("empty.v"), "// no primitives").unwrap();
+        for (table, addend, expected) in [("692b", "d", true), ("692a", "d", false), ("692b", "~d", false)] {
+            for (file, mask, rhs) in [("synth_formal", "692b", "d"), ("post_route", table, addend)] {
+                let rtl = format!("module top(input clk, input [3:0] a, d, output reg q=0);
+                    wire l = 16'h{mask} >> a;
+                    wire [3:0] sum = a + {rhs};
+                    always @(posedge clk) q <= q ^ sum[3] ^ l;
+                    endmodule");
+                fs::write(dir.join("top.v"), rtl).unwrap();
+                let mut cmd = tc.cmd(tc.synth.as_ref().unwrap());
+                cmd.current_dir(&dir).args(["-q", "-p",
+                    &format!("read_verilog top.v; proc; splitnets; write_json {file}.json")]);
+                assert!(run_quiet(cmd, None, Some(Duration::from_secs(15))).success());
+            }
+            let proof = prove(&tc, &ctx, &dir, "top", "read_verilog empty.v", "", Duration::from_secs(15))
+                .ok().unwrap();
+            assert_eq!(proof.is_some(), expected, "{table} {addend}");
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn arithmetic_and_logical_shifts_stay_in_the_transition_proof() {
+        for op in ["$add", "$shr", "$shiftx"] {
+            let mut pair = fixture();
+            let logic = json!({
+                "type": op,
+                "parameters": {"A_SIGNED":"0","B_SIGNED":"0","A_WIDTH":"1","B_WIDTH":"1","Y_WIDTH":"1"},
+                "connections": {"A":[3],"B":[4],"Y":[5]}
+            });
+            for side in ["gold", "gate"] {
+                pair[side]["cells"]["logic"] = logic.clone();
+                pair[side]["cells"]["ff"]["connections"]["D"] = json!([5]);
+            }
+            let mut unknown = pair.clone();
+            unknown["gate"]["cells"]["logic"]["connections"]["B"] = json!(["x"]);
+            assert_eq!(cut(&mut unknown), None);
+            if op == "$shiftx" {
+                assert_eq!(cut(&mut pair), None);
+                continue;
+            }
+            assert_eq!(cut(&mut pair), Some(1));
+            for side in ["gold", "gate"] {
+                assert_eq!(pair[side]["cells"]["logic"], logic);
+                assert_eq!(pair[side]["ports"]["__fpga_state_0_d"]["bits"], json!([5]));
+            }
+        }
+    }
+
+    #[test]
     fn private_proof_json_preserves_primitive_semantics() {
         let mut pair = fixture();
         let logic = json!({
@@ -753,6 +811,23 @@ mod tests {
             assert_eq!(module["cells"]["inv"], logic);
             assert_eq!(module["ports"]["__fpga_state_0_d"]["bits"], json!([5]));
         }
+    }
+
+    #[test]
+    fn a_design_without_registers_compares_its_outputs() {
+        let m = json!({
+            "ports":{"y":{"direction":"output","bits":[4]},"a":{"direction":"input","bits":[3]}},
+            "netnames":{"y":{"bits":[4]},"a":{"bits":[3]}},
+            "cells":{"n":{"type":"$not","parameters":{},"connections":{"A":[3],"Y":[4]}}}
+        });
+        let mut pair = json!({"gold":m,"gate":m});
+        assert_eq!(cut(&mut pair), Some(0));
+        assert_eq!(pair["gate"]["ports"], m["ports"]);
+        // A register on one side only is a difference.
+        let mut other = fixture();
+        other["gold"]["cells"] = json!({});
+        other["gold"]["netnames"]["state"]["attributes"] = json!({});
+        assert_eq!(cut(&mut other), None);
     }
 
     #[test]

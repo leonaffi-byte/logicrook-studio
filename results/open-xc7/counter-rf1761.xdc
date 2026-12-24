@@ -1,0 +1,8 @@
+set_property PACKAGE_PIN AJ32 [get_ports en]
+set_property IOSTANDARD LVCMOS18 [get_ports en]
+set_property PACKAGE_PIN J25 [get_ports clk_p]
+set_property IOSTANDARD LVDS [get_ports clk_p]
+set_property PACKAGE_PIN J26 [get_ports clk_n]
+set_property IOSTANDARD LVDS [get_ports clk_n]
+set_property PACKAGE_PIN AJ33 [get_ports led]
+set_property IOSTANDARD LVCMOS18 [get_ports led]

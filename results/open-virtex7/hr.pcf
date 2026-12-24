@@ -1,0 +1,13 @@
+set_io -io_std LVCMOS33 d[0] AY34
+set_io -io_std LVCMOS33 d[1] BA35
+set_io -io_std LVCMOS33 d[2] AV36
+set_io -io_std LVCMOS33 d[3] AW36
+set_io -io_std LVCMOS33 d[4] BA34
+set_io -io_std LVCMOS33 d[5] BB34
+set_io -io_std LVCMOS33 q[0] BA36
+set_io -io_std LVCMOS33 q[1] BB36
+set_io -io_std LVCMOS33 q[2] BB32
+set_io -io_std LVCMOS33 q[3] BB33
+set_io -io_std LVCMOS33 q[4] AW35
+set_io -io_std LVCMOS33 q[5] AY35
+set_io -io_std LVCMOS33 z AT34

@@ -1,0 +1,15 @@
+clk R8
+led[0] A15
+led[1] A13
+led[2] B13
+led[3] A11
+led[4] D1
+led[5] F3
+led[6] B1
+led[7] L3
+switches[0] M1
+switches[1] T8
+switches[2] B9
+switches[3] M15
+key[0] J15
+key[1] E1

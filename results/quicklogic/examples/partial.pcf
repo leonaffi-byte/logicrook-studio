@@ -1,0 +1,9 @@
+# PD64 balls
+set_io clk  A3
+set_io rst  B4
+set_io a[0] A4
+set_io a[1] C5
+set_io a[2] B5
+set_io y[0] H7
+set_io y[1] G7
+set_io one  F6

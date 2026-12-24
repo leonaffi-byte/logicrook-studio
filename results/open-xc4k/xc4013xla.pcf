@@ -1,0 +1,6 @@
+set_io clk B1
+set_io a V8
+set_io b K17
+set_io en A6
+set_io rst P1
+set_io q B13

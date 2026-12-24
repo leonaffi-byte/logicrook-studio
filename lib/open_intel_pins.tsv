@@ -1,0 +1,8 @@
+# Pins with known configuration bits on 10CL016YU256C8G. port is the fixed name used by c10lp.
+pin	direction	port	note
+PIN_E2	input	K	48 MHz clock on the MKR Vidor 4000
+PIN_N3	input	A	MKR Vidor 4000 header D1
+PIN_P3	input	B	MKR Vidor 4000 header D2
+PIN_R3	input	C	MKR Vidor 4000 header D3
+PIN_T3	input	D	MKR Vidor 4000 header D4
+PIN_T2	output	Q	MKR Vidor 4000 header D5

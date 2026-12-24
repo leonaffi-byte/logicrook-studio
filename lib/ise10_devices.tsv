@@ -1,0 +1,58 @@
+family	device	ise_arch	xst_guide	speeds	package_prefixes
+Virtex-II Pro	XC2VP2	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP4	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP7	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP20	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP30	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP40	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP50	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP70	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VP100	virtex2p	ISE10.1-XST	-5,-6,-7	fg,fgg,ff,ffg
+Virtex-II Pro	XC2VPX20	virtex2p	ISE10.1-XST	-5,-6,-7	ff,ffg
+Virtex-II Pro	XC2VPX70	virtex2p	ISE10.1-XST	-5,-6,-7	ff,ffg
+Virtex-II	XC2V40	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V80	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V250	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V500	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V1000	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V1500	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V2000	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V3000	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V4000	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V6000	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-II	XC2V8000	virtex2	ISE10.1-XST	-4,-5,-6	cs,csg,fg,fgg,bg,bgg,ff,ffg,bf,bfg
+Virtex-E	XCV50E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV100E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV200E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV300E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV400E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV405E	virtexe	ISE10.1-XST	-6,-7,-8	bg,fg
+Virtex-E	XCV600E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV812E	virtexe	ISE10.1-XST	-6,-7,-8	bg,fg
+Virtex-E	XCV1000E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV1600E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV2000E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV2600E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Virtex-E	XCV3200E	virtexe	ISE10.1-XST	-6,-7,-8	cs,pq,hq,bg,fg
+Spartan-IIE	XC2S50E	spartan2e	ISE10.1-XST	-6,-7	tq,pq,ft,fg
+Spartan-IIE	XC2S100E	spartan2e	ISE10.1-XST	-6,-7	tq,pq,ft,fg
+Spartan-IIE	XC2S150E	spartan2e	ISE10.1-XST	-6,-7	tq,pq,ft,fg
+Spartan-IIE	XC2S200E	spartan2e	ISE10.1-XST	-6,-7	tq,pq,ft,fg
+Spartan-IIE	XC2S300E	spartan2e	ISE10.1-XST	-6,-7	tq,pq,ft,fg
+Spartan-IIE	XC2S400E	spartan2e	ISE10.1-XST	-6,-7	tq,pq,ft,fg
+Spartan-IIE	XC2S600E	spartan2e	ISE10.1-XST	-6,-7	tq,pq,ft,fg
+Virtex	XCV50	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV100	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV150	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV200	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV300	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV400	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV600	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV800	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Virtex	XCV1000	virtex	ISE10.1-XST	-4,-5,-6	cs,tq,pq,hq,bg,fg
+Spartan-II	XC2S15	spartan2	ISE10.1-XST	-5,-6	vq,cs,tq,pq,fg
+Spartan-II	XC2S30	spartan2	ISE10.1-XST	-5,-6	vq,cs,tq,pq,fg
+Spartan-II	XC2S50	spartan2	ISE10.1-XST	-5,-6	vq,cs,tq,pq,fg
+Spartan-II	XC2S100	spartan2	ISE10.1-XST	-5,-6	vq,cs,tq,pq,fg
+Spartan-II	XC2S150	spartan2	ISE10.1-XST	-5,-6	vq,cs,tq,pq,fg
+Spartan-II	XC2S200	spartan2	ISE10.1-XST	-5,-6	vq,cs,tq,pq,fg

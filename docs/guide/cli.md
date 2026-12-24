@@ -18,12 +18,71 @@ The repository's `bin/fpgaflow` is the Linux/WSL entry point with a different op
 | `fpgaflow devices --device GW1NR-9C:GW1NR-LV9QN88PC6/I5 --pins` | Select the exact Gowin revision if the same printed code describes several dies. An explicit package must agree with the part. |
 | `fpgaflow devices --device XC7Z020 --pins CLG400` | List the [Zynq programmable logic](setup.md#spartan-7-kintex-7-and-zynq-7000) pins. Spartan-7 and Kintex-7 use the same syntax. |
 | `fpgaflow devices --device XC7A12T --pins CPG238` | List user I/O pins and bank numbers as tab-separated columns. The lookup works offline. With a full part number use `fpgaflow devices --device XC7A12TCPG238-1 --pins`. Builds for XC7A12T, XC7A15T, XC7A25T and XC7A75T require the [LogicRook router](setup.md#artix-7-with-openxc7). |
+| `fpgaflow devices --device 5CEBA4F23C8 --pins` | List the allowed fabric pins for a [Cyclone V](../../results/cyclonev/README.md) part. |
+| `fpgaflow devices --device LCMXO3L-640E-6MG121I` | Check the exact [Lattice order code](../../results/lattice-parts/README.md) before building. |
 | `fpgaflow devices --family ecp5 --long` | Inspect supported targets. Use `--device LFE5U-25F` or `--status checked` for a narrower search. |
 | `fpgaflow db list` and `fpgaflow db path` | Inspect data availability and per-user location |
 | `fpgaflow db install ecp5` | Install one pack. Accepts additional families or `all`. For offline use see [setup](setup.md#install-chip-data). |
 | `fpgaflow db remove ecp5` | Remove a user-installed pack. Projects depending on it may need a reinstall. |
 | `fpgaflow lint fir_ecp5/fir.v` | Check named HDL files with the installed frontend |
 | `fpgaflow constraints fir_ecp5/pins.lpf --to pcf -o copy.pcf` | Translate to a separate file. Use `--from` to override input format detection. |
+
+## Synthesize for a device
+<!-- topics: cli devices projects -->
+
+Choose **Synthesis and bitstreams…** from Studio’s project menu to try a different family without changing your build target. In the native CLI, pass HDL files or a project directory. For example, to try Spartan-6 on an existing project named `lab-basys`, run
+
+```sh
+fpgaflow devices --family synth
+fpgaflow synth lab-basys --device XC6SLX9 -o mapped-basys
+```
+
+Choose a new or empty output directory. Open `synth.json` for the mapped netlist, `synthesis.json` for top-level cell counts and `synth.log` for tool messages. Mapping does not check pin assignments, timing, capacity or equivalence. See the [synthesis guide](../../results/synthesis/README.md) for the supported families and limits.
+
+## Build with open tools
+<!-- topics: cli devices projects -->
+
+Choose **Synthesis and bitstreams…** and select **Open bitstream tools**. Pick a target, click **Build with** for its open toolchain and confirm the exact part and pins. The [open implementation guide](../../results/native/README.md) lists required software and checks for each family. Some builds use WSL on Windows. These routes require no vendor installation.
+
+```sh
+python scripts/native_tools.py check --cli PATH_TO_FPGAFLOW
+python scripts/native_tools.py install lc4k --cli PATH_TO_FPGAFLOW
+fpgaflow devices --status native --long
+fpgaflow build --native --device XC9572XL-VQ44 --top top --constraints results/open-pld/xc9572xl-vq44.pcf results/open-pld/top.v -o xc9500-test
+fpgaflow build --native --device LC4032V-5TN44C --top top --constraints results/open-lc4k/t44.pcf results/open-lc4k/top.v -o lc4k-test
+fpgaflow build --native --device ATF1502AS-10JU44 --top top --constraints results/open-atf15/plcc44.pcf results/open-atf15/top.v -o atf-test
+fpgaflow build --native --device 5M240ZT100C5 --top counter --constraints results/open-maxv/counter.pins results/open-maxv/counter.v -o maxv-test
+fpgaflow build --native --device XC2S50-TQ144 --top top --constraints results/open-virtex/xc2s50-tq144.pcf results/open-virtex/top.v -o spartan2-test
+fpgaflow devices --device XC6SLX9
+fpgaflow build --native --device LFD2NX-17-8MG121C --top top --constraints results/open-lattice/counter.pdc results/quartus/counter.v -o certus-run
+```
+
+Choose up to eight seeds with `--seeds` on Certus-NX, Spartan and EOS-S3. Spartan also accepts `--opt-goal speed`, `area` or `fast` and `--effort normal` or `high`. To repeat placement seed 3, use `--seed 3 --seeds 1` with the original synthesis settings. The default startup clock is `Cclk`. Use `--startup-clk JtagClk` or `--startup-clk UserClk` when required by your board. Add `--prom-bin` to export the raw configuration payload alongside `design.bit`. See the [Spartan setup guide](../../results/open-spartan/README.md) for examples.
+
+CPLD targets with data sheet timing accept `--freq MHz` as a clock target. The build stops without an image when the estimate misses it. This covers XC9500, XPLA3, ispMACH 4000, CoolRunner-II, MAX, MAX II and MAX V.
+
+Some families accept an I/O standard in the PCF, for example `set_io -io_std LVCMOS33 led 40`. CoolRunner-II and Virtex-7 pads use LVCMOS18 without it, Virtex-4, Virtex-5 and Virtex-6 use LVCMOS25, Spartan-3, the larger Spartan-6 parts and Virtex-II use LVCMOS33. Choose the standard that matches the bank voltage of your board. The [family pages](../../results/native/README.md) list the choices.
+
+File names in `` `include ``, `$readmemh` and `$readmemb` count from the folder of the source that contains them, then from the folders of the other sources. This works for all open routes that run natively on Windows. The [open implementation guide](../../results/native/README.md) names the exceptions.
+
+Use `--extra FILE` for an EOS-S3 memory file or local include. If a design initializes block RAM, the build also writes `<top>_ram.mem`. The image does not contain that data, so your Cortex-M4 firmware has to load it.
+
+The example uses arbitrary pins for a software test. Do not load it on a board. A successful export returns code 3 and labels the image **Unverified**. Use the ordinary build command for standard project targets including GateMate A2 and Gowin.
+
+## Build a bitstream with external tools
+<!-- topics: cli devices projects -->
+
+Open a project and choose **Synthesis and bitstreams…**. Select **External bitstream tools**, search by model or order code, then select **Build with** for the tool you have installed. Choose an exact part, check the top module and attach the constraints for your board. Only open trusted inputs. Vendor projects and constraints can execute Tcl.
+
+In the native CLI, try the [Intel counter](../../results/quartus/counter.v) and [example pin assignments](../../results/quartus/de10lite.qsf) with Quartus Prime and Python installed. Run from a checkout or the release’s handbook directory.
+
+```sh
+fpgaflow devices --status external
+fpgaflow help bitstream
+fpgaflow bitstream results/quartus/counter.v --device 10M50DAF484C7G --top top --constraints results/quartus/de10lite.qsf --clock clk --freq 50 --io-standard "3.3-V LVTTL" -o counter-run
+```
+
+Exit code **3** means an unverified image was produced. Check `bitstream.json`, pin assignments, timing reports and warnings before using it. Export to a new or empty directory. This operation leaves the normal build and programmer unchanged. The [driver guide](../../results/bitstreams/README.md) lists the required tools, limitations and tests for each family. Only Quartus and QuickLogic EOS-S3 have real image results. All other external drivers are experimental.
 
 ## List boards and create a project
 <!-- topics: boards cli processors -->

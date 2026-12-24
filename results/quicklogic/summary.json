@@ -1,0 +1,560 @@
+{
+  "counter": {
+    "part": "EOS3FF512-PDN64",
+    "package": "PD64",
+    "top": "counter",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "A3",
+      "rst": "B4",
+      "en": "A4",
+      "q[0]": "H7",
+      "q[1]": "G7",
+      "q[2]": "F6",
+      "q[3]": "E8"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 0,
+      "PB-BIDIR": 6,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 4
+    },
+    "estimated_fmax_mhz": 122.627,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 4.228,
+    "timing_met": true,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 262,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "counter.bit": "a205a8a5473b292c4d62978c3f92ace3e379d59d90d31e3e13eb3033888ce018",
+      "counter.bin": "f1beaa00cb0c9f569d13033ceaf6b8d3f374f7305903595c06bf7ac9f2c792bd"
+    }
+  },
+  "crc": {
+    "part": "EOS3FF512-WRN42",
+    "package": "WR42",
+    "top": "crc",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "B6",
+      "rst": "A5",
+      "d": "B5",
+      "odd": "A4",
+      "c[0]": "B4",
+      "c[1]": "E1",
+      "c[2]": "D1",
+      "c[3]": "C1",
+      "c[4]": "F2",
+      "c[5]": "D3",
+      "c[6]": "F3",
+      "c[7]": "E3"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 0,
+      "PB-BIDIR": 11,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 8
+    },
+    "estimated_fmax_mhz": 91.5954,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 3.534,
+    "timing_met": true,
+    "vpr_seed": 2,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 531,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "crc.bit": "36f68b14aeb2ffb37a95284a82b74d2555d45fce60bad952095401b9d65aa06a",
+      "crc.bin": "5d481d92bbdf6a3fdb333c5939a3ab33d43aeba0d2b4e1cbb2cf2a1f79667e78"
+    }
+  },
+  "partial": {
+    "part": "EOS-S3-PD64",
+    "package": "PD64",
+    "top": "partial",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "A3",
+      "rst": "B4",
+      "a[0]": "A4",
+      "a[1]": "C5",
+      "a[2]": "B5",
+      "y[0]": "H7",
+      "y[1]": "G7",
+      "one": "F6"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 0,
+      "PB-BIDIR": 6,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 2
+    },
+    "estimated_fmax_mhz": 238.447,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 3.42,
+    "timing_met": true,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 154,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [
+      "a[0]"
+    ],
+    "exported": true,
+    "sha256": {
+      "partial.bit": "019c4a9295e8baa5fc7dd29421eccac9b4b031a31c5e07c013b16909ebaad9c9",
+      "partial.bin": "150c97a9a979392c50add781874d2a3f5c5edcb7214459b1c7c2d334bd356ccf"
+    }
+  },
+  "quickfeather": {
+    "part": "EOS-S3-PU64",
+    "package": "PU64",
+    "top": "quickfeather",
+    "clocks_mhz": {
+      "clk": 12.0
+    },
+    "pins": {
+      "red": "34",
+      "green": "39",
+      "blue": "38"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 0,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 0,
+      "PB-BIDIR": 3,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 1,
+      "PB-CLOCK": 0,
+      "PB-LOGIC": 38
+    },
+    "estimated_fmax_mhz": 18.8466,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 3.693,
+    "timing_met": true,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 2186,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "quickfeather.bit": "b88a70c722095b2faa32f980df3224ca1af1e37d75dd1b772cfd363402b0eb43",
+      "quickfeather.bin": "d5cf066b55938b67108f337107765be4799646492cc71a221e596f077f99f87a"
+    }
+  },
+  "bram": {
+    "part": "EOS3CLF512-WRN42",
+    "package": "WR42",
+    "top": "bram",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "B6",
+      "rst": "A5",
+      "en": "B5",
+      "q[0]": "E1",
+      "q[1]": "D1",
+      "q[2]": "C1",
+      "q[3]": "F2"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 1,
+      "PB-BIDIR": 6,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 15
+    },
+    "estimated_fmax_mhz": 41.6292,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 4.03,
+    "timing_met": true,
+    "vpr_seed": 2,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 1147,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "bram.bit": "31eb70f94fc78b243822a02116707414fa36f4b096ceaa07de244180fe0bc622",
+      "bram.bin": "b0ff19722fcecd11b31a29b0784217b197459cf9d0aa044aaa5f03860a592a5d"
+    }
+  },
+  "mult": {
+    "part": "EOS-S3-PU64",
+    "package": "PU64",
+    "top": "mult",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "63",
+      "rst": "60",
+      "en": "59",
+      "q[0]": "39",
+      "q[1]": "34",
+      "q[2]": "30",
+      "q[3]": "38"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 1,
+      "PB-RAM": 0,
+      "PB-BIDIR": 6,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 35
+    },
+    "estimated_fmax_mhz": 29.8923,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 4.248,
+    "timing_met": true,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 1920,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "mult.bit": "bc5c4cbbf368784e2f9108323e3a759c993eef0d85c1295b7175619d34074bda",
+      "mult.bin": "1c30a1d4b8958699ff57f2f9f581f067ee2abd2d135867ef61eab890fd3109f3"
+    }
+  },
+  "lutrom": {
+    "part": "EOS3CF512-PDN64",
+    "package": "PD64",
+    "top": "lutrom",
+    "clocks_mhz": {},
+    "pins": {
+      "addr[0]": "B1",
+      "addr[1]": "C1",
+      "addr[2]": "A1",
+      "addr[3]": "A2",
+      "data[0]": "H7",
+      "data[1]": "G7",
+      "data[2]": "F6",
+      "data[3]": "E8"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 0,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 0,
+      "PB-BIDIR": 8,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 0,
+      "PB-LOGIC": 6
+    },
+    "estimated_fmax_mhz": null,
+    "worst_setup_slack_ns": null,
+    "worst_hold_slack_ns": null,
+    "timing_met": null,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 1,
+    "fasm_features_read_back": 378,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "lutrom.bit": "ccf5b440f5628c73917cddaaf0f09feefb4d6157dc4407e80ac711a596aae407",
+      "lutrom.bin": "cea3dc0be07b29e7fd106a1e7a55e5b520a7e8bb4ee56d81e0bc6846e07ad4d4"
+    }
+  },
+  "reginit": {
+    "part": "EOS3FF512-PDN64",
+    "package": "PD64",
+    "top": "reginit",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "A3",
+      "rst": "B4",
+      "en": "A4",
+      "q[0]": "H7",
+      "q[1]": "G7",
+      "q[2]": "F6",
+      "q[3]": "E8"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 0,
+      "PB-BIDIR": 6,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 4
+    },
+    "estimated_fmax_mhz": 101.631,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 3.839,
+    "timing_met": true,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 327,
+    "undecoded_blocks": {},
+    "initialized_registers": [
+      "q"
+    ],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "reginit.bit": "d4fb3297fce539de86909c1508f56a128b770cabf160f481e37df04e8054af14",
+      "reginit.bin": "604036de9df8320b63b6eed6c08f47f1b7dd53caefa05be1864b0055999d661b"
+    }
+  },
+  "sdiobidir": {
+    "part": "EOS3FF512-PDN64",
+    "package": "PD64",
+    "top": "sdiobidir",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "A3",
+      "rst": "B4",
+      "oe": "A4",
+      "s_in": "H4",
+      "s_out": "E3",
+      "b_io": "H7",
+      "s_io": "F3",
+      "q[0]": "G7",
+      "q[1]": "F6"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 0,
+      "PB-BIDIR": 5,
+      "PB-SDIOMUX": 3,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 4
+    },
+    "estimated_fmax_mhz": 179.111,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 4.03,
+    "timing_met": true,
+    "vpr_seed": 2,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 283,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "sdiobidir.bit": "dd9fd40a480951751b8c9454c4dcb170ecec2cac62133d032daeb3d534542f67",
+      "sdiobidir.bin": "66f4cdf12ca9661615137ae9bfae647a24ee57c0acd163696ebd798b7ad0dbf8"
+    }
+  },
+  "negbram": {
+    "part": "EOS3CLF512-WRN42",
+    "package": "WR42",
+    "top": "negbram",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "B6",
+      "rst": "A5",
+      "en": "B5",
+      "q[0]": "E1",
+      "q[1]": "D1",
+      "q[2]": "C1",
+      "q[3]": "F2"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 1,
+      "PB-BIDIR": 6,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 15
+    },
+    "estimated_fmax_mhz": 40.604,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 4.012,
+    "timing_met": true,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 1187,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": true,
+    "ram_init_file": null,
+    "ram_init_words": 0,
+    "ram_init_note": null,
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "negbram.bit": "86580c5f3348ac7d202dc9d57770861914027606f069c9815632ce551d4bef61",
+      "negbram.bin": "61782a2019b9a614986d61b8f5aeada5ccd386f2ba9a2f5353eb778f357c419b"
+    }
+  },
+  "initbram": {
+    "part": "EOS3CLF512-WRN42",
+    "package": "WR42",
+    "top": "initbram",
+    "clocks_mhz": {
+      "clk": 20.0
+    },
+    "pins": {
+      "clk": "B6",
+      "rst": "A5",
+      "en": "B5",
+      "q[0]": "E1",
+      "q[1]": "D1",
+      "q[2]": "C1",
+      "q[3]": "F2"
+    },
+    "blocks": {
+      "EMPTY": 0,
+      "PB-GMUX": 1,
+      "PB-SYN_VCC": 1,
+      "PB-SYN_GND": 1,
+      "PB-MULT": 0,
+      "PB-RAM": 1,
+      "PB-BIDIR": 6,
+      "PB-SDIOMUX": 0,
+      "PB-ASSP": 0,
+      "PB-CLOCK": 1,
+      "PB-LOGIC": 13
+    },
+    "estimated_fmax_mhz": 52.0283,
+    "worst_setup_slack_ns": 0,
+    "worst_hold_slack_ns": 4.03,
+    "timing_met": true,
+    "vpr_seed": 1,
+    "vpr_seeds_tried": 2,
+    "fasm_features_read_back": 3079,
+    "undecoded_blocks": {},
+    "initialized_registers": [],
+    "ram_clocks_inverted_in_fabric": false,
+    "ram_init_file": "initbram_ram.mem",
+    "ram_init_words": 512,
+    "ram_init_note": "Block RAM initialization contents are not stored in initbram.bit; load initbram_ram.mem from Cortex-M4 firmware into the memory-mapped eFPGA RAM window (0x40018000-0x4001bfff) after configuring the fabric.",
+    "toolchain_lock_sha256": "34e55e268848e7af29e3103cbdb62e946bb1cb9e12b4a25b9416036aca6122e5",
+    "ports_unused_by_image": [],
+    "exported": true,
+    "sha256": {
+      "initbram.bit": "741d2458f2876bc016d58f8bd6e16481e0ce0b1990acd9a04bf9b79fc42a5142",
+      "initbram.bin": "444741df7941d4be920a85bbbf2e42531cefe3e2852bf83d3b1d248e8fcaf49f",
+      "initbram_ram.mem": "0e1f73ee31c496a8307ba5c73334c37a8da15a63b0f62a5ca17de6305a0bbedb"
+    }
+  }
+}

@@ -1,0 +1,5 @@
+# Counter build example for the 10M50DAF484C7G on DE10-Lite.
+# Check the exact board revision and I/O voltage before using the image.
+set_location_assignment PIN_P11 -to clk
+set_location_assignment PIN_A8 -to led[0]
+set_location_assignment PIN_A9 -to led[1]
