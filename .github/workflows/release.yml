@@ -337,9 +337,10 @@ jobs:
             mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils zip make
       - name: Install the simulators, Boost and Eigen
         # MSYS2 no longer lists these MINGW64 packages. Install published builds by file.
+        # ghdl names gcc-ada as a dependency, which is gone too, but ghdl.exe has the Ada runtime linked in.
         run: |
           set -euo pipefail
-          pacman --noconfirm -U \
+          pacman --noconfirm --assume-installed mingw-w64-x86_64-gcc-ada=16.2.0-7 -U \
             https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-boost-libs-1.93.0-1-any.pkg.tar.zst \
             https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-boost-1.93.0-1-any.pkg.tar.zst \
             https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-eigen3-5.0.1-1-any.pkg.tar.zst \
