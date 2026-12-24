@@ -11,6 +11,7 @@ import urllib.request
 
 import artix7_io as combine
 import kintex_layout
+import open_xc7_qualified
 
 ROOT = Path(__file__).resolve().parents[1]
 FAMILIES = {"s": ("Spartan-7", "spartan7"), "k": ("Kintex-7", "kintex7"), "z": ("Zynq-7000", "zynq7")}
@@ -170,7 +171,10 @@ def files(raw, kit):
         raise ValueError(f"Missing generated parts {expected - seen}")
     print(f"{len(grouped)} devices, {len(maps)} packages, {len(seen | derived)} enabled part numbers, "
           f"{sum(map(len, maps.values()))} user I/O assignments")
-    return {"series7.tsv": catalog, "series7_packages.tsv": packages, "series7_io.tsv": io}
+    qualified = open_xc7_qualified.extend(
+        raw, catalog, packages, (ROOT / "lib/artix7.tsv").read_text(encoding="utf8").splitlines())
+    return {"series7.tsv": catalog, "series7_packages.tsv": packages, "series7_io.tsv": io,
+            "open_xc7_qualified.tsv": qualified}
 
 
 def main():

@@ -1,0 +1,9 @@
+set_io clk   A3
+set_io rst   B4
+set_io oe    A4
+set_io s_in  H4
+set_io s_out E3
+set_io b_io  H7
+set_io s_io  F3
+set_io q[0]  G7
+set_io q[1]  F6

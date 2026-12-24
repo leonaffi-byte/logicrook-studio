@@ -1,0 +1,13 @@
+# Software test only. Never program this example onto a board.
+NET "clk" LOC = "N7";
+NET "rst" LOC = "A9";
+NET "en" LOC = "A10";
+NET "led<0>" LOC = "C11";
+NET "led<1>" LOC = "A12";
+NET "led<2>" LOC = "A3";
+NET "led<3>" LOC = "A4";
+NET "led<4>" LOC = "A7";
+NET "led<5>" LOC = "C10";
+NET "led<6>" LOC = "C12";
+NET "led<7>" LOC = "B3";
+NET "clk" PERIOD = 20 ns;

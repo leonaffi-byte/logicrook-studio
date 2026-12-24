@@ -1,0 +1,4 @@
+set_io clk A7
+set_io en A6
+set_io rst C8
+set_io led D8

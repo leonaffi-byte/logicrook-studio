@@ -1,0 +1,4 @@
+# QFN pin numbers from the QuickFeather example in the qorc-sdk
+set_io red   34
+set_io green 39
+set_io blue  38

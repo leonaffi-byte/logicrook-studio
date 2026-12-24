@@ -1,0 +1,4 @@
+device,mapping,mhz,simulation,formal,bytes,sha256
+CCGM1A1,EB,175.59,pass,pass,6123,6fca8a77367fbd4f834d7d2da936ff1de3ef574b720e1943f3b8190aeef870ae
+CCGM1A2,EB,144.72,pass,pass,6210,bcbe02ad8c82842fbc67de05fac890ee1ab9050896bff8f0385bc8658b5e9968
+CCGM1A2,split,137.55,pass,pass,12464,0b4d5aea0f28d7204587bc8c8f478611757f721f7c6caf0774fcbddad28ceaca

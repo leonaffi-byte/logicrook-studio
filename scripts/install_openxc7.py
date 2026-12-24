@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 
 RELEASE = "2026-12-13"
@@ -71,7 +72,16 @@ def install(folder, archive, system):
         with tarfile.open(archive, "r:gz") as kit:
             kit.extractall(stage, filter="data")
         verify(stage)
-        stage.rename(folder)
+        # Windows may retain a handle to a just-executed tool while the
+        # verifier exits. Keep the checked extraction until the rename works.
+        for delay in (0, .25, .5, 1, 2, 4):
+            time.sleep(delay)
+            try:
+                stage.rename(folder)
+                return
+            except PermissionError:
+                if os.name != "nt" or folder.exists() or delay == 4:
+                    raise
 
 
 def main():

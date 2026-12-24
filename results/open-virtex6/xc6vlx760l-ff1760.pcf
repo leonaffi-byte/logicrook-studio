@@ -1,0 +1,11 @@
+set_io clk AR38
+set_io a J12
+set_io b G7
+set_io en K13
+set_io rst G8
+set_io q[0] L11
+set_io q[1] K10
+set_io q[2] K12
+set_io q[3] J11
+set_io bus L12
+set_io z J10

@@ -96,6 +96,9 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Related procedure · [Projects and files / Open an existing design](projects.md#open-an-existing-design)
 - Related procedure · [Constraints and IP / Assign ports to pins](design.md#assign-ports-to-pins)
 - Related procedure · [Export and programming / Hardware workflow and limits](delivery.md#hardware-workflow-and-limits)
+- Automation · [Command line / Synthesize for a device](cli.md#synthesize-for-a-device)
+- Automation · [Command line / Build with open tools](cli.md#build-with-open-tools)
+- Automation · [Command line / Build a bitstream with external tools](cli.md#build-a-bitstream-with-external-tools)
 - Recovery or definition · [Troubleshooting / Installation and project problems](help.md#installation-and-project-problems)
 
 **Review images** — [device](images/device.png), [examples](images/examples.png), [new-project](images/new-project.png), [pins](images/pins.png)
@@ -163,6 +166,9 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Related procedure · [Build and optimization / Choose a Gowin objective](build.md#choose-a-gowin-objective)
 - Related procedure · [Build and optimization / Choose an Artix-7 objective](build.md#choose-an-artix-7-objective)
 - Related procedure · [Export and programming / Save a build](delivery.md#save-a-build)
+- Automation · [Command line / Synthesize for a device](cli.md#synthesize-for-a-device)
+- Automation · [Command line / Build with open tools](cli.md#build-with-open-tools)
+- Automation · [Command line / Build a bitstream with external tools](cli.md#build-a-bitstream-with-external-tools)
 - Recovery or definition · [Troubleshooting / Installation and project problems](help.md#installation-and-project-problems)
 - Maintenance · [Updating the guide / Capture real screens](maintain.md#capture-real-screens)
 
@@ -240,6 +246,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 
 - Primary · [Constraints and IP](design.md)
 - Primary · [Constraints and IP / Assign ports to pins](design.md#assign-ports-to-pins)
+- Primary · [Constraints and IP / Let a pin float](design.md#let-a-pin-float)
 - Primary · [Constraints and IP / Translate a constraint file](design.md#translate-a-constraint-file)
 - Overview · [Start here / Find a task](README.md#find-a-task)
 - Related procedure · [Setup and devices / Choose a supported part](setup.md#choose-a-supported-part)
@@ -300,6 +307,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Walkthrough · [First build · FIR filter / 3. Simulate before building](first-build.md#3-simulate-before-building)
 - Related procedure · [Projects and files / Write a self-checking test](projects.md#write-a-self-checking-test)
 - Related procedure · [Editor and shortcuts / Keyboard reference](editor.md#keyboard-reference)
+- Related procedure · [Constraints and IP / Let a pin float](design.md#let-a-pin-float)
 - Related procedure · [Constraints and IP / Add a core or a memory image](design.md#add-a-core-or-a-memory-image)
 - Related procedure · [System builder / Describe a system as text](system.md#describe-a-system-as-text)
 - Automation · [Command line / Run a specific simulation](cli.md#run-a-specific-simulation)
@@ -547,6 +555,9 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 
 - Primary · [Command line](cli.md)
 - Primary · [Command line / Choose the executable](cli.md#choose-the-executable)
+- Primary · [Command line / Synthesize for a device](cli.md#synthesize-for-a-device)
+- Primary · [Command line / Build with open tools](cli.md#build-with-open-tools)
+- Primary · [Command line / Build a bitstream with external tools](cli.md#build-a-bitstream-with-external-tools)
 - Primary · [Command line / List boards and create a project](cli.md#list-boards-and-create-a-project)
 - Primary · [Command line / Build a block diagram](cli.md#build-a-block-diagram)
 - Primary · [Command line / Export IP from the library](cli.md#export-ip-from-the-library)
@@ -563,6 +574,7 @@ Generated from [topic definitions](tools/catalog.py) and section tags. Follow th
 - Related procedure · [Setup and devices / Gowin with OSS CAD Suite](setup.md#gowin-with-oss-cad-suite)
 - Related procedure · [Setup and devices / Artix-7 mapping](setup.md#artix-7-mapping)
 - Related procedure · [Projects and files / Write a self-checking test](projects.md#write-a-self-checking-test)
+- Related procedure · [Constraints and IP / Let a pin float](design.md#let-a-pin-float)
 - Related procedure · [Constraints and IP / Translate a constraint file](design.md#translate-a-constraint-file)
 - Related procedure · [System builder / Describe a system as text](system.md#describe-a-system-as-text)
 - Related procedure · [Build and optimization / Set effort and seeds](build.md#set-effort-and-seeds)

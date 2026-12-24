@@ -2,7 +2,7 @@
 
 LogicRook Studio brings HDL editing, simulation, IP, verification and FPGA implementation into one workspace. [Compare Studio with other FPGA tools](../comparison.md) to choose a workflow for your board.
 
-Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series and Gowin devices. Selected GateMate and Cyclone V boards also have preview builds. You can run the simulator and export a bitstream for a build preset without connecting hardware.
+Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series and Gowin devices. GateMate A1 and A2 and 417 Cyclone V order codes also have preview builds. See [additional builds with open tools](cli.md#build-with-open-tools) for exact packages and required software. For other families, [map your design to a netlist](cli.md#synthesize-for-a-device) or [build a bitstream with external tools](cli.md#build-a-bitstream-with-external-tools). You can run the simulator and export a bitstream for a build preset without connecting hardware.
 
 **[Start the FIR walkthrough](first-build.md)** for a complete first run. For a new design, try [creating a project and writing a self-checking test](projects.md). Open [the offline handbook](index.html) from disk for full-text search, page navigation and full-size screenshots. On GitHub, follow the Markdown links below.
 

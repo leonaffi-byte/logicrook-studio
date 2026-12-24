@@ -1,0 +1,10 @@
+set_io a K24
+set_io b A10
+set_io d M13
+set_io rst L13
+set_io en M12
+set_io q[0] J14
+set_io q[1] M11
+set_io q[2] C13
+set_io q[3] K14
+set_io r B13

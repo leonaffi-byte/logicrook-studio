@@ -384,7 +384,7 @@ pub fn find_constraints_file(dir: &Path) -> Option<String> {
         .filter_map(|e| {
             let n = e.file_name().to_string_lossy().to_string();
             let lo = n.to_lowercase();
-            (lo.ends_with(".pcf") || lo.ends_with(".lpf") || lo.ends_with(".pdc") || lo.ends_with(".xdc") || lo.ends_with(".cst")).then_some(n)
+            lo.rsplit_once('.').is_some_and(|(_, ext)| matches!(ext, "pcf" | "lpf" | "pdc" | "xdc" | "cst" | "qsf" | "ccf")).then_some(n)
         })
         .collect();
     v.sort();
@@ -692,13 +692,15 @@ fn board_constraints(t: &TargetSpec, tpl: ProjectTemplate) -> String {
     let n = t.led_count();
     let mut out = String::new();
     let Some(b) = t.board else {
+        if matches!(t.flow.as_str(), "cyclonev" | "gatemate") {
+            let format = if t.flow == "cyclonev" { "QSF" } else { "CCF" };
+            return format!("# {} {} requires explicit {format} locations for every port.\n", t.device, t.package);
+        }
         out.push_str(&format!(
             "# Pin constraints for {} {}.\n# Assign each top-level port to a package pin (Constraints > Pin planner),\n# or enable \"Auto-assign pins\" for a trial build.\n",
             t.device, t.package
         ));
         match constraints_ext(&t.flow) {
-            "qsf" => out.push_str("# Use a supported Cyclone V preset with explicit QSF locations.\n"),
-            "ccf" => out.push_str("# GateMate EVB preview requires explicit CCF assignments.\n"),
             "cst" => out.push_str("// Choose IO_LOC and IO_PORT settings in the Pin planner. Set the clock frequency in design.cfg.\n"),
             "pcf" => out.push_str(&format!("set_frequency clk {}\n", trim_float(t.clk_mhz))),
             "lpf" => out.push_str(&format!("FREQUENCY PORT \"clk\" {} MHz;\n", trim_float(t.clk_mhz))),
@@ -1029,6 +1031,7 @@ pub struct NewProjectWizard {
     target_kind: TargetKind,
     board_idx: usize,
     board_query: String,
+    device_query: String,
     pub show_survey: bool,
     pub launch_virtual: bool,
     pub virtual_board: Option<BoardPreset>,
@@ -1050,6 +1053,7 @@ impl NewProjectWizard {
             target_kind: TargetKind::Board,
             board_idx: 0,
             board_query: String::new(),
+            device_query: String::new(),
             show_survey: false,
             launch_virtual: false,
             virtual_board: None,
@@ -1195,17 +1199,26 @@ impl NewProjectWizard {
                     }
                 }
                 TargetKind::Device => {
-                    let supported: Vec<&DeviceRow> = devices.iter().filter(|d| d.status != "blocked").collect();
+                    let supported: Vec<&DeviceRow> = devices.iter().filter(|d| d.status != "blocked" && !matches!(d.flow.as_str(), "synth" | "open")).collect();
                     egui::Grid::new("np_dev").num_columns(2).spacing(Vec2::new(12.0, 8.0)).show(ui, |ui| {
                         ui.label(theme::muted("Device"));
                         egui::ComboBox::from_id_salt("np_dev_combo")
                             .width(260.0)
                             .selected_text(&self.device)
                             .show_ui(ui, |ui| {
+                                ui.add(egui::TextEdit::singleline(&mut self.device_query)
+                                    .hint_text("Filter by part or family").desired_width(240.0));
+                                let query = self.device_query.trim().to_ascii_lowercase();
                                 for d in &supported {
+                                    if !query.is_empty() && !d.device.to_ascii_lowercase().contains(&query)
+                                        && !d.family.to_ascii_lowercase().contains(&query)
+                                        && !d.aliases.iter().any(|a| a.to_ascii_lowercase().contains(&query)) {
+                                        continue;
+                                    }
                                     if ui.selectable_label(self.device == d.device, format!("{}   {}", d.device, d.family)).clicked() {
                                         self.device = d.device.clone();
                                         self.package = d.packages.first().cloned().unwrap_or_default();
+                                        self.device_query.clear();
                                     }
                                 }
                             });
@@ -1912,6 +1925,7 @@ pub fn spawn_detect_programmers(root: PathBuf, tx: Sender<ProgEvent>, wake: impl
 /// Programmer tools that can program a family, in order of preference.
 pub fn tools_for_flow(flow: &str) -> &'static [&'static str] {
     match flow {
+        "cyclonev" | "gatemate" | "synth" => &[],
         "ice40" => &["iceprog", "openFPGALoader"],
         "ecp5" => &["ecpprog", "openFPGALoader"],
         _ => &["openFPGALoader"],
@@ -1921,6 +1935,7 @@ pub fn tools_for_flow(flow: &str) -> &'static [&'static str] {
 /// Whether flash programming is possible for this family with the files the flow produces.
 pub fn flash_supported(flow: &str) -> Result<(), &'static str> {
     match flow {
+        "cyclonev" | "gatemate" | "synth" => Err("Programming is unavailable for this target."),
         "gowin" => Err("Gowin programming has not been validated.".into()),
         "artix7" | "spartan7" | "kintex7" | "zynq7" => Err("Xilinx 7-series flash programming has not been validated."),
         "machxo2" => Err("Writing MachXO flash needs a JEDEC file, which this flow does not produce. Load to SRAM instead."),

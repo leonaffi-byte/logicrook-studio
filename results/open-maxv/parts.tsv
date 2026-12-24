@@ -1,0 +1,140 @@
+# Why each part code is accepted. "image" is a public Quartus image in references.tsv.
+part	basis
+5M40ZE64C5	fuse map project
+5M40ZE64C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M40ZE64I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M40ZE64A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M40ZM64C5	fuse map project
+5M40ZM64C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M40ZM64I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZE64C5	fuse map project
+5M80ZE64C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZE64I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZE64A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M80ZM64C5	fuse map project
+5M80ZM64C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZM64I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZM68C5	fuse map project
+5M80ZM68C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZM68I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZT100C5	fuse map project
+5M80ZT100C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZT100I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M80ZT100A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M160ZE64C5	image
+5M160ZE64C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M160ZE64I5	image
+5M160ZE64A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M160ZM68C5	fuse map project
+5M160ZM68C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M160ZM68I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M160ZM100C5	fuse map project
+5M160ZM100C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M160ZM100I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M160ZT100C5	fuse map project
+5M160ZT100C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M160ZT100I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M160ZT100A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M240ZM68C5	fuse map project
+5M240ZM68C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M240ZM68I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M240ZM100C5	fuse map project
+5M240ZM100C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M240ZM100I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M240ZT100C5	image
+5M240ZT100C4	image
+5M240ZT100I5	image
+5M240ZT100A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M240ZT144C5	image
+5M240ZT144C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M240ZT144I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M570ZM100C5	fuse map project
+5M570ZM100C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M570ZM100I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M570ZT100C5	image
+5M570ZT100C4	image
+5M570ZT100I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M570ZT100A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M570ZT144C5	fuse map project
+5M570ZT144C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M570ZT144I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M570ZF256C5	fuse map project
+5M570ZF256C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M570ZF256I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M1270ZT144C5	image
+5M1270ZT144C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M1270ZT144I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M1270ZT144A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M1270ZF256C5	fuse map project
+5M1270ZF256C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M1270ZF256I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M1270ZF256A5	https://www.asset-intertech.com/wp-content/uploads/2023/08/FFP_FPGA_Support_matrix.pdf#page=41
+5M1270ZF324C5	fuse map project
+5M1270ZF324C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M1270ZF324I5	MAX V handbook, May 2011, chapter 3 timing tables
+5M2210ZF256C5	fuse map project
+5M2210ZF256C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M2210ZF256I5	image
+5M2210ZF324C5	fuse map project
+5M2210ZF324C4	MAX V handbook, May 2011, chapter 3 timing tables
+5M2210ZF324I5	image
+EPM240M100C5	fuse map project
+EPM240M100C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM240M100C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM240M100I5	https://docs.altera.com/api/khub/documents/OB1YduJS64k6zO55LMRJPw/content#page=7
+EPM240F100C5	fuse map project
+EPM240F100C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM240F100C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM240F100I5	https://docs.altera.com/api/khub/documents/OB1YduJS64k6zO55LMRJPw/content#page=7
+EPM240T100C5	image
+EPM240T100C3	image
+EPM240T100C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM240T100I5	https://github.com/zatimof/VGA/blob/f5af4fe91c8b139fd78e04c72169c204c7e67c04/rev0/software/CPLD_ws/vga2ws.qsf
+EPM570M100C5	fuse map project
+EPM570M100C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570M100C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570M100I5	https://docs.altera.com/api/khub/documents/OB1YduJS64k6zO55LMRJPw/content#page=7
+EPM570F100C5	fuse map project
+EPM570F100C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570F100C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570F100I5	https://docs.altera.com/api/khub/documents/OB1YduJS64k6zO55LMRJPw/content#page=7
+EPM570F100A5	https://docs.altera.com/api/khub/documents/6M~dmzBwX~tZs4XINtnbMA/content
+EPM570T100C5	image
+EPM570T100C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570T100C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570T100I5	https://github.com/evrinoma/AM2302/blob/a2625322083a8c7cd6a3470fdafe28c5b67c5fcc/DHT22/DHT22_SWITCH.qsf
+EPM570T144C5	image
+EPM570T144C3	image
+EPM570T144C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570T144I5	https://github.com/TKLabStudio/Circuit-Design/blob/c62f50270fbc28184db526ee9ba40682481ddcae/Analog Circuit/a1050505/LCD.qsf
+EPM570M256C5	fuse map project
+EPM570M256C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570M256C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570M256I5	https://docs.altera.com/api/khub/documents/OB1YduJS64k6zO55LMRJPw/content#page=7
+EPM570F256C5	fuse map project
+EPM570F256C3	image
+EPM570F256C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM570F256I5	https://www.digikey.de/en/products/detail/altera/EPM570F256I5/763816
+EPM1270T144C5	image
+EPM1270T144C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM1270T144C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM1270T144I5	https://github.com/e-s-esyp/FPGA-TESTS/blob/809a5554138a0e193a78b4ad502a1e73d16641ca/test8-LCD/LCD1602.qsf
+EPM1270M256C5	fuse map project
+EPM1270M256C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM1270M256C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM1270M256I5	https://docs.altera.com/api/khub/documents/OB1YduJS64k6zO55LMRJPw/content#page=7
+EPM1270F256C5	image
+EPM1270F256C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM1270F256C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM1270F256I5	https://www.arrow.com/en/products/epm1270f256i5n/intel.html
+EPM1270F256A5	https://docs.altera.com/api/khub/documents/6M~dmzBwX~tZs4XINtnbMA/content
+EPM2210F256C5	fuse map project
+EPM2210F256C3	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM2210F256C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM2210F256I5	https://docs.altera.com/api/khub/documents/OB1YduJS64k6zO55LMRJPw/content#page=7
+EPM2210F256A5	https://docs.altera.com/api/khub/documents/6M~dmzBwX~tZs4XINtnbMA/content
+EPM2210F324C5	image
+EPM2210F324C3	image
+EPM2210F324C4	MAX II handbook, August 2009, tables 1-2 and 1-3
+EPM2210F324I5	image
+EPM2210F324A5	https://docs.altera.com/api/khub/documents/6M~dmzBwX~tZs4XINtnbMA/content

@@ -54,13 +54,14 @@ Open a project and click the device beside its name in the top bar. Search for t
 | MachXO | Supported MachXO2, MachXO3 and MachXO3D parts | LPF |
 | Nexus | Listed CrossLink-NX and Certus-NX parts | PDC |
 | OpenXC7, installed separately | [Artix-7](#artix-7-with-openxc7), [Spartan-7, Kintex-7, Zynq-7000 PL](#spartan-7-kintex-7-and-zynq-7000) | XDC |
-| OSS CAD Suite, installed separately | [Gowin](#gowin-with-oss-cad-suite) | CST |
-| OSS CAD Suite with nextpnr-himbaechel and gmpack | [GateMate EVB A1 preview](../../results/gatemate/README.md) | CCF |
-| Separately built nextpnr-mistral | [Five Terasic Cyclone V presets](../../results/cyclonev/README.md) | QSF |
+| OSS CAD Suite or local router, graphs and Apicula | [Gowin](#gowin-with-oss-cad-suite) | CST |
+| OSS CAD Suite with nextpnr-himbaechel and gmpack | [GateMate A1 and A2 preview](../../results/gatemate/README.md) | CCF |
+| [Additional open tools](../../results/native/README.md) | ispMACH 4000, XC9500, XC9500XL, XC9500XV, XPLA3, GAL, PAL16, PAL20, PALCE, ATF including ATF15xx, MAX including MAX II and V, Cyclone IV E and 10 LP, Certus-NX, iCE65, small PAL, PEEL and FPLA parts, XC2000 to XC5200, Spartan to Spartan-6, Virtex to Virtex-7, CoolRunner-II, GreenPAK4 and EOS-S3 | Select an exact part |
+| Separately built nextpnr-mistral | [417 Cyclone V order codes and five Terasic presets](../../results/cyclonev/README.md) | QSF |
 
-For either preview, use **New project → Presets** and keep the exact part and package. Run `fpgaflow doctor` to check which external tools are available. Use the linked Mistral build script for Cyclone V so the routed netlist records the input pin states. Blinky, counter and PWM support routed simulation and formal checks. A verified build returns code 0. If a required check is unavailable, the CLI reports **Not fully verified** and returns code 3. Check the report before using any image. The corresponding virtual panels work with Icarus alone.
+For either preview board, use **New project → Presets** and keep the exact part and package. For other Cyclone V parts, choose **Device only**, filter by the order code and assign every port bit in the QSF. Check the [pin and voltage limits](../../results/cyclonev/README.md) first. Run `fpgaflow doctor` to check which external tools are available. Use the linked Mistral build script for Cyclone V so the routed netlist records the input pin states. Blinky, counter and PWM support routed simulation and formal checks. A verified build returns code 0. If a required check is unavailable, the CLI reports **Not fully verified** and returns code 3. Check the report before using any image. The corresponding virtual panels work with Icarus alone.
 
-Run `fpgaflow devices --family ecp5 --long`. **checked** records build and check evidence for a device. **check-only** lacks formal evidence, **build-only** records a build, **untried** has no recorded run and **blocked** is refused. Look at the package and limits columns. Test coverage can vary within a family. See the [Lattice](../../lib/devices.tsv) and [Artix-7](../../lib/artix7.tsv) inventories. See [family-specific limitations](../families.md) before relying on hard IP, flash support or timing.
+Run `fpgaflow devices --family ecp5 --long`. **checked** records build and check evidence for a device. For Cyclone V, `same` in the build and verification columns refers to a tested part with the same image ID and package. **external** offers an [optional implementation driver](cli.md#build-a-bitstream-with-external-tools). It requires a separate installation. Check the driver’s evidence before relying on it. **synth-only** offers [family-level mapping](cli.md#synthesize-for-a-device) without physical implementation. **check-only** lacks formal evidence, **build-only** records a build, **untried** has no recorded run and **blocked** is refused. Look at the package and limits columns. Test coverage can vary within a family. See the [Lattice order codes](../../results/lattice-parts/README.md) and [Artix-7](../../lib/artix7.tsv) inventories. See [family-specific limitations](../families.md) before relying on hard IP, flash support or timing.
 
 ## Artix-7 with OpenXC7
 <!-- topics: artix devices cli projects -->
@@ -342,7 +343,7 @@ includes starting a fresh process for every build.
 
 ### Gowin builds without timing
 
-All 318 listed order codes can now produce an experimental bitstream. Nine have no verified delay table. The updated LogicRook router uses the exact package for all nine. It leaves Fmax unset and can compare hypothetical models after routing.
+All 460 listed revision-specific targets can now produce an experimental bitstream. Nine have no verified delay table. The updated LogicRook router uses the exact package for all nine. It leaves Fmax unset and can compare hypothetical models after routing.
 
 | Model | Order codes | Packages |
 |---|---|---|

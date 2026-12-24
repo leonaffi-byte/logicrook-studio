@@ -13,7 +13,9 @@ mod lut;
 pub(super) use lut::map as map_luts;
 mod netlist;
 pub(super) use bitstream::check as check_untimed_image;
-pub(super) use cst::prepare;
+pub(super) use cst::{prepare, validate_io};
+mod pads;
+pub(super) use pads::{check_pads, package_metrics};
 pub use cst::{parse, write};
 pub(super) use netlist::{prepare_netlist, reference};
 
@@ -23,6 +25,7 @@ pub struct Tools {
     pub pack: PathBuf,
     chip: PathBuf,
     gw1n2: bool,
+    native: bool,
 }
 
 pub fn root(tc: &NativeToolchain) -> PathBuf {
@@ -34,6 +37,16 @@ pub fn root(tc: &NativeToolchain) -> PathBuf {
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| PathBuf::from(s.trim()))
+                .filter(|p| p.is_dir())
+        })
+        .or_else(|| {
+            let local = tc.root.join("oss-cad-suite");
+            local.is_dir().then_some(local)
+        })
+        .or_else(|| {
+            let path = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+                .join("LogicRook/OSS-2026-12-13/oss-cad-suite");
+            path.is_dir().then_some(path)
         })
         .unwrap_or_else(|| tc.root.join("oss-cad-suite"))
 }
@@ -64,8 +77,16 @@ pub(super) fn installed_router(base: &Path, area: bool, untimed: bool) -> Option
         .then_some(file)
 }
 
-fn extra_graph(base: &Path, die: &str) -> Option<PathBuf> {
+fn local_graph(base: &Path, die: &str) -> Option<PathBuf> {
     let (folder, patch, data): (&str, &[u8], &str) = match die {
+        "GW1N-1" => ("gowin-gw1n-1", b"",
+            "03ab444e93ce82d052613cf0bc0c5a1633256d7c12d499b36db7eebee5cd9e0d"),
+        "GW1NZ-1" => ("gowin-gw1nz-1", b"",
+            "aa7373176755fc2be6063696f8b4aa45640888cdff78bfabc5ce7cc878451f0c"),
+        "GW5AT-60B" => ("gowin-gw5at-60b", b"",
+            "30e6994dbd02d251ca484f40bfd52c6075e094d314d4b42cadca3f0be5bc062d"),
+        "GW5AST-138C" => ("gowin-gw5ast-138c", b"",
+            "773c210c0fe7a0ca86e94bfc2741c945bc4b2545b324ee9c5f380ee0b6051f0a"),
         "GW1N-2" => (
             "gowin-1p5",
             include_bytes!("../../../patches/nextpnr-gowin/0003-gw1n2-no-pll.patch"),
@@ -113,13 +134,25 @@ fn extra_graph(base: &Path, die: &str) -> Option<PathBuf> {
     let record: Value = serde_json::from_slice(&fs::read(directory.join("build.json")).ok()?).ok()?;
     (record["nextpnr"] == "43d068fb38303d5b03f6c03e438f70b33508784c"
         && record["apicula"] == data
-        && record["patch"] == crate::chipdb::sha256_hex(patch)
+        && if patch.is_empty() { record.get("patch") == Some(&Value::Null) }
+           else { record["patch"] == crate::chipdb::sha256_hex(patch) }
         && record["sha256"] == crate::chipdb::sha256_file(&graph).ok()?)
         .then_some(graph)
 }
 
 impl Tools {
     pub fn find(tc: &NativeToolchain, die: &str) -> Result<Self, String> {
+        // Prefer the local stack for an unconfigured machine. Explicit
+        // suite and reference requests still select the original path.
+        let force = std::env::var("FPGAFLOW_GOWIN_NATIVE").as_deref() == Ok("1");
+        let explicit = std::env::var_os("FPGAFLOW_GOWIN").is_some_and(|s| !s.is_empty())
+            || std::env::var("FPGAFLOW_GOWIN_PACKER").as_deref() == Ok("reference");
+        if force || !explicit {
+            let local = Self::native(tc, die);
+            if force || local.is_ok() {
+                return local;
+            }
+        }
         let root = root(tc);
         let bin = root.join("bin");
         let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
@@ -127,7 +160,7 @@ impl Tools {
         let pack = exe("gowin_pack");
         let gw1n2 = die == "GW1N-2";
         let chip = if gw1n2 {
-            extra_graph(&tc.root, die).ok_or_else(|| {
+            local_graph(&tc.root, die).ok_or_else(|| {
                 "GW1N-1P5C requires the updated routing graph that excludes unreliable constant connections. Move any existing gowin-1p5 directory aside and run scripts/build_gowin_databases.py --die GW1N-2.".to_owned()
             })?
         } else {
@@ -141,7 +174,21 @@ impl Tools {
                 ));
             }
         }
-        Ok(Self { root, pnr, pack, chip, gw1n2 })
+        Ok(Self { root, pnr, pack, chip, gw1n2, native: false })
+    }
+
+    fn native(tc: &NativeToolchain, die: &str) -> Result<Self, String> {
+        let root = tc.root.clone();
+        let pnr = exact_grade_router(&root)
+            .ok_or_else(|| "Run scripts/build_gowin_router.py to install the native router.".to_string())?;
+        let chip = local_graph(&root, die).ok_or_else(|| format!(
+            "Missing or mismatched native graph. Run scripts/build_gowin_databases.py --die {die}."))?;
+        let pack = root.join("gowin-pack/apycula/gowin_pack.py");
+        let tools = Self { root, pnr, pack, chip, gw1n2: die == "GW1N-2", native: true };
+        // Check the accelerated installation even for doctor. Never fall
+        // through to an unverified launcher if a native build was requested.
+        tools.packer(tc, die)?;
+        Ok(tools)
     }
 
     // Stock nextpnr interprets a standalone A suffix as engineering-sample
@@ -172,7 +219,11 @@ impl Tools {
         die: &str,
         untimed: bool,
     ) -> Option<(PathBuf, PathBuf)> {
-        let graph = extra_graph(&tc.root, die)?;
+        // Stock graphs lack the additional characterized product arcs.
+        if matches!(die, "GW1N-1" | "GW1NZ-1" | "GW5AT-60B" | "GW5AST-138C") {
+            return None;
+        }
+        let graph = local_graph(&tc.root, die)?;
         let router = installed_router(&tc.root, area, untimed)?;
         Some((graph, router))
     }
@@ -204,7 +255,7 @@ impl Tools {
     }
 
     pub(super) fn configure_router(&self, cmd: &mut Command, selected: &Path) {
-        if selected != self.pnr {
+        if self.native || selected != self.pnr {
             cmd.arg("--chipdb").arg(&self.chip);
         } else {
             self.configure(cmd);
@@ -236,6 +287,9 @@ impl Tools {
             self.configure(&mut cmd);
             (cmd, false)
         };
+        if self.native && mode == "reference" {
+            return Err("Native Gowin builds require the local packer. Unset FPGAFLOW_GOWIN_NATIVE to use the reference suite.".into());
+        }
         if self.gw1n2 && mode == "reference" {
             return Err("The stock Apicula launcher does not register GW1N-2. Use the LogicRook packer.".into());
         }
@@ -287,7 +341,7 @@ impl Tools {
         };
         match optimized(){
             Some(cmd)=>Ok((cmd,true)),
-            None if mode=="auto" && !self.gw1n2=>Ok(fallback()),
+            None if mode=="auto" && !self.gw1n2 && !self.native=>Ok(fallback()),
             None=>Err("Missing or invalid accelerated Apicula installation. Run scripts/build_gowin_packer.py.".into())
         }
     }
@@ -313,6 +367,40 @@ fn stock_script(root: &Path) -> Option<(PathBuf, PathBuf)> {
     let python = root.join("lib/python3.exe");
     let script = root.join("bin/gowin_pack-script.py");
     (python.is_file() && script.is_file()).then_some((python, script))
+}
+
+// The Windows OSS CAD Suite 2026-12-13 uses a Python console launcher.
+// Only preload its audited entry point and small devices on roomy hosts.
+// Unknown suites, explicit reference runs and custom launchers keep the
+// original deferred command. The native packer has its own preload path.
+#[cfg(any(windows, test))]
+fn can_preload_stock(die: &str, cpus: usize, free: Option<u64>) -> bool {
+    matches!(die, "GW1NZ-1" | "GW1N-1" | "GW1N-4" | "GW1N-9" | "GW1N-9C")
+        && cpus >= 4 && free.is_some_and(|n| n >= 2 * 1024 * 1024 * 1024)
+}
+
+#[cfg(windows)]
+fn stock_loader(tools: &Tools, tc: &NativeToolchain, die: &str) -> Option<Command> {
+    use crate::chipdb::sha256_file;
+    if std::env::var_os("FPGAFLOW_GOWIN_PACKER").is_some_and(|mode| mode != "auto")
+        || !can_preload_stock(die, std::thread::available_parallelism().ok()?.get(), routing::available_memory())
+    {
+        return None;
+    }
+    let python = tools.root.join("lib/python3.exe");
+    let entry = tools.root.join("bin/gowin_pack-script.py");
+    let module = tools.root.join("lib/python3.11/site-packages/apycula/gowin_pack.py");
+    if !python.is_file()
+        || sha256_file(&tools.pack).ok()? != "6eccec0f9ef3e9e493b9b0ce7d60369a1ecf3fe0f20ec9ccce0b03f334a61811"
+        || sha256_file(&entry).ok()? != "9843199baeb0c719ed0b401f03b1d0126cba99871f4169cd0760341037644fb7"
+        || sha256_file(&module).ok()? != "7390e76a1bcaef02ef084b5870615d5743ea87979117d3090529eed9dabc136a"
+    {
+        return None;
+    }
+    let mut cmd = tc.standalone_cmd(&python);
+    tools.configure(&mut cmd);
+    cmd.args(["-I", "-B", "-c", include_str!("gowin/stock_preload.py")]);
+    Some(cmd)
 }
 
 /// Isolate the device load in a single-use child. The parent is the only
@@ -350,11 +438,22 @@ impl Packer {
         image: &Path,
     ) -> Result<Self, Stop> {
         let (mut cmd, accelerated) = tools.packer(tc, die).map_err(Stop::Refused)?;
+        #[cfg(windows)]
+        let loading = if accelerated {
+            true
+        } else if let Some(loader) = stock_loader(tools, tc, die) {
+            cmd = loader;
+            true
+        } else {
+            false
+        };
+        #[cfg(not(windows))]
+        let loading = accelerated;
         cmd.current_dir(dir)
             .arg("-d").arg(die)
             .arg("-o").arg(image)
             .arg(route);
-        let job = if accelerated {
+        let job = if loading {
             let child = cmd.stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -438,6 +537,47 @@ pub fn parts() -> impl Iterator<Item = Part> {
                 build: cols.next()?,
             })
         })
+}
+
+/// The router selects the graph by stripping the grade from the order code.
+/// Older labels sometimes designate a differently named graph on the same die.
+/// Package and speed validation still uses the exact requested part.
+pub(super) fn legacy_graph(model: &str, part: &str) -> Option<&'static str> {
+    include_str!("../../../lib/gowin_legacy.tsv")
+        .lines()
+        .find_map(|line| {
+            let mut fields = line.split('\t');
+            (fields.next()? == model && fields.nth(2)? == part).then(|| fields.next()).flatten()
+        })
+}
+
+/// Only WLCSP49 uses different ball labels. Never pass the user's WLCSP
+/// numbers directly to the MBGA graph, even if a label happens to exist.
+pub(super) fn router_constraints(
+    model: &str,
+    package: &str,
+    c: &ParsedConstraints,
+    user_file: &Path,
+) -> Result<PathBuf, String> {
+    if (model, package) != ("GW1NS-4", "WLCSP49") {
+        return Ok(user_file.to_path_buf());
+    }
+    let package_pads = pins(model, package);
+    let graph = pins("GW1NSR-4C", "MBGA64P");
+    let mut routed = c.clone();
+    for label in routed.pins.values_mut() {
+        let physical = package_pads.iter().find(|p| p.name == label)
+            .ok_or_else(|| format!("Unknown {package} ball {label}"))?;
+        let mut matching = graph.iter().filter(|p| p.site == physical.site && p.bank == physical.bank);
+        let graph_pad = matching.next().ok_or_else(|| format!("Missing graph pad for ball {label}"))?;
+        if matching.next().is_some() || graph_pad.reserved() || physical.reserved() {
+            return Err(format!("Ambiguous or reserved pad for {package} ball {label}"));
+        }
+        *label = graph_pad.name.into();
+    }
+    let path = user_file.with_file_name("router_pins.cst");
+    fs::write(&path, write(&routed)).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 pub(super) fn device<'a>(
@@ -556,6 +696,16 @@ pub fn pins(model: &str, package: &str) -> Vec<Pin> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preload_stock_requires_capacity_and_a_small_device() {
+        let ample = Some(3u64 << 30);
+        assert!(can_preload_stock("GW1NZ-1", 4, ample));
+        assert!(!can_preload_stock("GW1NZ-1", 2, ample));
+        assert!(!can_preload_stock("GW1NZ-1", 4, None));
+        assert!(!can_preload_stock("GW1NZ-1", 4, Some(1 << 30)));
+        assert!(!can_preload_stock("GW5A-25A", 16, ample));
+    }
+
     #[test]
     fn stock_packer_uses_the_suites_own_python_for_paths_with_spaces() {
         let dir = new_run_dir("gowin_launcher").unwrap();

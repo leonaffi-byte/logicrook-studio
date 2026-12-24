@@ -1,0 +1,6 @@
+set_io clk 2
+set_io a 4
+set_io b 6
+set_io q[0] 27
+set_io q[1] 26
+set_io y 25

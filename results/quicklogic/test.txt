@@ -1,0 +1,35 @@
+counter: EOS3FF512-PDN64, 122.6 MHz estimate, 4 logic cells, 262 features read back, 2000 cycles equal, 28 s
+crc: EOS3FF512-WRN42, 91.6 MHz estimate, 8 logic cells, 531 features read back, 2000 cycles equal, 30 s
+partial: EOS-S3-PD64, 238.4 MHz estimate, 2 logic cells, 154 features read back, 2000 cycles equal, 28 s
+quickfeather: EOS-S3-PU64, 18.8 MHz estimate, 38 logic cells, 2186 features read back, 70000 cycles equal, 30 s
+bram: EOS3CLF512-WRN42, 41.6 MHz estimate, 15 logic cells, 1 RAM, 1147 features read back, 2000 cycles equal, 35 s
+mult: EOS-S3-PU64, 29.9 MHz estimate, 35 logic cells, 1 MULT, 1920 features read back, 2000 cycles equal, 35 s
+lutrom: EOS3CF512-PDN64, combinational, 6 logic cells, 378 features read back, 64 cycles equal, 28 s
+reginit: EOS3FF512-PDN64, 101.6 MHz estimate, 4 logic cells, 327 features read back, 2000 cycles equal, 28 s
+sdiobidir: EOS3FF512-PDN64, 179.1 MHz estimate, 4 logic cells, 283 features read back, 2000 cycles equal, 29 s
+negbram: EOS3CLF512-WRN42, 40.6 MHz estimate, 15 logic cells, 1 RAM, 1187 features read back, 2000 cycles equal, 46 s
+initbram: EOS3CLF512-WRN42, 52.0 MHz estimate, 13 logic cells, 1 RAM, 3079 features read back, 2000 cycles equal, 45 s
+refused: inverted BRAM flush (exit 1)
+refused: unconstrained clock (exit 1)
+refused: timing failure (exit 3)
+refused: unknown part (exit 1)
+refused: missing pin file (exit 1)
+refused: unassigned port (exit 1)
+refused: extra assignment (exit 1)
+refused: pin of another package (exit 1)
+refused: pin used twice (exit 1)
+refused: unsupported pin command (exit 1)
+refused: clock on an ordinary pin (exit 1)
+refused: bad frequency (exit 1)
+refused: bad seeds (exit 1)
+refused: inferred latch (exit 1)
+refused: combinational loop (exit 1)
+refused: wrong top (exit 1)
+refused: syntax error (exit 1)
+fault: equal: control, nothing dropped
+fault: caught: X19Y29.LOGIC.LOGIC.INV.BB2=1'b1
+fault: caught: X19Y29.ROUTING.I_street.Isb32.I_M2.I_pg2
+fault: caught: X18Y29.ROUTING.I_street.Isb34.I_M2.I_pg1
+fault: caught: X18Y29.ROUTING.I_street.Isb16.I_M1.I_pg4
+fault: equal: X19Y1.ROUTING.I_highway.IM14.I_pg3
+PASS

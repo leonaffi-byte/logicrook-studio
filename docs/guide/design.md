@@ -18,6 +18,24 @@ Open **Constraints → Pin planner**. Confirm the module, device and package. If
 
 **Auto-assign** is for fit experiments. Neither a complete pin count nor successful placement validates an electrical connection. Never use the supplied benchmark pinout or a trial pinout as a board schematic.
 
+## Let a pin float
+<!-- topics: pins simulation cli -->
+
+Write `z` in the source, for example `assign bus = enable ? value : 1'bz;`. A regular build finds every output that can float and gives its pin a value and an enable. The `z` can also come from a `case`, a nested choice, part of a word, several drivers on one net or a register. A register that stores `z` becomes two. A register `y` on an output appears in reports as `y_value` and `y_enable`.
+
+A tri-state bus inside the design becomes ordinary logic. Its value is undefined while nothing drives it.
+
+The build stops with a message in these cases:
+
+| Case | What to write instead |
+| --- | --- |
+| A `z` passes through a shift, an index, a memory or an assignment to a selected bit | `enable ? value : 1'bz` for the output |
+| A register stores `z`, shares its net with other drivers and is read again | A separate register, assigned to the net |
+| Registers with different start values drive one net | The same start value for each |
+| A module contains a `notif0` gate | `assign y = enable ? 1'bz : ~a;` |
+
+These rules apply to Verilog sources. The [additional open routes](../../results/native/README.md#high-impedance-values) have a few more limits.
+
 ## Translate a constraint file
 <!-- topics: constraints pins cli timing -->
 

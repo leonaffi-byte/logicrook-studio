@@ -19,16 +19,42 @@ fn statement(c: &mut ParsedConstraints, text: &str) -> Result<(), String> {
             (&mut c.pins, value.to_ascii_uppercase())
         }
         "IO_PORT" => {
-            let (key, val) = value.split_once('=').ok_or_else(bad)?;
-            if key.trim() != "IO_TYPE"
-                || !matches!(
-                    val.trim(),
-                    "LVCMOS33" | "LVCMOS25" | "LVCMOS18" | "LVCMOS15" | "LVCMOS12"
-                )
-            {
+            if value.is_empty() {
                 return Err(bad());
             }
-            (&mut c.io_types, val.trim().to_string())
+            let mut tail = value;
+            while !tail.is_empty() {
+                let (key, rest) = tail.split_once('=').ok_or_else(bad)?;
+                let key = key.trim();
+                let (val, rest) = rest
+                    .trim_start()
+                    .split_once(char::is_whitespace)
+                    .unwrap_or((rest.trim(), ""));
+                tail = rest.trim_start();
+                if !matches!(
+                    (key, val),
+                    (
+                        "IO_TYPE",
+                        "LVCMOS33" | "LVCMOS25" | "LVCMOS18" | "LVCMOS15" | "LVCMOS12"
+                    ) | ("PULL_MODE", "UP" | "DOWN" | "NONE")
+                        | ("DRIVE", "4" | "8")
+                        | ("SLEW_RATE", "SLOW" | "FAST")
+                ) {
+                    return Err(bad());
+                }
+                let old = if key == "IO_TYPE" {
+                    c.io_types.insert(port.into(), val.into())
+                } else {
+                    c.cst_io
+                        .entry(port.into())
+                        .or_default()
+                        .insert(key.into(), val.into())
+                };
+                if old.as_deref().is_some_and(|setting| setting != val) {
+                    return Err(format!("Conflicting CST {key} settings for {port}"));
+                }
+            }
+            return Ok(());
         }
         _ => return Err(bad()),
     };
@@ -77,7 +103,35 @@ pub fn write(c: &ParsedConstraints) -> String {
     for (net, std) in &c.io_types {
         out.push_str(&format!("IO_PORT \"{net}\" IO_TYPE={std};\n"));
     }
+    for (net, values) in &c.cst_io {
+        for (key, val) in values {
+            out.push_str(&format!("IO_PORT \"{net}\" {key}={val};\n"));
+        }
+    }
     out
+}
+
+pub(in crate::engine) fn validate_io(
+    model: &str,
+    c: &ParsedConstraints,
+    ports: &CheckPorts,
+) -> Result<(), String> {
+    for (net, options) in &c.cst_io {
+        if model.starts_with("GW5") || c.io_types.get(net).map(String::as_str) != Some("LVCMOS33") {
+            return Err(format!(
+                "Additional CST properties for {net} require GW1 or GW2 LVCMOS33"
+            ));
+        }
+        let base = net.split('[').next().unwrap_or(net);
+        if (options.contains_key("DRIVE") || options.contains_key("SLEW_RATE"))
+            && !ports.outputs.iter().any(|(name, _)| name == base)
+        {
+            return Err(format!(
+                "CST DRIVE and SLEW_RATE require an output, got {net}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 pub(in crate::engine) fn prepare(
@@ -100,7 +154,12 @@ pub(in crate::engine) fn prepare(
     names.sort_by_key(|n| n != clk);
     let mut used = HashSet::new();
     let mut banks = BTreeMap::new();
-    for net in c.pins.keys().chain(c.io_types.keys()) {
+    for net in c
+        .pins
+        .keys()
+        .chain(c.io_types.keys())
+        .chain(c.cst_io.keys())
+    {
         if !names.contains(net) {
             return Err(format!("CST port {net} is absent from the design"));
         }
@@ -229,7 +288,10 @@ mod tests {
         for bad in [
             "IO_LOC \"x\" 2; IO_LOC \"x\" 3;",
             "IO_LOC \"x\" 2",
-            "IO_PORT \"x\" IO_TYPE=LVCMOS33 DRIVE=8;",
+            "IO_PORT \"x\" IO_TYPE=LVCMOS33 DRIVE=32;",
+            "IO_PORT \"x\" DRIVE=4; IO_PORT \"x\" DRIVE=8;",
+            "IO_PORT \"x\" PULL_MODE = BAD;",
+            "IO_PORT \"x\" SLEW_RATE=FAST!;",
             "IO_LOC \"x\" A1,B1;",
         ] {
             assert!(!parse(bad).notes.is_empty());

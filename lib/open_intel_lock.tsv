@@ -1,0 +1,4 @@
+# Pinned sources for scripts/open_intel.py. Neither is copied here.
+name	url	revision	license
+c10lp	https://github.com/kalj/c10lp	2fd701ac3597e44bacd3fe1d7a010309c9d11f30	GPL-3.0-or-later
+nextpnr	https://github.com/YosysHQ/nextpnr	c54af70bc479eebfbf3df546eb86a4b8f694bc20	ISC

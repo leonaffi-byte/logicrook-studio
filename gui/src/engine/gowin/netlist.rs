@@ -161,8 +161,14 @@ fn translate(mut v: Value, dir: &Path) -> Result<String, String> {
     if bsram::normalize(module, true)? {
         fs::write(dir.join("gowin_sp9.v"), include_str!("sp9.v")).map_err(|e| e.to_string())?;
     }
+    if v["modules"]["top"]["cells"].as_object().is_some_and(|c| c.values().any(|c| c["type"] == "IOBUF")) {
+        fs::write(dir.join("gowin_iobuf.v"), IOBUF).map_err(|e| e.to_string())?;
+    }
     tie_unrouted_inputs(v, &dir.join("post_route.json"), false, true).map(|(_, t)| t)
 }
+
+/// The bundled Yosys model drives `I` from the pad and leaves the output `O` open.
+const IOBUF: &str = "module IOBUF(output O, inout IO, input I, OEN);\n  assign IO = OEN ? 1'bz : I;\n  assign O = IO;\nendmodule\n";
 
 pub(in crate::engine) fn reference(mut v: Value, top: &str, dir: &Path) -> Result<(), String> {
     dsp::products(&mut v["modules"][top], false)?;

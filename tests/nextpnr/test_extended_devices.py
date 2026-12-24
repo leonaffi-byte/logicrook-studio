@@ -178,7 +178,7 @@ class ExtendedCoverage(unittest.TestCase):
     def test_untimed_gowin_grades(self):
         lines = (ROOT / "lib/gowin_parts.tsv").read_text().splitlines()
         parts = list(csv.DictReader((s for s in lines if not s.startswith("#")), delimiter="\t"))
-        self.assertEqual(len(parts), 318)
+        self.assertEqual(len(parts), 460)
         expected = {("GW1NZ-1", f"GW1NZ-ZV1{pkg}{speed}")
                     for pkg in ("CS16", "FN32", "FN32F", "QN48") for speed in ("I2", "I3")}
         expected.add(("GW2A-18", "GW2A-LV18PG256EES"))
@@ -221,13 +221,21 @@ class ExtendedCoverage(unittest.TestCase):
         parts = list(csv.DictReader((s for s in lines if not s.startswith("#")), delimiter="\t"))
         enabled = {(r["device"], r["part"]) for r in parts if r["build"] == "yes"}
         stock = {(r["device"], r["part"]) for r in results("gowin/counter.csv")}
-        self.assertEqual(len(enabled), 309)
+        legacy_results = results("gowin/legacy.csv")
+        archived = {(r["device"], r["part"]) for r in legacy_results}
+        self.assertEqual(len(enabled), 451)
+        self.assertEqual(len(archived), 142)
+        self.assertEqual(len(legacy_results), len(archived))
+        self.assertFalse(stock & archived)
+        for row in legacy_results:
+            self.assertEqual((row["simulation"], row["formal"]), ("pass", "pass"))
+            self.assertRegex(row["image_sha256"], r"^[0-9a-f]{64}$")
         for name in ("gw1n2", "gw1n2_area"):
             records = results(f"gowin/{name}.csv")
             extra = {(r["device"], r["part"]) for r in records}
             self.assertEqual(len(records), 11)
-            self.assertEqual(extra, enabled - stock)
-            self.assertEqual(enabled, extra | stock)
+            self.assertEqual(extra, enabled - stock - archived)
+            self.assertEqual(enabled, extra | stock | archived)
             for row in records:
                 self.assertEqual((row["device"], row["die"]), ("GW1N-1P5C", "GW1N-2"))
                 self.assertEqual((row["simulation"], row["formal"]), ("pass", "pass"))

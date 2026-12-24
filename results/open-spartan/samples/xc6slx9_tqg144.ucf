@@ -1,0 +1,13 @@
+# Spartan-6 XC6SLX9-TQG144-2 (EDGE Spartan 6 / TQG144 pinout)
+NET "clk" LOC = "P84";
+NET "clk" PERIOD = 20 ns;
+NET "rst" LOC = "P104";
+NET "en"  LOC = "P105";
+NET "led<0>" LOC = "P111";
+NET "led<1>" LOC = "P112";
+NET "led<2>" LOC = "P114";
+NET "led<3>" LOC = "P115";
+NET "led<4>" LOC = "P116";
+NET "led<5>" LOC = "P117";
+NET "led<6>" LOC = "P118";
+NET "led<7>" LOC = "P119";

@@ -24,7 +24,7 @@ while IFS=$'\t' read -r family device a b c d e f g h status rest; do
 done < "$TAB"
 [ "$n" -gt 5 ] || fail "only $n blocked rows"
 # a part number finds its row
-for p in "LCMXO256C-3T100C blocked" "LCMXO2280C-3T100C blocked" "LFXP2-8E-5QN208C blocked" "ice65l04 blocked"; do
+for p in "LCMXO256C-3T100C blocked" "LCMXO2280C-3T100C blocked" "LFXP2-8E-5QN208C blocked"; do
 	set -- $p
 	o=$("${F[@]}" build /nonexistent.v --device "$1" 2>&1); [ $? = 2 ] && case "$o" in *"is blocked"*) ;; *) fail "$1: $o" ;; esac
 done

@@ -1,0 +1,13 @@
+# Spartan-6 XC6SLX9-CSG324-2 (Numato Mimas V2 pinout)
+NET "clk" LOC = "V10";
+NET "clk" PERIOD = 10 ns;
+NET "rst" LOC = "M18";
+NET "en"  LOC = "F17";
+NET "led<0>" LOC = "P15";
+NET "led<1>" LOC = "P16";
+NET "led<2>" LOC = "N15";
+NET "led<3>" LOC = "N16";
+NET "led<4>" LOC = "U17";
+NET "led<5>" LOC = "U18";
+NET "led<6>" LOC = "T17";
+NET "led<7>" LOC = "T18";

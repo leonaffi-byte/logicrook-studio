@@ -1,0 +1,14 @@
+set_io clk P22
+set_io rst P99
+set_io en P6
+set_io load P7
+set_io d[0] P8
+set_io d[1] P9
+set_io d[2] P10
+set_io d[3] P11
+set_io q[0] P12
+set_io q[1] P13
+set_io q[2] P14
+set_io q[3] P15
+set_io co P16
+set_io io P17

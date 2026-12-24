@@ -1,11 +1,11 @@
 # Installing
 
-The initial public beta is a source release. To start with the virtual FPGA, install stable Rust, Icarus Verilog and the native GUI build dependencies. For Ubuntu 24.04, install `build-essential pkg-config libgtk-3-dev libxkbcommon-dev libgl-dev libx11-dev libwayland-dev iverilog ghdl`. Windows needs a linker for your chosen Rust toolchain. On macOS, use the Xcode Command Line Tools. Ensure `iverilog` and `vvp` are available on PATH. Run the [source quick start](../README.md#try-it-without-hardware). Building bitstreams also needs the family tools and matching databases.
+The quickest way to start is a release bundle for your platform from the [GitHub releases](https://github.com/leonaffi-byte/logicrook-studio/releases). To run the virtual FPGA from source instead, install stable Rust, Icarus Verilog and the native GUI build dependencies. For Ubuntu 24.04, install `build-essential pkg-config libgtk-3-dev libxkbcommon-dev libgl-dev libx11-dev libwayland-dev iverilog ghdl`. Windows needs a linker for your chosen Rust toolchain. On macOS, use the Xcode Command Line Tools. Ensure `iverilog` and `vvp` are available on PATH. Run the [source quick start](../README.md#try-it-without-hardware). Building bitstreams also needs the family tools and matching databases.
 
 For a complete build flow, choose one of the following options.
 
 - the **release bundles** (Windows x64, Linux x86_64, macOS arm64 and x86_64): LogicRook Studio and the native `fpgaflow`
-  command with a toolchain built for them. When published, download one from the GitHub releases, or build it with the scripts below;
+  command with a toolchain built for them. Download one from the GitHub releases, or build it with the scripts below;
 - the **Python command `bin/fpgaflow`** in a source tree (Linux; WSL works), with the tools built by
   `scripts/install_deps.sh`. This is the flow the results in `results/` were measured with, and the one whose checks
   decode the bitstream ([`checks.md`](checks.md)).

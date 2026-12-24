@@ -1,0 +1,13 @@
+# WR42 balls
+set_io clk  B6
+set_io rst  A5
+set_io d    B5
+set_io odd  A4
+set_io c[0] B4
+set_io c[1] E1
+set_io c[2] D1
+set_io c[3] C1
+set_io c[4] F2
+set_io c[5] D3
+set_io c[6] F3
+set_io c[7] E3

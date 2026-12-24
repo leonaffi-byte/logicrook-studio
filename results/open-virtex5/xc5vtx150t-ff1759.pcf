@@ -1,0 +1,11 @@
+set_io clk AP21
+set_io a P5
+set_io b R5
+set_io en Y7
+set_io rst Y8
+set_io q[0] T5
+set_io q[1] T6
+set_io q[2] AA9
+set_io q[3] Y10
+set_io bus U6
+set_io z V6

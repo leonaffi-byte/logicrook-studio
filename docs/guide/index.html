@@ -88,7 +88,7 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <img class="wide-logo" src="../../gui/assets/brand/logo-dark.svg" alt="">
 <img class="compact-mark" src="../../gui/assets/brand/mark-light.svg" alt="">
 </a>
-<span>Handbook &nbsp; / &nbsp; 1.0.0-beta.1</span>
+<span>Handbook &nbsp; / &nbsp; 1.0.0-beta.2</span>
 <div id="searchbox"><input id="search" type="search" aria-label="Search the handbook" placeholder="Search the handbook   /" autocomplete="off"><div id="matches" aria-live="polite"></div></div>
 <button id="print">Print chapter</button>
 </header>
@@ -114,7 +114,7 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <a href="#map">Maintenance map</a></nav>
 <main><article data-page="README"><div class="copy"><div class="eyebrow">Handbook &nbsp; / &nbsp; 01 of 15</div><h1 id="README">LogicRook Studio handbook</h1>
 <p>LogicRook Studio brings HDL editing, simulation, IP, verification and FPGA implementation into one workspace. <a href="../comparison.md">Compare Studio with other FPGA tools</a> to choose a workflow for your board.</p>
-<p>Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series and Gowin devices. Selected GateMate and Cyclone V boards also have preview builds. You can run the simulator and export a bitstream for a build preset without connecting hardware.</p>
+<p>Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series and Gowin devices. GateMate A1 and A2 and 417 Cyclone V order codes also have preview builds. See <a href="#cli/build-with-open-tools">additional builds with open tools</a> for exact packages and required software. For other families, <a href="#cli/synthesize-for-a-device">map your design to a netlist</a> or <a href="#cli/build-a-bitstream-with-external-tools">build a bitstream with external tools</a>. You can run the simulator and export a bitstream for a build preset without connecting hardware.</p>
 <p><strong><a href="#first-build">Start the FIR walkthrough</a></strong> for a complete first run. For a new design, try <a href="#projects">creating a project and writing a self-checking test</a>. Open <a href="#README">the offline handbook</a> from disk for full-text search, page navigation and full-size screenshots. On GitHub, follow the Markdown links below.</p>
 <p><img src="images/projects.png" alt="Projects with four built-in examples and the toolchain status" /></p>
 <p><em>Begin with the Toolchain panel on the right. Choose an editable example on the left. The number of examples depends on whether you have a release bundle or a source checkout.</em></p>
@@ -305,24 +305,29 @@ fpgaflow db install ecp5
 <td>XDC</td>
 </tr>
 <tr>
-<td>OSS CAD Suite, installed separately</td>
+<td>OSS CAD Suite or local router, graphs and Apicula</td>
 <td><a href="#setup/gowin-with-oss-cad-suite">Gowin</a></td>
 <td>CST</td>
 </tr>
 <tr>
 <td>OSS CAD Suite with nextpnr-himbaechel and gmpack</td>
-<td><a href="../../results/gatemate/README.md">GateMate EVB A1 preview</a></td>
+<td><a href="../../results/gatemate/README.md">GateMate A1 and A2 preview</a></td>
 <td>CCF</td>
 </tr>
 <tr>
+<td><a href="../../results/native/README.md">Additional open tools</a></td>
+<td>ispMACH 4000, XC9500, XC9500XL, XC9500XV, XPLA3, GAL, PAL16, PAL20, PALCE, ATF including ATF15xx, MAX including MAX II and V, Cyclone IV E and 10 LP, Certus-NX, iCE65, small PAL, PEEL and FPLA parts, XC2000 to XC5200, Spartan to Spartan-6, Virtex to Virtex-7, CoolRunner-II, GreenPAK4 and EOS-S3</td>
+<td>Select an exact part</td>
+</tr>
+<tr>
 <td>Separately built nextpnr-mistral</td>
-<td><a href="../../results/cyclonev/README.md">Five Terasic Cyclone V presets</a></td>
+<td><a href="../../results/cyclonev/README.md">417 Cyclone V order codes and five Terasic presets</a></td>
 <td>QSF</td>
 </tr>
 </tbody>
 </table>
-<p>For either preview, use <strong>New project → Presets</strong> and keep the exact part and package. Run <code>fpgaflow doctor</code> to check which external tools are available. Use the linked Mistral build script for Cyclone V so the routed netlist records the input pin states. Blinky, counter and PWM support routed simulation and formal checks. A verified build returns code 0. If a required check is unavailable, the CLI reports <strong>Not fully verified</strong> and returns code 3. Check the report before using any image. The corresponding virtual panels work with Icarus alone.</p>
-<p>Run <code>fpgaflow devices --family ecp5 --long</code>. <strong>checked</strong> records build and check evidence for a device. <strong>check-only</strong> lacks formal evidence, <strong>build-only</strong> records a build, <strong>untried</strong> has no recorded run and <strong>blocked</strong> is refused. Look at the package and limits columns. Test coverage can vary within a family. See the <a href="../../lib/devices.tsv">Lattice</a> and <a href="../../lib/artix7.tsv">Artix-7</a> inventories. See <a href="../families.md">family-specific limitations</a> before relying on hard IP, flash support or timing.</p>
+<p>For either preview board, use <strong>New project → Presets</strong> and keep the exact part and package. For other Cyclone V parts, choose <strong>Device only</strong>, filter by the order code and assign every port bit in the QSF. Check the <a href="../../results/cyclonev/README.md">pin and voltage limits</a> first. Run <code>fpgaflow doctor</code> to check which external tools are available. Use the linked Mistral build script for Cyclone V so the routed netlist records the input pin states. Blinky, counter and PWM support routed simulation and formal checks. A verified build returns code 0. If a required check is unavailable, the CLI reports <strong>Not fully verified</strong> and returns code 3. Check the report before using any image. The corresponding virtual panels work with Icarus alone.</p>
+<p>Run <code>fpgaflow devices --family ecp5 --long</code>. <strong>checked</strong> records build and check evidence for a device. For Cyclone V, <code>same</code> in the build and verification columns refers to a tested part with the same image ID and package. <strong>external</strong> offers an <a href="#cli/build-a-bitstream-with-external-tools">optional implementation driver</a>. It requires a separate installation. Check the driver’s evidence before relying on it. <strong>synth-only</strong> offers <a href="#cli/synthesize-for-a-device">family-level mapping</a> without physical implementation. <strong>check-only</strong> lacks formal evidence, <strong>build-only</strong> records a build, <strong>untried</strong> has no recorded run and <strong>blocked</strong> is refused. Look at the package and limits columns. Test coverage can vary within a family. See the <a href="../../results/lattice-parts/README.md">Lattice order codes</a> and <a href="../../lib/artix7.tsv">Artix-7</a> inventories. See <a href="../families.md">family-specific limitations</a> before relying on hard IP, flash support or timing.</p>
 <h2 id="setup/artix-7-with-openxc7">Artix-7 with OpenXC7</h2>
 <p>Use the <strong>native</strong> Studio or CLI with a LogicRook toolchain. The optional <a href="https://github.com/openXC7/distribution/releases/tag/2026-12-13">OpenXC7 distribution</a> provides the router, device data, assembler and bitstream tools. Start in a source checkout with the native release already built. The installer uses Python 3.12 or newer and verifies the archive digest.</p>
 <pre><code class="language-powershell">python scripts/install_openxc7.py
@@ -574,7 +579,7 @@ original writer. Look for <code>uncompressed frames in batches</code> in <code>p
 to confirm which writer ran. The <a href="../../results/gowin/README.md#gowin-packing-speed">packing benchmark</a>
 includes starting a fresh process for every build.</p>
 <h3 id="setup/gowin-builds-without-timing">Gowin builds without timing</h3>
-<p>All 318 listed order codes can now produce an experimental bitstream. Nine have no verified delay table. The updated LogicRook router uses the exact package for all nine. It leaves Fmax unset and can compare hypothetical models after routing.</p>
+<p>All 460 listed revision-specific targets can now produce an experimental bitstream. Nine have no verified delay table. The updated LogicRook router uses the exact package for all nine. It leaves Fmax unset and can compare hypothetical models after routing.</p>
 <table>
 <thead>
 <tr>
@@ -945,7 +950,7 @@ Remove-Item Env:FPGAFLOW_OPENXC7_MAPPING
 <p><img src="images/popular-boards.png" alt="Top 50 with buttons to simulate any board or show hardware presets where available" /></p>
 <p><em>Try the DE10-Lite row to open a board that has a simulator model only. Search by family or chip to narrow the list. The <a href="../../results/boards/README.md">board report</a> links to the underlying references.</em></p>
 <p>On <strong>DE10-Nano</strong>, <strong>DE1-SoC</strong>, <strong>DE0-CV</strong>, <strong>DE0-Nano-SoC</strong> and <strong>DE10-Standard</strong>, install the <a href="../../results/cyclonev/README.md">Cyclone V preview tools</a> for a physical build. Keep the QSF assignments and the exact part. These builds cover the FPGA clock and LEDs only.</p>
-<p>For the <strong>GateMate EVB A1</strong> preview, set up the <a href="../../results/gatemate/README.md">external GateMate tools</a> before building. Virtual FPGA works separately. This profile uses the supplied CCF file. Start with Blinky, counter or PWM. After building, check both routed simulation and formal equivalence in the report. If a design uses an unsupported cell mode, the verifier identifies the missing model.</p>
+<p>For <strong>GateMate A2</strong>, choose CCGM1A2 in FBGA324 and supply a matching CCF. The EVB preset belongs to A1. For the <strong>GateMate EVB A1</strong> preview, set up the <a href="../../results/gatemate/README.md">external GateMate tools</a> before building. Virtual FPGA works separately. This profile uses the supplied CCF file. Start with Blinky, counter or PWM. After building, check both routed simulation and formal equivalence in the report. If a design uses an unsupported cell mode, the verifier identifies the missing model.</p>
 <p>For KC705, ZC706 and Red Pitaya, leave the two clock pins and the generated differential input buffer together. VHDL projects include a Verilog wrapper. For ZC706 the user clock must be set to 156.25 MHz. MicroZed requires the Nikolov Rev.4 carrier. The <a href="../../results/boards/README.md#validation-and-limits">profile notes</a> list oscillator assumptions, sources and tested configurations.</p>
 <p>With a UART-equipped preset, choose <strong>Logic analyzer</strong> for a self-contained Verilog capture project. <a href="#simulation/capture-signals-with-the-logic-analyzer">Read a capture in Studio</a>.</p>
 <h2 id="projects/run-firmware-without-a-board">Run firmware without a board</h2>
@@ -1145,6 +1150,37 @@ endmodule
 <li>Choose <strong>Apply to constraints</strong>. Review the resulting text in the editor and <strong>save the file</strong>. Rebuild and inspect warnings. For an exercise, undo the change and save again before returning to the tutorial.</li>
 </ol>
 <p><strong>Auto-assign</strong> is for fit experiments. Neither a complete pin count nor successful placement validates an electrical connection. Never use the supplied benchmark pinout or a trial pinout as a board schematic.</p>
+<h2 id="design/let-a-pin-float">Let a pin float</h2>
+<p>Write <code>z</code> in the source, for example <code>assign bus = enable ? value : 1'bz;</code>. A regular build finds every output that can float and gives its pin a value and an enable. The <code>z</code> can also come from a <code>case</code>, a nested choice, part of a word, several drivers on one net or a register. A register that stores <code>z</code> becomes two. A register <code>y</code> on an output appears in reports as <code>y_value</code> and <code>y_enable</code>.</p>
+<p>A tri-state bus inside the design becomes ordinary logic. Its value is undefined while nothing drives it.</p>
+<p>The build stops with a message in these cases:</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>What to write instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A <code>z</code> passes through a shift, an index, a memory or an assignment to a selected bit</td>
+<td><code>enable ? value : 1'bz</code> for the output</td>
+</tr>
+<tr>
+<td>A register stores <code>z</code>, shares its net with other drivers and is read again</td>
+<td>A separate register, assigned to the net</td>
+</tr>
+<tr>
+<td>Registers with different start values drive one net</td>
+<td>The same start value for each</td>
+</tr>
+<tr>
+<td>A module contains a <code>notif0</code> gate</td>
+<td><code>assign y = enable ? 1'bz : ~a;</code></td>
+</tr>
+</tbody>
+</table>
+<p>These rules apply to Verilog sources. The <a href="../../results/native/README.md#high-impedance-values">additional open routes</a> have a few more limits.</p>
 <h2 id="design/translate-a-constraint-file">Translate a constraint file</h2>
 <p><strong>Constraints → Format converter</strong> accepts PCF, LPF, PDC, XDC, CST or SDC as input. Choose the source format or load the project's file. Pick PCF, LPF, PDC, CST or XDC as the destination, paste or review the input, click <strong>Convert</strong> and inspect the messages. Copy the output into a separate file. The native CLI also lists SDC output in its help.</p>
 <p>For example, the FIR project uses LPF. One port has these statements.</p>
@@ -1179,7 +1215,7 @@ IOBUF PORT &quot;clk&quot; IO_TYPE=LVCMOS33;
 <li>Use <strong>Save diagram</strong> to keep a versioned JSON file. Use <strong>Open</strong> to restore it. Save before changing projects. <strong>Export Verilog</strong> creates a standalone file. <strong>Add to project</strong> puts graph_top.v into the open project. The file includes each referenced module once. Remove duplicate module definitions from your project before compiling.</li>
 </ol>
 <p>For a quick check, load the exported file in <strong>Virtual FPGA</strong> with <strong>Generic FPGA</strong> selected. Choose <strong>Custom ports</strong> with top graph_top and map clk rst led=b2_gray. Step four clocks at a time. See the <a href="#cli/build-a-block-diagram">CLI example</a> for scripted exports.</p>
-<footer><a href="#editor">← Editor and shortcuts</a><a href="#system">System builder →</a></footer></div><aside><h2>On this page</h2><a href="#design/assign-ports-to-pins">Assign ports to pins</a><a href="#design/translate-a-constraint-file">Translate a constraint file</a><a href="#design/generate-a-pll">Generate a PLL</a><a href="#design/add-a-core-or-a-memory-image">Add a core or a memory image</a><a href="#design/wire-a-block-diagram">Wire a block diagram</a></aside></article>
+<footer><a href="#editor">← Editor and shortcuts</a><a href="#system">System builder →</a></footer></div><aside><h2>On this page</h2><a href="#design/assign-ports-to-pins">Assign ports to pins</a><a href="#design/let-a-pin-float">Let a pin float</a><a href="#design/translate-a-constraint-file">Translate a constraint file</a><a href="#design/generate-a-pll">Generate a PLL</a><a href="#design/add-a-core-or-a-memory-image">Add a core or a memory image</a><a href="#design/wire-a-block-diagram">Wire a block diagram</a></aside></article>
 <article data-page="system"><div class="copy"><div class="eyebrow">Workspace &nbsp; / &nbsp; 07 of 15</div><h1 id="system">System builder</h1>
 <p>A system is a small computer inside the FPGA: a RISC-V processor, memory, a console and the hardware blocks that you add. You write the program in C and your own blocks in Verilog. Studio connects them and gives every register a name in C. A changed program loads over the serial line in seconds, without a new FPGA build.</p>
 <p>It works with the <strong>HX8K Breakout</strong> and the <strong>ULX3S</strong>. No physical board has been used to test it. The routed netlists of both boards ran complete sessions <a href="../../results/system/README.md">in simulation</a>.</p>
@@ -2444,6 +2480,14 @@ See the <a href="../../results/clocked/README.md">paired measurements</a> and th
 <td>List user I/O pins and bank numbers as tab-separated columns. The lookup works offline. With a full part number use <code>fpgaflow devices --device XC7A12TCPG238-1 --pins</code>. Builds for XC7A12T, XC7A15T, XC7A25T and XC7A75T require the <a href="#setup/artix-7-with-openxc7">LogicRook router</a>.</td>
 </tr>
 <tr>
+<td><code>fpgaflow devices --device 5CEBA4F23C8 --pins</code></td>
+<td>List the allowed fabric pins for a <a href="../../results/cyclonev/README.md">Cyclone V</a> part.</td>
+</tr>
+<tr>
+<td><code>fpgaflow devices --device LCMXO3L-640E-6MG121I</code></td>
+<td>Check the exact <a href="../../results/lattice-parts/README.md">Lattice order code</a> before building.</td>
+</tr>
+<tr>
 <td><code>fpgaflow devices --family ecp5 --long</code></td>
 <td>Inspect supported targets. Use <code>--device LFE5U-25F</code> or <code>--status checked</code> for a narrower search.</td>
 </tr>
@@ -2469,6 +2513,40 @@ See the <a href="../../results/clocked/README.md">paired measurements</a> and th
 </tr>
 </tbody>
 </table>
+<h2 id="cli/synthesize-for-a-device">Synthesize for a device</h2>
+<p>Choose <strong>Synthesis and bitstreams…</strong> from Studio’s project menu to try a different family without changing your build target. In the native CLI, pass HDL files or a project directory. For example, to try Spartan-6 on an existing project named <code>lab-basys</code>, run</p>
+<pre><code class="language-sh">fpgaflow devices --family synth
+fpgaflow synth lab-basys --device XC6SLX9 -o mapped-basys
+</code></pre>
+<p>Choose a new or empty output directory. Open <code>synth.json</code> for the mapped netlist, <code>synthesis.json</code> for top-level cell counts and <code>synth.log</code> for tool messages. Mapping does not check pin assignments, timing, capacity or equivalence. See the <a href="../../results/synthesis/README.md">synthesis guide</a> for the supported families and limits.</p>
+<h2 id="cli/build-with-open-tools">Build with open tools</h2>
+<p>Choose <strong>Synthesis and bitstreams…</strong> and select <strong>Open bitstream tools</strong>. Pick a target, click <strong>Build with</strong> for its open toolchain and confirm the exact part and pins. The <a href="../../results/native/README.md">open implementation guide</a> lists required software and checks for each family. Some builds use WSL on Windows. These routes require no vendor installation.</p>
+<pre><code class="language-sh">python scripts/native_tools.py check --cli PATH_TO_FPGAFLOW
+python scripts/native_tools.py install lc4k --cli PATH_TO_FPGAFLOW
+fpgaflow devices --status native --long
+fpgaflow build --native --device XC9572XL-VQ44 --top top --constraints results/open-pld/xc9572xl-vq44.pcf results/open-pld/top.v -o xc9500-test
+fpgaflow build --native --device LC4032V-5TN44C --top top --constraints results/open-lc4k/t44.pcf results/open-lc4k/top.v -o lc4k-test
+fpgaflow build --native --device ATF1502AS-10JU44 --top top --constraints results/open-atf15/plcc44.pcf results/open-atf15/top.v -o atf-test
+fpgaflow build --native --device 5M240ZT100C5 --top counter --constraints results/open-maxv/counter.pins results/open-maxv/counter.v -o maxv-test
+fpgaflow build --native --device XC2S50-TQ144 --top top --constraints results/open-virtex/xc2s50-tq144.pcf results/open-virtex/top.v -o spartan2-test
+fpgaflow devices --device XC6SLX9
+fpgaflow build --native --device LFD2NX-17-8MG121C --top top --constraints results/open-lattice/counter.pdc results/quartus/counter.v -o certus-run
+</code></pre>
+<p>Choose up to eight seeds with <code>--seeds</code> on Certus-NX, Spartan and EOS-S3. Spartan also accepts <code>--opt-goal speed</code>, <code>area</code> or <code>fast</code> and <code>--effort normal</code> or <code>high</code>. To repeat placement seed 3, use <code>--seed 3 --seeds 1</code> with the original synthesis settings. The default startup clock is <code>Cclk</code>. Use <code>--startup-clk JtagClk</code> or <code>--startup-clk UserClk</code> when required by your board. Add <code>--prom-bin</code> to export the raw configuration payload alongside <code>design.bit</code>. See the <a href="../../results/open-spartan/README.md">Spartan setup guide</a> for examples.</p>
+<p>CPLD targets with data sheet timing accept <code>--freq MHz</code> as a clock target. The build stops without an image when the estimate misses it. This covers XC9500, XPLA3, ispMACH 4000, CoolRunner-II, MAX, MAX II and MAX V.</p>
+<p>Some families accept an I/O standard in the PCF, for example <code>set_io -io_std LVCMOS33 led 40</code>. CoolRunner-II and Virtex-7 pads use LVCMOS18 without it, Virtex-4, Virtex-5 and Virtex-6 use LVCMOS25, Spartan-3, the larger Spartan-6 parts and Virtex-II use LVCMOS33. Choose the standard that matches the bank voltage of your board. The <a href="../../results/native/README.md">family pages</a> list the choices.</p>
+<p>File names in <code>`include</code>, <code>$readmemh</code> and <code>$readmemb</code> count from the folder of the source that contains them, then from the folders of the other sources. This works for all open routes that run natively on Windows. The <a href="../../results/native/README.md">open implementation guide</a> names the exceptions.</p>
+<p>Use <code>--extra FILE</code> for an EOS-S3 memory file or local include. If a design initializes block RAM, the build also writes <code>&lt;top&gt;_ram.mem</code>. The image does not contain that data, so your Cortex-M4 firmware has to load it.</p>
+<p>Only build sources you trust. Most builds simulate your HDL as a check, and HDL can write files anywhere you can, for example with <code>$fopen</code>.</p>
+<p>The example uses arbitrary pins for a software test. Do not load it on a board. A successful export returns code 3 and labels the image <strong>Unverified</strong>. Use the ordinary build command for standard project targets including GateMate A2 and Gowin.</p>
+<h2 id="cli/build-a-bitstream-with-external-tools">Build a bitstream with external tools</h2>
+<p>Open a project and choose <strong>Synthesis and bitstreams…</strong>. Select <strong>External bitstream tools</strong>, search by model or order code, then select <strong>Build with</strong> for the tool you have installed. Choose an exact part, check the top module and attach the constraints for your board. Only open trusted inputs. Vendor projects and constraints can execute Tcl.</p>
+<p>In the native CLI, try the <a href="../../results/quartus/counter.v">Intel counter</a> and <a href="../../results/quartus/de10lite.qsf">example pin assignments</a> with Quartus Prime and Python installed. Run from a checkout or the release’s handbook directory.</p>
+<pre><code class="language-sh">fpgaflow devices --status external
+fpgaflow help bitstream
+fpgaflow bitstream results/quartus/counter.v --device 10M50DAF484C7G --top top --constraints results/quartus/de10lite.qsf --clock clk --freq 50 --io-standard &quot;3.3-V LVTTL&quot; -o counter-run
+</code></pre>
+<p>Exit code <strong>3</strong> means an unverified image was produced. Check <code>bitstream.json</code>, pin assignments, timing reports and warnings before using it. Export to a new or empty directory. This operation leaves the normal build and programmer unchanged. The <a href="../../results/bitstreams/README.md">driver guide</a> lists the required tools, limitations and tests for each family. Only Quartus and QuickLogic EOS-S3 have real image results. All other external drivers are experimental.</p>
 <h2 id="cli/list-boards-and-create-a-project">List boards and create a project</h2>
 <p>Run the following with the CLI on your path. Replace the directory with an unused location.</p>
 <pre><code class="language-text">fpgaflow boards --popular
@@ -2659,7 +2737,7 @@ fpgaflow system load lab-system --port COM5 --console
 </tbody>
 </table>
 <p>Read the code immediately after the process returns using <code>$LASTEXITCODE</code> in PowerShell or <code>$?</code> in a POSIX shell. This table is for <strong>build</strong>. Simulation, lint and doctor have their own success conditions.</p>
-<footer><a href="#delivery">← Export and programming</a><a href="#help">Troubleshooting →</a></footer></div><aside><h2>On this page</h2><a href="#cli/choose-the-executable">Choose the executable</a><a href="#cli/list-boards-and-create-a-project">List boards and create a project</a><a href="#cli/build-a-block-diagram">Build a block diagram</a><a href="#cli/export-ip-from-the-library">Export IP from the library</a><a href="#cli/repeat-the-fir-build">Repeat the FIR build</a><a href="#cli/run-a-specific-simulation">Run a specific simulation</a><a href="#cli/capture-with-the-live-analyzer">Capture with the live analyzer</a><a href="#cli/build-and-load-a-system">Build and load a system</a><a href="#cli/interpret-build-exit-codes">Interpret build exit codes</a></aside></article>
+<footer><a href="#delivery">← Export and programming</a><a href="#help">Troubleshooting →</a></footer></div><aside><h2>On this page</h2><a href="#cli/choose-the-executable">Choose the executable</a><a href="#cli/synthesize-for-a-device">Synthesize for a device</a><a href="#cli/build-with-open-tools">Build with open tools</a><a href="#cli/build-a-bitstream-with-external-tools">Build a bitstream with external tools</a><a href="#cli/list-boards-and-create-a-project">List boards and create a project</a><a href="#cli/build-a-block-diagram">Build a block diagram</a><a href="#cli/export-ip-from-the-library">Export IP from the library</a><a href="#cli/repeat-the-fir-build">Repeat the FIR build</a><a href="#cli/run-a-specific-simulation">Run a specific simulation</a><a href="#cli/capture-with-the-live-analyzer">Capture with the live analyzer</a><a href="#cli/build-and-load-a-system">Build and load a system</a><a href="#cli/interpret-build-exit-codes">Interpret build exit codes</a></aside></article>
 <article data-page="help"><div class="copy"><div class="eyebrow">Reference &nbsp; / &nbsp; 13 of 15</div><h1 id="help">Troubleshooting and glossary</h1>
 <p>Start with the first failing stage. Keep a copy of the project, exact target, tool version and report before experimenting. A clean copy of a built-in example helps separate installation problems from project-specific errors.</p>
 <h2 id="help/installation-and-project-problems">Installation and project problems</h2>
@@ -2737,6 +2815,10 @@ fpgaflow system load lab-system --port COM5 --console
 <tr>
 <td>PLL cannot meet the request</td>
 <td>Confirm input clock, family, legal output range and divider solution. Review reset and lock handling.</td>
+</tr>
+<tr>
+<td>An output floats in the source, but the build refuses it</td>
+<td>See <a href="#design/let-a-pin-float">Let a pin float</a> for forms that work.</td>
 </tr>
 <tr>
 <td>Objective disabled</td>
@@ -2932,6 +3014,9 @@ python docs/guide/tools/build.py --check
 <li>Related procedure · <a href="#projects/open-an-existing-design">Projects and files / Open an existing design</a></li>
 <li>Related procedure · <a href="#design/assign-ports-to-pins">Constraints and IP / Assign ports to pins</a></li>
 <li>Related procedure · <a href="#delivery/hardware-workflow-and-limits">Export and programming / Hardware workflow and limits</a></li>
+<li>Automation · <a href="#cli/synthesize-for-a-device">Command line / Synthesize for a device</a></li>
+<li>Automation · <a href="#cli/build-with-open-tools">Command line / Build with open tools</a></li>
+<li>Automation · <a href="#cli/build-a-bitstream-with-external-tools">Command line / Build a bitstream with external tools</a></li>
 <li>Recovery or definition · <a href="#help/installation-and-project-problems">Troubleshooting / Installation and project problems</a></li>
 </ul>
 <p><strong>Review images</strong> — <a href="images/device.png">device</a>, <a href="images/examples.png">examples</a>, <a href="images/new-project.png">new-project</a>, <a href="images/pins.png">pins</a></p>
@@ -2990,6 +3075,9 @@ python docs/guide/tools/build.py --check
 <li>Related procedure · <a href="#build/choose-a-gowin-objective">Build and optimization / Choose a Gowin objective</a></li>
 <li>Related procedure · <a href="#build/choose-an-artix-7-objective">Build and optimization / Choose an Artix-7 objective</a></li>
 <li>Related procedure · <a href="#delivery/save-a-build">Export and programming / Save a build</a></li>
+<li>Automation · <a href="#cli/synthesize-for-a-device">Command line / Synthesize for a device</a></li>
+<li>Automation · <a href="#cli/build-with-open-tools">Command line / Build with open tools</a></li>
+<li>Automation · <a href="#cli/build-a-bitstream-with-external-tools">Command line / Build a bitstream with external tools</a></li>
 <li>Recovery or definition · <a href="#help/installation-and-project-problems">Troubleshooting / Installation and project problems</a></li>
 <li>Maintenance · <a href="#maintain/capture-real-screens">Updating the guide / Capture real screens</a></li>
 </ul>
@@ -3052,6 +3140,7 @@ python docs/guide/tools/build.py --check
 <ul>
 <li>Primary · <a href="#design">Constraints and IP</a></li>
 <li>Primary · <a href="#design/assign-ports-to-pins">Constraints and IP / Assign ports to pins</a></li>
+<li>Primary · <a href="#design/let-a-pin-float">Constraints and IP / Let a pin float</a></li>
 <li>Primary · <a href="#design/translate-a-constraint-file">Constraints and IP / Translate a constraint file</a></li>
 <li>Overview · <a href="#README/find-a-task">Start here / Find a task</a></li>
 <li>Related procedure · <a href="#setup/choose-a-supported-part">Setup and devices / Choose a supported part</a></li>
@@ -3103,6 +3192,7 @@ python docs/guide/tools/build.py --check
 <li>Walkthrough · <a href="#first-build/3-simulate-before-building">First build · FIR filter / 3. Simulate before building</a></li>
 <li>Related procedure · <a href="#projects/write-a-self-checking-test">Projects and files / Write a self-checking test</a></li>
 <li>Related procedure · <a href="#editor/keyboard-reference">Editor and shortcuts / Keyboard reference</a></li>
+<li>Related procedure · <a href="#design/let-a-pin-float">Constraints and IP / Let a pin float</a></li>
 <li>Related procedure · <a href="#design/add-a-core-or-a-memory-image">Constraints and IP / Add a core or a memory image</a></li>
 <li>Related procedure · <a href="#system/describe-a-system-as-text">System builder / Describe a system as text</a></li>
 <li>Automation · <a href="#cli/run-a-specific-simulation">Command line / Run a specific simulation</a></li>
@@ -3312,6 +3402,9 @@ python docs/guide/tools/build.py --check
 <ul>
 <li>Primary · <a href="#cli">Command line</a></li>
 <li>Primary · <a href="#cli/choose-the-executable">Command line / Choose the executable</a></li>
+<li>Primary · <a href="#cli/synthesize-for-a-device">Command line / Synthesize for a device</a></li>
+<li>Primary · <a href="#cli/build-with-open-tools">Command line / Build with open tools</a></li>
+<li>Primary · <a href="#cli/build-a-bitstream-with-external-tools">Command line / Build a bitstream with external tools</a></li>
 <li>Primary · <a href="#cli/list-boards-and-create-a-project">Command line / List boards and create a project</a></li>
 <li>Primary · <a href="#cli/build-a-block-diagram">Command line / Build a block diagram</a></li>
 <li>Primary · <a href="#cli/export-ip-from-the-library">Command line / Export IP from the library</a></li>
@@ -3328,6 +3421,7 @@ python docs/guide/tools/build.py --check
 <li>Related procedure · <a href="#setup/gowin-with-oss-cad-suite">Setup and devices / Gowin with OSS CAD Suite</a></li>
 <li>Related procedure · <a href="#setup/artix-7-mapping">Setup and devices / Artix-7 mapping</a></li>
 <li>Related procedure · <a href="#projects/write-a-self-checking-test">Projects and files / Write a self-checking test</a></li>
+<li>Related procedure · <a href="#design/let-a-pin-float">Constraints and IP / Let a pin float</a></li>
 <li>Related procedure · <a href="#design/translate-a-constraint-file">Constraints and IP / Translate a constraint file</a></li>
 <li>Related procedure · <a href="#system/describe-a-system-as-text">System builder / Describe a system as text</a></li>
 <li>Related procedure · <a href="#build/set-effort-and-seeds">Build and optimization / Set effort and seeds</a></li>

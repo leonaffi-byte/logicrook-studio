@@ -12,6 +12,10 @@ from build_gowin_router import NEXT
 from gowin_catalog import DIGESTS
 
 GRAPHS = {
+    "GW1N-1": ("gowin-gw1n-1", None),
+    "GW1NZ-1": ("gowin-gw1nz-1", None),
+    "GW5AT-60B": ("gowin-gw5at-60b", None),
+    "GW5AST-138C": ("gowin-gw5ast-138c", None),
     "GW1N-4": ("gowin-gw1n-4", "0008-multiplier-delays.patch"),
     "GW1N-9": ("gowin-gw1n-9", "0008-multiplier-delays.patch"),
     "GW1N-9C": ("gowin-gw1n-9c", "0008-multiplier-delays.patch"),
@@ -26,7 +30,8 @@ GRAPHS = {
 
 def build(work, args):
     die = args.die
-    patch = ROOT / "patches/nextpnr-gowin" / GRAPHS[die][1]
+    name = GRAPHS[die][1]
+    patch = ROOT / "patches/nextpnr-gowin" / name if name else None
     pack = args.toolchain / "gowin-pack"
     if not (pack / "build.json").is_file():
         raise ValueError("Run scripts/build_gowin_packer.py first")
@@ -36,7 +41,8 @@ def build(work, args):
             or any(digest(package / k) != v for k, v in record["files"].items() if k.endswith((".py", ".pyc")))):
         raise ValueError("Expected the pinned Apicula installation")
     src = source(work, "nextpnr", "YosysHQ/nextpnr", NEXT, args.nextpnr)
-    apply_patches(src, [patch])
+    if patch:
+        apply_patches(src, [patch])
     tool = src / "himbaechel/uarch/gowin/gowin_arch_gen.py"
     assembler = args.bbasm
     if not assembler:
@@ -55,7 +61,8 @@ def build(work, args):
         raise ValueError("Invalid Gowin routing database")
     shutil.copyfile(src / "COPYING", stage / "nextpnr-COPYING.txt")
     shutil.copyfile(package / "LICENSE", stage / "Apicula-LICENSE.txt")
-    manifest = dict(nextpnr=NEXT, apicula=DIGESTS[die], patch=digest(patch), sha256=digest(graph))
+    manifest = dict(nextpnr=NEXT, apicula=DIGESTS[die], patch=digest(patch) if patch else None,
+                    sha256=digest(graph))
     (stage / "build.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf8")
     return stage
 

@@ -1,0 +1,6 @@
+set_io clk P2
+set_io a P81
+set_io b P152
+set_io en P223
+set_io rst P38
+set_io q P199

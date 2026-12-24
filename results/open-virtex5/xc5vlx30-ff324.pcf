@@ -1,0 +1,11 @@
+set_io clk U10
+set_io a E6
+set_io b F6
+set_io en B5
+set_io rst C5
+set_io q[0] D4
+set_io q[1] D5
+set_io q[2] A4
+set_io q[3] B4
+set_io bus E4
+set_io z E5

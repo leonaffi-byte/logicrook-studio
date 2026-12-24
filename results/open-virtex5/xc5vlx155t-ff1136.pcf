@@ -1,0 +1,11 @@
+set_io clk AH15
+set_io a F13
+set_io b G13
+set_io en M5
+set_io rst M6
+set_io q[0] N10
+set_io q[1] N9
+set_io q[2] E12
+set_io q[3] E13
+set_io bus N7
+set_io z N8

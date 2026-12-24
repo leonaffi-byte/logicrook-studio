@@ -61,7 +61,7 @@ impl Lang {
             Lang::Pdc
         } else if lower.ends_with(".sdc") {
             Lang::Sdc
-        } else if lower.ends_with(".tcl") {
+        } else if lower.ends_with(".tcl") || lower.ends_with(".qsf") {
             Lang::Tcl
         } else if lower.ends_with(".json") {
             Lang::Json
@@ -3303,7 +3303,7 @@ pub fn is_supported_filename(name: &str) -> bool {
     let s = name.to_lowercase();
     s == "makefile"
         || [
-            ".v", ".sv", ".svh", ".vh", ".vhd", ".vhdl", ".pcf", ".lpf", ".pdc", ".sdc", ".xdc", ".cst", ".tcl", ".mk", ".cfg",
+            ".v", ".sv", ".svh", ".vh", ".vhd", ".vhdl", ".pcf", ".lpf", ".pdc", ".sdc", ".xdc", ".cst", ".ccf", ".qsf", ".tcl", ".mk", ".cfg",
             ".hex", ".mem", ".json",
         ]
         .iter()

@@ -1,0 +1,15 @@
+design,part,decoder,steps,outputs,moving,ise_macrocells,ise_product_terms,macrocells,product_terms,estimated_mhz
+digilent,XC2C256-7-TQ144,Project Combine,140000,16,7,75,171,89,236,66.66
+power,XC2C64A-5-VQ44,Project Combine,140000,4,4,64,115,64,154,149.25
+busblaster,XC2C64A-7-VQ100,Project Combine,20000,10,10,10,17,10,17,
+hackrf_if,XC2C64A-7-VQ100,Project Combine,20000,20,20,39,47,40,70,39.06
+hackrf_debug,XC2C64A-7-VQ100,Project Combine,20000,21,21,43,87,42,108,39.06
+count10,XC2C256-7-TQ144,Project Combine,140000,16,3,52,157,70,217,80.64
+intro,XC2C256-7-TQ144,Project Combine,20000,9,0,34,72,26,106,87.71
+filo,XC2C256-6-TQ144,Project Combine,20000,9,9,84,273,84,387,83.33
+tester,XC2C64A-5-VQ44,Project Combine,20000,32,32,41,55,41,53,140.84
+conled,XC2C32A-6-VQ44,Project Combine,20000,6,0,6,0,6,0,
+dac1,XC2C64A-7-VQ44,Project Combine,20000,7,6,49,47,49,47,158.73
+dac5,XC2C64A-7-VQ44,Project Combine,20000,7,6,53,59,53,57,70.42
+dac7,XC2C64A-7-VQ44,Project Combine,20000,7,6,48,54,48,52,70.42
+shift,XC2C32A-4-VQ44,Project Combine,20000,1,1,8,7,8,7,322.58

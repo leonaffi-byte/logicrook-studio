@@ -1,0 +1,160 @@
+diff --git a/src/greenpak4/Greenpak4Device.cpp b/src/greenpak4/Greenpak4Device.cpp
+index ffebd81..e2a24ee 100644
+--- a/src/greenpak4/Greenpak4Device.cpp
++++ b/src/greenpak4/Greenpak4Device.cpp
+@@ -116,7 +116,7 @@ void Greenpak4Device::CreateDevice_SLG46140()
+ 	//Create the dedicated LUT3s (4 total)
+ 	for(int i=0; i<4; i++)
+ 	{
+-		m_lut2s.push_back(new Greenpak4LUT(
++		m_lut3s.push_back(new Greenpak4LUT(
+ 			this,
+ 			i,
+ 			0,			//everything is in matrix 0
+@@ -126,6 +126,9 @@ void Greenpak4Device::CreateDevice_SLG46140()
+ 			3));		//this is a LUT3
+ 	}
+ 
++	//LUT4_0 in LUT mode: inputs 30-33, data 930-945. Bit 950 stays 0 (not PGEN).
++	m_lut4s.push_back(new Greenpak4LUT(this, 0, 0, 30, 13, 930, 4));
++
+ 	/*
+ 	//Create the first LUT, and its pattern-generator alter ego
+ 	auto lut40 = new Greenpak4LUT(
+@@ -179,9 +182,14 @@ void Greenpak4Device::CreateDevice_SLG46140()
+ 	m_iobs[10] = new Greenpak4IOBTypeB(this, 10, 0, 55, 29, 811, Greenpak4IOB::IOB_FLAG_X4DRIVE);
+ 	m_iobs[11] = new Greenpak4IOBTypeB(this, 11, 0, 56, 30, 820);
+ 
+-	//Dedicated DFF/latches (2 total)
+-	//m_dffsr.push_back(new Greenpak4Flipflop(this, 2,  true,  0, 42, 16, 685));
+-	//m_dffs.push_back( new Greenpak4Flipflop(this, 3,  false, 0, 45, 17, 689));
++	//Datasheet r116, tables 32-33 and appendix A.
++	//DFF0-3 share cells with LUT2_4, LUT2_5, LUT3_4 and LUT3_5, which are not used as LUTs here
++	m_dffs.push_back( new Greenpak4Flipflop(this, 0, false, 0,  8,  5, 864, 868));
++	m_dffs.push_back( new Greenpak4Flipflop(this, 1, false, 0, 10,  6, 869, 873));
++	m_dffsr.push_back(new Greenpak4Flipflop(this, 2, true,  0, 24, 11, 906, 914));
++	m_dffsr.push_back(new Greenpak4Flipflop(this, 3, true,  0, 27, 12, 915, 923));
++	m_dffsr.push_back(new Greenpak4Flipflop(this, 4, true,  0, 34, 14, 924, -1, true));
++	m_dffsr.push_back(new Greenpak4Flipflop(this, 5, true,  0, 37, 16, 927, -1, true));
+ 
+ 	//Shift registers
+ 	//m_shregs.push_back(new Greenpak4ShiftRegister(this, 0, 40, 19, 750));
+@@ -1730,7 +1738,7 @@ bool Greenpak4Device::GenerateBitstream(bool* bitstream, uint8_t userid, bool re
+ 			bitstream[379] = true;
+ 			bitstream[380] = true;
+ 			bitstream[381] = true;
+-			bitstream[383] = true;
++			bitstream[382] = true;
+ 			bitstream[383] = true;
+ 
+ 			//Force ADC block speed to 100 kHz (all other speeds not supported according to GreenPAK Designer)
+diff --git a/src/greenpak4/Greenpak4Flipflop.cpp b/src/greenpak4/Greenpak4Flipflop.cpp
+index 9d41e54..07b3503 100644
+--- a/src/greenpak4/Greenpak4Flipflop.cpp
++++ b/src/greenpak4/Greenpak4Flipflop.cpp
+@@ -31,10 +31,14 @@ Greenpak4Flipflop::Greenpak4Flipflop(
+ 	unsigned int matrix,
+ 	unsigned int ibase,
+ 	unsigned int oword,
+-	unsigned int cbase)
++	unsigned int cbase,
++	int select,
++	bool dual)
+ 	: Greenpak4BitstreamEntity(device, matrix, ibase, oword, cbase)
+ 	, m_ffnum(ffnum)
+ 	, m_hasSR(has_sr)
++	, m_select(select)
++	, m_dual(dual)
+ 	, m_initValue(false)
+ 	, m_srmode(false)
+ 	, m_outputInvert(false)
+@@ -117,6 +121,8 @@ vector<string> Greenpak4Flipflop::GetOutputPortsFiltered(bool* bitstream) const
+ 	//Do not call Load() as we're const
+ 
+ 	vector<string> r;
++	if(m_dual)
++		return GetOutputPorts();
+ 	if(bitstream[m_configBase + 1])
+ 		r.push_back("nQ");
+ 	else
+@@ -155,7 +161,9 @@ vector<string> Greenpak4Flipflop::GetAllOutputPorts() const
+ 
+ unsigned int Greenpak4Flipflop::GetOutputNetNumber(string port)
+ {
+-	if( (port == "Q") || (port == "nQ") )
++	if( (port == "nQ") && m_dual )
++		return m_outputBaseWord + 1;
++	else if( (port == "Q") || (port == "nQ") )
+ 		return m_outputBaseWord;
+ 	else
+ 		return -1;
+@@ -231,6 +239,10 @@ bool Greenpak4Flipflop::CommitChanges()
+ 
+ bool Greenpak4Flipflop::Load(bool* bitstream)
+ {
++	//The cell may hold a LUT instead
++	if( (m_select >= 0) && !bitstream[m_select] )
++		return true;
++
+ 	//Read inputs (set/reset comes first, if present)
+ 	int ibase = m_inputBaseWord;
+ 	if(m_hasSR)
+@@ -245,6 +257,12 @@ bool Greenpak4Flipflop::Load(bool* bitstream)
+ 
+ 	//Read configuration
+ 	m_latchMode = bitstream[m_configBase + 0];
++	if(m_dual)
++	{
++		m_srmode = bitstream[m_configBase + 1];
++		m_initValue = bitstream[m_configBase + 2];
++		return true;
++	}
+ 	m_outputInvert = bitstream[m_configBase + 1];
+ 
+ 	if(m_hasSR)
+@@ -308,6 +326,17 @@ bool Greenpak4Flipflop::Save(bool* bitstream)
+ 	//Mode select
+ 	bitstream[m_configBase + 0] = m_latchMode;
+ 
++	if(m_select >= 0)
++		bitstream[m_select] = (GetNetlistEntity() != NULL);
++
++	if(m_dual)
++	{
++		bitstream[m_configBase + 1] = m_srmode;
++		//INIT is the value of the output in use but the register stores Q
++		bitstream[m_configBase + 2] = m_initValue ^ m_outputInvert;
++		return true;
++	}
++
+ 	//Output polarity
+ 	bitstream[m_configBase + 1] = m_outputInvert;
+ 
+diff --git a/src/greenpak4/Greenpak4Flipflop.h b/src/greenpak4/Greenpak4Flipflop.h
+index 35f2915..e95f2db 100644
+--- a/src/greenpak4/Greenpak4Flipflop.h
++++ b/src/greenpak4/Greenpak4Flipflop.h
+@@ -34,7 +34,9 @@ public:
+ 		unsigned int matrix,
+ 		unsigned int ibase,
+ 		unsigned int oword,
+-		unsigned int cbase);
++		unsigned int cbase,
++		int select = -1,
++		bool dual = false);
+ 	virtual ~Greenpak4Flipflop();
+ 
+ 	bool HasSetReset()
+@@ -74,6 +76,12 @@ protected:
+ 	///True if we have a set/reset input
+ 	bool m_hasSR;
+ 
++	///Function select bit of a cell shared with a LUT, or -1
++	int m_select;
++
++	///Q and nQ have separate matrix inputs and there is no polarity bit
++	bool m_dual;
++
+ 	///Power-on reset value
+ 	bool m_initValue;
+ 

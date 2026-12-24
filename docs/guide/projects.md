@@ -35,7 +35,7 @@ Use **Presets** to search by board, device, package or profile ID. Check the exa
 
 On **DE10-Nano**, **DE1-SoC**, **DE0-CV**, **DE0-Nano-SoC** and **DE10-Standard**, install the [Cyclone V preview tools](../../results/cyclonev/README.md) for a physical build. Keep the QSF assignments and the exact part. These builds cover the FPGA clock and LEDs only.
 
-For the **GateMate EVB A1** preview, set up the [external GateMate tools](../../results/gatemate/README.md) before building. Virtual FPGA works separately. This profile uses the supplied CCF file. Start with Blinky, counter or PWM. After building, check both routed simulation and formal equivalence in the report. If a design uses an unsupported cell mode, the verifier identifies the missing model.
+For **GateMate A2**, choose CCGM1A2 in FBGA324 and supply a matching CCF. The EVB preset belongs to A1. For the **GateMate EVB A1** preview, set up the [external GateMate tools](../../results/gatemate/README.md) before building. Virtual FPGA works separately. This profile uses the supplied CCF file. Start with Blinky, counter or PWM. After building, check both routed simulation and formal equivalence in the report. If a design uses an unsupported cell mode, the verifier identifies the missing model.
 
 For KC705, ZC706 and Red Pitaya, leave the two clock pins and the generated differential input buffer together. VHDL projects include a Verilog wrapper. For ZC706 the user clock must be set to 156.25 MHz. MicroZed requires the Nikolov Rev.4 carrier. The [profile notes](../../results/boards/README.md#validation-and-limits) list oscillator assumptions, sources and tested configurations.
 

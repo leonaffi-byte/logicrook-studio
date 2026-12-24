@@ -1,0 +1,6 @@
+set_property PACKAGE_PIN AV34 [get_ports en]
+set_property IOSTANDARD LVCMOS18 [get_ports en]
+set_property PACKAGE_PIN AW32 [get_ports clk]
+set_property IOSTANDARD LVCMOS18 [get_ports clk]
+set_property PACKAGE_PIN AY34 [get_ports led]
+set_property IOSTANDARD LVCMOS18 [get_ports led]

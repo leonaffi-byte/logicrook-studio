@@ -276,6 +276,7 @@ fn find_db_device(roots: &[PathBuf], up: &str) -> Option<(String, PathBuf)> {
 }
 
 fn resolve_device(share: &Path, device: &str) -> Option<DeviceRef> {
+    let device = crate::engine::lattice_parts::machxo_die(device, "").unwrap_or(device);
     let mut up: String = device.trim().to_uppercase().replace([' ', '_'], "");
     if up.is_empty() {
         return None;
@@ -540,6 +541,12 @@ fn package_layout(package: &str, pins: &[PackagePin]) -> PackageLayout {
 
 /// User I/O pins of `package` on `device`, from the toolchain databases.
 pub fn load_package(device: &str, package: &str) -> Result<PackageInfo, String> {
+    if device.to_ascii_uppercase().starts_with("5C") {
+        let pins = crate::engine::cyclonev_pins(device, package)?.into_iter()
+            .map(|(pin, role)| PackagePin { name: pin.into(), function: role.into(), ..Default::default() })
+            .collect();
+        return Ok(PackageInfo::new(package, pins));
+    }
     if device.to_ascii_uppercase().starts_with("GW") {
         let pads = crate::engine::gowin::pins(device,package);
         if pads.is_empty() { return Err(format!("Unknown Gowin package {device} {package}")); }
@@ -582,7 +589,8 @@ pub fn load_package_in(share: &Path, device: &str, package: &str) -> Result<Pack
         return Err("Select a device and package to load its pins.".into());
     }
     let unknown = || format!("No package data for {device}.");
-    match resolve_device(share, device).ok_or_else(unknown)? {
+    let die = crate::engine::lattice_parts::machxo_die(device, pkg).unwrap_or(device);
+    match resolve_device(share, die).ok_or_else(unknown)? {
         DeviceRef::Ice40 { die, is_4k } => {
             let f = fs::File::open(share.join("icebox").join(format!("chipdb-{die}.txt")))
                 .map_err(|_| "The iCE40 device database is missing from the toolchain.".to_string())?;
@@ -619,6 +627,17 @@ pub fn load_package_in(share: &Path, device: &str, package: &str) -> Result<Pack
                 }
             }
             let key4 = format!("{want}:4k");
+            let lookup = if is_4k { &key4 } else { &want };
+            if !sections.contains_key(lookup) {
+                for (pin, x, y, z) in crate::engine::lattice_parts::extra_ice40_pins(die, lookup) {
+                    sections.entry(lookup.clone()).or_default().push(PackagePin {
+                        name: pin.into(),
+                        tile: Some((x, y)),
+                        site: Some(z.to_string()),
+                        ..Default::default()
+                    });
+                }
+            }
             let pins = if is_4k && sections.contains_key(&key4) {
                 sections.remove(&key4)
             } else {
@@ -1677,6 +1696,10 @@ fn constraint_fmt_for(name: &str) -> Option<&'static str> {
         Some("lpf")
     } else if l.ends_with(".cst") {
         Some("cst")
+    } else if l.ends_with(".qsf") {
+        Some("qsf")
+    } else if l.ends_with(".ccf") {
+        Some("ccf")
     } else if l.ends_with(".xdc") {
         Some("xdc")
     } else if l.ends_with(".pdc") {
@@ -1754,7 +1777,7 @@ fn io_type_of(s: &str) -> Option<String> {
 /// Pin locations (and I/O standards) per port in a constraints file.
 pub fn parse_pin_constraints(fmt: &str, text: &str) -> BTreeMap<String, (String, Option<String>)> {
     let mut out: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
-    if matches!(fmt,"xdc" | "cst") {
+    if matches!(fmt,"xdc" | "cst" | "qsf" | "ccf") {
         let c = crate::engine::parse_constraints_text(fmt,text);
         for (port, pin) in c.pins {
             out.entry(port).or_default().0 = pin;
@@ -1829,6 +1852,15 @@ pub fn merge_constraints(fmt: &str, existing: &str, rows: &[PinAssignment]) -> S
             }
         };
         match fmt {
+            "qsf" | "ccf" => {
+                let parsed = crate::engine::parse_constraints_text(fmt, trimmed);
+                if let Some(port) = parsed.pins.keys().next() {
+                    if want.contains_key(port.as_str()) || cleared.contains(port.as_str()) {
+                        if !comment.is_empty() { out.push(format!("{indent}{comment}")); }
+                        continue;
+                    }
+                }
+            }
             "cst" => {
                 let parsed = crate::engine::gowin::parse(trimmed);
                 if parsed.notes.is_empty() && (!parsed.pins.is_empty() || !parsed.io_types.is_empty()) {
@@ -1966,6 +1998,11 @@ pub fn merge_constraints(fmt: &str, existing: &str, rows: &[PinAssignment]) -> S
         let Some((site, io)) = want.get(r.port.as_str()) else { continue };
         let port = r.port.as_str();
         match fmt {
+            "qsf" | "ccf" => {
+                let mut c = crate::engine::ParsedConstraints::default();
+                c.pins.insert(port.into(), (*site).into());
+                out.push(crate::engine::write_constraints_text(&c, fmt).trim_end().into());
+            }
             "cst" => {
                 out.push(format!("IO_LOC \"{port}\" {site};"));
                 out.push(format!("IO_PORT \"{port}\" IO_TYPE={io};"));
@@ -2340,7 +2377,8 @@ impl ChipPlanner {
         self.tile_kinds.clear();
 
         let artix = artix_grid(device, package);
-        let dev = if artix.is_none() { load_device_info(device) } else { None };
+        let die = crate::engine::lattice_parts::machxo_die(device, package).unwrap_or(device);
+        let dev = if artix.is_none() { load_device_info(die) } else { None };
         let pkg = if artix.is_some() || package.is_empty() { None } else { load_package(device, package).ok() };
         let pin_by_site: HashMap<(u32, u32, String), String> = pkg
             .iter()
@@ -3757,6 +3795,8 @@ impl PinPlanner {
         let (ext, fmt, lang) = match flow {
             "ice40" => ("pcf", "pcf", Lang::Pcf),
             "gowin" => ("cst", "cst", Lang::Cst),
+            "cyclonev" => ("qsf", "qsf", Lang::Tcl),
+            "gatemate" => ("ccf", "ccf", Lang::Plain),
             "artix7" | "spartan7" | "kintex7" | "zynq7" => ("xdc", "xdc", Lang::Xdc),
             "nexus" => ("pdc", "pdc", Lang::Pdc),
             _ => ("lpf", "lpf", Lang::Lpf),
@@ -3823,9 +3863,10 @@ impl PinPlanner {
                     self.sync_from_editor(editor, device, package, true);
                 }
                 let r = ui
-                    .add_enabled_ui(pkg_err.is_none() && !self.rows.is_empty(), |ui| theme::button(ui, icon::MAGIC_WAND, "Auto-assign"))
+                    .add_enabled_ui(pkg_err.is_none() && !self.rows.is_empty() && !matches!(flow, "cyclonev" | "gatemate"), |ui| theme::button(ui, icon::MAGIC_WAND, "Auto-assign"))
                     .inner;
                 let r = match &pkg_err {
+                    _ if matches!(flow, "cyclonev" | "gatemate") => r.on_disabled_hover_text("This target requires explicit pin assignments."),
                     Some(e) => r.on_disabled_hover_text(format!("Auto-assign needs the package pin list. {e}")),
                     None => r.on_hover_text("Give every unassigned port a free user I/O pin"),
                 };
@@ -3926,7 +3967,7 @@ impl PinPlanner {
             return None;
         }
         let vis = self.visible_ports();
-        let show_iostd = flow != "ice40";
+        let show_iostd = !matches!(flow, "ice40" | "cyclonev" | "gatemate");
         let pkg = match &self.package_cache {
             Some((_, _, Ok(info))) => Some(info),
             _ => None,
@@ -4823,6 +4864,29 @@ mod tests {
         let parsed = parse_pin_constraints("pcf", &out);
         assert_eq!(parsed["btn"].0, "11");
         assert_eq!(parsed["new"].0, "40");
+    }
+
+    #[test]
+    fn preview_pin_edits_preserve_comments_and_protected_pins() {
+        let package = load_package("5CEBA4F23C8", "F23").unwrap();
+        assert!(package.has_pin("M9") && package.has_pin("AA2"));
+        assert!(!package.has_pin("M5") && !package.has_pin("A2"));
+        assert!(load_package("5CEBA4F23C8", "U23").is_err());
+        let nano = load_package("5CSEBA6U23I7", "U23").unwrap();
+        assert!(nano.has_pin("V11") && nano.has_pin("W15") && !nano.has_pin("AH17"));
+        let qsf = "set_location_assignment -to clk PIN_M9 # clock\nset_location_assignment PIN_AA2 -to q\n";
+        let rows = [row("clk", "V11", ""), row("q", "", ""), row("led[0]", "AA2", "")];
+        let merged = merge_constraints("qsf", qsf, &rows);
+        assert!(merged.contains("# clock") && !merged.contains("PIN_M9"));
+        assert_eq!(merge_constraints("qsf", &merged, &rows), merged);
+        let pins = parse_pin_constraints("qsf", &merged);
+        assert_eq!(pins.len(), 2);
+        assert_eq!(pins["clk"].0, "V11");
+        assert_eq!(pins["led[0]"].0, "AA2");
+        let rows = [row("clk", "IO_SB_A8", "")];
+        let ccf = merge_constraints("ccf", "", &rows);
+        assert_eq!(parse_pin_constraints("ccf", &ccf)["clk"].0, "IO_SB_A8");
+        assert!(ccf.contains("SCHMITT_TRIGGER=true"));
     }
 
     #[test]

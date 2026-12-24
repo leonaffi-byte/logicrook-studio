@@ -1,0 +1,5 @@
+set_io a 4
+set_io b 3
+set_io q 2
+set_io y 1
+set_io clk 89
