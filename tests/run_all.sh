@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run_all.sh [quick|full]   every test of this tree, one summary line each, exit status 0 only if nothing failed. A test that cannot run is a failure, not a pass.
-# quick (default): the fpgaflow tests (these first five need no FPGA tools: tests in CI run them with RUN_ALL_ONLY), the Yosys pass proofs, one small case of each large test, a smoke test per family (build, timing, check,
+# quick (default): the fpgaflow tests (these first six need no FPGA tools: tests in CI run them with RUN_ALL_ONLY), the Yosys pass proofs, one small case of each large test, a smoke test per family (build, timing, check,
 #   formal where the table has it, and a planted error that must be caught). tests/nextpnr is left out and listed as SKIP.
 # full: tests/yosys, tests/nextpnr/run.sh, all of tests/hardip, tests/ecp5_models with planted errors and formal, tests/ecp5_time, the smoke tests.
 #   Needs many GB and hours: read each test's header first.
@@ -69,6 +69,7 @@ step fpgaflow_constraints 200 python3 "$ROOT/tests/fpgaflow/test_constraints.py"
 step install_deps_dry 200 bash "$ROOT/tests/fpgaflow/test_install_dry.sh"
 step install_sh 200 bash "$ROOT/tests/fpgaflow/test_install.sh"
 step package_release 200 bash "$ROOT/tests/fpgaflow/test_package.sh"
+step windows_notices 200 python3 "$ROOT/tests/fpgaflow/test_windows_notices.py"
 step fpgaflow_cli 2500 bash "$ROOT/tests/fpgaflow/test_cli.sh" "$W/cli"
 step fpgaflow_verified 2500 python3 "$ROOT/tests/fpgaflow/test_verified.py"
 step privacy_scan 200 bash "$ROOT/scripts/privacy_scan.sh"
