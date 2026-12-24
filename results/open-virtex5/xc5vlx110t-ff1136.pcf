@@ -1,0 +1,12 @@
+# For synthesis and simulation only. No board voltage assumptions.
+set_io clk AH15
+set_io a G22
+set_io b H13
+set_io en H19
+set_io rst H20
+set_io q[0] H22
+set_io q[1] J14
+set_io q[2] J15
+set_io q[3] J20
+set_io bus J21
+set_io z J22

@@ -1,0 +1,11 @@
+set_io clk AE17
+set_io a P34
+set_io b R34
+set_io en N33
+set_io rst N34
+set_io q[0] R31
+set_io q[1] T31
+set_io q[2] P30
+set_io q[3] P31
+set_io bus R32
+set_io z R33

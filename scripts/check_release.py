@@ -7,12 +7,16 @@ import subprocess
 from urllib.parse import unquote
 
 import check_licenses
+from release_files import EXTERNAL_DRIVERS, OPEN_RESULTS
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["website/README.md", "docs/comparison.md", "licenses/README.md", "README.md", "CONTRIBUTING.md", "RELEASE.md", "THIRD_PARTY_LICENSES.md",
          "docs/roadmap.md", "docs/releasing.md", "docs/install.md", "results/boards/README.md",
          "results/ip/README.md", "results/scope/README.md", "results/firmware/README.md",
-         "results/cyclonev/README.md", "results/gatemate/README.md"]
+         "results/cyclonev/README.md", "results/gatemate/README.md", "results/lattice-parts/README.md",
+         "results/synthesis/README.md", "results/synthesis/intel.md", "results/synthesis/xilinx.md",
+         "results/synthesis/other.md", "results/bitstreams/README.md",
+         *(f"results/{driver}/README.md" for driver in (*EXTERNAL_DRIVERS, *OPEN_RESULTS))]
 PRIVATE = re.compile(r"(^|/)(\.env(\..*)?|privacy_patterns\.local|env\.local\.sh|"
                      r"REPORT\.md|PLAN[^/]*\.md|GOAL\.md|HANDOFF\.md|AGENT_GUIDE\.md|"
                      r"goal_prompt_rules\.md|wave\.vcd|.*\.(pfx|p12|key|pem|previous))$")
@@ -51,6 +55,14 @@ def check(names):
         if name.endswith(".rs"):
             for ref in re.findall(r'include(?:_str|_bytes)?!\(\s*"([^"]+)"', data.decode()):
                 require((p.parent / ref).resolve().relative_to(ROOT).as_posix(), name)
+    # The native adapters embed Python drivers and device data via Rust
+    # macros wrapping concat!(). The literal include check above misses them.
+    native = "gui/src/engine/vendor/native.rs"
+    if native in names:
+        code = (ROOT / native).read_text(encoding="utf-8")
+        for kind, file in re.findall(r'\b(driver|data)!\(\s*"([^"]+)"', code):
+            directory = "scripts" if kind == "driver" else "lib"
+            require(f"{directory}/{file}", native)
     for name in PAGES + sorted(n for n in names if n.startswith("docs/guide/") and n.endswith(".md")):
         if name not in names:
             errors.append(f"Missing {name}")

@@ -22,7 +22,7 @@
   <script>try{let choice=localStorage.getItem('lr-theme');document.documentElement.dataset.theme=choice==='dark'||choice==='light'?choice:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}catch{}</script>
   <link rel="stylesheet" href="style.css">
   <script defer src="studio.js"></script>
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LogicRook Studio","url":"https://logicrook.dev/","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, Linux","softwareVersion":"1.0.0-beta.1","downloadUrl":"https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-1.0.0-beta.1-windows-x64-studio.zip","license":"https://www.mozilla.org/MPL/2.0/","codeRepository":"https://github.com/leonaffi-byte/logicrook-studio","description":"Open-source FPGA IDE for HDL design, virtual boards, simulation, timing analysis and bitstream builds.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"LogicRook Studio","url":"https://logicrook.dev/","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, Linux, macOS","softwareVersion":"1.0.0-beta.2","downloadUrl":"https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.2","license":"https://www.mozilla.org/MPL/2.0/","codeRepository":"https://github.com/leonaffi-byte/logicrook-studio","description":"Open-source FPGA IDE for HDL design, virtual boards, simulation, timing analysis and bitstream builds.","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}</script>
 </head>
 <body>
 <a href="#main" class="skip">Skip to content</a>
@@ -64,7 +64,7 @@
           <a class="btn" href="#download"><svg aria-hidden="true"><use href="#download-icon"/></svg>Download beta</a>
           <a class="btn alt" href="#try"><svg aria-hidden="true"><use href="#play"/></svg>Try online</a>
         </div>
-        <p class="meta">1.0.0-beta.1 &nbsp;·&nbsp; Windows build or source</p>
+        <p class="meta">1.0.0-beta.2 &nbsp;·&nbsp; Windows, Linux and macOS</p>
       </div>
       <figure class="viewer">
         <button class="screen" aria-label="Enlarge Studio screenshot" aria-haspopup="dialog">
@@ -124,12 +124,15 @@
     <p class="eyebrow">Inside Studio</p>
     <h2>From a blinking LED to a routed design.</h2>
     <div class="topics">
-      <article><h3>Start with a board</h3><p>Try 87 named virtual panels or a generic FPGA. Map switches and displays to your own signals.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/results/boards/README.md">Browse board support</a></article>
+      <article><h3>Start with a board</h3><p>Try 87 named virtual panels or a generic FPGA. Map switches and displays to your own signals.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/results/boards/README.md">Browse board support</a></article>
       <article><h3>Write HDL or wire blocks</h3><p>Edit Verilog, SystemVerilog or VHDL. Connect reusable blocks and export single-clock Verilog.</p><a href="guide/#design">Explore the design tools</a></article>
-      <article><h3>Reuse 100 IP cores</h3><p>Configure a FIFO, add a UART or compare the timing and logic cost of a pipelined multiplier.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/results/ip/README.md">Open the IP catalog</a></article>
+      <article><h3>Reuse 100 IP cores</h3><p>Configure a FIFO, add a UART or compare the timing and logic cost of a pipelined multiplier.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/results/ip/README.md">Open the IP catalog</a></article>
       <article><h3>Trace a signal</h3><p>Inspect waveforms, set cursors and follow a change from a testbench into your design.</p><a href="guide/#simulation">Read the simulation guide</a></article>
       <article><h3>Inspect a build</h3><p>See where logic landed on the chip, follow the critical path and compare timing estimates.</p><a href="guide/#analysis">Read a timing report</a></article>
       <article><h3>Repeat on the command line</h3><p>Build the same project from a script with the native engine that powers the desktop app.</p><a href="guide/#cli">View CLI commands</a></article>
+      <article><h3>Look inside a running design</h3><p>Pick internal signals of an iCE40 or ECP5 design and capture them on the virtual board. Physical boards are untested.</p><a href="guide/#simulation">Use the logic analyzer</a></article>
+      <article><h3>Build a small computer</h3><p>Combine a RISC-V processor with your own Verilog. Write the program in C and reload it without a new FPGA build.</p><a href="guide/#system">Open the System builder guide</a></article>
+      <article><h3>Bring back an older chip</h3><p>Create images for 533 device models without vendor tools, from small PAL parts to Virtex-7. No board has confirmed them yet.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/results/native/README.md">Check your device</a></article>
     </div>
   </section>
   <section class="band" id="benchmarks">
@@ -139,7 +142,7 @@
         <h2>How long does a build take?</h2>
         <p class="desc">On four ECP5 designs, the December 14 build of LogicRook used 34.1% less total build time than the stock OSS CAD Suite flow. Both met the 50 MHz target on three designs.</p>
         <p class="footnote">Windows 11 · Intel Core i7-14700 · December 2026<br>Sum of three-run medians, synthesis through bitstream. Verification checks were off. The last bar is our build from one day earlier, kept to show what changed.</p>
-        <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/results/external-ecp5-2026-12-14/README.md">Read the methods and results</a>
+        <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/results/external-ecp5-2026-12-14/README.md">Read the methods and results</a>
       </div>
       <div class="chart">
         <label for="design">Build time in seconds</label>
@@ -155,20 +158,21 @@
   </section>
   <section class="wrap section source" id="download">
     <div>
-      <p class="eyebrow">Beta release · 1.0.0-beta.1</p>
+      <p class="eyebrow">Beta release · 1.0.0-beta.2</p>
       <h2>Get LogicRook Studio.</h2>
-      <p class="desc">On Windows, download the Studio build, extract the folder and run <code>fpgaflow-studio.exe</code>. It includes the editor, IP catalog, waveform viewer and virtual boards.</p>
-      <div class="actions"><a class="btn" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-1.0.0-beta.1-windows-x64-studio.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>Windows x64 · 14 MB</a><a href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/SHA256SUMS-windows-studio.txt">Checksum</a></div>
-      <p class="desc build">On Linux, or to build from source on any system, install <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/docs/install.md">Rust and the platform dependencies</a>, extract the source and run this command in the project folder.</p>
+      <p class="desc">Each archive contains the editor, IP catalog, waveform viewer, virtual boards and the tools that build Lattice bitstreams. Extract it and start LogicRook Studio. The first build for a device family offers to download its chip database.</p>
+      <div class="actions"><a class="btn" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/v1.0.0-beta.2/fpgaflow-studio-1.0.0-beta.2-windows-x64.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>Windows x64</a><a class="btn alt" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/v1.0.0-beta.2/fpgaflow-studio-1.0.0-beta.2-linux-x86_64.tar.gz"><svg aria-hidden="true"><use href="#download-icon"/></svg>Linux x86-64</a><a class="btn alt" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/v1.0.0-beta.2/fpgaflow-studio-1.0.0-beta.2-macos-arm64.dmg"><svg aria-hidden="true"><use href="#download-icon"/></svg>macOS Apple silicon</a></div>
+      <p class="footnote">Working offline? The <a href="https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.2">release page</a> also has full archives with every chip database, the source and the <a href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/v1.0.0-beta.2/SHA256SUMS.txt">checksums</a>.</p>
+      <p class="desc build">To build from source on any system, install <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/docs/install.md">Rust and the platform dependencies</a>, extract the source and run this command in the project folder.</p>
       <div class="command"><code id="cargo">cargo run --locked --manifest-path gui/Cargo.toml --bin fpgaflow-studio</code><button class="plain copy" data-copy="cargo" aria-label="Copy build command"><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy</span></button></div>
-      <div class="actions"><a class="btn alt" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-source-1.0.0-beta.1.zip"><svg aria-hidden="true"><use href="#download-icon"/></svg>Source ZIP</a><a class="btn alt" href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/logicrook-studio-source-1.0.0-beta.1.tar.gz">Source tar.gz</a><a href="https://github.com/leonaffi-byte/logicrook-studio/releases/download/source-v1.0.0-beta.1/SHA256SUMS.txt">Checksums</a></div>
     </div>
     <aside>
       <h3>Before you start</h3>
-      <p>Install Icarus Verilog for the virtual board demo or GHDL for VHDL simulation. Synthesis and routing require the tools for your device. The Windows build does not include them.</p>
-      <p>The Windows executables are not code signed, so SmartScreen may ask you to confirm the first run.</p>
-      <p>This beta has been tested in software on Windows and Linux. Physical board operation and macOS remain unverified. Hardware programming is disabled.</p>
-      <a href="https://github.com/leonaffi-byte/logicrook-studio/releases/tag/source-v1.0.0-beta.1">Read the release notes</a>
+      <p>The Windows archive includes the simulators. On Linux and macOS, install Icarus Verilog for the virtual board and GHDL for VHDL. Devices outside the Lattice families need more tools. The <a href="guide/#setup">setup guide</a> lists them.</p>
+      <p>The programs are not signed by a publisher, so Windows or macOS may ask you to confirm the first run.</p>
+      <p>This beta has been tested in software. On macOS only the command line has been tested. Operation on physical boards is unverified and hardware programming is disabled.</p>
+      <p>Coming from beta 1? <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/RELEASE.md#rebuild-designs-with-pins-that-float">Rebuild designs with pins that float</a> before you use their images.</p>
+      <a href="https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.2">Read the release notes</a>
       <p>Stuck on a step? <a href="https://github.com/leonaffi-byte/logicrook-studio/issues/new">Tell us the first error you saw</a>. Setup reports shape the next release.</p>
     </aside>
   </section>
@@ -177,10 +181,10 @@
   <div class="wrap foot">
     <div><a class="brand" href="#top"><img src="assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
     <p>Built on the work of Yosys, nextpnr and the open FPGA community.</p>
-    <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/THIRD_PARTY_LICENSES.md">Project credits</a></div>
-    <div><h3>Learn</h3><a href="guide/#first-build">First build</a><a href="guide/">Handbook</a><a href="labs/basys-3/">Counter lab</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/docs/comparison.md">Compare tools</a></div>
-    <div><h3>Contribute</h3><a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/CONTRIBUTING.md">Contributing guide</a><a href="https://github.com/leonaffi-byte/logicrook-studio/issues">Issue tracker</a><a href="https://github.com/leonaffi-byte/logicrook-studio/releases">Releases</a></div>
-    <div><h3>Licenses</h3><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/source-v1.0.0-beta.1/LICENSE">Studio · MPL 2.0</a><a href="assets/ISC.txt">IP library · ISC</a><a href="assets/Inter-OFL.txt">Inter</a><a href="assets/JetBrainsMono-OFL.txt">JetBrains Mono</a></div>
+    <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/THIRD_PARTY_LICENSES.md">Project credits</a></div>
+    <div><h3>Learn</h3><a href="guide/#first-build">First build</a><a href="guide/">Handbook</a><a href="labs/basys-3/">Counter lab</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/docs/comparison.md">Compare tools</a></div>
+    <div><h3>Contribute</h3><a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/CONTRIBUTING.md">Contributing guide</a><a href="https://github.com/leonaffi-byte/logicrook-studio/issues">Issue tracker</a><a href="https://github.com/leonaffi-byte/logicrook-studio/releases">Releases</a></div>
+    <div><h3>Licenses</h3><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.2/LICENSE">Studio · MPL 2.0</a><a href="assets/ISC.txt">IP library · ISC</a><a href="assets/Inter-OFL.txt">Inter</a><a href="assets/JetBrainsMono-OFL.txt">JetBrains Mono</a></div>
   </div>
 </footer>
 <dialog id="zoom" aria-label="Full-size Studio screenshot"><form method="dialog"><button class="plain" aria-label="Close screenshot" autofocus><svg aria-hidden="true"><use href="#close"/></svg></button></form><img alt=""></dialog>

@@ -11,6 +11,10 @@ import subprocess
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
+EXTERNAL_DRIVERS = ("ace", "quartus", "vivado", "ise", "ise10", "radiant", "libero",
+                    "efinity", "anlogic", "nanoxplore", "quicklogic")
+OPEN_RESULTS = ("native", "build-performance", "open-ice65", "open-xc4k", "open-virtex", "open-virtex4", "open-virtex5", "open-spartan3", "open-virtex2", "open-virtex6", "open-virtex7", "open-spartan6", "open-xc2c", "open-spld", "open-lc4k", "open-pld", "open-pal", "open-xpla", "open-gal", "open-atf15", "open-maxv", "open-ep4", "open-intel", "open-lattice", "open-spartan",
+                "open-xc7", "openfpga")
 
 
 def copy(source, destination):
@@ -24,6 +28,47 @@ def include_handbook(stage):
     # designs, results and related sources must remain usable without Git.
     html = (guide / "index.html").read_text(encoding="utf-8")
     paths = {guide / "index.html", ROOT / "README.md", ROOT / "docs/roadmap.md"}
+    # Include the catalogs and validation records linked from the family guides.
+    for family in ("synthesis", "lattice-parts", "cyclonev", "bitstreams", *EXTERNAL_DRIVERS):
+        directory = ROOT / "results" / family
+        paths.update(p for p in directory.iterdir() if p.suffix in {".md", ".csv", ".mistral"})
+    # Ship the implementation scripts, their required catalogs and small
+    # reproducible examples. Never include a tool installation or build output.
+    for driver in EXTERNAL_DRIVERS:
+        if driver != "quicklogic":
+            paths.add(ROOT / "scripts" / f"build_{driver}.py")
+        paths.add(ROOT / "tests/nextpnr" / f"test_{driver}.py")
+    for name in ("synth_intel_catalog", "quartus_sweep", "setup_quicklogic", "quicklogic_build"):
+        paths.add(ROOT / "scripts" / (name + ".py"))
+    for name in ("tests/nextpnr/check_vendor_cli.py", "tests/nextpnr/test_quartus_sweep.py",
+                 "tests/nextpnr/serial_crc.v", "tests/yosys/check_synthesis.py", "tests/yosys/test_synth_intel.py",
+                 "results/quartus/counter.v", "results/quartus/de10lite.qsf", "lib/virtual_boards.tsv",
+                 "scripts/gowin_legacy.py", "scripts/gowin_catalog.py", "results/gowin/legacy.csv",
+                 "results/quicklogic/test.txt", "results/quicklogic/summary.json",
+                 "lib/quicklogic_lock.tsv", "lib/ise_devices.tsv", "lib/ise10_devices.tsv", "lib/radiant_parts.tsv"):
+        paths.add(ROOT / name)
+    paths.update(p for p in (ROOT / "results/quicklogic/examples").iterdir()
+                 if p.is_file() and p.suffix in (".v", ".pcf", ".hex", ".vh", ".mem"))
+    for pattern in ("synth_*.tsv", "lattice_parts.tsv", "cyclonev*.tsv"):
+        paths.update((ROOT / "lib").glob(pattern))
+    for name in OPEN_RESULTS:
+        folder = ROOT / "results" / name
+        paths.update(p for p in folder.rglob("*") if p.is_file() and p.suffix in {
+            ".md", ".csv", ".tsv", ".pins", ".pcf", ".pdc", ".ucf", ".xdc", ".v", ".sv"})
+    paths.update((ROOT / "results/open-maxv/samples").glob("*.pof"))
+    for pattern in ("open_*.tsv", "gowin_legacy.tsv", "gowin_wlcsp49.tsv", "open_*.json.gz", "open_xc2c_prims.v", "coolrunner2.tsv", "openfpga/*.lock", "openfpga/slg46140.patch", "gatemate.tsv"):
+        paths.update((ROOT / "lib").glob(pattern))
+    for pattern in ("open*.py", "open_lc4k.zig", "setup_lc4k.py", "setup_openfpga.py", "setup_spartan.py", "run_open_intel.py"):
+        paths.update((ROOT / "scripts").glob(pattern))
+    for pattern in ("test_open*.py", "fuzz_open*.py"):
+        paths.update((ROOT / "tests/nextpnr").glob(pattern))
+    for name in ("results/openfpga/LICENSE.combine", "results/open-atf15/LICENSE.bureau", "results/open-spartan/evidence.json",
+                 "results/gatemate/counter.csv", "results/gowin/native_changes.csv",
+                 "tests/nextpnr/check_native_cli.py", "tests/nextpnr/check_gatemate.py",
+                 "scripts/build_gowin_databases.py", "scripts/artix7_io.py", "scripts/native_tools.py", "scripts/benchmark_build.py",
+                 "scripts/install_openxc7.py", "designs/counter_artix7/counter.v",
+                 "designs/counter_artix7/design.cfg", "designs/counter_artix7/pins.xdc"):
+        paths.add(ROOT / name)
     # The source README uses picture/srcset for its light and dark wordmarks.
     paths.update((ROOT / "gui/assets/brand").glob("logo-*.svg"))
     for href in re.findall(r'(?:src|href)="([^"#]+)', html):
@@ -112,6 +157,10 @@ def main():
     for name in ("LICENSE", "THIRD_PARTY_LICENSES.md", "RELEASE.md"):
         copy(ROOT / name, stage / name)
     copy(ROOT / "lib/ip/LICENSE", stage / "licenses/IP-ISC.txt")
+    copy(ROOT / "results/cyclonev/LICENSE.mistral", stage / "licenses/Mistral-BSD-3-Clause.txt")
+    copy(ROOT / "results/open-atf15/LICENSE.bureau", stage / "licenses/Project-Bureau-0BSD.txt")
+    copy(ROOT / "results/openfpga/LICENSE.combine", stage / "licenses/Project-Combine-0BSD.txt")
+    copy(ROOT / "licenses/OpenFPGA-LGPL-2.1.txt", stage / "licenses/OpenFPGA-LGPL-2.1.txt")
     # A GitHub release can be built from a fork. Never put a local remote URL
     # (possibly a private path) in a redistributable notice.
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()

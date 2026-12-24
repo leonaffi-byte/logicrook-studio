@@ -1,0 +1,6 @@
+set_io clk C30
+set_io a AH19
+set_io b R1
+set_io en B21
+set_io rst W28
+set_io q B12

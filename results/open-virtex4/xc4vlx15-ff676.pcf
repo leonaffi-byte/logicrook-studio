@@ -1,0 +1,11 @@
+set_io clk AD13
+set_io a A24
+set_io b B24
+set_io en C23
+set_io rst C24
+set_io q[0] D23
+set_io q[1] D24
+set_io q[2] A25
+set_io q[3] B25
+set_io bus E23
+set_io z F23

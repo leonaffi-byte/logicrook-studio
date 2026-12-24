@@ -746,6 +746,9 @@ pub fn read_devices_checked(root: &Path) -> Result<Vec<DeviceRow>, String> {
         rows.extend(parse_device_table(include_str!("../../lib/gowin.tsv"))?);
         rows.extend(parse_device_table(include_str!("../../lib/gatemate.tsv"))?);
         rows.extend(parse_device_table(include_str!("../../lib/cyclonev.tsv"))?);
+        crate::engine::lattice_parts::extend(&mut rows);
+        crate::engine::synthesis::extend(&mut rows)?;
+        crate::engine::vendor::extend_native(&mut rows)?;
     }
     Ok(rows)
 }
@@ -755,23 +758,42 @@ pub fn is_series7(flow: &str) -> bool {
     matches!(flow, "artix7" | "spartan7" | "kintex7" | "zynq7")
 }
 
+/// Qualified models share a checked commercial die and bond map. The two
+/// grade columns are parallel lists, never an open-ended suffix substitution.
+pub fn qualified_series7() -> impl Iterator<Item = [&'static str; 7]> {
+    include_str!("../../lib/open_xc7_qualified.tsv").lines().skip(2).filter_map(|line| {
+        let mut fields = line.split('\t');
+        Some([fields.next()?, fields.next()?, fields.next()?, fields.next()?,
+              fields.next()?, fields.next()?, fields.next()?])
+    })
+}
+
 /// Returns routable grades and unavailable pins. Missing pins remain visible for
 /// package inspection but cannot be selected in an implementation.
 pub fn series7_package(device: &str, package: &str) -> Option<(&'static str, &'static str)> {
+    let normalize = |grades, missing| {
+        (if grades == "-" { "" } else { grades }, if missing == "-" { "" } else { missing })
+    };
+    if let Some(row) = qualified_series7()
+        .find(|row| row[0].eq_ignore_ascii_case(device) && row[1].eq_ignore_ascii_case(package))
+    {
+        return Some(normalize(row[2], row[3]));
+    }
     include_str!("../../lib/series7_packages.tsv").lines().find_map(|line| {
         let mut fields = line.split('\t');
         if !fields.next()?.eq_ignore_ascii_case(device) || !fields.next()?.eq_ignore_ascii_case(package) {
             return None;
         }
-        let grades = fields.next()?;
-        let missing = fields.next()?;
-        Some((if grades == "-" { "" } else { grades }, if missing == "-" { "" } else { missing }))
+        Some(normalize(fields.next()?, fields.next()?))
     })
 }
 
 /// Read-only package reference. Implementation still uses the selected
 /// backend's package file and electrical rules, never this index.
 pub fn artix_io_banks(device: &str, package: &str) -> Vec<(&'static str, &'static str)> {
+    let (device, package) = qualified_series7()
+        .find(|row| row[0].eq_ignore_ascii_case(device) && row[1].eq_ignore_ascii_case(package))
+        .map(|row| (row[4], row[5])).unwrap_or((device, package));
     include_str!("../../lib/artix7_io.tsv")
         .lines()
         .chain(include_str!("../../lib/series7_io.tsv").lines())

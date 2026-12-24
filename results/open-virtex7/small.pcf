@@ -1,0 +1,13 @@
+set_io d[0] AV38
+set_io d[1] AU38
+set_io d[2] AV40
+set_io d[3] AV39
+set_io d[4] AW40
+set_io d[5] AU39
+set_io q[0] AY39
+set_io q[1] AT42
+set_io q[2] AY40
+set_io q[3] AR42
+set_io q[4] AW37
+set_io q[5] AT40
+set_io z AY37

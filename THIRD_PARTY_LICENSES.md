@@ -130,7 +130,7 @@ include OpenOCD code or vendor documents.
 
 The Gowin order codes, package pins, functions and bank numbers in
 `lib/gowin*.tsv` are derived from [Project Apicula](https://github.com/YosysHQ/apicula/tree/924a00aff)
-with the [catalog script](scripts/gowin_catalog.py). Its MIT license follows.
+and [Apicula 0.18](https://pypi.org/project/Apycula/0.18/#files) using the [current](scripts/gowin_catalog.py) and [historical](scripts/gowin_legacy.py) catalog scripts. Its MIT license follows.
 LogicRook invokes nextpnr-himbaechel and gowin_pack from an external OSS CAD
 Suite installation. These tools and their databases are distributed separately.
 
@@ -239,7 +239,31 @@ The RISC-V starter and every project of the System builder embed [PicoRV32](desi
 
 ### Cyclone V previews
 
+The Cyclone V part and pin tables include data from Mistral, copyright (c) 2020-2021 Olivier Galibert. The [BSD 3-Clause notice](results/cyclonev/LICENSE.mistral) is included in releases as `licenses/Mistral-BSD-3-Clause.txt`.
+
 The five Terasic profiles reference Amaranth Boards, the DE0-CV manual, the DE0-Nano-SoC default QSF and the schoolMIPS DE10-Standard assignments. See [Cyclone V installation](results/cyclonev/README.md) for the exact external nextpnr (ISC) and Mistral (BSD-3-Clause) revisions, build adjustments and notices.
+
+### Additional open programming formats
+
+The [ispMACH installer](scripts/setup_lc4k.py) fetches [Zig-LC4k](https://github.com/bcrist/Zig-LC4k/tree/1e32e187ec9946e7dd012370211fd5bce6d30c5b) and [Zig-ConsoleHelper](https://github.com/bcrist/Zig-ConsoleHelper/tree/5e62f78e284b6c37e0a6e8e6d3526e2da6312b0d) separately and installs both license files alongside the local helper. The device data comes from [RE4k](https://github.com/bcrist/re4k).
+
+The [XC9500, XC9500XL and XC9500XV tables](scripts/open_pld_tables.py), [XPLA3 tables](scripts/open_xpla_tables.py) and [Spartan package data](results/open-spartan/README.md) use [Project Combine](https://github.com/prjunnamed/prjcombine) data under 0BSD. The [regression notes](results/open-pld/README.md) describe optional external comparisons with FuseCraft. No vendor tool or reference design is included.
+
+The [iCE65](results/open-ice65/README.md), [XC2000 through XC5200](results/open-xc4k/README.md), [Virtex and Spartan-II](results/open-virtex/README.md), [Spartan-3](results/open-spartan3/README.md), [Virtex-II](results/open-virtex2/README.md), [Virtex-4](results/open-virtex4/README.md), [Virtex-5](results/open-virtex5/README.md), [Virtex-6](results/open-virtex6/README.md), [Virtex-7](results/open-virtex7/README.md), [Spartan-6](results/open-spartan6/README.md) and [CoolRunner-II](results/open-xc2c/README.md) tables also use Project Combine data under 0BSD. Their guides name the pinned revision.
+
+The [PAL16 and PAL20 fitter](scripts/open_pal.py) uses published [package and array diagrams](results/open-pal/README.md). The optional validation suite calls MAME jedutil separately. The MAME binary and source are not distributed.
+
+The [GAL and ATF fitter](scripts/open_gal.py) has an optional regression comparison against [Galette](https://github.com/simon-frankau/galette/tree/af529870729b1da8794b002cd522f5bf2d53f230). Galette is installed separately. See the [device references](results/open-gal/README.md) for the order-code sources.
+
+The [GreenPAK patch](lib/openfpga/slg46140.patch) applies to the [OpenFPGA GreenPAK router](https://github.com/azonenberg/openfpga/tree/f9ae535d0372c246075d1bb05a409adaed0135e7). The modified sources are copyright 2016–2017 Andrew Zonenberg and contributors, licensed under the [GNU Lesser General Public License 2.1](licenses/OpenFPGA-LGPL-2.1.txt) or any later version. The [setup notes](results/openfpga/README.md) describe the affected sites and configuration bits.
+
+The [ATF1502 and ATF1504 data](scripts/open_atf15_tables.py) use [Project Bureau](https://github.com/whitequark/prjbureau/tree/8b8a97122ec238b6a09868a4bc7def20acef798c) under the [0BSD notice](results/open-atf15/LICENSE.bureau). The optional Linux ATF1508 kit builds [max7000dump](https://github.com/PabloArcade/max7000/tree/07d13f7190bd60598c5636851af9bbcbe8d18cf7) separately under GPL-3.0 and uses the CC0 MAX fuse map.
+
+The MAX II and MAX V implementation uses [MAX II](https://github.com/emtenet/max-ii-fuse-map/tree/7110ec91f4fd1e7eee70f94d078a73a56464cc7e) and [MAX V](https://github.com/emtenet/max-v-fuse-map/tree/162c6a72b1be12fcdf7d6bf4621f495b3c45b0cb) tables under the [ISC notice](licenses/MAX-II-V-ISC.txt). Two input polarity bits in `lib/open_virtex7.json.gz` and the cross-check of the Virtex-7 package tables use [OpenXC7 data](https://github.com/openXC7/database-virtex7/releases/tag/device-db-2026-07-14) under the [Project X-Ray ISC notice](licenses/Virtex7-XRay-ISC.txt). The MachXO3LF package generator uses the [Lattice boundary scan descriptions](results/open-lattice/README.md).
+
+The CoolRunner-II, Virtex-7 and Certus-NX pin tables use [Project Combine](https://github.com/prjunnamed/prjcombine) data under the [0BSD option](results/openfpga/LICENSE.combine). Releases include `licenses/Project-Combine-0BSD.txt`. The [Certus-NX generator](results/open-lattice/README.md) also uses Project Oxide package data. The [MAX parts](results/open-intel/README.md) reference the CC0 max-cpld-fusemap package table.
+
+The [open flows](results/native/README.md) use separate installations. These include OpenFPGA (xc2par and xc2bit under BSD-2-Clause, gp4par under LGPL), Silinx (Apache-2.0), OpenXC7, c10lp (GPL-3.0), nextpnr (ISC) and the DE0-Nano project (Apache-2.0 code and CC BY 4.0 data). The setup guides identify upstream projects and revisions. Tool distributions and downloaded device databases keep their own terms.
 
 ### GateMate EVB
 

@@ -208,8 +208,28 @@ const FABRICS: &[Fabric] = &[
     },
 ];
 
+/// Return the exact routed XC part for a catalogued XA, XQ or XC industrial part.
+/// Keep the original name for the image header, reports and cache key.
+pub(super) fn reference_part(part: &str) -> Option<String> {
+    let (name, grade) = part.split_once('-')?;
+    for [model, pkg, grades, _, device, package, speeds] in crate::core::qualified_series7() {
+        if name.get(..model.len()).is_some_and(|s| s.eq_ignore_ascii_case(model))
+            && name[model.len()..].eq_ignore_ascii_case(pkg)
+        {
+            let (_, speed) = grades.split(',').zip(speeds.split(','))
+                .find(|(g, _)| g.eq_ignore_ascii_case(grade))?;
+            return Some(format!("{}{}-{speed}", device.to_ascii_lowercase(), package.to_ascii_lowercase()));
+        }
+    }
+    None
+}
+
 fn fabric(part: &str) -> Option<&'static Fabric> {
-    let lower = part.to_ascii_lowercase();
+    let lower = reference_part(part).unwrap_or_else(|| part.to_ascii_lowercase());
+    if lower.starts_with("xa7") || lower.starts_with("xq7") {
+        let row = crate::core::qualified_series7().find(|r| r[0].eq_ignore_ascii_case(part))?;
+        return FABRICS.iter().find(|f| row[4].eq_ignore_ascii_case(f.model));
+    }
     FABRICS.iter().find(|f| lower.starts_with(f.model))
 }
 
@@ -224,7 +244,7 @@ pub fn die_name(part: &str) -> Option<&'static str> {
 /// For physical placement data and the FASM feature map only. Never pass
 /// this name to the router as --device or to the packer as --part_name.
 pub fn layout_part(part: &str) -> String {
-    let mut lower = part.to_ascii_lowercase();
+    let mut lower = reference_part(part).unwrap_or_else(|| part.to_ascii_lowercase());
     if let Some((name, grade)) = lower.rsplit_once('-') {
         lower = format!("{name}-{}", grade.to_ascii_uppercase());
     }
@@ -280,7 +300,8 @@ pub fn fabric_database(root: &Path, base: &Path, part: &str) -> PathBuf {
 pub fn package_file(base: &Path, db: &Path, part: &str) -> Result<PathBuf, String> {
     let f = fabric(part).ok_or_else(|| format!("Unknown 7-series part {part}"))?;
     if f.die == "xc7s25" && f.layout_hash.is_some() {
-        let suffix = part[f.model.len()..].to_ascii_lowercase();
+        let reference = reference_part(part);
+        let suffix = reference.as_deref().unwrap_or(part)[f.model.len()..].to_ascii_lowercase();
         let pkg = suffix.split('-').next().unwrap_or("");
         if !matches!(pkg, "cpg238" | "csg325") {
             return Err(format!("Unknown 7-series package in {part}"));

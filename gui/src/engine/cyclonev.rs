@@ -1,17 +1,57 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Mistral preview. Explicit assignments for the tested FPGA-side board I/O.
+//! Mistral preview. Explicit fabric I/O assignments for every catalogued part.
 pub(super) mod netlist;
-use super::{find_exe, CheckPorts, ParsedConstraints};
+pub(super) mod ram_proof;
+pub(super) mod pad;
+mod parts;
+#[cfg(test)]
+mod faults;
+use super::{find_exe, CheckPorts, ParsedConstraints, PartChoice};
+use crate::core::DeviceRow;
 use crate::workspace::{BoardPreset, BOARD_PRESETS};
 use std::{collections::BTreeSet, path::PathBuf};
 
-pub fn router() -> Result<PathBuf, String> {
-    let root = std::env::var_os("FPGAFLOW_MISTRAL").map(PathBuf::from);
-    let pnr = root.and_then(|p| {
-        find_exe(&p.join("bin"), &["nextpnr-mistral"])
-            .or_else(|| find_exe(&p, &["nextpnr-mistral"]))
-    });
-    pnr.ok_or_else(||"Set FPGAFLOW_MISTRAL to the installation containing nextpnr-mistral. See results/cyclonev/README.md.".into())
+pub fn router(toolchain: &std::path::Path) -> Result<PathBuf, String> {
+    let root = std::env::var_os("FPGAFLOW_MISTRAL")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| toolchain.join("mistral"));
+    find_exe(&root.join("bin"), &["nextpnr-mistral"])
+        .or_else(|| find_exe(&root, &["nextpnr-mistral"]))
+        .ok_or_else(|| "Install nextpnr-mistral in toolchain/mistral or set FPGAFLOW_MISTRAL. See results/cyclonev/README.md.".into())
+}
+
+/// The exact order code selects the die, package and image ID.
+pub(super) fn resolve(dev: &DeviceRow, rest: &str, speed: &str) -> Result<PartChoice, String> {
+    if !rest.is_empty() || !speed.trim().is_empty() {
+        return Err("Cyclone V requires the exact part, including its speed grade.".into());
+    }
+    let part = parts::find(&dev.device)?;
+    Ok(PartChoice {
+        part: part.name.into(),
+        package: part.package.into(),
+        speed: String::new(),
+        message: None,
+    })
+}
+
+/// Location assignments only, in either argument order, with an optional
+/// quoted port and trailing comment. The router ignores or misreads the rest.
+fn assignment(line: &str) -> Option<(&str, &str)> {
+    let mut words: Vec<_> = line.split_ascii_whitespace().collect();
+    if let Some(i) = words.iter().position(|w| w.starts_with('#')) {
+        words.truncate(i);
+    }
+    let (pin, name) = match words.as_slice() {
+        ["set_location_assignment", pin, "-to", name] | ["set_location_assignment", "-to", name, pin] => (*pin, *name),
+        _ => return None,
+    };
+    let name = name.strip_prefix('"').map_or(Some(name), |n| n.strip_suffix('"'))?;
+    let site = pin.strip_prefix("PIN_")?;
+    let letters = site.bytes().take_while(u8::is_ascii_uppercase).count();
+    let ball = letters > 0 && letters < site.len() && site.bytes().skip(letters).all(|b| b.is_ascii_digit());
+    let port = !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_[]".contains(&b));
+    (ball && port).then_some((site, name))
 }
 
 pub fn parse(text: &str) -> ParsedConstraints {
@@ -22,29 +62,12 @@ pub fn parse(text: &str) -> ParsedConstraints {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        if let ["set_location_assignment", pin, "-to", name] =
-            line.split_ascii_whitespace().collect::<Vec<_>>().as_slice()
-        {
-            if let Some(site) = pin.strip_prefix("PIN_") {
-                if !site.is_empty()
-                    && site
-                        .bytes()
-                        .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-                    && name
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"_[]".contains(&b))
-                    && !c.pins.contains_key(*name)
-                    && placed.insert(site)
-                {
-                    c.pins.insert(name.to_string(), site.to_string());
-                    continue;
-                }
+        match assignment(line) {
+            Some((site, name)) if !c.pins.contains_key(name) && placed.insert(site) => {
+                c.pins.insert(name.into(), site.into());
             }
+            _ => c.notes.push(format!("QSF line {} has an unsupported or duplicate pin assignment.", i + 1)),
         }
-        c.notes.push(format!(
-            "QSF line {} has an unsupported or duplicate pin assignment.",
-            i + 1
-        ));
     }
     c
 }
@@ -56,59 +79,140 @@ pub fn write(c: &ParsedConstraints) -> String {
         .collect()
 }
 
-fn profile(device: &str) -> Result<&'static BoardPreset, String> {
-    BOARD_PRESETS
-        .iter()
-        .find(|b| b.flow == "cyclonev" && b.device == device)
-        .ok_or_else(|| format!("No tested board profile for {device}."))
+fn profile(device: &str) -> Option<&'static BoardPreset> {
+    BOARD_PRESETS.iter().find(|b| b.flow == "cyclonev" && b.device == device)
 }
 
-pub(super) fn validate(
-    device: &str,
-    c: &ParsedConstraints,
-    ports: &CheckPorts,
-) -> Result<(), String> {
-    let b = profile(device)?;
-    let mut count = 0;
+/// Offer the same subset in the CLI and pin planner as the QSF validator.
+pub(crate) fn user_pins(device: &str, package: &str) -> Result<Vec<(&'static str, &'static str)>, String> {
+    let part = parts::find(&device.to_ascii_uppercase())?;
+    if !package.eq_ignore_ascii_case(part.package) {
+        return Err(format!("{} requires package {}.", part.name, part.package));
+    }
+    let board = profile(part.name);
+    Ok(part.pins("io").filter_map(|pin| {
+        let role = match board {
+            None => "fabric I/O",
+            Some(b) if b.clk_pin == pin => "clock input",
+            Some(b) if b.leds.split(',').any(|led| pin == led) => "LED output",
+            _ => return None,
+        };
+        Some((pin, role))
+    }).collect())
+}
+
+#[cfg(test)]
+fn validate(device: &str, c: &ParsedConstraints, ports: &CheckPorts) -> Result<(), String> {
+    validate_project(device, c, ports, false)
+}
+
+pub(super) fn validate_project(device: &str, c: &ParsedConstraints, ports: &CheckPorts, custom: bool) -> Result<(), String> {
+    let part = parts::find(device)?;
+    let board = if custom { None } else { profile(device) };
+    if board.is_some() && !ports.inouts.is_empty() {
+        return Err("Bidirectional ports require a custom Cyclone V board.".into());
+    }
+    let mut placed = BTreeSet::new();
     for (input, signals) in [(true, &ports.inputs), (false, &ports.outputs)] {
         for (name, width) in signals {
             for bit in 0..*width {
-                let key = if *width == 1 {
-                    name.clone()
-                } else {
-                    format!("{name}[{bit}]")
-                };
-                let site = c
-                    .pins
-                    .get(&key)
-                    .ok_or_else(|| format!("Missing QSF assignment for {key}."))?;
-                if (input && site != b.clk_pin) || (!input && !b.leds.split(',').any(|s| s == site))
-                {
-                    return Err(format!("The {} preview accepts only its clock input and LED outputs. Check {key} on PIN_{site}.",b.name));
+                let key = if *width == 1 { name.clone() } else { format!("{name}[{bit}]") };
+                let site = c.pins.get(&key).ok_or_else(|| format!("Missing QSF assignment for {key}."))?;
+                part.check_pin(site).map_err(|e| format!("{key}: {e}"))?;
+                if !placed.insert(site) {
+                    return Err(format!("PIN_{site} is assigned more than once."));
                 }
-                count += 1;
+                if let Some(b) = board {
+                    if (input && site != b.clk_pin) || (!input && !b.leds.split(',').any(|s| s == site)) {
+                        return Err(format!("The {} preview accepts only its clock input and LED outputs. Check {key} on PIN_{site}.", b.name));
+                    }
+                }
             }
         }
     }
-    if !ports.inouts.is_empty() || count != c.pins.len() || !c.pins.values().any(|s| s == b.clk_pin)
-    {
-        return Err(format!(
-            "Assign the {} clock and every LED output exactly once.",
-            b.name
-        ));
+    if let Some(b) = board {
+        if placed.len() != c.pins.len() || !placed.iter().any(|s| *s == b.clk_pin) {
+            return Err(format!("Assign the {} clock and every LED output exactly once.", b.name));
+        }
+    }
+    if placed.is_empty() || placed.len() != c.pins.len() {
+        return Err("Every QSF assignment must match one top-level port bit.".into());
+    }
+    Ok(())
+}
+
+/// Check the routed pads, then the limits of the ordered part. The router
+/// allows the whole die, for example twice the logic of a 5CEBA2.
+pub fn check_routed(device: &str, bytes: &[u8], c: &ParsedConstraints) -> Result<(), String> {
+    let part = parts::find(device)?;
+    let json: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    verify_pads(&json,c)?;
+    let cells = json["modules"].as_object().and_then(|m| m.values().next()).and_then(|t| t["cells"].as_object());
+    let (mut alms, mut m10k) = (BTreeSet::new(), 0);
+    for (name, cell) in cells.ok_or("Missing routed cells")? {
+        let bel = cell["attributes"]["NEXTPNR_BEL"].as_str().unwrap_or_default();
+        let mut fields = bel.split('.');
+        match fields.next().unwrap_or_default() {
+            "MISTRAL_COMB" | "MISTRAL_MCOMB" | "MISTRAL_FF" => {
+                let at: Vec<u32> = fields.filter_map(|n| n.parse().ok()).collect();
+                let [x, y, z] = at[..] else {
+                    return Err(format!("Unexpected location of {name}: {bel}"));
+                };
+                // Two LUT and four register positions form one ALM.
+                alms.insert((x, y, z / 6));
+            }
+            "MISTRAL_M10K" => m10k += 1,
+            _ => {}
+        }
+    }
+    for (what, used, limit) in [("ALMs", alms.len(), part.alms), ("M10K blocks", m10k, part.m10k)] {
+        if used > limit {
+            return Err(format!("The design uses {used} {what}, but {} has {limit}.", part.name));
+        }
     }
     Ok(())
 }
 
 /// Verify that each top-level bit reaches an actual placed IO cell bearing
 /// its requested location. A QSF directive alone is not proof of placement.
-pub fn check_pads(bytes: &[u8], c: &ParsedConstraints) -> Result<(), String> {
+#[cfg(test)]
+fn check_pads(bytes: &[u8], c: &ParsedConstraints) -> Result<(), String> {
     let json: serde_json::Value = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    verify_pads(&json,c)
+}
+
+fn verify_pads(json: &serde_json::Value, c: &ParsedConstraints) -> Result<(), String> {
     let top = json["modules"]
         .as_object()
         .and_then(|m| m.values().next())
         .ok_or("Missing routed top")?;
     let cells = top["cells"].as_object().ok_or("Missing routed cells")?;
+    // Index pads in one traversal, independent of the top-level bus width.
+    let mut pads = std::collections::HashMap::new();
+    let mut locations = BTreeSet::new();
+    for cell in cells.values().filter(|cell| {
+        matches!(
+            cell["type"].as_str(),
+            Some("MISTRAL_OB" | "MISTRAL_IB" | "MISTRAL_IO")
+        )
+    }) {
+        let pad = cell["connections"]["PAD"]
+            .as_array()
+            .filter(|v| v.len() == 1)
+            .and_then(|v| v[0].as_u64())
+            .ok_or("Malformed Mistral pad")?;
+        let bel = cell["attributes"]["NEXTPNR_BEL"]
+            .as_str()
+            .ok_or("Unplaced Mistral pad")?;
+        if !bel.starts_with("MISTRAL_IO.")
+            || !locations.insert(bel)
+            || pads.insert(pad, cell).is_some()
+        {
+            return Err(format!(
+                "Invalid or duplicate Mistral I/O placement at {bel}"
+            ));
+        }
+    }
     let mut seen = BTreeSet::new();
     for (name, port) in top["ports"].as_object().ok_or("Missing routed ports")? {
         let bits = port["bits"].as_array().ok_or("Missing pin vector")?;
@@ -122,29 +226,22 @@ pub fn check_pads(bytes: &[u8], c: &ParsedConstraints) -> Result<(), String> {
                 .pins
                 .get(&key)
                 .ok_or_else(|| format!("Unexpected routed port {key}"))?;
-            let kind = if port["direction"] == "input" {
-                "MISTRAL_IB"
-            } else {
-                "MISTRAL_OB"
-            };
             let expected = format!("PIN_{pin}");
-            let count = cells
-                .values()
-                .filter(|cell| {
-                    cell["type"] == kind
-                        && cell["connections"]["PAD"][0] == *bit
-                        && cell["attributes"]["LOC"] == expected
-                        && cell["attributes"]["NEXTPNR_BEL"]
-                            .as_str()
-                            .is_some_and(|s| s.starts_with("MISTRAL_IO."))
-                })
-                .count();
-            if count != 1 || !seen.insert(key.clone()) {
+            let cell = pads
+                .remove(&bit.as_u64().ok_or("Invalid pad net")?)
+                .ok_or("Missing Mistral pad")?;
+            let valid = matches!(
+                (port["direction"].as_str(), cell["type"].as_str()),
+                (Some("input"), Some("MISTRAL_IB"))
+                    | (Some("output"), Some("MISTRAL_OB" | "MISTRAL_IO"))
+                    | (Some("inout"), Some("MISTRAL_IO"))
+            );
+            if !valid || cell["attributes"]["LOC"] != expected || !seen.insert(key.clone()) {
                 return Err(format!("Could not verify {key} placement at {expected}."));
             }
         }
     }
-    if seen.len() != c.pins.len() {
+    if !pads.is_empty() || seen.len() != c.pins.len() {
         return Err("Routed pin count differs from QSF.".into());
     }
     Ok(())
@@ -167,5 +264,102 @@ mod tests {
         let data = data.to_string();
         check_pads(data.as_bytes(), &c).unwrap();
         assert!(check_pads(data.replace("V11", "U11").as_bytes(), &c).is_err());
+    }
+
+    fn ports(inputs: &[(&str, usize)], outputs: &[(&str, usize)]) -> CheckPorts {
+        let list = |p: &[(&str, usize)]| p.iter().map(|(n, w)| (n.to_string(), *w as _)).collect();
+        CheckPorts { inputs: list(inputs), outputs: list(outputs), inouts: Vec::new(), floating: Default::default() }
+    }
+
+    fn qsf(pins: &[(&str, &str)]) -> ParsedConstraints {
+        let c = parse(&pins.iter().map(|(n, p)| format!("set_location_assignment PIN_{p} -to {n}\n")).collect::<String>());
+        assert!(c.notes.is_empty(), "{:?}", c.notes);
+        c
+    }
+
+    #[test]
+    fn accept_equivalent_location_syntax_only() {
+        let c = parse("set_location_assignment -to clk PIN_V11 # oscillator\r\nset_location_assignment PIN_AA24 -to \"led[1]\"\n");
+        assert!(c.notes.is_empty());
+        assert_eq!((c.pins["clk"].as_str(), c.pins["led[1]"].as_str()), ("V11", "AA24"));
+        for bad in [
+            "set_location_assignment PIN_V11 -to \"\"",
+            "set_location_assignment PIN_V11 -to \"clk",
+            "set_location_assignment PIN_V11 -to clk;",
+            "set_location_assignment PIN_11 -to clk",
+            "set_location_assignment PIN_V -to clk",
+            "set_location_assignment PIN_v11 -to clk",
+            "set_location_assignment IOBANK_3A -to clk",
+            "set_location_assignment PIN_V11 -to clk -to led",
+            "set_instance_assignment -name IO_STANDARD \"1.8 V\" -to clk",
+            "source board.tcl",
+        ] {
+            assert_eq!(parse(bad).notes.len(), 1, "{bad}");
+        }
+    }
+
+    #[test]
+    fn protect_reserved_pins_and_boards() {
+        let io = ports(&[("clk", 1)], &[("q", 1)]);
+        let check = |part: &str, clk: &str, q: &str| validate(part, &qsf(&[("clk", clk), ("q", q)]), &io);
+        check("5CEBA4F23C8", "M9", "AA2").unwrap();
+        for (part, pin, why) in [
+            ("5CEBA4F23C8", "A2", "configuration"),
+            ("5CEBA4F23C8", "M5", "JTAG"),
+            ("5CEBA4F23C8", "ZZ9", "not a user I/O"),
+            ("5CSEBA6U23C8", "H28", "hard processor"),
+            ("5CGXFC4C6F23C7", "Y4", "transceiver"),
+        ] {
+            let error = check(part, "V11", pin).or_else(|_| check(part, pin, "V11")).unwrap_err();
+            assert!(error.contains(why), "{part} {pin}: {error}");
+        }
+        // The same package without a board accepts pins a board must not drive.
+        check("5CSEBA6U23C8", "V11", "AH17").unwrap();
+        assert!(check("5CSEBA6U23I7", "V11", "AH17").unwrap_err().contains("DE10-Nano"));
+        check("5CSEBA6U23I7", "V11", "W15").unwrap();
+        // Extra, missing and bidirectional assignments.
+        let c = qsf(&[("clk", "M9"), ("q", "AA2"), ("z", "AA1")]);
+        assert!(validate("5CEBA4F23C8", &c, &io).is_err());
+        assert!(validate("5CEBA4F23C8", &qsf(&[("clk", "M9")]), &io).is_err());
+        let both = CheckPorts { inouts: vec!["sda".into()], ..ports(&[], &[]) };
+        assert!(validate("5CEBA4F23C8", &qsf(&[("sda", "AA2")]), &both).is_err());
+    }
+
+    #[test]
+    fn catalogue_rows_match_the_part_table() {
+        let rows = crate::core::parse_device_table(include_str!("../../../lib/cyclonev.tsv")).unwrap();
+        assert_eq!(rows.len(), parts::all().len());
+        for (row, part) in rows.iter().zip(parts::all()) {
+            assert_eq!((row.device.as_str(), row.nextpnr.as_str(), row.die.as_str()), (part.name, part.name, part.die));
+            assert_eq!(resolve(row, "", "").unwrap().package, part.package);
+            assert_eq!(row.packages, [part.package]);
+            assert!(part.name.contains(part.package) && part.check_pin("GND").is_err());
+        }
+        assert!(resolve(&rows[0], "X", "").is_err() && resolve(&rows[0], "", "6").is_err());
+        for b in BOARD_PRESETS.iter().filter(|b| b.flow == "cyclonev") {
+            let part = parts::find(b.device).unwrap();
+            assert_eq!(part.package, b.package);
+            for pin in b.leds.split(',').chain([b.clk_pin]) {
+                part.check_pin(pin).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn enforce_the_ordered_part_not_the_die() {
+        let build = |alms: usize| {
+            let mut cells = serde_json::Map::new();
+            for i in 0..alms {
+                for z in [0, 5] {
+                    let bel = format!("MISTRAL_FF.{}.{}.{}", i / 1000, i / 10 % 100, i % 10 * 6 + z);
+                    cells.insert(format!("{i}_{z}"), serde_json::json!({"type":"MISTRAL_FF","attributes":{"NEXTPNR_BEL":bel}}));
+                }
+            }
+            serde_json::json!({"modules":{"top":{"ports":{},"cells":cells}}}).to_string()
+        };
+        let c = ParsedConstraints::default();
+        check_routed("5CEBA2F23C8", build(9430).as_bytes(), &c).unwrap();
+        assert!(check_routed("5CEBA2F23C8", build(9431).as_bytes(), &c).unwrap_err().contains("9430"));
+        check_routed("5CEBA4F23C8", build(9431).as_bytes(), &c).unwrap();
     }
 }

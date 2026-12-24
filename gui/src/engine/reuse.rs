@@ -24,6 +24,7 @@ const FILES: &[&str] = &[
     "formal.log",
     "post_pnr_v.log",
     "gowin_sp9.v",
+    "gowin_iobuf.v",
     "artix7_ram.v",
     "artix7_clock.v",
     "pins.pcf",
@@ -41,6 +42,7 @@ const FILES: &[&str] = &[
     "post_route.json",
     "gate_check.v",
     "check_tb.v",
+    "check_trace.v",
     "check_compile.log",
 ];
 // A missing log or netlist should cause a fresh build, even if it went
@@ -469,12 +471,10 @@ fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -
             tools.push(path.clone());
         }
     }
-    if crate::core::is_series7(&dev.flow) || dev.flow == "gowin" {
-        if dev.flow == "gowin" {
-            writeln!(k, "gw5a-registers-v1={:?}", std::env::var_os("FPGAFLOW_GW5A_OUTPUT_REGISTERS")).ok()?;
-        }
-        writeln!(k, "clocked-check-v2={:?}", std::env::var_os("FPGAFLOW_CHECK_ENGINE")).ok()?;
+    if dev.flow == "gowin" {
+        writeln!(k, "gw5a-registers-v1={:?}", std::env::var_os("FPGAFLOW_GW5A_OUTPUT_REGISTERS")).ok()?;
     }
+    writeln!(k, "clocked-check-v3={:?}", std::env::var_os("FPGAFLOW_CHECK_ENGINE")).ok()?;
     if crate::core::is_series7(&dev.flow) {
         writeln!(k,"xc7-assembler={:?}",std::env::var_os("FPGAFLOW_OPENXC7_ASSEMBLER")).ok()?;
         writeln!(k,"xc7-library-v2={:?}",std::env::var_os("FPGAFLOW_OPENXC7_LIBRARY")).ok()?;
@@ -562,7 +562,7 @@ fn build_keys(
     installed: &str,
 ) -> Option<Keys> {
     let mut k = format!(
-        "verified-v6\n{tc:?}\n{dev:?}\n{:?}\n",
+        "verified-v8\n{tc:?}\n{dev:?}\n{:?}\n",
         cfg.iter()
             .filter(|(name, _)| name.as_str() != "FREQ")
             .collect::<BTreeMap<_, _>>()
@@ -1790,6 +1790,36 @@ mod tests {
         assert_eq!(fs::read(out.join("design.bin")).unwrap(), b"image");
         assert_eq!(fs::read(out.join("notes.txt")).unwrap(), b"saved");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn source_tool_and_failed_simulation_guard_reuse() {
+        let root = new_run_dir("reuse_test").unwrap();
+        let src = root.join("src");
+        fs::create_dir(&src).unwrap();
+        let source = src.join("top.v");
+        let tool = root.join("yosys.exe");
+        let fingerprint = || {
+            let mut input = InputKey::default();
+            inputs(&root, &src, &mut input, &Staging::default()).unwrap();
+            let mut install = String::new();
+            installed(&tool, &mut install, 1).unwrap();
+            (input.hdl, install)
+        };
+        fs::write(&source, "module a; endmodule").unwrap();
+        fs::write(&tool, b"first").unwrap();
+        let first = fingerprint();
+        fs::write(&source, "module b; endmodule").unwrap();
+        let second = fingerprint();
+        assert_ne!(first.0, second.0);
+        assert_eq!(first.1, second.1);
+        fs::write(&tool, b"second").unwrap();
+        assert_ne!(second.1, fingerprint().1);
+        let mut failed = report(&root);
+        failed.check_state = "fail".into();
+        assert!(remember(keys("failed"), &failed, 1, routing::Resources::Logic).is_none());
+        assert!(fs::read_dir(&root).unwrap().all(|f| !f.unwrap().file_name().to_string_lossy().starts_with(".verified")));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

@@ -1,0 +1,6 @@
+set_io clk P13
+set_io a P38
+set_io b P65
+set_io en P3
+set_io rst P23
+set_io q P81

@@ -1,0 +1,2 @@
+part,target_mhz,estimated_mhz,bits_compared,sha256,verdict,clocks,ports,bytes,fasm_sha256
+xc7vx485tffg1761-2,100.0,760.46,1201,94a889ffe1fb1405c6d2cc43569a209380a1dab5af92d5b7a7d37754a739063a,Unverified,GCLK16 GCLK0,a_p/a_n b_p/b_n,20273543,e768bc5a639ef65d2e29808280024c00198004d5867df27180914f2fa4527b2b

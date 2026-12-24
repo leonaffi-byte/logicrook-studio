@@ -19,6 +19,9 @@ def table(name):
     return csv.DictReader((s for s in lines if not s.startswith("#")), delimiter="\t")
 
 
+LEGACY = {(r["device"], r["part"]): r["router"] for r in table("gowin_legacy.tsv")}
+
+
 def cases(untimed=False):
     devices = {d["device"]: d for d in table("gowin.tsv")}
     pads = {}
@@ -55,7 +58,8 @@ def check(folder, target, die, pins):
         raise ValueError("Part mismatch, unverified or reused result")
     routed = json.loads((out / "post_pnr.json").read_bytes())
     settings = routed["modules"]["top"]["settings"]
-    if settings["packer.partno"] != target["part"] or settings["packer.chipdb"] != die:
+    graph = LEGACY.get((target["device"], target["part"]), target["part"])
+    if settings["packer.partno"] != graph or settings["packer.chipdb"] != die:
         raise ValueError("Router selected a different part or database")
     if untimed != bool(int(settings.get("packer.untimed", "0"), 2)):
         raise ValueError("Incorrect untimed routing mode")
@@ -176,10 +180,13 @@ def readback(out, target, die):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cli", type=Path, required=True)
-    parser.add_argument("--suite", type=Path, required=True)
+    install = parser.add_mutually_exclusive_group(required=True)
+    install.add_argument("--suite", type=Path)
+    install.add_argument("--native", action="store_true", help="require the local router, graph and accelerated packer")
     parser.add_argument("--work", type=Path, required=True)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--stock-only", action="store_true", help="only devices supported by the stock packer")
+    group.add_argument("--legacy", action="store_true", help="only recovered Apicula 0.18 package entries")
     group.add_argument("--gw1n2", action="store_true", help="only the optional GW1N-1P5C targets")
     group.add_argument("--untimed", action="store_true", help="check only the nine grades without timing data")
     parser.add_argument("--die", help="limit the run to one exact routing database name")
@@ -192,6 +199,8 @@ def main():
     parser.add_argument("--objective", choices=("performance", "minimum-area", "fast-build"), default="performance")
     parser.add_argument("--reference", type=Path, help="Compare every image with a saved stock packer CSV")
     args = parser.parse_args()
+    if args.legacy and args.match_area:
+        parser.error("The published Minimum area matrix predates the archived targets")
     if args.readback:
         if not (args.audit and args.untimed and __debug__):
             parser.error("--readback requires --untimed --audit and Python assertions enabled")
@@ -202,6 +211,8 @@ def main():
     if not args.audit:
         work.mkdir(parents=True, exist_ok=False)
     jobs = [row for row in cases(args.untimed) if (not args.stock_only or row[1] != "GW1N-2")
+            and (not args.legacy or (row[0]["device"], row[0]["part"]) in LEGACY)
+            and (not (args.stock_only or args.match_area) or (row[0]["device"], row[0]["part"]) not in LEGACY)
             and (not args.gw1n2 or row[1] == "GW1N-2")
             and (not args.die or row[1] == args.die)]
     if args.untimed and not args.die and len(jobs) != 9:
@@ -234,8 +245,13 @@ def main():
         try:
             if not args.audit:
                 folder.mkdir()
-                env = dict(os.environ, FPGAFLOW_GOWIN=str(args.suite.resolve()),
-                           TMP=str(folder), TEMP=str(folder), TMPDIR=str(folder))
+                env = dict(os.environ, TMP=str(folder), TEMP=str(folder), TMPDIR=str(folder))
+                if args.native:
+                    env.pop("FPGAFLOW_GOWIN", None)
+                    env.update(FPGAFLOW_GOWIN_NATIVE="1", FPGAFLOW_GOWIN_PACKER="optimized")
+                else:
+                    env.pop("FPGAFLOW_GOWIN_NATIVE", None)
+                    env["FPGAFLOW_GOWIN"] = str(args.suite.resolve())
                 source = (ROOT / "tests/nextpnr/gowin_small.v" if target["package"] == "WLCSP16"
                           else ROOT / "designs/counter_artix7/counter.v")
                 cmd = [args.cli.resolve(), "build", source,

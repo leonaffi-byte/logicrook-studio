@@ -1,0 +1,96 @@
+family	device	aliases	yfam
+Achronix Speedster22i	HD680	-	achronix
+Achronix Speedster22i	HD1000	-	achronix
+Achronix Speedster22i	HD1500	-	achronix
+Analog Devices eFPGA	T40LP	-	t40lp
+Analog Devices eFPGA	T16FFC	-	t16ffc
+Anlogic Eagle 4	EG4A15	EG4A15BG256	anlogic
+Anlogic Eagle 4	EG4D20	EG4D20EG176,EG4D20EG176B	anlogic
+Anlogic Eagle 4	EG4S20	EG4S20CG324,EG4S20BG256,EG4S20BG256B	anlogic
+Anlogic Eagle 4	EG4X15	EG4X15BG256	anlogic
+Anlogic Eagle 4	EG4X20	EG4X20LG144	anlogic
+Efinix Trion	T4	-	efinix
+Efinix Trion	T8	-	efinix
+Efinix Trion	T13	-	efinix
+Efinix Trion	T20	-	efinix
+Efinix Trion	T35	-	efinix
+Efinix Trion	T55	-	efinix
+Efinix Trion	T85	-	efinix
+Efinix Trion	T120	-	efinix
+Efinix Titanium	Ti35	-	efinix_logic
+Efinix Titanium	Ti40	-	efinix_logic
+Efinix Titanium	Ti60	-	efinix_logic
+Efinix Titanium	Ti70	-	efinix_logic
+Efinix Titanium	Ti85	-	efinix_logic
+Efinix Titanium	Ti90	-	efinix_logic
+Efinix Titanium	Ti95	-	efinix_logic
+Efinix Titanium	Ti120	-	efinix_logic
+Efinix Titanium	Ti125	-	efinix_logic
+Efinix Titanium	Ti135	-	efinix_logic
+Efinix Titanium	Ti165	-	efinix_logic
+Efinix Titanium	Ti180	-	efinix_logic
+Efinix Titanium	Ti240	-	efinix_logic
+Efinix Titanium	Ti375	-	efinix_logic
+Efinix Topaz	Tz50	-	efinix_logic
+Efinix Topaz	Tz75	-	efinix_logic
+Efinix Topaz	Tz100	-	efinix_logic
+Efinix Topaz	Tz110	-	efinix_logic
+Efinix Topaz	Tz170	-	efinix_logic
+Efinix Topaz	Tz200	-	efinix_logic
+Efinix Topaz	Tz325	-	efinix_logic
+Certus-NX	LFD2NX-9	-	lfd2nx
+Certus-NX	LFD2NX-17	-	lfd2nx
+Certus-NX	LFD2NX-28	-	lfd2nx
+Certus-NX	LFD2NX-15	-	lfd2nx
+Certus-NX	LFD2NX-25	-	lfd2nx
+Certus-NX	LFD2NX-35	-	lfd2nx
+Certus-NX	LFD2NX-65	-	lfd2nx
+CrossLink-NX	LIFCL-33	-	lifcl
+CrossLinkU-NX	LIFCL-33U	-	lifcl
+Microchip IGLOO2	M2GL005	M2GL005S	sf2
+Microchip IGLOO2	M2GL010	M2GL010S,M2GL010T,M2GL010TS	sf2
+Microchip IGLOO2	M2GL025	M2GL025T,M2GL025TS	sf2
+Microchip IGLOO2	M2GL050	M2GL050T,M2GL050TS	sf2
+Microchip IGLOO2	M2GL060	M2GL060T,M2GL060TS	sf2
+Microchip IGLOO2	M2GL090	M2GL090T,M2GL090TS	sf2
+Microchip IGLOO2	M2GL150	M2GL150T,M2GL150TS	sf2
+Microchip SmartFusion2	M2S005	M2S005S	sf2
+Microchip SmartFusion2	M2S010	M2S010S,M2S010T,M2S010TS	sf2
+Microchip SmartFusion2	M2S025	M2S025T,M2S025TS	sf2
+Microchip SmartFusion2	M2S050	M2S050T,M2S050TS	sf2
+Microchip SmartFusion2	M2S060	M2S060T,M2S060TS	sf2
+Microchip SmartFusion2	M2S090	M2S090T,M2S090TS	sf2
+Microchip SmartFusion2	M2S150	M2S150T,M2S150TS	sf2
+Microchip PolarFire	MPF050T	MPF050TL,MPF050TS,MPF050TLS	polarfire
+Microchip PolarFire	MPF100T	MPF100TL,MPF100TS,MPF100TLS	polarfire
+Microchip PolarFire	MPF200T	MPF200TL,MPF200TS,MPF200TLS	polarfire
+Microchip PolarFire	MPF300T	MPF300TL,MPF300TS,MPF300TLS	polarfire
+Microchip PolarFire	MPF500T	MPF500TL,MPF500TS,MPF500TLS	polarfire
+Microchip PolarFire SoC	MPFS025T	MPFS025TL,MPFS025TS,MPFS025TLS	polarfire
+Microchip PolarFire SoC	MPFS095T	MPFS095TL,MPFS095TS,MPFS095TLS	polarfire
+Microchip PolarFire SoC	MPFS160T	MPFS160TL,MPFS160TS,MPFS160TLS	polarfire
+Microchip PolarFire SoC	MPFS250T	MPFS250TL,MPFS250TS,MPFS250TLS	polarfire
+Microchip PolarFire SoC	MPFS460T	MPFS460TL,MPFS460TS,MPFS460TLS	polarfire
+Microchip PolarFire Core	MPF050TC	-	polarfire
+Microchip PolarFire Core	MPF100TC	-	polarfire
+Microchip PolarFire Core	MPF200TC	-	polarfire
+Microchip PolarFire Core	MPF300TC	-	polarfire
+Microchip PolarFire Core	MPF500TC	-	polarfire
+Microchip PolarFire Core SoC	MPFS025TC	-	polarfire
+Microchip PolarFire Core SoC	MPFS095TC	-	polarfire
+Microchip PolarFire Core SoC	MPFS160TC	-	polarfire
+Microchip PolarFire Core SoC	MPFS250TC	-	polarfire
+Microchip PolarFire Core SoC	MPFS460TC	-	polarfire
+Microchip RT PolarFire	RTPF500T	RTPF500TL,RTPF500TS,RTPF500TLS	polarfire
+Microchip RT PolarFire	RTPF500ZT	RTPF500ZTL,RTPF500ZTS,RTPF500ZTLS	polarfire
+Microchip RT PolarFire SoC	RTPFS160ZT	RTPFS160ZTL,RTPFS160ZTS,RTPFS160ZTLS	polarfire
+Microchip RT PolarFire SoC	RTPFS460ZT	RTPFS460ZTL,RTPFS460ZTS,RTPFS460ZTLS	polarfire
+NanoXplore NG-Medium	NX1H35AS	NG-Medium,NGMedium	medium
+NanoXplore NG-Medium	NX1H35S	-	medium
+NanoXplore NG-Large	NX1H140ATSP	NG-Large,NGLarge	large
+NanoXplore NG-Ultra	NX2H540TSC	NG-Ultra,NGUltra	ultra
+NanoXplore NG-Ultra	NX2H300TSA	-	ultra
+QuickLogic PolarPro 3	CSSP-CDWDN	CSSP-CDWDN30,CSSP-CDWDN64,PP3,PolarPro3	pp3
+QuickLogic PolarPro 3	CSSP-CRWDN	CSSP-CRWDN30,CSSP-CRWDN64	pp3
+QuickLogic PolarPro 3	EOS-S3	EOSS3,EOS_S3	pp3
+QuickLogic K6N10f	QLF_K6N10F	K6N10F	qlf_k6n10f

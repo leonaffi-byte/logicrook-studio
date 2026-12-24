@@ -59,6 +59,7 @@ enum Op {
     Xnor(Bit, Bit, Bit),
     And(Bit, Bit, Bit),
     Or(Bit, Bit, Bit),
+    Lut4(Bit, [Bit; 4], u16),
     Word(Box<Word>),
 }
 
@@ -197,7 +198,42 @@ impl Builder {
         self.drive(&y, Some(self.nodes.len()))?;
         let mut inputs = Vec::new();
         let mut ops = Vec::new();
-        if kind == "$pmux" {
+        if kind == "$shiftx" {
+            // Only a complete unsigned LUT4. Every binary index is in range,
+            // and every table entry must be a literal zero or one.
+            if width != 1
+                || con.len() != 3
+                || param(&p["A_WIDTH"])? != 16
+                || param(&p["B_WIDTH"])? != 4
+                || param(&p["Y_WIDTH"])? != 1
+                || param(&p["A_SIGNED"])? != 0
+                || param(&p["B_SIGNED"])? != 0
+            {
+                return None;
+            }
+            let table: &[Value; 16] = con.get("A")?.as_array()?.as_slice().try_into().ok()?;
+            let mut mask = 0u16;
+            for (i, value) in table.iter().enumerate() {
+                mask |= u16::from(binary(value.as_str()?)?) << i;
+            }
+            let address: [Bit; 4] = bus(con.get("B")?)?.try_into().ok()?;
+            inputs.extend(address);
+            ops.push(Op::Lut4(y[0], address, mask));
+        } else if kind == "$eqx" {
+            // I/O stubs test a binary signal against a one-bit constant.
+            // Reject X/Z on either side, and retain both dependencies.
+            if width != 1
+                || con.len() != 3
+                || param(&p["A_WIDTH"])? != 1
+                || param(&p["B_WIDTH"])? != 1
+                || param(&p["Y_WIDTH"])? != 1
+            {
+                return None;
+            }
+            let (a, b) = (single("A")?, single("B")?);
+            inputs.extend([a, b]);
+            ops.push(Op::Xnor(y[0], a, b));
+        } else if kind == "$pmux" {
             // DSP models often contain a constant one-hot selection. Ignore
             // X only in lanes proved unreachable by the literal selector.
             let s = bus(con.get("S")?)?;
@@ -374,6 +410,7 @@ pub(super) struct Model {
     async_reset: Option<(Bit, u8)>,
     next: Vec<u8>,
     start: u32,
+    floating: super::tristate::Floating,
 }
 
 impl Model {
@@ -502,6 +539,7 @@ impl Model {
             async_reset,
             next,
             start: reset_cycles + CHECK_WARMUP_CYCLES,
+            floating: ports.floating.clone(),
         })
     }
 
@@ -513,6 +551,10 @@ impl Model {
                 Op::Xnor(y, a, z) => b[y] = 1 ^ b[a] ^ b[z],
                 Op::And(y, a, z) => b[y] = b[a] & b[z],
                 Op::Or(y, a, z) => b[y] = b[a] | b[z],
+                Op::Lut4(y, [i0, i1, i2, i3], mask) => {
+                    let index = b[i0] | (b[i1] << 1) | (b[i2] << 2) | (b[i3] << 3);
+                    b[y] = ((mask >> index) & 1) as u8;
+                }
                 Op::Word(ref w) => w.eval(b),
             }
         }
@@ -593,12 +635,13 @@ impl Model {
                     if cycle < self.start {
                         continue;
                     }
-                    if matches!(v, b'x' | b'z') {
+                    // This model only has levels. A 'z' that the source asks for is a difference.
+                    if v == b'x' || (v == b'z' && !self.floating.compared(name, i)) {
                         unknown += 1;
                         continue;
                     }
                     compared += 1;
-                    if self.bits[pin] != v - b'0' {
+                    if v == b'z' || self.bits[pin] != v - b'0' {
                         errors += 1;
                         if errors <= 5 {
                             writeln!(

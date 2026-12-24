@@ -1,0 +1,7 @@
+project,objective,seconds,fmax_mhz,comb,ff,timing,check,formal,sha256
+crc8_ecp5,performance,5.73,217.34,688,400,met,pass,pass,34c4aeac242846795e5a17a707c701d2eb8b20c14a1d95188e5a73a0ca9e749b
+crc8_ecp5,minimum-area,6.654,220.26,665,400,met,pass,pass,e906d6c9274003fa45345ce305a619bfc716b12a392194bfa6e50fb9cb48d749
+acc8_ecp5,performance,7.427,163.29,1069,288,met,pass,pass,f3cb5b14bf10824c3e2e5e277ad1f58c3f465bcd11a616fe95c266841ae30029
+acc8_ecp5,minimum-area,7.236,177.27,959,288,met,pass,pass,cd05813e4bc093c74b14a94baeb59d5283a4e6c3eff226c0ca33fa0dc730ba89
+uart_ecp5,performance,8.337,112.76,698,500,met,pass,pass,597d92f377c3b0b0a72c8caa3d1adc6105da1d28a46926b20b92133e87dc79c0
+uart_ecp5,minimum-area,8.309,105.79,690,500,met,pass,pass,e170499da8ef432c74f719c64687e77c6a1418907405a411329cc97cbcda114a

@@ -1,0 +1,4 @@
+clk PIN_E2
+step[0] PIN_N3
+step[1] PIN_P3
+lamp PIN_T2

@@ -1,0 +1,5 @@
+set_io clk 3
+set_io rst 4
+set_io a 5
+set_io q 27
+set_io y 17

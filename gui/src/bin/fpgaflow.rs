@@ -23,12 +23,16 @@ use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 
 #[path = "fpgaflow/system.rs"]
 mod system;
+#[path = "fpgaflow/synth.rs"]
+mod synth;
+#[path = "fpgaflow/bitstream.rs"]
+mod bitstream;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAIN_HELP: &str = "\
-fpgaflow - Lattice and Xilinx 7-series FPGA flow: Verilog/VHDL and a pin file to a bitstream, a timing figure,
-a simulation check and a formal check. Native: no WSL, no Python.
+fpgaflow - native FPGA synthesis, implementation and verification.
+Run 'devices' for the available stages on each target.
 
 Usage: fpgaflow <command> [options]
 
@@ -36,6 +40,8 @@ Commands:
   boards       list presets or create a board project
   ip           browse or export portable Verilog modules
   graph        check a block diagram or generate Verilog
+  synth        map HDL to a family netlist without placement or routing
+  bitstream    run an external implementation tool and export an unverified image
   build        synthesize, place & route, pack, time, and verify a design
   sim          simulate Verilog (Icarus) or VHDL-2008 (GHDL), with a VCD waveform
   lint         check HDL sources for errors and warnings
@@ -56,9 +62,11 @@ const BUILD_HELP: &str = "\
 Usage: fpgaflow build <design-dir | files...> [options]
 
 A design directory holds design.cfg (TOP, DEVICE, PACKAGE, SRCS, CLK, FREQ) and a pin file.
-Files: Verilog (.v .sv), VHDL (.vhd .vhdl) and constraints (.pcf .lpf .pdc .sdc .xdc .cst).
+Files: Verilog (.v .sv), VHDL (.vhd .vhdl) and constraints (.pcf .lpf .pdc .sdc .xdc .cst .ccf .qsf).
 
 Options:
+  --native               additional vendor-free targets (see 'fpgaflow help bitstream')
+  --external             use a separate vendor flow (see 'fpgaflow help bitstream')
   Gowin with OSS CAD Suite and pins.cst. Set FPGAFLOW_GOWIN to the suite root.
   Xilinx 7-series with OpenXC7 and pins.xdc: Artix-7, Spartan-7, Kintex-7, Zynq-7000 PL.
   Examples: --device xc7a35tcpg236-1, xc7s25csga324-1, xc7k70tfbg484-1, xc7z020clg400-1.
@@ -110,7 +118,7 @@ the requested sources could not be checked.
 ";
 
 const CONSTRAINTS_HELP: &str = "\
-Usage: fpgaflow constraints <file> --to <pcf|lpf|pdc|sdc|xdc> [-o OUT] [--from FMT]
+Usage: fpgaflow constraints <file> --to <pcf|lpf|pdc|sdc|xdc|cst|ccf|qsf> [-o OUT] [--from FMT]
 
 Translates pin and clock constraints. The input format comes from the file extension unless
 --from is given. Without -o the result is printed.
@@ -122,12 +130,15 @@ Usage: fpgaflow devices [--family NAME] [--device NAME] [--status STATUS] [--lon
        fpgaflow devices --device GW1NR-9C --pins QFN88P
        fpgaflow devices --device GW1NZ-ZV1FN32I2 --pins
        fpgaflow devices --device XC7A12TCPG238-1 --pins
+       fpgaflow devices --device 5CEBA4F23C8 --pins
 
-Lists every FPGA family and device and what this tool can do with it (lib/devices.tsv).
+Lists the native device catalogs, available flows and verification status.
   --family NAME   only this family (substring, e.g. ecp5, machxo)
   --device NAME   one device in full
-  --pins [PACKAGE]  list 7-series or Gowin pins offline. A full part number supplies the package.
-  --status S      checked, check-only, build-only, untried or blocked
+  --pins [PACKAGE]  list 7-series, Gowin or Cyclone V pins offline. A full part number supplies the package.
+  --status S      checked, check-only, build-only, native, external, synth-only, untried or blocked
+  native          additional vendor-free routes for exact parts via build --native
+  external        optional vendor implementation, requires a separate installation
   --long          do not shorten the last column
 ";
 
@@ -677,7 +688,11 @@ fn main() {
             println!("fpgaflow {} (native engine)", VERSION);
             EXIT_OK
         }
+        "build" if rest.first().is_some_and(|s| s == "--native") => bitstream::run(rest),
+        "build" if rest.first().is_some_and(|s| s == "--external") => bitstream::run(&rest[1..]),
         "build" => cmd_build(rest),
+        "bitstream" => bitstream::run(rest),
+        "synth" => synth::run(rest),
         "sim" => cmd_sim(rest),
         "lint" => cmd_lint(rest),
         "scope" => cmd_scope(rest),
@@ -702,6 +717,8 @@ fn help_text(topic: &str) -> Option<&'static str> {
     Some(match topic {
         "" => MAIN_HELP,
         "build" => BUILD_HELP,
+        "bitstream" => bitstream::HELP,
+        "synth" => synth::HELP,
         "sim" => SIM_HELP,
         "lint" => LINT_HELP,
         "scope" => SCOPE_HELP,
@@ -795,10 +812,10 @@ fn cmd_build(rest: &[String]) -> i32 {
                 usage_error("build", &format!("{} is a directory: give one design directory, or files", p));
             }
             let ext = pb.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-            if !matches!(ext.as_str(), "v" | "sv" | "vh" | "vhd" | "vhdl" | "pcf" | "lpf" | "pdc" | "sdc" | "xdc" | "cst") {
+            if !matches!(ext.as_str(), "v" | "sv" | "vh" | "svh" | "vhd" | "vhdl" | "pcf" | "lpf" | "pdc" | "sdc" | "xdc" | "cst" | "ccf" | "qsf") {
                 die(
                     EXIT_REFUSED,
-                    &format!("{}: not a Verilog/VHDL (.v .sv .vhd) or constraint file (.pcf .lpf .pdc .sdc .xdc .cst)", p),
+                    &format!("{}: expected a Verilog/VHDL source, header or constraint file (.pcf .lpf .pdc .sdc .xdc .cst .ccf .qsf)", p),
                 );
             }
             cf.push(read_named(&pb));
@@ -816,7 +833,7 @@ fn cmd_build(rest: &[String]) -> i32 {
             for s in cfg.get("SRCS").map(|v| v.split_whitespace().map(String::from).collect::<Vec<_>>()).unwrap_or_default() {
                 custom_files.push(read_named(&ddir.join(&s)));
             }
-            for f in ["pins.pcf", "pins.lpf", "pins.pdc", "pins.xdc", "pins.cst"] {
+            for f in ["pins.pcf", "pins.lpf", "pins.pdc", "pins.xdc", "pins.cst", "pins.ccf", "pins.qsf"] {
                 if ddir.join(f).is_file() {
                     custom_files.push(read_named(&ddir.join(f)));
                 }
@@ -1217,7 +1234,7 @@ fn cmd_constraints(rest: &[String]) -> i32 {
         usage_error("constraints", "give exactly one constraint file");
     }
     let Some(to) = a.value("--to") else {
-        usage_error("constraints", "--to is required (pcf, lpf, pdc, sdc or xdc)");
+        usage_error("constraints", "--to is required (pcf, lpf, pdc, sdc, xdc, cst, ccf or qsf)");
     };
     let file = PathBuf::from(&a.positional[0]);
     let from = a
@@ -1291,12 +1308,16 @@ fn cmd_devices(rest: &[String]) -> i32 {
         let lookup_only = part.as_ref().is_some_and(|p| !p.buildable);
         let reason = "Pin lookup only. The router has no verified timing table for this grade.";
         if let Some(pkg) = a.value("--pins") {
-            if (!core::is_series7(&d.flow) && d.flow != "gowin") || a.value("--status").is_some()
+            if (!core::is_series7(&d.flow) && !matches!(d.flow.as_str(), "gowin" | "cyclonev")) || a.value("--status").is_some()
                 || a.value("--family").is_some() || a.flag("--long")
             {
-                usage_error("devices", "Use --device and --pins with a Xilinx 7-series or Gowin part");
+                usage_error("devices", "Use --device and --pins with a Xilinx 7-series, Gowin or Cyclone V part");
             }
-            let pkg = pin_package(pkg, part.as_ref()).unwrap_or_else(|e| usage_error("devices", &e));
+            let pkg = if d.flow == "cyclonev" && pkg.is_empty() {
+                d.packages.first().map(String::as_str).unwrap_or_default()
+            } else {
+                pin_package(pkg, part.as_ref()).unwrap_or_else(|e| usage_error("devices", &e))
+            };
             let pins = engine::catalog_pins(d, pkg).unwrap_or_else(|e| die(EXIT_REFUSED, &e));
             if part.as_ref().is_some_and(|p| p.untimed) {
                 eprintln!("{name}  Untimed build. No verified delay table for this grade.");
@@ -1350,6 +1371,17 @@ fn cmd_devices(rest: &[String]) -> i32 {
         ] {
             println!("{:<14} {}", k, dash(&v));
         }
+        if let Some(pass) = engine::synthesis::mapper(&d) {
+            println!("{:<14} {}", "synthesis", pass);
+        }
+        if let Some(tool) = engine::vendor::Backend::native_for_device(&d) {
+            println!("{:<14} {} (.{}), use 'build --native'", "native", tool.name(), tool.constraints());
+            println!("{:<14} {}", "exact parts", engine::vendor::Backend::native_codes(&d).join(", "));
+            println!("{:<14} {} See {}", "scope", tool.scope(), tool.evidence());
+        }
+        if let Some(tool) = engine::vendor::Backend::for_device(&d) {
+            println!("{:<14} {} (.{}), see 'fpgaflow help bitstream'", "bitstream", tool.name(), tool.constraints());
+        }
         if let Some(p) = part {
             let label = if p.untimed { "untimed" } else if p.buildable { "order code" } else { "pin map only" };
             println!("{:<14} {}  {}  {}", label, p.code, p.package, p.speed);
@@ -1357,6 +1389,12 @@ fn cmd_devices(rest: &[String]) -> i32 {
             for p in engine::gowin::parts().filter(|p|p.model==d.device) {
                 let status = if p.untimed() { "untimed" } else if p.supported() { "order code" } else { "pin map only" };
                 println!("{:<14} {}:{}  {}  {}", status, p.model, p.code, p.package, p.speed);
+            }
+        } else if engine::lattice_parts::supports(&d.flow) {
+            for package in &d.packages {
+                for code in engine::lattice_parts::codes(&d, package) {
+                    println!("{:<14} {}  {}", "order code", code, package);
+                }
             }
         }
         return EXIT_OK;
@@ -1372,10 +1410,10 @@ fn cmd_devices(rest: &[String]) -> i32 {
         }
     }
     if let Some(s) = a.value("--status") {
-        if !matches!(s, "checked" | "check-only" | "build-only" | "untried" | "blocked") {
-            usage_error("devices", "--status must be checked, check-only, build-only, untried or blocked");
+        if !matches!(s, "native" | "checked" | "check-only" | "build-only" | "external" | "synth-only" | "untried" | "blocked") {
+            usage_error("devices", "--status must be native, checked, check-only, build-only, external, synth-only, untried or blocked");
         }
-        sel.retain(|d| d.status == s);
+        sel.retain(|d| if s == "native" { engine::vendor::Backend::native_for_device(d).is_some() } else { d.status == s });
     }
     let long = a.flag("--long");
     let w = |f: &dyn Fn(&DeviceRow) -> usize| sel.iter().map(|d| f(d)).max().unwrap_or(0);
@@ -1385,13 +1423,25 @@ fn cmd_devices(rest: &[String]) -> i32 {
         w(&|d| d.status.len()).max(6),
     );
     println!(
-        "{:<wf$}  {:<wd$}  {:<ws$}  build check formal timer  packages / blocked on",
+        "{:<wf$}  {:<wd$}  {:<ws$}  build check formal timer  packages / synthesis / blocked on",
         "family", "device", "status"
     );
     let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for d in &sel {
-        let mut tail = if d.status == "blocked" {
+        let native = a.value("--status") == Some("native") || d.flow == "open";
+        let status = if native { "native" } else { d.status.as_str() };
+        let mut tail = if native {
+            let driver = engine::vendor::Backend::native_for_device(d).unwrap();
+            let codes = engine::vendor::Backend::native_codes(d);
+            if long { format!("{} (.{}), {}", driver.name(), driver.constraints(), codes.join(", ")) }
+            else { format!("{} (.{}), {} exact parts", driver.name(), driver.constraints(), codes.len()) }
+        } else if d.status == "blocked" {
             format!("BLOCKED: {}", d.blocked_on)
+        } else if let Some(tool) = engine::vendor::Backend::for_device(d) {
+            let status = if tool == engine::vendor::Backend::Quartus { "sample builds" } else { "experimental" };
+            format!("{} (.{}), {status}", tool.name(), tool.constraints())
+        } else if d.flow == "synth" {
+            engine::synthesis::mapper(d).unwrap_or_default()
         } else {
             d.packages.join(",")
         };
@@ -1400,9 +1450,9 @@ fn cmd_devices(rest: &[String]) -> i32 {
         }
         println!(
             "{:<wf$}  {:<wd$}  {:<ws$}  {:<5} {:<5} {:<6} {:<5}  {}",
-            d.family, d.device, d.status, d.build, d.check, d.formal, d.timer, tail
+            d.family, d.device, status, if native { "yes" } else { d.build.as_str() }, d.check, d.formal, d.timer, tail
         );
-        *counts.entry(d.status.as_str()).or_default() += 1;
+        *counts.entry(status).or_default() += 1;
     }
     println!(
         "{} rows: {}. `fpgaflow devices --device X` shows one in full.",
@@ -1533,6 +1583,13 @@ fn cmd_doctor(rest: &[String]) -> i32 {
         return EXIT_FAILED;
     };
     println!("fpgaflow doctor: {}", root.display());
+    for (name, tool) in [("Vendor Python", engine::vendor::python()), ("Quartus", engine::vendor::quartus())] {
+        if let Some(path) = tool.filter(|p| p.is_file()) {
+            println!("  {:<22} {:<8} {}", name, "FOUND", path.display());
+        } else {
+            println!("  {:<22} {:<8} for external bitstreams", name, "OPTIONAL");
+        }
+    }
     let mut ok = true;
     match core::read_devices_checked(&root) {
         Ok(rows) => println!("  {:<22} {:<8} {} devices ({})", "device table", "OK", rows.len(), core::device_table_path(&root).display()),

@@ -1,0 +1,4 @@
+set_io data P3
+set_io enable P4
+set_io pad P5
+set_io sampled P6

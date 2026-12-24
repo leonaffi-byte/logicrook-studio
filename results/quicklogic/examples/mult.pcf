@@ -1,0 +1,7 @@
+set_io clk  IO_7
+set_io rst  IO_9
+set_io en   IO_10
+set_io q[0] IO_21
+set_io q[1] IO_22
+set_io q[2] IO_26
+set_io q[3] IO_18

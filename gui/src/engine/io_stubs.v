@@ -154,14 +154,15 @@ module TRELLIS_IO(inout B, input I, input T, output O);
   parameter DIR = "INPUT";
   parameter DATAMUX_MDDR = "PADDO";
   parameter DATAMUX_ODDR = "PADDO";
+  // A pad with an open T drives.
+  wire off = `FPGA_PD(T);
   generate
-    if (DIR == "INPUT") begin
-      assign O = B;
-    end else if (DIR == "OUTPUT") begin
-      assign B = I;
+    if (DIR != "INPUT") begin
+      assign B = off ? 1'bz : I;
+    end
+    if (DIR == "OUTPUT") begin
       assign O = I;
     end else begin
-      assign B = T ? 1'bz : I;
       assign O = B;
     end
   endgenerate

@@ -1,0 +1,11 @@
+set_io clk AV38
+set_io a AU38
+set_io b AV40
+set_io en AV39
+set_io rst AW40
+set_io q[0] AU39
+set_io q[1] AY39
+set_io q[2] AT42
+set_io q[3] AY40
+set_io bus AR42
+set_io z AW37
