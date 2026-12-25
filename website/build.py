@@ -57,6 +57,10 @@ for file in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "JetBrainsMono-Regular.t
     (assets / file).unlink(missing_ok=True)
 copyfile(root / "licenses/ISC.txt", assets / "ISC.txt")
 
+(web / "videos").mkdir(exist_ok=True)
+for file in sorted((project / "src/videos").iterdir()):
+    copyfile(file, web / "videos" / file.name)
+
 
 def link(match):
     attr, path = match.groups()

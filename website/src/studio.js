@@ -61,6 +61,25 @@ $('.screen').onclick = () => {
 zoom.onclick = e => { if (e.target === zoom) zoom.close(); };
 }
 
+// Without this script, the links open the video files.
+const player = $('#player');
+const videos = all('[data-video]');
+for (const link of videos) {
+  link.onclick = e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    if (!link.hasAttribute('aria-current')) {
+      for (const v of videos) v.removeAttribute('aria-current');
+      link.setAttribute('aria-current', 'true');
+      player.poster = 'videos/' + link.dataset.video + '.webp';
+      player.src = link.getAttribute('href');
+      player.setAttribute('aria-label', link.querySelector('b').textContent);
+    }
+    player.scrollIntoView({block: 'nearest'});
+    player.play().catch(() => {});
+  };
+}
+
 for (const btn of all('[data-copy]')) {
   let timer;
   btn.onclick = async () => {
