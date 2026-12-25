@@ -23,7 +23,7 @@ Studio and its command line now use [MPL-2.0](LICENSE). The IP library and expor
 
 1. Choose the full archive for your platform for offline Lattice builds. The smaller archive requires separate chip databases. Verify the archive against `SHA256SUMS.txt` from the release. On Windows use `Get-FileHash -Algorithm SHA256 <file>`. Linux and macOS users can use `shasum -a 256 <file>`.
 2. Extract the entire directory. Launch `fpgaflow-studio.exe` on Windows, `fpgaflow-studio` on Linux or the app on macOS. The files are not signed by a publisher, so Windows SmartScreen or macOS may ask you to confirm the first start. Run `fpgaflow doctor` from a terminal in that folder. Use `.\fpgaflow.exe` in PowerShell or `./fpgaflow` in a POSIX shell.
-3. Open **Virtual FPGA**, choose **Basys 3** and click **Step +1**. L0 lights and the rightmost digit reads 1. Simulation needs Icarus Verilog and vvp. VHDL needs GHDL. Check the platform setup instructions if a simulator is missing.
+3. Open **Virtual FPGA**, choose **Basys 3** and click **Step +1**. L0 lights and the rightmost digit reads 1. Simulation needs Icarus Verilog and vvp. VHDL needs GHDL. The Windows archive includes them, the Linux and macOS archives do not. Icarus Verilog 13, as in the Windows archive, requires that a signal is declared before it is used. Otherwise the build reports that the simulation check did not run.
 4. Open `Guide.html` in the bundle or `docs/guide/index.html` in a source checkout. The first build walks through a complete project.
 
 ## What's included

@@ -425,6 +425,9 @@ jobs:
           cp -f lib/devices.tsv "$STAGE/lib/"
           cp -f LICENSE THIRD_PARTY_LICENSES.md "$STAGE/"
           "$STAGE/fpgaflow.exe" doctor
+          # The bundled Icarus is newer than the one of the Linux checks and stricter about declarations.
+          python3 -B scripts/check_declarations.py --iverilog "$(cygpath -m "$STAGE/toolchain/bin/iverilog.exe")" \
+            --share "$(cygpath -m "$STAGE/toolchain/share/yosys")"
           "$STAGE/fpgaflow.exe" build designs/crc8_hx1k --seeds 2 --freq 50
           # Exercise the staged synthesis tool and all four routing writers.
           FPGAFLOW_TOOLCHAIN="$(cygpath -w "$STAGE/toolchain")" python3 -B scripts/benchmark_native.py \
