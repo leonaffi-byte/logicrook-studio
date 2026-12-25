@@ -1034,7 +1034,10 @@ impl VirtualFpga {
             .show(ui, |ui| {
                 if ui
                     .add(
+                        // An edit can remove or add rows above. Automatic ids
+                        // then change and the field would lose the keyboard.
                         egui::TextEdit::multiline(&mut self.source)
+                            .id_salt("virtual_source")
                             .code_editor()
                             .desired_width(f32::INFINITY)
                             .desired_rows(13),
@@ -1096,6 +1099,77 @@ mod tests {
         assert!(!demo.run && !demo.open && demo.session.is_none());
         assert_eq!(demo.cycles, 0);
     }
+    /// Clicks into the field that shows `field` and types "abc", one key per frame.
+    fn type_abc(simulator: &mut VirtualFpga, field: &str) {
+        fn find(shape: &egui::Shape, field: &str) -> Option<egui::Rect> {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().find_map(|s| find(s, field)),
+                egui::Shape::Text(t) if t.galley.text() == field => Some(t.visual_bounding_rect()),
+                _ => None,
+            }
+        }
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut draw = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000., 2400.))),
+                events,
+                ..Default::default()
+            };
+            ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| simulator.panel(ui));
+            })
+        };
+        draw(vec![]);
+        let shapes = draw(vec![]).shapes;
+        let pos = shapes.iter().find_map(|s| find(&s.shape, field)).expect("the field is visible").center();
+        for pressed in [true, false] {
+            let click = egui::Event::PointerButton {
+                pos, pressed, button: egui::PointerButton::Primary, modifiers: Default::default(),
+            };
+            draw(vec![egui::Event::PointerMoved(pos), click]);
+        }
+        for key in ["a", "b", "c"] {
+            draw(vec![egui::Event::Text(key.into())]);
+        }
+    }
+
+    #[test]
+    fn typing_in_the_demo_source_keeps_the_focus() {
+        // The first edit removes the help line above the editor.
+        let mut simulator = VirtualFpga::default();
+        type_abc(&mut simulator, DEMO);
+        assert!(simulator.source.contains("abc"), "{}", simulator.source);
+    }
+
+    #[test]
+    fn typing_after_a_compile_error_keeps_the_focus() {
+        // The first edit removes the message above the editor.
+        let mut simulator = VirtualFpga::default();
+        simulator.source = "module virtual_top; endmodule".into();
+        simulator.error = "syntax error".into();
+        type_abc(&mut simulator, "module virtual_top; endmodule");
+        assert!(simulator.source.contains("abc"), "{}", simulator.source);
+    }
+
+    #[test]
+    fn typing_custom_ports_keeps_the_focus() {
+        let custom = || {
+            let mut simulator = VirtualFpga::default();
+            simulator.adapter.custom = true;
+            simulator.adapter.top = "blink_top".into();
+            simulator.adapter.ports = "clk led=lights".into();
+            simulator.error = "syntax error".into();
+            simulator
+        };
+        let mut simulator = custom();
+        type_abc(&mut simulator, "blink_top");
+        assert!(simulator.adapter.top.contains("abc"), "{}", simulator.adapter.top);
+        let mut simulator = custom();
+        type_abc(&mut simulator, "clk led=lights");
+        assert!(simulator.adapter.ports.contains("abc"), "{}", simulator.adapter.ports);
+    }
+
     #[test]
     #[ignore = "requires the native Icarus toolchain"]
     fn interactive_verilog() {
