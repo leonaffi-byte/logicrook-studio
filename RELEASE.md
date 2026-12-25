@@ -1,6 +1,12 @@
-# LogicRook Studio 1.0.0-beta.2
+# LogicRook Studio 1.0.0-beta.3
 
 This is a software-tested beta for designing and simulating FPGA projects. The desktop app and native CLI share the build engine. No physical FPGA was used for these results. Treat timing as an estimate and check the exact board revision, oscillator, bank voltages and constraints before using a generated image.
+
+## Fixed since 1.0.0-beta.2
+
+- **Typing in Virtual FPGA.** The source editor lost the keyboard after the first character when the text above it changed. This happened on the first edit of the demo and on the first edit after an error message. The fields for custom ports had the same fault. You can now type without clicking into the text again.
+
+The build engine is unchanged. Each version keeps its own chip databases, so the first build for a device family offers to download them again. The full archives include them.
 
 ## Rebuild designs with pins that float
 

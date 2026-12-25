@@ -318,7 +318,9 @@ impl VirtualFpga {
                 } else {
                     "Top module"
                 });
-                changed |= ui.text_edit_singleline(&mut self.adapter.top).changed();
+                // Fixed ids keep the keyboard when an edit changes the rows above.
+                let top = egui::TextEdit::singleline(&mut self.adapter.top).id_salt("virtual_top");
+                changed |= ui.add(top).changed();
                 if self.adapter.maps("uart_rx") || self.adapter.maps("uart_tx") {
                     ui.label("UART clocks/bit");
                     changed |= ui
@@ -330,6 +332,7 @@ impl VirtualFpga {
             changed |= ui
                 .add(
                     egui::TextEdit::multiline(&mut self.adapter.ports)
+                        .id_salt("virtual_ports")
                         .code_editor()
                         .desired_rows(2)
                         .desired_width(f32::INFINITY),

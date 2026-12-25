@@ -10,7 +10,7 @@ on:
         description: 'Release workflow run that holds the bundles'
         required: true
       tag:
-        description: 'Existing version tag, for example v1.0.0-beta.2'
+        description: 'Existing version tag, for example v1.0.0-beta.3'
         required: true
 
 permissions:
