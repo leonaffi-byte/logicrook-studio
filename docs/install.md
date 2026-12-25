@@ -23,6 +23,11 @@ After installation, [build the FIR example](guide/first-build.md) without a boar
 | Linux x86_64 | `scripts/install.sh --from-archive fpgaflow-studio-<version>-linux-x86_64.tar.gz` | `scripts/build_linux_backend.sh --package` |
 | macOS | open the `.dmg` | `scripts/build_macos_backend.sh --package` |
 
+The Linux bundle is built for Ubuntu 24.04 and uses its libraries. Other distributions need the same versions
+(Boost 1.83, Tcl 8.6, glibc 2.39 or later). Install them together with the simulators:
+
+    sudo apt install libboost-filesystem1.83.0 libboost-iostreams1.83.0 libboost-program-options1.83.0 libboost-thread1.83.0 libreadline8t64 libtcl8.6 libffi8 iverilog ghdl
+
 Each bundle comes without chip databases (`fpgaflow-studio-<version>-<platform>`) and with every family's
 (`...-full`). The chip databases are per family: nextpnr's (`share/nextpnr/<arch>/chipdb-*.bin`) and the bitstream
 databases (`share/icebox`, `share/trellis/database`, `share/oxide`). `scripts/package_release.sh --db-packs` packs them
