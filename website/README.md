@@ -13,7 +13,7 @@ node website/test.mjs
 python -m http.server 8137 --bind 127.0.0.1 --directory website/dist
 ```
 
-Visit [the local site](http://127.0.0.1:8137/). Try the clock controls, change the increment in the counter, switch screenshots and check the handbook, lab and download links. The local server serves files directly. The Node test exercises the domain redirects, response headers and local links separately. Run it after the build so it can check the generated pages.
+Visit [the local site](http://127.0.0.1:8137/). Try the clock controls, change the increment in the counter, switch screenshots, play a video and check the handbook, lab and download links. The local server serves files directly. The Node test exercises the domain redirects, response headers and local links separately. Run it after the build so it can check the generated pages.
 
 ## Where to make changes
 
@@ -21,12 +21,13 @@ Visit [the local site](http://127.0.0.1:8137/). Try the clock controls, change t
 |---|---|
 | Release or download | [Homepage](src/index.html) and the matching GitHub release. Keep the archive names, checksum link and version consistent. |
 | Demo or measurements | [Interaction code](src/studio.js) and the initial values in the homepage. The build times come from the [ECP5 trials](../results/external-ecp5-2026-12-14/runs.csv). The lab page reuses the homepage demo and icons. The build copies the blocks between the `demo` and `symbols` comment markers. |
+| Videos | Put the MP4 file and a WebP poster with the same name in [videos](src/videos) and list it on the homepage with its length. The files are H.264 at 1920 by 1080, start with their index (`-movflags +faststart`) and must stay below the 25 MiB limit of Cloudflare. |
 | Counter lab | [Lab page](src/labs/basys-3/index.html). The desktop steps follow the [generated panel counter](../gui/src/virtual_fpga/panel.rs). Update the answer key if that counter changes. |
 | Layout and themes | [Style sheet](src/style.css) |
 | Web fonts | Run the [font script](fonts.py) after the application fonts change. It needs fonttools and brotli. Commit the subset files it writes. The code font omits ligatures so that HDL operators stay as typed. |
 | Link preview image | Render the [card template](social-card.html) at 1200 by 630 and save it over the [preview image](src/social.png). |
 | Handbook, screenshots and fonts | Follow the [handbook maintenance map](../docs/guide/map.md) and rebuild. The [build script](build.py) includes the notices and links source references to GitHub. |
-| Domain, redirects or headers | [Worker](worker.mjs), [hostnames](wrangler.jsonc), [tests](test.mjs), the canonical URL of each page, [robots.txt](src/robots.txt), [sitemap](src/sitemap.xml) and the repository homepage. The Worker adds the security headers and a one-day cache lifetime for fonts, icons and handbook screenshots. |
+| Domain, redirects or headers | [Worker](worker.mjs), [hostnames](wrangler.jsonc), [tests](test.mjs), the canonical URL of each page, [robots.txt](src/robots.txt), [sitemap](src/sitemap.xml) and the repository homepage. The Worker adds the security headers and a one-day cache lifetime for fonts, icons, handbook screenshots and videos. It also answers byte ranges for the videos, which Safari needs. |
 | New page | Add the file under src, copy it in the [build script](build.py) and list it in the [sitemap](src/sitemap.xml). Unknown paths show the [missing page](src/404.html). |
 
 ## Publish
