@@ -1,6 +1,6 @@
 [package]
 name = "fpgaflow-studio"
-version = "1.0.0-beta.2"
+version = "1.0.0-beta.3"
 publish = false
 edition = "2021"
 license = "MPL-2.0"
