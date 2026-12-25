@@ -182,6 +182,18 @@ impl Args {
     }
 }
 
+/// The `bitstream` arguments of a build with `--native` or `--external`, which can stand anywhere
+/// before `--`. `--external` only selects the command, `--native` is also one of its options.
+fn separate_route(rest: &[String]) -> Option<Vec<String>> {
+    let options = rest.iter().position(|s| s == "--").unwrap_or(rest.len());
+    let at = rest[..options].iter().position(|s| s == "--native" || s == "--external")?;
+    let mut args = rest.to_vec();
+    if args[at] == "--external" {
+        args.remove(at);
+    }
+    Some(args)
+}
+
 /// Parses `argv` against the options a command takes. `valued` and `switches` hold long names
 /// (`--freq`); `aliases` maps short names (`-o`) to long ones. `--name=value` is accepted; `--`
 /// ends the options.
@@ -688,9 +700,10 @@ fn main() {
             println!("fpgaflow {} (native engine)", VERSION);
             EXIT_OK
         }
-        "build" if rest.first().is_some_and(|s| s == "--native") => bitstream::run(rest),
-        "build" if rest.first().is_some_and(|s| s == "--external") => bitstream::run(&rest[1..]),
-        "build" => cmd_build(rest),
+        "build" => match separate_route(rest) {
+            Some(args) => bitstream::run(&args),
+            None => cmd_build(rest),
+        },
         "bitstream" => bitstream::run(rest),
         "synth" => synth::run(rest),
         "sim" => cmd_sim(rest),
@@ -1679,6 +1692,17 @@ mod tests {
         assert!(a.flag("--no-check"));
         assert!(!a.flag("--auto-pins"));
         assert_eq!(a.all("--constraints"), v(&["a.pcf", "b.sdc"]));
+    }
+
+    #[test]
+    fn separate_routes_are_found_anywhere() {
+        let route = |s: &[&str]| separate_route(&v(s));
+        assert_eq!(route(&["top.v", "--device", "hx1k"]), None);
+        assert_eq!(route(&["--native", "top.v"]), Some(v(&["--native", "top.v"])));
+        assert_eq!(route(&["top.v", "--device", "GAL16V8", "--native"]), Some(v(&["top.v", "--device", "GAL16V8", "--native"])));
+        assert_eq!(route(&["--external", "top.v"]), Some(v(&["top.v"])));
+        assert_eq!(route(&["top.v", "--external", "--top", "a"]), Some(v(&["top.v", "--top", "a"])));
+        assert_eq!(route(&["--", "--native"]), None);
     }
 
     #[test]

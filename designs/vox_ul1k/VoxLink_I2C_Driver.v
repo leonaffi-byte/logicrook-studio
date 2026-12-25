@@ -31,6 +31,14 @@ module VoxLink_I2C_Driver #(
 // Setting up the inout prots
 // ---------------------------------------------------------
 
+    wire i2c_sda_read_async;
+    wire i2c_sda_drive;
+    wire i2c_sda_read;
+
+    wire i2c_scl_read_async;
+    wire i2c_scl_read;
+    wire i2c_scl_drive;
+
     // COMMENT OUT FOR SIMULATION
     // In the iCE40 Technology Library, look for the schematic in section 4. I/O Primitives
     // When OUTPUT_ENABLE is LOW, the pin is in high-impedance and can be read
@@ -126,14 +134,6 @@ module VoxLink_I2C_Driver #(
     reg int_tx_done;
     reg int_rx_valid;
     reg [7:0] tx_data_r;
-
-    wire i2c_sda_read_async;
-    wire i2c_sda_drive;
-    wire i2c_sda_read;
-
-    wire i2c_scl_read_async;
-    wire i2c_scl_read;
-    wire i2c_scl_drive;
 
     reg [7:0] rx_data_r;
 

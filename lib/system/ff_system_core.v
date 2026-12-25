@@ -135,6 +135,11 @@ module ff_system_core #(
     wire [2:0] register = address[4:2];
     wire send = writing && register==1;
     wire leaving = writing && register==7;
+    // The comparison needs one clock after a new value before it counts.
+    reg [1:0] timer_wait_bits;
+    wire timer_wait = timer_wait_bits[1];
+    always @(posedge clk) timer_wait_bits <= wb_rst ? 2'd0 : writing && register==4 ? 2'd1 :
+        timer_wait_bits==2'd1 ? 2'd2 : 2'd0;
     reg [7:0] waited;
     always @(posedge clk) begin
         ready <= 0;
@@ -206,11 +211,6 @@ module ff_system_core #(
             end
         end
     end
-    // The comparison needs one clock after a new value before it counts.
-    reg [1:0] timer_wait_bits;
-    wire timer_wait = timer_wait_bits[1];
-    always @(posedge clk) timer_wait_bits <= wb_rst ? 2'd0 : writing && register==4 ? 2'd1 :
-        timer_wait_bits==2'd1 ? 2'd2 : 2'd0;
 endmodule
 
 // SPDX-License-Identifier: ISC
