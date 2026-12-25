@@ -1,8 +1,7 @@
 // coverage design for the Nexus check (ISC), scripts/gen_nexus_cover.py
 module cov (input clk, input rst, input [7:0] din, input load, input [2:0] cidx, output reg [15:0] dout);
-	wire [8:0] q; PDPSC16K #(.DATA_WIDTH_W("X9"), .DATA_WIDTH_R("X9"), .OUTREG("USED"), .RESETMODE("SYNC"), .ASYNC_RST_RELEASE("SYNC"), .GSR("DISABLED"), .CSDECODE_W("111"), .CSDECODE_R("111"), .ECC("DISABLED"))
+	wire [8:0] q; wire [26:0] nc; PDPSC16K #(.DATA_WIDTH_W("X9"), .DATA_WIDTH_R("X9"), .OUTREG("USED"), .RESETMODE("SYNC"), .ASYNC_RST_RELEASE("SYNC"), .GSR("DISABLED"), .CSDECODE_W("111"), .CSDECODE_R("111"), .ECC("DISABLED"))
 		u(.DI({27'b0, din[0], din}), .ADW({2'b0, cidx, din[7:0], 1'b0}), .ADR({2'b0, din, cidx, 1'b0}), .CLK(clk), .CEW(load), .CER(1'b1), .CSW(3'b111), .CSR(3'b111), .RST(rst), .DO({nc, q}));
-	wire [26:0] nc;
 	always @(posedge clk) dout <= q;
 endmodule
 `ifndef SYNTHESIS

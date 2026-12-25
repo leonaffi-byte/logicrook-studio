@@ -119,9 +119,8 @@ module DP16K(input [17:0] DIA, DIB, input [13:0] ADA, ADB, input CLKA, CLKB, CEA
 	always @(posedge CLKA) if (CEA) begin if (WEA) m[ADA[13:3]] <= DIA[8:0]; if (RSTA) DOA <= 0; else if (!WEA) DOA <= m[ADA[13:3]]; end
 	always @(posedge CLKB) if (CEB) begin if (WEB) m[ADB[13:3]] <= DIB[8:0]; if (RSTB) DOB <= 0; else if (!WEB) DOB <= m[ADB[13:3]]; end
 """,
-	"ebroutreg": """	wire [8:0] q; PDPSC16K #(.DATA_WIDTH_W("X9"), .DATA_WIDTH_R("X9"), .OUTREG("USED"), .RESETMODE("SYNC"), .ASYNC_RST_RELEASE("SYNC"), .GSR("DISABLED"), .CSDECODE_W("111"), .CSDECODE_R("111"), .ECC("DISABLED"))
+	"ebroutreg": """	wire [8:0] q; wire [26:0] nc; PDPSC16K #(.DATA_WIDTH_W("X9"), .DATA_WIDTH_R("X9"), .OUTREG("USED"), .RESETMODE("SYNC"), .ASYNC_RST_RELEASE("SYNC"), .GSR("DISABLED"), .CSDECODE_W("111"), .CSDECODE_R("111"), .ECC("DISABLED"))
 		u(.DI({27'b0, din[0], din}), .ADW({2'b0, cidx, din[7:0], 1'b0}), .ADR({2'b0, din, cidx, 1'b0}), .CLK(clk), .CEW(load), .CER(1'b1), .CSW(3'b111), .CSR(3'b111), .RST(rst), .DO({nc, q}));
-	wire [26:0] nc;
 	always @(posedge clk) dout <= q;
 endmodule
 `ifndef SYNTHESIS

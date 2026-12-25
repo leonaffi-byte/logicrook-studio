@@ -184,6 +184,8 @@ module Top(
     wire [9:0]      node_addr_r;
     wire            fifo_overflow_sticky;
 
+    reg [111:0] packet_data_latched;
+
     VoxLink_Multinode_Protocol #(
         .CLK_FREQ(SYSTEM_CLOCK),
         .VOX_FREQ(VOX_FREQUENCY)
@@ -213,6 +215,7 @@ module Top(
 //  NACK Sticky Flag
 //--------------------------------------------------------------------------------------------- //
 
+    wire       target_nack;
     always @(posedge sys_clk or posedge sys_rst)
     begin
         if (sys_rst)
@@ -277,7 +280,6 @@ module Top(
     wire [7:0] tx_data;
     wire       trigger_tx;
     wire       tx_done;
-    wire       target_nack;
 
     wire [7:0] rx_data;
     wire       trigger_rx;
@@ -355,8 +357,6 @@ module Top(
 
     wire [111:0] packet_data;
     wire         packet_ready;
-
-    reg [111:0] packet_data_latched;
 
     assign vox_transmit_packet = packet_data_latched;
 
