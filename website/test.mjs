@@ -1,6 +1,6 @@
 import handler from './worker.mjs';
 import { strict as assert } from 'node:assert';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 const {routes, assets} = JSON.parse(readFileSync(new URL('./wrangler.jsonc', import.meta.url)));
 assert.equal(routes.length, 4);
 assert.equal(assets.not_found_handling, '404-page');
@@ -35,6 +35,7 @@ const cache = async path => (await handler.fetch(new Request('https://logicrook.
 assert.equal(await cache('/assets/Inter-Regular.woff2'), 'public, max-age=86400');
 assert.equal(await cache('/guide/images/chip.png'), 'public, max-age=86400');
 assert.equal(await cache('/videos/1.mp4'), 'public, max-age=86400');
+assert.equal(await cache('/videos/'), 'public, max-age=0, must-revalidate');
 assert.equal(await cache('/style.css'), 'public, max-age=0, must-revalidate');
 assert.equal(await cache('/labs/basys-3/'), 'public, max-age=0, must-revalidate');
 assert.equal(await cache('/assets/missing'), 'public, max-age=0, must-revalidate');
@@ -75,6 +76,7 @@ if (existsSync(dist)) {
   const sitemap = readFileSync(new URL('./sitemap.xml', dist), 'utf8');
   const pages = [...sitemap.matchAll(/<loc>https:\/\/logicrook\.dev([^<]*)<\/loc>/g)].map(m => m[1]);
   assert.ok(pages.includes('/labs/basys-3/'));
+  assert.ok(pages.includes('/videos/'));
   let links = 0;
   for (const page of [...pages, '/404.html']) {
     assert.ok(existsSync(file(page)), 'Missing page ' + page);
@@ -87,6 +89,16 @@ if (existsSync(dist)) {
     }
     for (const [, name] of html.matchAll(/data-video="([^"]+)"/g)) {
       for (const type of ['.mp4', '.webp']) assert.ok(existsSync(file('/videos/' + name + type)), 'Missing ' + name + type);
+    }
+    const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
+    if (page === '/videos/') {
+      for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) assert.ok(ids.has(id), 'No section ' + id);
+      const files = readdirSync(new URL('./videos/', dist)).filter(name => name.endsWith('.mp4'));
+      const shown = [...html.matchAll(/ id="([^"]+)"><a href="([^"]+)" data-video="([^"]+)"/g)];
+      for (const [, id, href, name] of shown) assert.ok(id === name && href === name + '.mp4', 'Mixed names for ' + name);
+      assert.deepEqual(shown.map(m => m[2]).sort(), files.sort(), 'The page and the video files differ');
+      assert.ok(html.includes(shown.length + ' videos'));
+      for (const name of files) assert.ok(statSync(new URL('./videos/' + name, dist)).size < 25 * 1024 * 1024, name + ' is too large');
     }
   }
   console.log(pages.length + ' sitemap pages and ' + links + ' local links exist');

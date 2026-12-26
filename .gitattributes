@@ -21,6 +21,8 @@ patches/nextpnr-gowin/*.patch text eol=lf
 *.bin binary
 *.ffs binary
 *.png binary
+*.mp4 binary
+*.webp binary
 *.ttf binary
 *.csv text eol=lf
 *.rs text eol=lf
@@ -28,5 +30,6 @@ patches/nextpnr-gowin/*.patch text eol=lf
 *.html text eol=lf
 *.yml text eol=lf
 designs/*/iceref export-ignore
+website/src/videos/*.mp4 export-ignore
 results/ice_fw_rebuild.log export-ignore
 results/ice_new_designs.log export-ignore
