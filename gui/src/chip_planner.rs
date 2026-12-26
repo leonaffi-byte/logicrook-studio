@@ -3583,6 +3583,11 @@ pub struct PinPlanner {
     package_cache: Option<(String, String, Result<PackageInfo, String>)>,
 }
 
+/// True if the port has a pin that the package does not have.
+fn lacks_pin(package: Option<&PackageInfo>, site: &str) -> bool {
+    !site.trim().is_empty() && package.is_some_and(|info| !info.has_pin(site))
+}
+
 fn is_clock_name(port: &str) -> bool {
     let l = port.to_lowercase();
     l.contains("clk") || l.contains("clock")
@@ -3892,7 +3897,12 @@ impl PinPlanner {
             });
         });
 
-        let assigned = self.rows.iter().filter(|r| !r.site.trim().is_empty()).count();
+        let info = match &self.package_cache {
+            Some((_, _, Ok(info))) => Some(info),
+            _ => None,
+        };
+        let missing = self.rows.iter().filter(|r| lacks_pin(info, &r.site)).count();
+        let assigned = self.rows.iter().filter(|r| !r.site.trim().is_empty()).count() - missing;
         let mut site_count: HashMap<String, usize> = HashMap::new();
         for r in &self.rows {
             if !r.site.trim().is_empty() {
@@ -3903,6 +3913,9 @@ impl PinPlanner {
         egui::TopBottomPanel::bottom("pin_status").frame(bar_frame()).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(theme::small(format!("{assigned} of {} ports assigned", self.rows.len())));
+                if missing > 0 {
+                    theme::status_chip(ui, Status::Fail, &format!("{missing} pin{} not on this package", if missing == 1 { "" } else { "s" }));
+                }
                 if conflicts > 0 {
                     theme::status_chip(ui, Status::Warn, &format!("{conflicts} pin conflict{}", if conflicts == 1 { "" } else { "s" }));
                 }
@@ -4048,7 +4061,7 @@ impl PinPlanner {
                         );
                         let site_up = row.site.trim().to_uppercase();
                         let dup = !site_up.is_empty() && site_count.get(&site_up).copied().unwrap_or(0) > 1;
-                        let invalid = !site_up.is_empty() && pkg.is_some_and(|pk| !pk.has_pin(&site_up));
+                        let invalid = lacks_pin(pkg, &site_up);
                         let mut te = egui::TextEdit::singleline(&mut row.site)
                             .desired_width(pin_w)
                             .font(FontId::monospace(12.0))
@@ -4060,6 +4073,7 @@ impl PinPlanner {
                         }
                         let mut r = ui.add(te);
                         if invalid {
+                            ui.painter().rect_stroke(r.rect.expand(1.0), 4.0, theme::stroke(1.5, p.danger));
                             r = r.on_hover_text("Not a user I/O pin on this package");
                         } else if dup {
                             r = r.on_hover_text("This pin is assigned to more than one port");
@@ -4588,6 +4602,46 @@ mod tests {
                 .expect("path ends with a solid marker");
             assert!(tip.center != start || tip.radius < ring.radius - ring.stroke.width / 2.0);
         }
+    }
+
+    #[test]
+    fn a_pin_that_the_package_lacks_does_not_count_as_assigned() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let pins = ["1", "2", "3"].map(|name| PackagePin {
+            name: name.into(), bank: None, tile: None, site: None, function: String::new(),
+        });
+        let mut planner = PinPlanner {
+            package_cache: Some(("demo".into(), "q3".into(), Ok(PackageInfo::new("q3", pins.to_vec())))),
+            ..Default::default()
+        };
+        let mut editor = CodeEditor::default();
+        editor.close_all();
+        editor.new_tab("top.v", "module top(input clk, input a, output b, output c);\nendmodule\n", Lang::Verilog);
+        editor.new_tab("pins.pcf", "set_io clk 1\nset_io a E3\nset_io b F5\n", Lang::Pcf);
+        let mut texts = |editor: &mut CodeEditor| {
+            let mut out = Vec::new();
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 600.0))),
+                    ..Default::default()
+                };
+                out = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| planner.ui(ui, editor, "ice40", "demo", "q3"));
+                }).shapes.into_iter().filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                }).collect::<Vec<_>>();
+            }
+            out
+        };
+        let before = texts(&mut editor);
+        assert!(before.iter().any(|s| s == "1 of 4 ports assigned"), "{before:?}");
+        assert!(before.iter().any(|s| s == "2 pins not on this package"), "{before:?}");
+        editor.tabs.last_mut().unwrap().content = "set_io clk 1\nset_io a 2\nset_io b F5\n".into();
+        let after = texts(&mut editor);
+        assert!(after.iter().any(|s| s == "2 of 4 ports assigned"), "{after:?}");
+        assert!(after.iter().any(|s| s == "1 pin not on this package"), "{after:?}");
     }
 
     #[test]

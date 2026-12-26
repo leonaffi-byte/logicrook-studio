@@ -545,50 +545,39 @@ impl VirtualFpga {
     fn chooser(&mut self, ui: &mut egui::Ui) {
         let mut selected = self.layout.board;
         ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_id_salt("virtual_board")
-                .width(275.)
-                .height(320.)
-                .selected_text(self.layout.name())
-                .show_ui(ui, |ui| {
-                    let filter = ui.add(
-                        egui::TextEdit::singleline(&mut self.search)
-                            .hint_text("Search boards or chips")
-                            .desired_width(270.),
-                    );
-                    if filter.changed() {
-                        ui.scroll_to_rect(filter.rect, Some(Align::Min));
-                    }
+            let size = Vec2::new(275., 320.);
+            theme::search_combo(ui, "virtual_board", size, self.layout.name(), &mut self.search, "Search boards or chips", |ui, query| {
+                if ui
+                    .selectable_label(self.layout.board.is_none(), "Generic FPGA")
+                    .clicked()
+                {
+                    selected = None;
+                }
+                let query = query.to_lowercase();
+                let popular: Vec<_> = workspace::popular_boards().map(|x| x.0).collect();
+                let mut boards = workspace::virtual_boards()
+                    .filter(|b| {
+                        let text = format!("{} {} {} {}", b.id, b.name, b.device, b.package)
+                            .to_lowercase();
+                        query.split_whitespace().all(|s| text.contains(s))
+                    })
+                    .collect::<Vec<_>>();
+                boards.sort_by_key(|b| {
+                    (
+                        popular.iter().position(|id| *id == b.board).unwrap_or(99),
+                        b.name,
+                    )
+                });
+                for b in boards {
                     if ui
-                        .selectable_label(self.layout.board.is_none(), "Generic FPGA")
+                        .selectable_label(b.id == self.layout.id(), b.name)
+                        .on_hover_text(b.summary)
                         .clicked()
                     {
-                        selected = None;
+                        selected = Some(*b);
                     }
-                    let query = self.search.to_lowercase();
-                    let popular: Vec<_> = workspace::popular_boards().map(|x| x.0).collect();
-                    let mut boards = workspace::virtual_boards()
-                        .filter(|b| {
-                            let text = format!("{} {} {} {}", b.id, b.name, b.device, b.package)
-                                .to_lowercase();
-                            query.split_whitespace().all(|s| text.contains(s))
-                        })
-                        .collect::<Vec<_>>();
-                    boards.sort_by_key(|b| {
-                        (
-                            popular.iter().position(|id| *id == b.board).unwrap_or(99),
-                            b.name,
-                        )
-                    });
-                    for b in boards {
-                        if ui
-                            .selectable_label(b.id == self.layout.id(), b.name)
-                            .on_hover_text(b.summary)
-                            .clicked()
-                        {
-                            selected = Some(*b);
-                        }
-                    }
-                });
+                }
+            });
             if let Some(b) = self.layout.board {
                 ui.label(theme::muted(format!(
                     "{}   /   {} MHz   /   CLK {}",
@@ -1168,6 +1157,54 @@ mod tests {
         let mut simulator = custom();
         type_abc(&mut simulator, "clk led=lights");
         assert!(simulator.adapter.ports.contains("abc"), "{}", simulator.adapter.ports);
+    }
+
+    #[test]
+    fn the_board_search_accepts_clicks_and_text() {
+        let mut simulator = VirtualFpga::default();
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let draw = |simulator: &mut VirtualFpga, events| -> Vec<(String, egui::Rect)> {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000., 900.))),
+                events,
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| simulator.chooser(ui));
+            });
+            output.shapes.into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(t) if s.clip_rect.contains_rect(t.visual_bounding_rect()) => {
+                    Some((t.galley.text().to_owned(), t.visual_bounding_rect()))
+                }
+                _ => None,
+            }).collect()
+        };
+        let click = |simulator: &mut VirtualFpga, label: &str| {
+            for _ in 0..2 { draw(simulator, vec![]); }
+            let texts = draw(simulator, vec![]);
+            let pos = texts.iter().rev().find(|(s, _)| s == label)
+                .unwrap_or_else(|| panic!("{label} is not visible in {texts:?}")).1.center();
+            for pressed in [true, false] {
+                draw(simulator, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                    pos, pressed, button: egui::PointerButton::Primary, modifiers: Default::default(),
+                }]);
+            }
+            draw(simulator, vec![egui::Event::Text(if label.starts_with("Search") { "basys".into() } else { String::new() })]);
+            draw(simulator, vec![]);
+            draw(simulator, vec![]).into_iter().map(|(s, _)| s).collect::<Vec<_>>()
+        };
+        click(&mut simulator, "Generic FPGA");
+        let texts = click(&mut simulator, "Search boards or chips");
+        assert_eq!(simulator.search, "basys");
+        assert!(texts.iter().any(|s| s == "Digilent Basys 3 (OpenXC7)"), "{texts:?}");
+        assert!(!texts.iter().any(|s| s.contains("iCEstick")), "{texts:?}");
+        let texts = click(&mut simulator, "Digilent Basys 3 (OpenXC7)");
+        assert_eq!(simulator.layout.id(), "basys3");
+        assert_eq!(texts.iter().filter(|s| *s == "Digilent Basys 3 (OpenXC7)").count(), 1, "the list stays open: {texts:?}");
+        // The next search starts from the full list.
+        let texts = click(&mut simulator, "Digilent Basys 3 (OpenXC7)");
+        assert!(texts.iter().any(|s| s == "Search boards or chips"), "{texts:?}");
     }
 
     #[test]

@@ -1365,7 +1365,8 @@ pub fn run_native_lint(
 
     let mut vlog_paths = Vec::new();
     let mut vhdl_paths = Vec::new();
-    for (name, content) in &files {
+    let sources: Vec<&str> = files.iter().map(|(_, content)| content.as_str()).collect();
+    for (name, content) in crate::core::vhdl_order(&sources).into_iter().map(|i| &files[i]) {
         let Some(rel) = safe_rel_path(name) else {
             return LintReport::incomplete(format!("Cannot check file name {name}"));
         };
@@ -1390,21 +1391,39 @@ pub fn run_native_lint(
 
     if !vlog_paths.is_empty() {
         if let Some(ref iv) = tc.iverilog {
-            let mut cmd = tc.cmd(iv);
-            cmd.args(["-g2012", "-Wall", "-t", "null"])
-                .arg(format!("-I{}", work.display()))
-                .arg(format!("-I{}", root.join("lib").join("fw").display()));
-            if files.iter().any(|(_, content)| content.contains("SB_MAC16")) {
-                if let Err(e) = primitives::attach_mac(&mut cmd, tc, &work) {
-                    let _ = fs::remove_dir_all(&work);
-                    return LintReport::incomplete(format!("Cannot load iCE40 model: {e}"));
+            let check = |cells: Option<&Path>| {
+                let mut cmd = tc.cmd(iv);
+                cmd.args(["-g2012", "-Wall", "-t", "null"])
+                    .arg(format!("-I{}", work.display()))
+                    .arg(format!("-I{}", root.join("lib").join("fw").display()));
+                if let Some(dir) = cells {
+                    cmd.arg("-y").arg(dir);
                 }
+                cmd.args(&vlog_paths);
+                run_quiet(cmd, None, Some(Duration::from_secs(60)))
+            };
+            let mut o = check(None);
+            // Cells of the device, such as a PLL, are not in the project. Check their use
+            // against the ports and parameters in the synthesis library.
+            let cells = primitives::cell_interfaces(&tc.share_dir, &o.output, &sources);
+            if !cells.is_empty() {
+                let dir = work.join(".cells");
+                let written = fs::create_dir(&dir).and_then(|()| {
+                    cells.iter().try_for_each(|(name, text)| fs::write(dir.join(format!("{name}.v")), text))
+                });
+                if let Err(e) = written {
+                    let _ = fs::remove_dir_all(&work);
+                    return LintReport::incomplete(format!("Cannot prepare the device cells for lint: {e}"));
+                }
+                o = check(Some(&dir));
             }
-            for p in &vlog_paths {
-                cmd.arg(p);
-            }
-            let o = run_quiet(cmd, None, Some(Duration::from_secs(60)));
             for line in o.output.lines() {
+                // An input that a device cell leaves open has a fixed value in the device.
+                if line.contains("with dangling input port")
+                    && cells.keys().any(|name| line.contains(&format!("module {name} with")))
+                {
+                    continue;
+                }
                 if let Some(d) = parse_diag_win_or_unix(line) {
                     diags.push(d);
                 }
@@ -1636,6 +1655,8 @@ pub fn run_native_sim(
                 return;
             }
             vhdl_files.sort_by_key(|(n, _)| is_tb_name(n) || n.to_lowercase().contains("tb"));
+            let order = vhdl_file_order(vhdl_files.iter().map(|(_, path)| path));
+            let vhdl_files: Vec<_> = order.into_iter().map(|i| vhdl_files[i].clone()).collect();
             let mut tb_ent = req.vhdl_top_tb.trim().to_string();
             if tb_ent.is_empty() {
                 for (name, fp) in &vhdl_files {
@@ -3291,6 +3312,11 @@ fn define_startup<R: Fn()>(netlist: &mut Value, top_name: &str, synth_json: &Pat
     Ok(())
 }
 
+fn vhdl_file_order<'a>(files: impl IntoIterator<Item = &'a PathBuf>) -> Vec<usize> {
+    let texts: Vec<_> = files.into_iter().map(|path| fs::read_to_string(path).unwrap_or_default()).collect();
+    crate::core::vhdl_order(&texts.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
 /// Converts VHDL sources to one Verilog file. Finds the top entity if `top` is empty. Returns
 /// nothing after logging the errors if GHDL rejects the sources.
 fn convert_vhdl<R: Fn()>(
@@ -3324,9 +3350,7 @@ fn convert_vhdl<R: Fn()>(
     ctx.log(format!("VHDL to Verilog (GHDL): entity {top}"));
     let mut gc = tc.cmd(ghdl);
     gc.current_dir(src_dir).args(["--synth", "--std=08", "--out=verilog"]);
-    for vf in files {
-        gc.arg(vf);
-    }
+    gc.args(vhdl_file_order(files).into_iter().map(|i| &files[i]));
     gc.args(["-e", top.as_str()]);
     let gv = src_dir.join("ghdl_synth.v");
     let gf = fs::File::create(&gv).map_err(|e| Stop::Refused(format!("cannot write {}: {}", gv.display(), e)))?;
