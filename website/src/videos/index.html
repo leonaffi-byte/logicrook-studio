@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="canonical" href="https://logicrook.dev/videos/">
+  <meta property="og:url" content="https://logicrook.dev/videos/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="38 short videos about FPGA design in LogicRook Studio. Create a project, simulate, fix timing, use virtual boards and build from the command line.">
+  <meta name="theme-color" content="#f9f8f5">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="LogicRook Studio">
+  <meta property="og:title" content="LogicRook Studio videos">
+  <meta property="og:description" content="38 short videos, from your first project to timing fixes and virtual boards. About a minute each, with text on screen.">
+  <meta property="og:image" content="https://logicrook.dev/social.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>Videos · LogicRook Studio</title>
+  <link rel="icon" href="../assets/app.svg" type="image/svg+xml">
+  <link rel="preload" href="../assets/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try{let choice=localStorage.getItem('lr-theme');document.documentElement.dataset.theme=choice==='dark'||choice==='light'?choice:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}catch{}</script>
+  <link rel="stylesheet" href="../style.css">
+  <script defer src="../studio.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<!--symbols-->
+<header class="mast">
+  <div class="wrap nav">
+    <a class="brand" href="../"><img src="../assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <nav id="links" aria-label="Main">
+      <a href="../#try">Try online</a><a href="#main" aria-current="page">Videos</a><a class="compact" href="../#download">Download</a><a href="../guide/">Docs</a><a href="../#benchmarks">Benchmarks</a>
+      <a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a>
+    </nav>
+    <div class="nav-actions">
+      <button type="button" class="plain theme" id="theme" aria-label="Toggle dark theme"><svg aria-hidden="true"><use href="#moon"/></svg><span>Dark</span></button>
+      <a class="btn small" href="../#download">Download</a>
+      <button type="button" class="plain menu" aria-expanded="false" aria-controls="links" aria-label="Menu"><svg aria-hidden="true"><use href="#menu-icon"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="wrap section">
+  <div class="lab-intro">
+    <p class="eyebrow"><svg aria-hidden="true"><use href="#pulse"/></svg> 38 videos · About a minute each</p>
+    <h1 id="title">See how <span>it works.</span></h1>
+    <p class="lead">Pick a task and watch it done in Studio. The text on screen explains each step, so you need no sound.</p>
+    <nav class="jump" aria-label="Topics"><a href="#start">Getting started</a><a href="#editor">Editor</a><a href="#simulation">Simulation</a><a href="#boards">Virtual boards</a><a href="#blocks">Pins, clocks and ready-made blocks</a><a href="#build">Build and results</a><a href="#system">Small computers and the logic analyzer</a><a href="#more">Command line and other chips</a></nav>
+  </div>
+  <section id="start" class="shelf" aria-labelledby="start-heading">
+    <h2 id="start-heading">Getting started</h2>
+    <p class="desc">Open Studio, create a project and set up your chip.</p>
+    <ul class="cards">
+      <li id="07-tour"><a href="07-tour.mp4" data-video="07-tour"><span class="thumb"><img src="07-tour-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:12</time></span><b>A tour of Studio</b><small>See every main page, from source code to chip view.</small></a></li>
+      <li id="08-first-project"><a href="08-first-project.mp4" data-video="08-first-project"><span class="thumb"><img src="08-first-project-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:55</time></span><b>Create your first project</b><small>Pick a board, simulate and build a bitstream.</small></a></li>
+      <li id="09-choose-device"><a href="09-choose-device.mp4" data-video="09-choose-device"><span class="thumb"><img src="09-choose-device-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:56</time></span><b>Choose the right chip</b><small>Search the catalog, check a part number and switch.</small></a></li>
+      <li id="10-chip-data"><a href="10-chip-data.mp4" data-video="10-chip-data"><span class="thumb"><img src="10-chip-data-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:45</time></span><b>Install chip data</b><small>Download a chip database and test the tools.</small></a></li>
+    </ul>
+  </section>
+  <section id="editor" class="shelf" aria-labelledby="editor-heading">
+    <h2 id="editor-heading">Editor</h2>
+    <p class="desc">Write HDL faster and find mistakes early.</p>
+    <ul class="cards">
+      <li id="11-editor"><a href="11-editor.mp4" data-video="11-editor"><span class="thumb"><img src="11-editor-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:52</time></span><b>Write code faster</b><small>Use snippets, the outline, replace and F12.</small></a></li>
+      <li id="12-find-anything"><a href="12-find-anything.mp4" data-video="12-find-anything"><span class="thumb"><img src="12-find-anything-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:47</time></span><b>Find anything with the keyboard</b><small>Open files, search the project and jump to a line.</small></a></li>
+      <li id="13-fix-errors"><a href="13-fix-errors.mp4" data-video="13-fix-errors"><span class="thumb"><img src="13-fix-errors-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:40</time></span><b>Find and fix an error</b><small>Check with F7 and jump to the line from Problems.</small></a></li>
+      <li id="14-workspace"><a href="14-workspace.mp4" data-video="14-workspace"><span class="thumb"><img src="14-workspace-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:53</time></span><b>Make the workspace yours</b><small>Change the theme, text size, panes and line wrap.</small></a></li>
+    </ul>
+  </section>
+  <section id="simulation" class="shelf" aria-labelledby="simulation-heading">
+    <h2 id="simulation-heading">Simulation</h2>
+    <p class="desc">Check your design before you build it.</p>
+    <ul class="cards">
+      <li id="2-simulate"><a href="2-simulate.mp4" data-video="2-simulate"><span class="thumb"><img src="2-simulate-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:40</time></span><b>Simulate and read waveforms</b><small>Zoom in, measure time and find a signal.</small></a></li>
+      <li id="15-self-checking-test"><a href="15-self-checking-test.mp4" data-video="15-self-checking-test"><span class="thumb"><img src="15-self-checking-test-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:57</time></span><b>Write a test that checks itself</b><small>Compare outputs in Verilog and catch a bug.</small></a></li>
+      <li id="16-waveforms"><a href="16-waveforms.mp4" data-video="16-waveforms"><span class="thumb"><img src="16-waveforms-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:04</time></span><b>Master the waveform viewer</b><small>Style signals, jump between edges and save a layout.</small></a></li>
+      <li id="17-testbench"><a href="17-testbench.mp4" data-video="17-testbench"><span class="thumb"><img src="17-testbench-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:46</time></span><b>Let Studio write the testbench</b><small>Generate one from any open module and run it.</small></a></li>
+      <li id="18-vhdl"><a href="18-vhdl.mp4" data-video="18-vhdl"><span class="thumb"><img src="18-vhdl-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:50</time></span><b>Work in VHDL</b><small>Create, simulate and build a VHDL-2008 project.</small></a></li>
+    </ul>
+  </section>
+  <section id="boards" class="shelf" aria-labelledby="boards-heading">
+    <h2 id="boards-heading">Virtual boards</h2>
+    <p class="desc">Watch your design run without hardware.</p>
+    <ul class="cards">
+      <li id="1-virtual-board"><a href="1-virtual-board.mp4" data-video="1-virtual-board"><span class="thumb"><img src="1-virtual-board-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:56</time></span><b>Try a virtual board</b><small>Flip switches and edit the Verilog.</small></a></li>
+      <li id="19-serial"><a href="19-serial.mp4" data-video="19-serial"><span class="thumb"><img src="19-serial-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:01</time></span><b>Read serial output</b><small>Run a UART design and read the text it sends.</small></a></li>
+      <li id="20-boards"><a href="20-boards.mp4" data-video="20-boards"><span class="thumb"><img src="20-boards-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:00</time></span><b>Try 87 boards on the screen</b><small>Open a board from the Top 50 and switch panels.</small></a></li>
+      <li id="21-own-design"><a href="21-own-design.mp4" data-video="21-own-design"><span class="thumb"><img src="21-own-design-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:53</time></span><b>Run your own design</b><small>Connect your ports to the panel and record a waveform.</small></a></li>
+      <li id="22-video-signal"><a href="22-video-signal.mp4" data-video="22-video-signal"><span class="thumb"><img src="22-video-signal-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:45</time></span><b>See a picture from your design</b><small>Send pixels to the virtual video output.</small></a></li>
+    </ul>
+  </section>
+  <section id="blocks" class="shelf" aria-labelledby="blocks-heading">
+    <h2 id="blocks-heading">Pins, clocks and ready-made blocks</h2>
+    <p class="desc">Connect your design and reuse tested parts.</p>
+    <ul class="cards">
+      <li id="4-pins-and-ip"><a href="4-pins-and-ip.mp4" data-video="4-pins-and-ip"><span class="thumb"><img src="4-pins-and-ip-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:50</time></span><b>Assign pins and add IP</b><small>Place ports and connect blocks.</small></a></li>
+      <li id="23-pll"><a href="23-pll.mp4" data-video="23-pll"><span class="thumb"><img src="23-pll-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:59</time></span><b>Generate a clock with a PLL</b><small>Set the frequency, check the error and wire it in.</small></a></li>
+      <li id="24-ip-cores"><a href="24-ip-cores.mp4" data-video="24-ip-cores"><span class="thumb"><img src="24-ip-cores-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:02</time></span><b>Configure a ready-made core</b><small>Set up a FIFO, read its warnings and add it.</small></a></li>
+      <li id="25-block-diagram"><a href="25-block-diagram.mp4" data-video="25-block-diagram"><span class="thumb"><img src="25-block-diagram-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:04</time></span><b>Draw a circuit from blocks</b><small>Connect blocks, set constants and check the HDL.</small></a></li>
+      <li id="26-memory"><a href="26-memory.mp4" data-video="26-memory"><span class="thumb"><img src="26-memory-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:55</time></span><b>Fill a memory with data</b><small>Create a hex file, load it and simulate it.</small></a></li>
+      <li id="27-convert-constraints"><a href="27-convert-constraints.mp4" data-video="27-convert-constraints"><span class="thumb"><img src="27-convert-constraints-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:53</time></span><b>Reuse an old constraint file</b><small>Translate XDC constraints and check the pin names.</small></a></li>
+    </ul>
+  </section>
+  <section id="build" class="shelf" aria-labelledby="build-heading">
+    <h2 id="build-heading">Build and results</h2>
+    <p class="desc">Read the reports and improve the result.</p>
+    <ul class="cards">
+      <li id="3-build"><a href="3-build.mp4" data-video="3-build"><span class="thumb"><img src="3-build-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:55</time></span><b>Build and check a bitstream</b><small>Read the report, timing and chip view.</small></a></li>
+      <li id="28-fix-timing"><a href="28-fix-timing.mp4" data-video="28-fix-timing"><span class="thumb"><img src="28-fix-timing-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:01</time></span><b>Fix a design that is too slow</b><small>Find the slowest path and split it with a register.</small></a></li>
+      <li id="29-smaller-design"><a href="29-smaller-design.mp4" data-video="29-smaller-design"><span class="thumb"><img src="29-smaller-design-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:58</time></span><b>Make a design smaller</b><small>Build for area and compare the two results.</small></a></li>
+      <li id="30-chip-view"><a href="30-chip-view.mp4" data-video="30-chip-view"><span class="thumb"><img src="30-chip-view-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:01</time></span><b>Explore the finished chip</b><small>Follow nets and drivers through the placed logic.</small></a></li>
+      <li id="31-save-results"><a href="31-save-results.mp4" data-video="31-save-results"><span class="thumb"><img src="31-save-results-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:52</time></span><b>Save and share a build</b><small>Export the reports, project archive and bitstream.</small></a></li>
+    </ul>
+  </section>
+  <section id="system" class="shelf" aria-labelledby="system-heading">
+    <h2 id="system-heading">Small computers and the logic analyzer</h2>
+    <p class="desc">Run C next to your Verilog and look inside.</p>
+    <ul class="cards">
+      <li id="5-system-builder"><a href="5-system-builder.mp4" data-video="5-system-builder"><span class="thumb"><img src="5-system-builder-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:03</time></span><b>Build a small computer</b><small>Run C on RISC-V, then change it.</small></a></li>
+      <li id="32-add-hardware"><a href="32-add-hardware.mp4" data-video="32-add-hardware"><span class="thumb"><img src="32-add-hardware-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:04</time></span><b>Add hardware to your computer</b><small>Add outputs to the system and drive the LEDs from C.</small></a></li>
+      <li id="33-own-block"><a href="33-own-block.mp4" data-video="33-own-block"><span class="thumb"><img src="33-own-block-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:04</time></span><b>Connect your own Verilog to C</b><small>Add a custom block, then read it from the program.</small></a></li>
+      <li id="6-logic-analyzer"><a href="6-logic-analyzer.mp4" data-video="6-logic-analyzer"><span class="thumb"><img src="6-logic-analyzer-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:52</time></span><b>Look inside a running design</b><small>Set a trigger and capture internal signals.</small></a></li>
+      <li id="34-catch-event"><a href="34-catch-event.mp4" data-video="34-catch-event"><span class="thumb"><img src="34-catch-event-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>1:09</time></span><b>Trigger on a bus value</b><small>Start a capture on a value or a pattern.</small></a></li>
+    </ul>
+  </section>
+  <section id="more" class="shelf" aria-labelledby="more-heading">
+    <h2 id="more-heading">Command line and other chips</h2>
+    <p class="desc">Build from a script or for another chip family.</p>
+    <ul class="cards">
+      <li id="35-command-line"><a href="35-command-line.mp4" data-video="35-command-line"><span class="thumb"><img src="35-command-line-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:51</time></span><b>Build from the command line</b><small>Create, check and build a project in a terminal.</small></a></li>
+      <li id="36-automate"><a href="36-automate.mp4" data-video="36-automate"><span class="thumb"><img src="36-automate-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:51</time></span><b>Check every change in a script</b><small>Run checks and builds, then test the exit code.</small></a></li>
+      <li id="37-tang-nano"><a href="37-tang-nano.mp4" data-video="37-tang-nano"><span class="thumb"><img src="37-tang-nano-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:50</time></span><b>Build for a Tang Nano 9K</b><small>Create and check a Gowin bitstream.</small></a></li>
+      <li id="38-older-chips"><a href="38-older-chips.mp4" data-video="38-older-chips"><span class="thumb"><img src="38-older-chips-small.webp" width="640" height="360" alt="" loading="lazy" decoding="async"><time>0:51</time></span><b>Bring back an older chip</b><small>Create an XC9572XL image without vendor tools.</small></a></li>
+    </ul>
+  </section>
+  <p class="footnote">Recorded on Linux in 1.0.0-beta.2 and 1.0.0-beta.3, so details can differ in the current version. Long waits are shortened and marked with their speed. The boards are simulated. No physical board was used.</p>
+</main>
+<footer>
+  <div class="wrap foot">
+    <div><a class="brand" href="../"><img src="../assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <p>Built on the work of Yosys, nextpnr and the open FPGA community.</p>
+    <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.4/THIRD_PARTY_LICENSES.md">Project credits</a></div>
+    <div><h3>Learn</h3><a href="#main">Videos</a><a href="../guide/#first-build">First build</a><a href="../guide/">Handbook</a><a href="../labs/basys-3/">Counter lab</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.4/docs/comparison.md">Compare tools</a></div>
+    <div><h3>Contribute</h3><a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.4/CONTRIBUTING.md">Contributing guide</a><a href="https://github.com/leonaffi-byte/logicrook-studio/issues">Issue tracker</a><a href="https://github.com/leonaffi-byte/logicrook-studio/releases">Releases</a></div>
+    <div><h3>Licenses</h3><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.4/LICENSE">Studio · MPL 2.0</a><a href="../assets/ISC.txt">IP library · ISC</a><a href="../assets/Inter-OFL.txt">Inter</a><a href="../assets/JetBrainsMono-OFL.txt">JetBrains Mono</a></div>
+  </div>
+</footer>
+<dialog id="theater" aria-labelledby="now">
+  <form method="dialog"><h2 id="now"></h2><button class="plain" aria-label="Close video"><svg aria-hidden="true"><use href="#close"/></svg></button></form>
+  <video id="player" controls muted playsinline preload="none" width="1920" height="1080" aria-labelledby="now"></video>
+  <div class="actions"><p id="about"></p><button type="button" class="btn small alt" id="previous">Previous</button><button type="button" class="btn small" id="next">Next</button></div>
+</dialog>
+</body>
+</html>

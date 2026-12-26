@@ -9,7 +9,7 @@ const security = {
 };
 // Fonts, icons, handbook screenshots and videos have stable names and change rarely.
 // Pages, the script and the style sheet keep the default revalidation.
-const day = /^\/(assets|guide\/images|videos)\//;
+const day = /^\/(assets|guide\/images|videos)\/./;
 // Safari plays a video only if the server answers byte ranges. The static files do not.
 async function bytes(request, response) {
   response.headers.set('Accept-Ranges', 'bytes');
