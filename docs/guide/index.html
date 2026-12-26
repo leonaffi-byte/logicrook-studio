@@ -88,7 +88,7 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <img class="wide-logo" src="../../gui/assets/brand/logo-dark.svg" alt="">
 <img class="compact-mark" src="../../gui/assets/brand/mark-light.svg" alt="">
 </a>
-<span>Handbook &nbsp; / &nbsp; 1.0.0-beta.3</span>
+<span>Handbook &nbsp; / &nbsp; 1.0.0-beta.4</span>
 <div id="searchbox"><input id="search" type="search" aria-label="Search the handbook" placeholder="Search the handbook   /" autocomplete="off"><div id="matches" aria-live="polite"></div></div>
 <button id="print">Print chapter</button>
 </header>
@@ -1060,7 +1060,7 @@ endmodule
 <p>Press <strong>Ctrl+K</strong> and type a filename or a few words from a command. Select with the arrow keys, press <strong>Enter</strong> to run and <strong>Esc</strong> to dismiss. Available actions depend on the active project and view. Try searching for <code>contrast</code> or <code>reset editor layout</code>.</p>
 <p><img src="images/commands.png" alt="Quick open listing project and editor actions with their shortcuts" /></p>
 <p><em>Quick open combines files, views and commands. The right column shows the shortcut for repeat use.</em></p>
-<p>Open a source in Files. <strong>Ctrl+F</strong> finds text in the active file. Use <strong>F3</strong> and <strong>Shift+F3</strong> to navigate, or <strong>Ctrl+H</strong> to replace. <strong>Ctrl+Z</strong> reverses one Replace all operation. With the caret on an identifier, <strong>F12</strong> looks for a definition. If generated or macro-based names cannot be resolved, search the project instead.</p>
+<p>Open a source in Files. <strong>Ctrl+F</strong> finds text in the active file. Use <strong>F3</strong> and <strong>Shift+F3</strong> to navigate, or <strong>Ctrl+H</strong> to replace. <strong>Ctrl+Z</strong> reverses one Replace all operation. With the caret on an identifier, <strong>F12</strong> opens its definition, also in a project file that is not open yet. If several files define the name, the current file comes first. If generated or macro-based names cannot be resolved, search the project instead.</p>
 <p><strong>Ctrl+Shift+F</strong> includes unsaved text from open tabs. Choose a result line and press <strong>Enter</strong> to select the first match on it. Use <strong>Refresh project files</strong> when an external tool changes the file list. Check open unsaved tabs before replacing files from outside Studio.</p>
 <h2 id="editor/arrange-the-workspace">Arrange the workspace</h2>
 <p><img src="images/appearance.png" alt="Appearance with high pane contrast and the workspace preview" /></p>
@@ -1074,7 +1074,7 @@ endmodule
 <h2 id="editor/diagnose-a-source-error">Diagnose a source error</h2>
 <p>Save the files and press <strong>F7</strong>. Read the first compiler error in <strong>Problems</strong>. Later errors may follow from that one. Click an underlined file reference to jump to the reported line. Check the preceding line for a missing delimiter, the module header for an incorrect port, or the source list for a missing definition. Run F7 again before rebuilding.</p>
 <p><strong>Output</strong> holds build messages. <strong>Simulation</strong> holds testbench output. <strong>Problems</strong> summarizes diagnostics. Use the funnel to filter by text or severity. Clear filters before assuming a stage has no output. Scrolling back pauses following. Use the down arrow to resume. The bent arrow wraps long lines, while Copy preserves the original lines for the current filter. Turn wrapping off for aligned tables.</p>
-<p>A clean lint run only checks what the selected tools accepted. A failed or missing tool needs repair before you can interpret an empty list as a clean result.</p>
+<p>A clean lint run only checks what the selected tools accepted. For cells of the device, such as a PLL, it checks the names of ports and parameters. It does not check whether the selected device has the cell. The build does. A failed or missing tool needs repair before you can interpret an empty list as a clean result.</p>
 <h2 id="editor/keyboard-reference">Keyboard reference</h2>
 <p><img src="images/shortcuts.png" alt="Built-in Getting started and Keyboard shortcuts window" /></p>
 <p><em>F1 opens this reference inside Studio. These are the Windows labels shown by this build.</em></p>

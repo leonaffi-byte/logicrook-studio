@@ -11,7 +11,7 @@ Press **Ctrl+K** and type a filename or a few words from a command. Select with 
 
 *Quick open combines files, views and commands. The right column shows the shortcut for repeat use.*
 
-Open a source in Files. **Ctrl+F** finds text in the active file. Use **F3** and **Shift+F3** to navigate, or **Ctrl+H** to replace. **Ctrl+Z** reverses one Replace all operation. With the caret on an identifier, **F12** looks for a definition. If generated or macro-based names cannot be resolved, search the project instead.
+Open a source in Files. **Ctrl+F** finds text in the active file. Use **F3** and **Shift+F3** to navigate, or **Ctrl+H** to replace. **Ctrl+Z** reverses one Replace all operation. With the caret on an identifier, **F12** opens its definition, also in a project file that is not open yet. If several files define the name, the current file comes first. If generated or macro-based names cannot be resolved, search the project instead.
 
 **Ctrl+Shift+F** includes unsaved text from open tabs. Choose a result line and press **Enter** to select the first match on it. Use **Refresh project files** when an external tool changes the file list. Check open unsaved tabs before replacing files from outside Studio.
 
@@ -34,7 +34,7 @@ Save the files and press **F7**. Read the first compiler error in **Problems**. 
 
 **Output** holds build messages. **Simulation** holds testbench output. **Problems** summarizes diagnostics. Use the funnel to filter by text or severity. Clear filters before assuming a stage has no output. Scrolling back pauses following. Use the down arrow to resume. The bent arrow wraps long lines, while Copy preserves the original lines for the current filter. Turn wrapping off for aligned tables.
 
-A clean lint run only checks what the selected tools accepted. A failed or missing tool needs repair before you can interpret an empty list as a clean result.
+A clean lint run only checks what the selected tools accepted. For cells of the device, such as a PLL, it checks the names of ports and parameters. It does not check whether the selected device has the cell. The build does. A failed or missing tool needs repair before you can interpret an empty list as a clean result.
 
 ## Keyboard reference
 <!-- topics: editor layout lint build simulation -->
