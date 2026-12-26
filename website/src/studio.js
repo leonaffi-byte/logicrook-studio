@@ -63,11 +63,13 @@ zoom.onclick = e => { if (e.target === zoom) zoom.close(); };
 
 // Without this script, the links open the video files.
 const player = $('#player');
+const theater = $('#theater');
 const videos = all('[data-video]');
 for (const link of videos) {
   link.onclick = e => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    if (theater) return show(link);
     if (!link.hasAttribute('aria-current')) {
       for (const v of videos) v.removeAttribute('aria-current');
       link.setAttribute('aria-current', 'true');
@@ -78,6 +80,39 @@ for (const link of videos) {
     player.scrollIntoView({block: 'nearest'});
     player.play().catch(() => {});
   };
+}
+// The video page plays in a dialog. The address names the open video, so the link can be shared.
+let current = null;
+function show(link) {
+  current = link;
+  const place = videos.indexOf(link);
+  $('#now').textContent = link.querySelector('b').textContent;
+  $('#about').textContent = link.querySelector('small').textContent;
+  $('#previous').disabled = place === 0;
+  $('#next').disabled = place === videos.length - 1;
+  player.poster = link.dataset.video + '.webp';
+  player.src = link.getAttribute('href');
+  if (!theater.open) theater.showModal();
+  history.replaceState(null, '', '#' + link.dataset.video);
+  player.play().catch(() => {});
+}
+function named() {
+  const link = videos.find(v => '#' + v.dataset.video === location.hash);
+  if (link) show(link);
+}
+if (theater) {
+  $('#previous').onclick = () => show(videos[videos.indexOf(current) - 1]);
+  $('#next').onclick = () => show(videos[videos.indexOf(current) + 1]);
+  theater.onclick = e => { if (e.target === theater) theater.close(); };
+  theater.onclose = () => {
+    player.pause();
+    player.removeAttribute('src');
+    player.load();
+    history.replaceState(null, '', location.pathname + location.search);
+    current.focus();
+  };
+  window.addEventListener('hashchange', named);
+  named();
 }
 
 for (const btn of all('[data-copy]')) {
@@ -107,6 +142,7 @@ for (const btn of all('[data-copy]')) {
 // the output just after a rising edge, with the initial sample taken at reset.
 // The visitor can change the added constant. Like an HDL edit in Studio, a
 // change restarts the model from reset.
+if ($('#leds')) {
 const leds = Array.from({length: 8}, (_, i) => {
   const led = document.createElement('span');
   led.textContent = 'D' + (7 - i);
@@ -185,6 +221,7 @@ size.onblur = () => { if (size.getAttribute('aria-invalid') === 'true') { size.v
 $('#rate').onchange = () => { if (clock !== null) play(true); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) play(false); });
 draw();
+}
 
 // Source: results/external-ecp5-2026-12-14/runs.csv, rounded after aggregation.
 const benchmarks = {
