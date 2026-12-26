@@ -95,7 +95,12 @@ archive() {
         macos-*)
             if command -v hdiutil >/dev/null 2>&1; then
                 out="$OUT_DIR/$base.dmg"; rm -f "$out"
-                hdiutil create -volname "LogicRook Studio $VERSION" -srcfolder "$TMP_WRAP/$dir" -ov -format UDZO "$out" >/dev/null
+                # On hosted runners this sometimes fails with "Resource busy" and works a moment later.
+                local try=1
+                until hdiutil create -volname "LogicRook Studio $VERSION" -srcfolder "$TMP_WRAP/$dir" -ov -format UDZO "$out" >/dev/null; do
+                    [ "$try" -lt 5 ] || { echo "hdiutil failed $try times" >&2; return 1; }
+                    try=$((try + 1)); sleep "${HDIUTIL_WAIT:-20}"
+                done
             else
                 out="$OUT_DIR/$base.tar.gz"; tar -C "$TMP_WRAP" -czf "$out" "$dir"
             fi ;;
