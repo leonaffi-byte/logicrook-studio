@@ -27,12 +27,12 @@ def shared(name, page):
     return page[page.index(start) + len(start):page.index(end)].strip("\n")
 
 
-# Pages below the root reuse the homepage icons and counter demo, so the
-# controls and the model in studio.js cannot drift apart.
+# Pages below the root reuse the homepage icons, and the lab its counter demo,
+# so the controls and the model in studio.js cannot drift apart.
 home = (project / "src/index.html").read_text(encoding="utf-8")
-for page in ("labs/basys-3/index.html",):
+for page, blocks in (("labs/basys-3/index.html", ("symbols", "demo")), ("videos/index.html", ("symbols",))):
     text = (project / "src" / page).read_text(encoding="utf-8")
-    for name in ("symbols", "demo"):
+    for name in blocks:
         marker = f"<!--{name}-->"
         if text.count(marker) != 1:
             raise ValueError(f"{page} needs one {marker}")
@@ -59,7 +59,8 @@ copyfile(root / "licenses/ISC.txt", assets / "ISC.txt")
 
 (web / "videos").mkdir(exist_ok=True)
 for file in sorted((project / "src/videos").iterdir()):
-    copyfile(file, web / "videos" / file.name)
+    if file.suffix in (".mp4", ".webp"):
+        copyfile(file, web / "videos" / file.name)
 
 
 def link(match):
