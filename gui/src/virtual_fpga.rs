@@ -470,6 +470,8 @@ impl VirtualFpga {
         if self.serial_text.len() > 2048 {
             self.serial_text.drain(..self.serial_text.len() - 2048);
         }
+        // The panel is drawn before this update, so a reply needs one more frame.
+        let waited = self.pending.is_some();
         while let Some((t, count, steps)) = self.pending {
             match session.replies.try_recv() {
                 Ok(led) => {
@@ -537,7 +539,7 @@ impl VirtualFpga {
                 }
             }
         }
-        if self.pending.is_some() || self.run {
+        if self.pending.is_some() || self.run || waited {
             ctx.request_repaint_after(Duration::from_millis(16));
         }
         Ok(())
@@ -1205,6 +1207,38 @@ mod tests {
         // The next search starts from the full list.
         let texts = click(&mut simulator, "Digilent Basys 3 (OpenXC7)");
         assert!(texts.iter().any(|s| s == "Search boards or chips"), "{texts:?}");
+    }
+
+    /// The app sleeps when no frame is requested, so the last frame must show the result of a step.
+    #[test]
+    #[ignore = "requires the native Icarus toolchain"]
+    fn the_first_step_is_drawn_without_another_event() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut simulator = VirtualFpga::default();
+        simulator.open = true;
+        simulator.step = true;
+        let start = Instant::now();
+        let texts = loop {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000., 900.))),
+                time: Some(start.elapsed().as_secs_f64()),
+                ..Default::default()
+            };
+            let output = ctx.run(input, |ctx| simulator.show(ctx, root));
+            assert!(start.elapsed() < Duration::from_secs(20), "the simulator does not finish");
+            let wait = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+            if wait > Duration::from_secs(5) {
+                break output.shapes.into_iter().filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                }).collect::<Vec<_>>();
+            }
+            std::thread::sleep(wait);
+        };
+        assert_eq!(simulator.cycles, 1);
+        assert!(texts.iter().any(|s| s.starts_with("1 cycles")), "{texts:?}");
     }
 
     #[test]
