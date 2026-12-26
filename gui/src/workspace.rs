@@ -1202,26 +1202,21 @@ impl NewProjectWizard {
                     let supported: Vec<&DeviceRow> = devices.iter().filter(|d| d.status != "blocked" && !matches!(d.flow.as_str(), "synth" | "open")).collect();
                     egui::Grid::new("np_dev").num_columns(2).spacing(Vec2::new(12.0, 8.0)).show(ui, |ui| {
                         ui.label(theme::muted("Device"));
-                        egui::ComboBox::from_id_salt("np_dev_combo")
-                            .width(260.0)
-                            .selected_text(&self.device)
-                            .show_ui(ui, |ui| {
-                                ui.add(egui::TextEdit::singleline(&mut self.device_query)
-                                    .hint_text("Filter by part or family").desired_width(240.0));
-                                let query = self.device_query.trim().to_ascii_lowercase();
-                                for d in &supported {
-                                    if !query.is_empty() && !d.device.to_ascii_lowercase().contains(&query)
-                                        && !d.family.to_ascii_lowercase().contains(&query)
-                                        && !d.aliases.iter().any(|a| a.to_ascii_lowercase().contains(&query)) {
-                                        continue;
-                                    }
-                                    if ui.selectable_label(self.device == d.device, format!("{}   {}", d.device, d.family)).clicked() {
-                                        self.device = d.device.clone();
-                                        self.package = d.packages.first().cloned().unwrap_or_default();
-                                        self.device_query.clear();
-                                    }
+                        let (size, selected) = (Vec2::new(260.0, 200.0), self.device.clone());
+                        theme::search_combo(ui, "np_dev_combo", size, &selected, &mut self.device_query, "Filter by part or family", |ui, query| {
+                            let query = query.trim().to_ascii_lowercase();
+                            for d in &supported {
+                                if !query.is_empty() && !d.device.to_ascii_lowercase().contains(&query)
+                                    && !d.family.to_ascii_lowercase().contains(&query)
+                                    && !d.aliases.iter().any(|a| a.to_ascii_lowercase().contains(&query)) {
+                                    continue;
                                 }
-                            });
+                                if ui.selectable_label(self.device == d.device, format!("{}   {}", d.device, d.family)).clicked() {
+                                    self.device = d.device.clone();
+                                    self.package = d.packages.first().cloned().unwrap_or_default();
+                                }
+                            }
+                        });
                         ui.end_row();
                         ui.label(theme::muted("Package"));
                         let pkgs = supported.iter().find(|d| d.device == self.device).map(|d| d.packages.clone()).unwrap_or_default();

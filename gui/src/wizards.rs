@@ -3489,8 +3489,23 @@ impl WizardsHub {
         self.ctx.project_dir.as_deref()
     }
 
-    /// Primary "Add to project" button. Returns true when clicked.
-    fn add_button(&self, ui: &mut Ui, text: &str, file_name: Option<&str>, append: bool, blocker: Option<&str>) -> bool {
+    /// Primary button that adds a new file, with a note below it if the file exists. Returns true when clicked.
+    fn add_file_button(&self, ui: &mut Ui, file_name: Option<&str>, blocker: Option<&str>) -> bool {
+        let clicked = self.add_button(ui, "Add to project", file_name, blocker);
+        self.replace_note(ui, file_name);
+        clicked
+    }
+
+    fn replace_note(&self, ui: &mut Ui, file_name: Option<&str>) {
+        if let (Some(dir), Some(name)) = (self.project_dir(), file_name) {
+            if dir.join(name).is_file() {
+                hint(ui, &format!("{name} already exists. You'll be asked before it's replaced."));
+            }
+        }
+    }
+
+    /// Primary button for the project. Returns true when clicked.
+    fn add_button(&self, ui: &mut Ui, text: &str, file_name: Option<&str>, blocker: Option<&str>) -> bool {
         let has_project = self.ctx.project_dir.is_some();
         let enabled = has_project && file_name.is_some() && blocker.is_none();
         let resp = ui.add_enabled_ui(enabled, |ui| theme::primary_button(ui, icon::FILE_PLUS, text)).inner;
@@ -3501,11 +3516,6 @@ impl WizardsHub {
         } else {
             resp
         };
-        if let (Some(dir), Some(name)) = (self.project_dir(), file_name) {
-            if !append && dir.join(name).is_file() {
-                hint(ui, &format!("{name} already exists. You'll be asked before it's replaced."));
-            }
-        }
         resp.clicked() && enabled
     }
 
@@ -3681,7 +3691,7 @@ impl WizardsHub {
             }
             ui.add_space(10.0);
             let blocker = code.as_ref().err().map(|s| s.as_str());
-            if self.add_button(ui, "Add to project", file_name.as_deref(), false, blocker) {
+            if self.add_file_button(ui, file_name.as_deref(), blocker) {
                 if let (Ok(c), Some(n)) = (&code, &file_name) {
                     out.push(GeneratedFile { name: n.clone(), content: c.clone(), append: false });
                 }
@@ -3790,7 +3800,7 @@ impl WizardsHub {
                 }
                 ui.label(theme::muted("Showing generator defaults"));
             }
-            if self.add_button(ui, "Add to project", Some(&file), false, None) {
+            if self.add_file_button(ui, Some(&file), None) {
                 out.push(GeneratedFile { name: file.clone(), content: source.into(), append: false });
             }
         });
@@ -3940,7 +3950,7 @@ impl WizardsHub {
                 }
                 ui.add_space(10.0);
                 let blocker = gen.as_ref().err().map(|s| s.as_str());
-                if self.add_button(ui, "Add to project", file_name.as_deref(), false, blocker) {
+                if self.add_file_button(ui, file_name.as_deref(), blocker) {
                     if let (Ok(g), Some(n)) = (&gen, &file_name) {
                         out.push(GeneratedFile { name: n.clone(), content: g.code.clone(), append: false });
                     }
@@ -4303,7 +4313,7 @@ impl WizardsHub {
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 let label = if replace { format!("Save {target}") } else { "Add to project".to_string() };
-                if self.add_button(ui, &label, Some(target.as_str()), true, blocker.as_deref()) {
+                if self.add_button(ui, &label, Some(target.as_str()), blocker.as_deref()) {
                     out.push(GeneratedFile { name: target.clone(), content: emitted.text.clone(), append: !replace });
                     self.existing = None;
                     if !replace {
@@ -4462,7 +4472,7 @@ impl WizardsHub {
 
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if self.add_button(ui, "Add to project", file_name.as_deref(), false, None) {
+                if self.add_button(ui, "Add to project", file_name.as_deref(), None) {
                     if let Some(n) = &file_name {
                         out.push(GeneratedFile { name: n.clone(), content: self.mem.to_readmemh(), append: false });
                     }
@@ -4479,6 +4489,7 @@ impl WizardsHub {
                     }
                 }
             });
+            self.replace_note(ui, file_name.as_deref());
         });
 
         // ---- Right: virtualised word grid

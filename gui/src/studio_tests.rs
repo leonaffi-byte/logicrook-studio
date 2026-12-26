@@ -1111,3 +1111,141 @@ fn objective_is_saved_per_ecp5_project_and_resets_for_existing_projects() {
     app.load_target(&other.0);
     assert_eq!(app.objective, core::Objective::Performance);
 }
+
+/// F12 with the caret at `caret` of tab `from`. Returns the tab, line and name where it ends.
+fn go_to_definition(app: &mut StudioApp, from: usize, caret: &str) -> (String, usize, String) {
+    let ctx = egui::Context::default();
+    app.editor.active = from;
+    let text = app.editor.tabs[from].content.clone();
+    app.editor.cursor_char_idx = text[..text.find(caret).expect("caret text")].chars().count();
+    app.editor.request_goto_def = true;
+    app.handle_editor_requests(&ctx);
+    let tab = &app.editor.tabs[app.editor.active];
+    (tab.name.clone(), app.editor.cursor_line, app.editor.word_under_cursor().unwrap_or_default())
+}
+
+#[test]
+fn f12_opens_the_definition_and_not_a_use_in_an_earlier_tab() {
+    let scratch = Scratch::new();
+    let mut app = StudioApp::with_settings(&egui::Context::default(), StudioSettings::default());
+    app.editor.close_all();
+    app.editor.new_tab("top.v", "module top(input clk);\n  wire [WIDTH-1:0] level;\n  pwm_core #(.W(8)) u_pwm (.clk(clk));\n  filter u_f (.clk(clk));\nendmodule\n", crate::editor::Lang::Verilog);
+    app.editor.new_tab("tb.v", "module tb;\n  reg clk;\n  top dut(.clk(clk));\nendmodule\n", crate::editor::Lang::Verilog);
+    app.editor.new_tab("pwm_core.v", "`include \"sizes.v\"\nmodule pwm_core #(parameter W = 4) (input clk);\nendmodule\n", crate::editor::Lang::Verilog);
+    app.editor.new_tab("sizes.v", "localparam WIDTH = 8;\n", crate::editor::Lang::Verilog);
+    app.editor.new_tab("top.vhd", "architecture rtl of top is\n  component regs is port (clk : in std_logic); end component;\nbegin\n  u_regs : regs port map (clk);\nend;\n", crate::editor::Lang::Vhdl);
+    app.editor.new_tab("regs.vhd", "library ieee;\nentity regs is\nend;\n", crate::editor::Lang::Vhdl);
+    let file = scratch.file("filter.v");
+    fs::write(&file, "// filter\nmodule filter(input clk);\nendmodule\n").unwrap();
+    app.project = Some(Project {
+        dir: scratch.0.clone(), name: "demo".into(), explorer: explorer::FileList::new(&[file.clone()]), files: vec![file],
+    });
+    let at = |tab: &str, line, text: &str| (tab.to_owned(), line, text.to_owned());
+    assert_eq!(go_to_definition(&mut app, 0, "pwm_core #"), at("pwm_core.v", 2, "pwm_core"));
+    // A width in square brackets is a use, also in a line that declares something else.
+    assert_eq!(go_to_definition(&mut app, 0, "WIDTH-1"), at("sizes.v", 1, "WIDTH"));
+    // A VHDL component repeats the entity.
+    assert_eq!(go_to_definition(&mut app, 4, "regs port map"), at("regs.vhd", 2, "regs"));
+    // The file of the caret comes first when several files declare the name.
+    assert_eq!(go_to_definition(&mut app, 1, "clk));"), at("tb.v", 2, "clk"));
+    // An instance has no other declaration.
+    assert_eq!(go_to_definition(&mut app, 0, "u_pwm"), at("top.v", 3, "u_pwm"));
+    // A file of the project that is not open yet.
+    assert_eq!(go_to_definition(&mut app, 0, "filter u_f"), at("filter.v", 2, "filter"));
+}
+
+/// Drives a page with the mouse. A text counts as visible only if none of it is clipped.
+struct Clicker(egui::Context);
+
+impl Clicker {
+    fn new() -> Self {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        Self(ctx)
+    }
+
+    fn draw(&self, events: Vec<egui::Event>, ui: &mut dyn FnMut(&egui::Context)) -> Vec<(String, egui::Rect)> {
+        fn texts(shape: &egui::Shape, clip: egui::Rect, out: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| texts(s, clip, out)),
+                egui::Shape::Text(t) if clip.contains_rect(t.visual_bounding_rect()) => {
+                    out.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+                }
+                _ => {}
+            }
+        }
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 900.0))),
+            events,
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        for s in self.0.run(input, |ctx| ui(ctx)).shapes {
+            texts(&s.shape, s.clip_rect, &mut out);
+        }
+        out
+    }
+
+    fn click(&self, label: &str, ui: &mut dyn FnMut(&egui::Context)) {
+        self.draw(vec![], ui);
+        self.draw(vec![], ui);
+        let texts = self.draw(vec![], ui);
+        let pos = texts.iter().rev().find(|(s, _)| s == label)
+            .unwrap_or_else(|| panic!("{label} is not visible in {texts:?}")).1.center();
+        for pressed in [true, false] {
+            self.draw(vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                pos, pressed, button: egui::PointerButton::Primary, modifiers: egui::Modifiers::NONE,
+            }], ui);
+        }
+    }
+
+    fn texts(&self, ui: &mut dyn FnMut(&egui::Context)) -> Vec<String> {
+        self.draw(vec![], ui);
+        self.draw(vec![], ui).into_iter().map(|(s, _)| s).collect()
+    }
+}
+
+#[test]
+fn the_device_filter_of_a_new_project_accepts_clicks_and_text() {
+    let devices = core::read_devices(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap());
+    let mut dialog = workspace::NewProjectWizard::new(PathBuf::new());
+    dialog.open = true;
+    let mut ui = |ctx: &egui::Context| { dialog.ui(ctx, &devices); };
+    let mouse = Clicker::new();
+    mouse.click("Device only", &mut ui);
+    mouse.click("iCE40UP5K", &mut ui);
+    mouse.click("Filter by part or family", &mut ui);
+    mouse.draw(vec![egui::Event::Text("lfe5u-45".into())], &mut ui);
+    let texts = mouse.texts(&mut ui);
+    let listed: Vec<_> = texts.iter().filter(|s| s.contains("   ")).collect();
+    assert!(!listed.is_empty() && listed.iter().all(|s| s.starts_with("LFE5U-45")), "{texts:?}");
+    let choice = listed[0].clone();
+    mouse.click(&choice, &mut ui);
+    let texts = mouse.texts(&mut ui);
+    assert!(!texts.contains(&choice), "the list stays open: {texts:?}");
+    assert!(texts.iter().any(|s| s.starts_with("LFE5U-45")), "{texts:?}");
+}
+
+#[test]
+fn copy_verilog_stays_visible_when_the_memory_file_exists() {
+    let scratch = Scratch::new();
+    fs::write(scratch.0.join("rom_init.hex"), "00\n").unwrap();
+    let mut hub = wizards::WizardsHub::default();
+    hub.set_context(wizards::WizardContext {
+        flow: "ice40".into(), device: "iCE40HX1K".into(), package: "tq144".into(),
+        project_dir: Some(scratch.0.clone()), ..Default::default()
+    });
+    let mut ui = |ctx: &egui::Context| {
+        egui::CentralPanel::default().show(ctx, |ui| { hub.ui(ui); });
+    };
+    let mouse = Clicker::new();
+    mouse.click("Memory", &mut ui);
+    mouse.texts(&mut ui);
+    let texts = mouse.draw(vec![], &mut ui);
+    // The memory contents on the right cover everything from their title on. A form label has the same text.
+    let at = |label: &str| texts.iter().rev().find(|(s, _)| s.contains(label)).unwrap_or_else(|| panic!("{label}: {texts:?}")).1;
+    for label in ["Add to project", "Copy Verilog", "rom_init.hex already exists"] {
+        assert!(at(label).right() < at("Contents").left(), "{label}: {texts:?}");
+    }
+    assert!((at("Add to project").center().y - at("Copy Verilog").center().y).abs() < 2.0);
+}

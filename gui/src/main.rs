@@ -1684,7 +1684,7 @@ impl StudioApp {
             self.editor.request_goto_def = false;
             if let Some(w) = self.editor.word_under_cursor() {
                 let files = self.project.as_ref().map_or(&[][..], |p| p.files.as_slice());
-                if !self.editor.jump_to_symbol_definition(&w, files) {
+                if !self.editor.jump_from_caret_to_definition(files) {
                     self.toasts.info(format!("No definition found for \"{w}\""));
                 }
             }

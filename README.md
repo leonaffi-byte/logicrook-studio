@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.3)
+[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.4)
 
 **LogicRook Studio is a one-stop, open-source FPGA development environment for hobbyists and professionals.**
 
@@ -15,7 +15,7 @@ We want FPGA design to be easy to learn and fast to iterate. Our goal is state-o
 
 [Get started](docs/guide/first-build.md) · [Install](docs/install.md) · [Compare FPGA tools](docs/comparison.md) · [Boards](results/boards/README.md) · [IP library](results/ip/README.md) · [Contribute](CONTRIBUTING.md)
 
-> **1.0.0-beta.3** has been tested in software. Physical board operation and programming have not been validated. Read the [release notes](RELEASE.md) for the limits of each preview.
+> **1.0.0-beta.4** has been tested in software. Physical board operation and programming have not been validated. Read the [release notes](RELEASE.md) for the limits of each preview.
 
 ![Virtual Basys 3 in LogicRook Studio showing switches, LEDs and a seven-segment display](docs/guide/images/virtual-board.png)
 
@@ -27,7 +27,7 @@ In our [December 14 ECP5 benchmark](results/external-ecp5-2026-12-14/README.md),
 
 ## Try it without hardware
 
-You can skip the build. Download the archive for your platform from the [release page](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.3), extract it and start Studio. The archives include the synthesis and routing tools. See [Install](#install) for the two forms and each platform. To build from source, install stable Rust and the [desktop build dependencies](docs/install.md). For the virtual board, install Icarus Verilog and make sure both `iverilog` and `vvp` are on PATH. Add GHDL to run VHDL panels. From a terminal run the following commands.
+You can skip the build. Download the archive for your platform from the [release page](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.4), extract it and start Studio. The archives include the synthesis and routing tools. See [Install](#install) for the two forms and each platform. To build from source, install stable Rust and the [desktop build dependencies](docs/install.md). For the virtual board, install Icarus Verilog and make sure both `iverilog` and `vvp` are on PATH. Add GHDL to run VHDL panels. From a terminal run the following commands.
 
 ```sh
 git clone https://github.com/leonaffi-byte/logicrook-studio.git

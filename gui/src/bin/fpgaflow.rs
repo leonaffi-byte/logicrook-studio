@@ -21,6 +21,25 @@ use std::process;
 use std::time::Duration;
 use std::sync::{atomic::AtomicBool, mpsc, Arc, Mutex};
 
+// The standard macros panic when the reader stops early, as in `fpgaflow boards | head`.
+macro_rules! print {
+    ($($arg:tt)*) => { crate::write_out(format_args!($($arg)*)) };
+}
+macro_rules! println {
+    () => { print!("\n") };
+    ($($arg:tt)*) => { print!("{}\n", format_args!($($arg)*)) };
+}
+
+fn write_out(text: std::fmt::Arguments) {
+    use std::io::{ErrorKind, Write};
+    match std::io::stdout().write_fmt(text) {
+        Ok(()) => {}
+        // The reader of a pipe has closed it. The command did not run to its end.
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => process::exit(EXIT_FAILED),
+        Err(e) => die(EXIT_FAILED, &format!("cannot write the output: {e}")),
+    }
+}
+
 #[path = "fpgaflow/system.rs"]
 mod system;
 #[path = "fpgaflow/synth.rs"]

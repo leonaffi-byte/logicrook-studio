@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 use crate::editor::Diagnostic;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
@@ -1672,6 +1672,89 @@ impl LintReport {
     }
 }
 
+/// The order in which GHDL must read VHDL sources: a file comes after the files that declare the
+/// packages and entities it uses. Files that do not depend on each other keep their order.
+pub fn vhdl_order(sources: &[&str]) -> Vec<usize> {
+    let units: Vec<_> = sources.iter().map(|text| vhdl_units(text)).collect();
+    let needs: Vec<Vec<usize>> = units
+        .iter()
+        .map(|(declared, used)| {
+            used.iter()
+                .filter(|name| !declared.contains(*name))
+                .filter_map(|name| units.iter().position(|(d, _)| d.contains(name)))
+                .collect()
+        })
+        .collect();
+    let mut order = Vec::with_capacity(sources.len());
+    let mut placed = vec![false; sources.len()];
+    while order.len() < sources.len() {
+        let left = || (0..sources.len()).filter(|&i| !placed[i]);
+        // Files that need each other have no valid order. GHDL then reports the missing unit.
+        let next = left().find(|&i| needs[i].iter().all(|&n| placed[n])).or_else(|| left().next());
+        let Some(next) = next else { break };
+        placed[next] = true;
+        order.push(next);
+    }
+    order
+}
+
+/// The library units that a VHDL source declares and those it needs from other files, in lower case.
+fn vhdl_units(text: &str) -> (HashSet<String>, HashSet<String>) {
+    let words = vhdl_words(text);
+    let (mut declared, mut used) = (HashSet::new(), HashSet::new());
+    for i in 0..words.len() {
+        let word = |n: usize| words.get(i + n).map_or("", String::as_str);
+        match (word(0), word(2)) {
+            ("package", _) if word(1) == "body" => {
+                used.insert(word(2).to_owned());
+            }
+            ("entity" | "package" | "context", "is") => {
+                declared.insert(word(1).to_owned());
+            }
+            ("architecture", "of") => {
+                used.insert(word(3).to_owned());
+            }
+            ("configuration", "of") if word(4) == "is" => {
+                declared.insert(word(1).to_owned());
+                used.insert(word(3).to_owned());
+            }
+            ("work", _) if word(1) == "." => {
+                used.insert(word(2).to_owned());
+            }
+            _ => {}
+        }
+    }
+    (declared, used)
+}
+
+/// Names and single punctuation characters, without comments, strings and character literals.
+fn vhdl_words(text: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let len = if rest.starts_with("--") {
+            rest.find('\n').unwrap_or(rest.len())
+        } else if rest.starts_with("/*") {
+            rest.find("*/").map_or(rest.len(), |i| i + 2)
+        } else if c == '"' {
+            rest[1..].find(['"', '\n']).map_or(rest.len(), |i| i + 2)
+        } else if c == '\'' && rest.chars().nth(2) == Some('\'') {
+            rest.char_indices().nth(3).map_or(rest.len(), |(i, _)| i)
+        } else if c.is_alphanumeric() || c == '_' {
+            let len = rest.find(|c: char| !c.is_alphanumeric() && c != '_').unwrap_or(rest.len());
+            words.push(rest[..len].to_lowercase());
+            len
+        } else {
+            if !c.is_whitespace() {
+                words.push(c.to_string());
+            }
+            c.len_utf8()
+        };
+        rest = &rest[len..];
+    }
+    words
+}
+
 pub fn spawn_lint(
     root: PathBuf,
     wsl_distro: Option<String>,
@@ -1695,7 +1778,8 @@ pub fn spawn_lint(
 
         let mut vlog_paths = Vec::new();
         let mut vhdl_paths = Vec::new();
-        for (name, content) in &files {
+        let sources: Vec<&str> = files.iter().map(|(_, content)| content.as_str()).collect();
+        for (name, content) in vhdl_order(&sources).into_iter().map(|i| &files[i]) {
             let fp = work.join(name);
             let _ = fs::write(&fp, content.replace("\r\n", "\n"));
             let low = name.to_lowercase();
@@ -2113,4 +2197,29 @@ pub fn spawn_sim(
         let _ = tx.send(SimEvent::Done(rc, found_vcd));
         repaint();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vhdl_files_follow_the_units_they_use() {
+        let bench = "entity a_tb is end;\narchitecture sim of a_tb is begin\n  dut : Entity WORK.top port map (q); -- work.unused\nend;";
+        let top = "use work.sizes.all;\nentity top is end entity top;\narchitecture rtl of top is\n  component leaf is port (a : in bit); end component;\n\
+            begin u : leaf port map ('1'); assert false report \"use work.bench -- \" & bit'image('0'); end;";
+        let body = "package body sizes is end;";
+        let sizes = "/* work.a_tb */ package sizes is constant w : natural := 8; end package;";
+        let leaf = "entity leaf is port (a : in bit); end;";
+        let rtl = "architecture rtl of leaf is begin end;";
+        let order = |sources: &[&str]| vhdl_order(sources);
+        assert_eq!(order(&[bench, top, body, sizes]), [3, 1, 0, 2]);
+        assert_eq!(order(&[rtl, leaf]), [1, 0]);
+        // A valid order stays as it is, also if the files do not depend on each other.
+        assert_eq!(order(&[leaf, sizes, rtl, body, top, bench]), [0, 1, 2, 3, 4, 5]);
+        // No order suits files that need each other.
+        assert_eq!(order(&["entity a is end; use work.b.all;", "package b is end; use work.a;", leaf]), [2, 0, 1]);
+        assert_eq!(order(&[]), [0usize; 0]);
+        assert_eq!(order(&["\"open string", "/* open comment", "'"]), [0, 1, 2]);
+    }
 }

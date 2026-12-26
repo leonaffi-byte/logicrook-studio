@@ -1,12 +1,21 @@
-# LogicRook Studio 1.0.0-beta.3
+# LogicRook Studio 1.0.0-beta.4
 
 This is a software-tested beta for designing and simulating FPGA projects. The desktop app and native CLI share the build engine. No physical FPGA was used for these results. Treat timing as an estimate and check the exact board revision, oscillator, bank voltages and constraints before using a generated image.
 
-## Fixed since 1.0.0-beta.2
+## Fixed since 1.0.0-beta.3
 
-- **Typing in Virtual FPGA.** The source editor lost the keyboard after the first character when the text above it changed. This happened on the first edit of the demo and on the first edit after an error message. The fields for custom ports had the same fault. You can now type without clicking into the text again.
+- **F12** opens the definition of a module. It could stop at a place that only uses the module when that file was open in an earlier tab.
+- **Ctrl+G** no longer adds an empty line to the source when you confirm the line number with Enter.
+- **F7** accepts cells of the device, such as the ECP5 PLL that the clocking wizard writes. It checks the names of their ports and parameters.
+- **VHDL files can have any order.** F7, simulation and builds read each file after the packages and entities it uses. Before, F7 reported a missing unit in a new VHDL project.
+- **Search in lists.** The board list in Virtual FPGA and the device list in New project closed when you clicked their search field. They now stay open, and you can type as soon as a list opens.
+- **Memory page.** Copy Verilog stays visible when the file already exists.
+- **Pin planner.** A pin that the package does not have no longer counts as assigned. The status shows how many there are, and a red frame marks each one.
+- **Command line.** `fpgaflow boards | head` and similar commands end without an error message.
 
-The build engine is unchanged. Each version keeps its own chip databases, so the first build for a device family offers to download them again. The full archives include them.
+1.0.0-beta.3 fixed the source editor and the custom port fields in Virtual FPGA, which lost the keyboard after the first character.
+
+Each version keeps its own chip databases, so the first build for a device family offers to download them again. The full archives include them.
 
 ## Rebuild designs with pins that float
 

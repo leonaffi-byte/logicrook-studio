@@ -1067,6 +1067,41 @@ fn badge_fill(p: &Palette, ink: Color32) -> Color32 {
     }
 }
 
+/// A list box with a search field above its choices. `choices` draws the ones that match `query`.
+/// Typing works as soon as the list opens, and each search starts with the full list.
+pub fn search_combo(
+    ui: &mut Ui,
+    id_salt: &str,
+    size: Vec2,
+    selected: &str,
+    query: &mut String,
+    hint: &str,
+    choices: impl FnOnce(&mut Ui, &str),
+) {
+    let popup = ui.make_persistent_id(egui::Id::new(id_salt)).with("popup");
+    let was_open = ui.memory(|m| m.is_popup_open(popup));
+    let mut keep_open = false;
+    let list = egui::ComboBox::from_id_salt(id_salt).width(size.x).height(size.y).selected_text(selected);
+    list.show_ui(ui, |ui| {
+        let field = ui.add(egui::TextEdit::singleline(query).hint_text(hint).desired_width(ui.available_width()));
+        if !was_open {
+            field.request_focus();
+        }
+        if field.changed() {
+            ui.scroll_to_rect(field.rect, Some(Align::Min));
+        }
+        keep_open = field.clicked();
+        choices(ui, query);
+    });
+    // egui closes the list after every click, also after a click in the search field.
+    if keep_open {
+        ui.memory_mut(|m| m.open_popup(popup));
+    }
+    if was_open && !ui.memory(|m| m.is_popup_open(popup)) {
+        query.clear();
+    }
+}
+
 /// Pill-shaped status chip: icon + text on a tinted background.
 pub fn status_chip(ui: &mut Ui, status: Status, text: &str) -> Response {
     let c = status.color();

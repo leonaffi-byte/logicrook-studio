@@ -1254,41 +1254,73 @@ impl CodeEditor {
     /// `u_core.u_alu.sum[3]` tries `sum`, then `u_alu`, then `u_core`; synthesis suffixes such
     /// as `_SB_DFFR` are stripped. The identifier is selected and scrolled into view.
     pub fn jump_to_symbol_definition(&mut self, raw_sym: &str, project_files: &[PathBuf]) -> bool {
+        self.jump_to_definition(raw_sym, project_files, 0)
+    }
+
+    /// The same for the word at the caret. When several files declare a name, such as a port
+    /// `clk`, the file with the caret comes first.
+    pub fn jump_from_caret_to_definition(&mut self, project_files: &[PathBuf]) -> bool {
+        self.word_under_cursor()
+            .is_some_and(|word| self.jump_to_definition(&word, project_files, self.active))
+    }
+
+    fn jump_to_definition(&mut self, raw_sym: &str, project_files: &[PathBuf], first_tab: usize) -> bool {
         let candidates = symbol_candidates(raw_sym);
         if candidates.is_empty() {
             return false;
         }
+        let mut tabs: Vec<usize> = (0..self.tabs.len()).collect();
+        tabs.sort_by_key(|&i| i != first_tab);
+        let mut closed: Option<Vec<(&PathBuf, String)>> = None;
         for sym in &candidates {
-            for ti in 0..self.tabs.len() {
-                if let Some((ln, col)) = find_declaration(&self.tabs[ti].content, sym) {
-                    let len = sym.chars().count();
-                    self.jump_to(ti, ln, Some((col, col + len)), true, true);
-                    let n = self.tabs[ti].name.clone();
-                    self.info(format!("{sym} — {n}:{ln}"));
-                    return true;
-                }
-            }
-        }
-        for sym in &candidates {
-            for p in project_files {
-                if self.find_tab_by_path(p).is_some() {
-                    continue;
-                }
-                if let Ok(txt) = fs::read_to_string(p) {
-                    let (txt, _) = normalize_newlines(&txt);
-                    if let Some((ln, col)) = find_declaration(&txt, sym) {
-                        self.open_file(p);
-                        let len = sym.chars().count();
-                        self.jump_to(self.active, ln, Some((col, col + len)), true, true);
-                        let n = self.tabs[self.active].name.clone();
-                        self.info(format!("{sym} — {n}:{ln}"));
+            let len = sym.chars().count();
+            // The first use in an open file, for names that no file declares: instances and labels.
+            let mut used = None;
+            for &ti in &tabs {
+                match find_symbol(&self.tabs[ti].content, sym) {
+                    Some(at) if at.declared => {
+                        self.show_definition(sym, ti, at.line, at.col, len);
                         return true;
                     }
+                    Some(at) if used.is_none() => used = Some((ti, at)),
+                    _ => {}
                 }
+            }
+            let closed = closed.get_or_insert_with(|| {
+                project_files
+                    .iter()
+                    .filter(|p| self.find_tab_by_path(p).is_none())
+                    .filter_map(|p| Some((p, normalize_newlines(&fs::read_to_string(p).ok()?).0)))
+                    .collect()
+            });
+            let found = |declared| {
+                closed.iter().find_map(|(p, text)| {
+                    find_symbol(text, sym).filter(|at| at.declared == declared).map(|at| (*p, at))
+                })
+            };
+            if let Some((path, at)) = found(true) {
+                self.open_file(path);
+                self.show_definition(sym, self.active, at.line, at.col, len);
+                return true;
+            }
+            if let Some((ti, at)) = used {
+                self.show_definition(sym, ti, at.line, at.col, len);
+                return true;
+            }
+            if let Some((path, at)) = found(false) {
+                self.open_file(path);
+                self.show_definition(sym, self.active, at.line, at.col, len);
+                return true;
             }
         }
         self.error(format!("No definition found for {}", candidates[0]));
         false
+    }
+
+    fn show_definition(&mut self, sym: &str, tab: usize, line: usize, col: usize, len: usize) {
+        self.jump_to(tab, line, Some((col, col + len)), true, true);
+        let name = self.tabs[tab].name.clone();
+        self.info(format!("{sym} — {name}:{line}"));
     }
 
     /// (file name, content) for every readable tab, used for custom-source builds and lint.
@@ -1771,29 +1803,42 @@ fn symbol_candidates(raw: &str) -> Vec<String> {
     out
 }
 
-/// Find the declaration of `sym` in `text`: returns (1-based line, 0-based char column).
-fn find_declaration(text: &str, sym: &str) -> Option<(usize, usize)> {
+/// A place where a text names a symbol.
+struct SymbolAt {
+    /// 1-based line.
+    line: usize,
+    /// 0-based character column.
+    col: usize,
+    /// False if the text only uses the name.
+    declared: bool,
+}
+
+/// Find the declaration of `sym` in `text`, or else its first use. A VHDL component counts as a
+/// use, because it repeats an entity.
+fn find_symbol(text: &str, sym: &str) -> Option<SymbolAt> {
     let sym_lo = sym.to_ascii_lowercase();
     let mut fallback = None;
     const DECL: &[&str] = &[
         "module", "macromodule", "entity", "input", "output", "inout", "wire", "reg", "logic", "integer",
         "parameter", "localparam", "signal", "constant", "variable", "function", "task", "genvar",
-        "component", "type", "interface", "package", "bit", "var", "port",
+        "type", "interface", "package", "bit", "var", "port",
     ];
     for (idx, line) in text.lines().enumerate() {
         let code = line.split("//").next().unwrap_or("");
         let code = if code.trim_start().starts_with("--") { "" } else { code };
         let lo = code.to_ascii_lowercase();
-        let Some(byte_col) = ident_position(&lo, &sym_lo) else { continue };
-        let col = lo[..byte_col].chars().count();
+        let Some(first_use) = ident_position(&lo, &sym_lo) else { continue };
+        let at = |byte_col: usize, declared| SymbolAt { line: idx + 1, col: lo[..byte_col].chars().count(), declared };
         if fallback.is_none() {
-            fallback = Some((idx + 1, col));
+            fallback = Some(at(first_use, false));
         }
+        // `input [WIDTH-1:0] data` declares `data` and uses `WIDTH`.
+        let Some(byte_col) = ident_outside_brackets(&lo, &sym_lo) else { continue };
         let t = lo.trim_start();
         let first = t.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next().unwrap_or("");
         let vhdl_decl = lo[..byte_col].trim().is_empty() && lo[byte_col + sym_lo.len()..].trim_start().starts_with(':');
         if DECL.contains(&first) || vhdl_decl || (lo.contains("module ") && lo.contains('(')) {
-            return Some((idx + 1, col));
+            return Some(at(byte_col, true));
         }
     }
     fallback
@@ -1819,6 +1864,18 @@ fn ident_position(hay: &str, needle: &str) -> Option<usize> {
         i += 1;
     }
     None
+}
+
+/// Like `ident_position`, for the first place that is not inside square brackets.
+fn ident_outside_brackets(hay: &str, needle: &str) -> Option<usize> {
+    let mut from = 0;
+    loop {
+        let at = from + ident_position(&hay[from..], needle)?;
+        if hay[..at].matches('[').count() <= hay[..at].matches(']').count() {
+            return Some(at);
+        }
+        from = at + needle.len();
+    }
 }
 
 fn contains_ident(hay: &str, needle: &str) -> bool {
@@ -2748,7 +2805,8 @@ impl CodeEditor {
                     resp.request_focus();
                     self.goto_focus = false;
                 }
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                // The editor gets the focus in this frame, so it must not see the same key.
+                if resp.lost_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)) {
                     go = true;
                 }
                 ui.label(theme::faint(format!("of {total}")));
@@ -5856,6 +5914,41 @@ mod tests {
         assert!(ed.jump_to_symbol_definition("top.u_a.sum", &[]));
         assert_eq!(ed.cursor_line, 2);
         assert_eq!(ed.sel, (26, 29));
+    }
+
+    #[test]
+    fn enter_in_go_to_line_moves_the_caret_and_keeps_the_text() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut ed = CodeEditor::default();
+        ed.new_tab("crc.v", CRC8_HEADER, Lang::Verilog);
+        let draw = |ed: &mut CodeEditor, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0))),
+                events,
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| ed.ui(ui));
+            });
+        };
+        draw(&mut ed, vec![]);
+        ed.show_goto = true;
+        ed.goto_focus = true;
+        draw(&mut ed, vec![]);
+        draw(&mut ed, vec![egui::Event::Text("3".into())]);
+        let enter = |pressed| egui::Event::Key {
+            key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE,
+        };
+        draw(&mut ed, vec![enter(true)]);
+        draw(&mut ed, vec![enter(false)]);
+        draw(&mut ed, vec![]);
+        assert!(!ed.show_goto);
+        assert_eq!(ed.tabs[ed.active].content, CRC8_HEADER);
+        assert_eq!(ed.cursor_line, 3);
+        // The editor has the focus, so the next Enter does add a line.
+        draw(&mut ed, vec![enter(true)]);
+        assert_eq!(ed.tabs[ed.active].content.len(), CRC8_HEADER.len() + 1);
     }
 
     #[test]
