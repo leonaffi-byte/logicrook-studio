@@ -1216,7 +1216,9 @@ mod tests {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let ctx = egui::Context::default();
         theme::install_fonts(&ctx);
-        let mut simulator = VirtualFpga { open: true, step: true, ..Default::default() };
+        let mut simulator = VirtualFpga::default();
+        simulator.open = true;
+        simulator.step = true;
         let start = Instant::now();
         let texts = loop {
             let input = egui::RawInput {
