@@ -546,6 +546,49 @@ def test_the_formal_check_repeats_the_build_with_its_options(flow, family, line,
 
 
 @linux
+@pytest.mark.parametrize("family", FAMILIES)
+@pytest.mark.parametrize("best", [
+    "v0 yosys:yosys::LD_PRELOAD=./evil.so:1 seed 1 rc=0", "v0 yosys:yosys::PATH=.:1 seed 1 rc=0", "v0 yosys:yosys::--run=evil.py:1 seed 1 rc=0",
+    "v0 yosys:yosys::--pre-pack=evil.py:1 seed 1 rc=0", "v0 yosys:yosys::--on-failure=evil.py:1 seed 1 rc=0", "v0 yosys:yosys::--log=/x/evil.log:1 seed 1 rc=0",
+    "v0 yosys:yosys::--write:1 seed 1 rc=0", "v0 yosys:yosys::evil.py:1 seed 1 rc=0", "v0 yosys:yosys::-Levil:1 seed 1 rc=0", "../x yosys:yosys:::1 seed 1 rc=0",
+    "v0 yosys:yosys:::1 seed evil.py rc=0", ""])
+def test_a_build_folder_of_a_project_cannot_choose_programs(flow, family, best):
+    """best.txt can come with a downloaded project. It must not set the environment of the tools or give them scripts"""
+    lines, files, formal, ext = FAMILIES[family]
+    d = flow.project(cfg=CFG + f'SRCS="top.v"\n{lines}', **files)
+    env = {"PORTFOLIO": f"{flow.bin}/yosys:yosys::--of-variant:1", "FORMAL_RERUN": "1", "EQUIV_SH": "/bin/true"}
+    r = flow.script("scripts/build.sh", d, "out", **env)
+    assert r.returncode == 0, r.out
+    (flow.p / "out/routed.json").unlink()
+    (flow.p / "out/best.txt").write_text(best + "\n")
+    r = flow.script(formal, d, "out", FORMAL_RERUN="1", EQUIV_SH="/bin/true")
+    assert r.returncode == 1 and "EQUIV FAIL: refused: " in r.out, r.out
+    assert not flow.calls(), flow.calls()
+
+
+@linux
+@pytest.mark.parametrize("family", FAMILIES)
+def test_the_formal_check_takes_settings_from_the_portfolio_of_the_user(flow, family):
+    """environment settings of a run are repeated when PORTFOLIO still names them, plain options always"""
+    lines, files, formal, ext = FAMILIES[family]
+    d = flow.project(cfg=CFG + f'SRCS="top.v"\n{lines}', **files)
+    again = {"FORMAL_RERUN": "1", "EQUIV_SH": "/bin/true"}
+    for pe, need in (("STAND_IN_NOTE=1,--of-variant", True), ("--of-variant,--value=0.5", False)):
+        env = {**again, "PORTFOLIO": f"{flow.bin}/yosys:yosys:::1;{flow.bin}/yosys:yosys::{pe}:1"}
+        r = flow.script("scripts/build.sh", d, "out", **env)
+        assert r.returncode == 0, r.out
+        (flow.p / "out/best.txt").write_text(f"v1 {flow.bin}/yosys:yosys::{pe}:1 seed 1 rc=0\n")
+        for e in (env, again):
+            (flow.p / "out/routed.json").unlink(missing_ok=True)
+            r = flow.script(formal, d, "out", **e)
+            calls = [c["args"] for c in flow.calls("nextpnr") if "--help" not in c["args"]]
+            if need and e is again:
+                assert r.returncode == 1 and "'STAND_IN_NOTE=1' is taken only from PORTFOLIO" in r.out and not calls, r.out
+            else:
+                assert len(calls) == 1 and "--of-variant" in calls[0] and "refused" not in r.out, r.out
+
+
+@linux
 def test_sources_outside_the_project_links_and_other_letters(flow):
     common = flow.p / "common"
     common.mkdir()

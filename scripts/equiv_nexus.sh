@@ -15,7 +15,7 @@ PNR_OPTS="${PNR_OPTS:-} ${PNR_KEPT:-}"	# PNR_KEPT: formal_nexus.sh passes the ke
 OXDB="${OXIDE_DB:-$OXIDE/database/LIFCL}"
 export NEXUS_CACHE="${NEXUS_CACHE:-${XDG_CACHE_HOME:-${HOME:-/root}/.cache}/ice40opt/nexus}"
 rm -rf "$W"; mkdir -p "$W/gate"; cd "$W"
-read -r vi _ _ s _ < "$O/best.txt"
+kept_run "$O" || exit 1
 J="${SYNTH_JSON:-$O/syn0/design.json}"
 if [ -z "${ROUTED:-}" ]; then
 	ROUTED="$O/routed.json"

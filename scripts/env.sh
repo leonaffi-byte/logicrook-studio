@@ -131,6 +131,26 @@ pnr_defaults() {
 	if [[ "$opts" == *--wide-lut-selects* ]]; then PNR_DEFAULTS+=(--wide-lut-selects); fi
 	if [[ "$opts" == *--router1-crit-rounds* ]]; then PNR_DEFAULTS+=(--router1-crit-rounds 8); fi
 }
+# kept_run <build dir>: the nextpnr run a build kept, from its best.txt: vi (v<number>), s (the seed), and of its portfolio entry KEPT_PO (nextpnr options)
+# and KEPT_ENV (VAR=VAL). A build folder can come with a project, so the options follow the rules of PNR_OPTS in design.cfg. Its environment settings, and options outside those rules, are taken
+# only when PORTFOLIO names the same entry now. Otherwise "EQUIV FAIL: refused: ...", status 1.
+kept_run() {
+	local LC_ALL=C entry="" e pe own="" items=()
+	vi="" s="" KEPT_PO=() KEPT_ENV=()
+	[ ! -f "$1/best.txt" ] || read -r vi entry _ s _ < "$1/best.txt" || true
+	[[ "$vi" =~ ^v[0-9]+$ && "$s" =~ ^[0-9]+$ ]] || { echo "EQUIV FAIL: refused: $1/best.txt does not name a run of build.sh"; return 1; }
+	case ";${PORTFOLIO:-};" in *";$entry;"*) own=1 ;; esac
+	IFS=':' read -r _ _ _ pe _ <<< "$entry"
+	IFS=',' read -r -a items <<< "$pe"
+	for e in ${items[@]+"${items[@]}"}; do
+		if [ -z "$own" ]; then
+			if [[ ! "$e" =~ ^--[A-Za-z0-9_-]+(=[A-Za-z0-9_.+-]+)?$ || "$e" =~ ^--(ru|pre|pos|on-f) || "$e" =~ ^($PNR_VALUES)$ ]]; then
+				echo "EQUIV FAIL: refused: $1/best.txt: '$e' is taken only from PORTFOLIO. Set PORTFOLIO as for the build"; return 1
+			fi
+		fi
+		case "$e" in --*) KEPT_PO+=("$e") ;; ?*) KEPT_ENV+=("$e") ;; esac
+	done
+}
 # LM4K: icetime with the LM timing (patches/icestorm/0001) when it has it, else LP8K's, an unverified estimate
 lm_icetime() { case "$("$ICETIME" 2>&1)" in *lm4k*) return 0 ;; esac; return 1; }	# not a pipe: the tools exit 1 after their help, callers use pipefail
 it_mhz() { d="$1"; [ "$d" = lm4k ] && ! lm_icetime && d=lp8k; "$ICETIME" -d "$d" -m -i "$2" 2>&1 | sed -n 's/.*(\([0-9.]*\) MHz).*/\1/p'; }
