@@ -23,6 +23,7 @@ Use one `set_io PORT PAD` per bit. Use physical numbers like `39` on TQFP and ba
 
 - `--mhz N` on `scripts/open_lc4k.py` asks for a clock rate. A design that misses it leaves no `design.jed`. Without it, timing never stops a build.
 - Paths between different clocks are listed and not timed. No hold or board delay is checked. The fast paths that bypass the macrocell or the output routing pool are not used by the images, so tPD follows the macrocell figure of the sheet.
+- A signal is slower for each further logic block that it feeds. The readback does not name the blocks, so the estimate assumes one block per macrocell fed, up to all blocks of the device.
 - [The delay table](../../lib/open_cpld_timing.tsv) covers every speed grade in the catalog, by series. The ZC sheet publishes tCO without the 0.4 ns output routing delay; the estimate includes it.
 - The example `top.v` reaches 165.28 MHz on LC4064V-75T44C.
 

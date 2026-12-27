@@ -51,7 +51,7 @@ def build(args, folder, part, mode, *, toolchain=None):
 
 def inspect(folder, family, mode, grid, fast=False):
     list(sources(folder))
-    [out] = (folder / "fpgaflow_runs").glob("build_*")
+    [out] = folder.glob("fpgaflow_runs*/build_*")
     flow = validate(out, PARTS[family], fast=fast)
     opt = flow["optimization"]
     check = (out / "check.log").read_text(encoding="utf8")
@@ -168,7 +168,7 @@ def stock(args, family, previous):
         ref = folder.with_name("previous")
         for name in sources(ref):
             shutil.copyfile(ref / name, folder / name)
-        [out] = (ref / "fpgaflow_runs").glob("build_*")
+        [out] = ref.glob("fpgaflow_runs*/build_*")
         shutil.copyfile(out / "pins.xdc", folder / "pins.xdc")
         tools = SimpleNamespace(work=folder, openxc7=args.openxc7, yosys=args.yosys, apio_chipdb=None)
         (folder / "yosys.sha256").write_text(digest(args.yosys), encoding="ascii")

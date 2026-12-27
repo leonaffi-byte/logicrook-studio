@@ -246,26 +246,43 @@ def write_jedec(dev, bits):
     return f"LogicRook {dev.family}\n\n".encode("ascii") + raw + f"{sum(raw) & 65535:04X}\n".encode("ascii")
 
 
-def read_jedec(raw):
+MAX_JEDEC_BYTES = 8 * 1024 * 1024
+MAX_JEDEC_FUSES = 524_288
+
+
+def read_jedec(raw, max_fuses=MAX_JEDEC_FUSES):
     """Fuses and the device note. Also reads ISE files, whose sum counts CR LF line ends."""
-    start, end = raw.index(b"\x02"), raw.index(b"\x03")
+    require(len(raw) <= MAX_JEDEC_BYTES, "JEDEC image exceeds maximum size")
+    start = raw.find(b"\x02")
+    end = raw.find(b"\x03", start + 1) if start >= 0 else -1
+    require(0 <= start < end and end + 5 <= len(raw), "missing JEDEC frame markers or checksum")
     body = raw[start:end + 1]
+    tail = raw[end + 1:end + 5]
+    require(bool(re.fullmatch(rb"[0-9A-Fa-f]{4}", tail)), "invalid JEDEC transmission checksum")
     sums = {sum(b) & 65535 for b in (body, body.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))}
-    require(int(raw[end + 1:end + 5], 16) in sums, "JEDEC transmission checksum mismatch")
-    records = [r.strip() for r in body[1:-1].decode("ascii").split("*")]
+    require(int(tail, 16) in sums, "JEDEC transmission checksum mismatch")
+    try:
+        decoded = body[1:-1].decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ValueError("non-ASCII JEDEC content") from exc
+    records = [r.strip() for r in decoded.split("*")]
     size = [r[2:] for r in records if re.fullmatch(r"QF\d+", r)]
     require(len(size) == 1 and "F0" in records, "invalid JEDEC controls")
-    bits, end = [0] * int(size[0]), 0
+    require(len(size[0]) <= 7, "JEDEC fuse count exceeds limit")
+    count = int(size[0])
+    require(0 < count <= max_fuses, f"JEDEC fuse count out of range: {count}")
+    bits, end = [0] * count, 0
     for r in records:
         if r.startswith("L"):
             head, _, data = r.partition(" ")
+            require(bool(re.fullmatch(r"\d{1,7}", head[1:])), "invalid fuse address")
             data, at = re.sub(r"\s", "", data), int(head[1:])
             require(set(data) <= {"0", "1"} and end <= at and at + len(data) <= len(bits), "invalid fuse record")
             end = at + len(data)
             bits[at:end] = map(int, data)
     require([int(r[1:], 16) for r in records if re.fullmatch(r"C[0-9A-F]{4}", r)] == [checksum(bits)],
             "fuse checksum mismatch")
-    note = [r.split()[2] for r in records if r.startswith("N DEVICE ")]
+    note = [parts[2] for r in records if r.startswith("N DEVICE ") and len(parts := r.split()) >= 3]
     return bits, note[0] if note else None
 
 

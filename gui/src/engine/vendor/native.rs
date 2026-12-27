@@ -607,7 +607,7 @@ impl Flow {
     }
 
     pub(super) fn configure(self, cmd: &mut Command, req: &Request) -> Result<(), Error> {
-        let tc = || crate::core::locate_repo_root().and_then(|root| NativeToolchain::detect(&root));
+        let tc = || NativeToolchain::detect(&crate::core::find_repo_root());
         if matches!(
             self,
             Self::Gal | Self::Pal | Self::Spld | Self::Pld | Self::Xpla | Self::Atf15 | Self::Ice65 | Self::Xc4k | Self::Virtex | Self::Virtex4 | Self::Virtex5 | Self::Virtex6 | Self::VirtexV7

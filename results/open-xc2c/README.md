@@ -24,7 +24,7 @@ A pin is `5`, `P5` or a ball such as `B3`.
 
 | Setting | Default | Note |
 |---|---|---|
-| `io_std` | LVCMOS18 | It sets the threshold range of the whole bank: low for 1.5 V and 1.8 V, high for 2.5 V and 3.3 V. **A board with 2.5 V or 3.3 V pads must say so.** Two ranges in one bank are refused |
+| `io_std` | LVCMOS18 | It sets the threshold range of the whole bank: low for 1.5 V and 1.8 V, high for 2.5 V and 3.3 V. **A board with 2.5 V or 3.3 V pads must say so.** A bank has one supply, so standards of different voltages in one bank are refused, also LVCMOS25 with LVCMOS33 and LVCMOS15 with LVCMOS18. LVTTL and LVCMOS33 both use 3.3 V. Only a pin without `io_std` may stand beside LVCMOS15 |
 | `pullup`, `keeper` | no | One kind for the whole chip |
 | `schmitt` | no | Inputs only |
 | `slew` | fast | Outputs only |

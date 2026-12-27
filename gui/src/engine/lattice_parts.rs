@@ -445,6 +445,47 @@ struct Ice40Order {
     codes: &'static str,
 }
 
+struct Ice40Limits {
+    lc: u64,
+    ebr: u64,
+    dsp: u64,
+    spram: u64,
+    pll: u64,
+}
+
+fn ice40_limits(model: &str) -> Option<Ice40Limits> {
+    // Official Lattice datasheet resource limits for iCE40 models (including
+    // binned parts built on a larger physical die and iCE40HX640).
+    match model {
+        "iCE40LP384" => Some(Ice40Limits { lc: 384,  ebr: 0,  dsp: 0, spram: 0, pll: 0 }),
+        "iCE40LP640" => Some(Ice40Limits { lc: 640,  ebr: 8,  dsp: 0, spram: 0, pll: 0 }),
+        "iCE40HX640" => Some(Ice40Limits { lc: 640,  ebr: 8,  dsp: 0, spram: 0, pll: 0 }),
+        "iCE40LP1K"  => Some(Ice40Limits { lc: 1280, ebr: 16, dsp: 0, spram: 0, pll: 1 }),
+        "iCE40HX1K"  => Some(Ice40Limits { lc: 1280, ebr: 16, dsp: 0, spram: 0, pll: 1 }),
+        "iCE40LP4K"  => Some(Ice40Limits { lc: 3520, ebr: 20, dsp: 0, spram: 0, pll: 2 }),
+        "iCE40HX4K"  => Some(Ice40Limits { lc: 3520, ebr: 20, dsp: 0, spram: 0, pll: 2 }),
+        "iCE40LP8K"  => Some(Ice40Limits { lc: 7680, ebr: 32, dsp: 0, spram: 0, pll: 2 }),
+        "iCE40HX8K"  => Some(Ice40Limits { lc: 7680, ebr: 32, dsp: 0, spram: 0, pll: 2 }),
+        "iCE40UL640" => Some(Ice40Limits { lc: 640,  ebr: 14, dsp: 0, spram: 0, pll: 1 }),
+        "iCE40UL1K"  => Some(Ice40Limits { lc: 1248, ebr: 14, dsp: 0, spram: 0, pll: 1 }),
+        "iCE40LM1K"  => Some(Ice40Limits { lc: 1100, ebr: 16, dsp: 0, spram: 0, pll: 1 }),
+        "iCE40LM2K"  => Some(Ice40Limits { lc: 2048, ebr: 20, dsp: 0, spram: 0, pll: 1 }),
+        "iCE40LM4K"  => Some(Ice40Limits { lc: 3520, ebr: 20, dsp: 0, spram: 0, pll: 1 }),
+        "iCE5LP1K"   => Some(Ice40Limits { lc: 1100, ebr: 16, dsp: 2, spram: 0, pll: 1 }),
+        "iCE5LP2K"   => Some(Ice40Limits { lc: 2048, ebr: 20, dsp: 4, spram: 0, pll: 1 }),
+        "iCE5LP4K"   => Some(Ice40Limits { lc: 3520, ebr: 20, dsp: 4, spram: 0, pll: 1 }),
+        "iCE40UP3K"  => Some(Ice40Limits { lc: 2800, ebr: 20, dsp: 4, spram: 4, pll: 1 }),
+        "iCE40UP5K"  => Some(Ice40Limits { lc: 5280, ebr: 30, dsp: 8, spram: 4, pll: 1 }),
+        _ => ice40_orders().iter().find(|r| r.model == model).map(|r| Ice40Limits {
+            lc: r.cells,
+            ebr: u64::MAX,
+            dsp: u64::MAX,
+            spram: u64::MAX,
+            pll: u64::MAX,
+        }),
+    }
+}
+
 fn ice40_orders() -> &'static [Ice40Order] {
     static GROUPS: OnceLock<Vec<Ice40Order>> = OnceLock::new();
     GROUPS.get_or_init(|| {
@@ -520,17 +561,35 @@ pub(super) fn ice40_capacity(
     model: &str,
     usage: &mut [crate::core::UtilItem],
 ) -> Result<(), String> {
-    let Some(order) = ice40_orders().iter().find(|r| r.model == model) else {
+    let Some(limits) = ice40_limits(model) else {
         return Ok(());
     };
-    for item in usage.iter_mut().filter(|u| u.name == "ICESTORM_LC") {
-        if item.used > order.cells {
+    for item in usage.iter_mut() {
+        let (count, label): (fn(&Ice40Limits) -> u64, &str) = match item.name.as_str() {
+            "ICESTORM_LC" => (|l| l.lc, "logic cells"),
+            "ICESTORM_RAM" => (|l| l.ebr, "block RAMs (EBR)"),
+            "ICESTORM_DSP" | "MAC16" | "SB_MAC16" => (|l| l.dsp, "DSP blocks"),
+            "ICESTORM_SPRAM" => (|l| l.spram, "SPRAM blocks"),
+            "ICESTORM_PLL" | "SB_PLL40" => (|l| l.pll, "PLLs"),
+            _ => continue,
+        };
+        let limit = count(&limits);
+        if item.used > limit {
+            // The smallest part of the same series that has enough of this resource.
+            let series = |m: &str| m.trim_end_matches('K').trim_end_matches(|c: char| c.is_ascii_digit()).to_string();
+            let larger = ice40_orders()
+                .iter()
+                .filter(|r| series(r.model) == series(model))
+                .filter(|r| ice40_limits(r.model).is_some_and(|l| count(&l) >= item.used))
+                .min_by_key(|r| r.cells)
+                .map(|r| format!("such as {}", r.model))
+                .unwrap_or_else(|| "or make the design smaller".into());
             return Err(format!(
-                "{model} uses {} logic cells, exceeding the published limit of {}.",
-                item.used, order.cells
+                "The design needs {} {label}, but {model} has {limit}. Choose a larger part, {larger}.",
+                item.used
             ));
         }
-        item.total = item.total.min(order.cells);
+        item.total = item.total.min(limit);
         item.pct = (item.used * 100).checked_div(item.total).unwrap_or(0) as u32;
     }
     Ok(())
@@ -834,6 +893,65 @@ mod tests {
         assert_eq!((usage[0].total, usage[0].pct), (3520, 100));
         usage[0].used += 1;
         assert!(ice40_capacity("iCE40HX4K", &mut usage).is_err());
+
+        // The die has 32 block RAMs, the part is sold with 20: the message says so and names a part that fits.
+        let ram = |model: &str, used| {
+            let item = crate::core::UtilItem { name: "ICESTORM_RAM".into(), used, total: 32, pct: 0 };
+            ice40_capacity(model, &mut [item])
+        };
+        assert!(ram("iCE40HX4K", 20).is_ok());
+        assert_eq!(
+            ram("iCE40HX4K", 21).unwrap_err(),
+            "The design needs 21 block RAMs (EBR), but iCE40HX4K has 20. Choose a larger part, such as iCE40HX8K."
+        );
+        assert!(ram("iCE40UP3K", 21).unwrap_err().ends_with("such as iCE40UP5K."));
+        assert!(ram("iCE40HX8K", 33).unwrap_err().ends_with("Choose a larger part, or make the design smaller."));
+
+        // BUG-02: iCE40HX640 must be capped (640 LC, 8 EBR, 0 PLL) even though absent from open_lattice_ice40.tsv.
+        let mut hx640 = [
+            crate::core::UtilItem { name: "ICESTORM_LC".into(), used: 640, total: 1280, pct: 50 },
+            crate::core::UtilItem { name: "ICESTORM_RAM".into(), used: 8, total: 16, pct: 50 },
+            crate::core::UtilItem { name: "ICESTORM_PLL".into(), used: 0, total: 1, pct: 0 },
+        ];
+        ice40_capacity("iCE40HX640", &mut hx640).unwrap();
+        assert_eq!((hx640[0].total, hx640[1].total, hx640[2].total), (640, 8, 0));
+        hx640[0].used = 641;
+        assert!(ice40_capacity("iCE40HX640", &mut hx640).is_err());
+        hx640[0].used = 640;
+        hx640[1].used = 9;
+        assert!(ice40_capacity("iCE40HX640", &mut hx640).is_err());
+        hx640[1].used = 8;
+        hx640[2].used = 1;
+        assert!(ice40_capacity("iCE40HX640", &mut hx640).is_err());
+
+        // BUG-02: Binned EBR/DSP/SPRAM/PLL limits on iCE40UP3K (2800 LC, 20 EBR, 4 DSP, 4 SPRAM, 1 PLL).
+        let mut up3k = [
+            crate::core::UtilItem { name: "ICESTORM_LC".into(), used: 2800, total: 5280, pct: 53 },
+            crate::core::UtilItem { name: "ICESTORM_RAM".into(), used: 20, total: 30, pct: 66 },
+            crate::core::UtilItem { name: "ICESTORM_DSP".into(), used: 4, total: 8, pct: 50 },
+            crate::core::UtilItem { name: "ICESTORM_SPRAM".into(), used: 4, total: 4, pct: 100 },
+            crate::core::UtilItem { name: "ICESTORM_PLL".into(), used: 1, total: 1, pct: 100 },
+        ];
+        ice40_capacity("iCE40UP3K", &mut up3k).unwrap();
+        assert_eq!((up3k[0].total, up3k[1].total, up3k[2].total), (2800, 20, 4));
+        up3k[1].used = 21;
+        assert!(ice40_capacity("iCE40UP3K", &mut up3k).is_err());
+        up3k[1].used = 20;
+        up3k[2].used = 5;
+        assert!(ice40_capacity("iCE40UP3K", &mut up3k).is_err());
+        up3k[2].used = 4;
+        up3k[3].used = 5;
+        assert!(ice40_capacity("iCE40UP3K", &mut up3k).is_err());
+
+        // iCE5LP1K: 16 EBR, 2 DSP on u4k die (20 EBR, 4 DSP).
+        let mut u1k = [
+            crate::core::UtilItem { name: "ICESTORM_RAM".into(), used: 17, total: 20, pct: 85 },
+        ];
+        assert!(ice40_capacity("iCE5LP1K", &mut u1k).is_err());
+        let mut u1k_dsp = [
+            crate::core::UtilItem { name: "ICESTORM_DSP".into(), used: 3, total: 4, pct: 75 },
+        ];
+        assert!(ice40_capacity("iCE5LP1K", &mut u1k_dsp).is_err());
     }
 
     #[test]

@@ -174,8 +174,9 @@ def timing(part, raw, layout, pins, target=None):
     active = {line.split()[1] for line in raw.splitlines()}
     names = {label: ports.get(label, f"buried register {label}") for label in active | set(ports)}
     outputs = {label: ports[label] for label in active - hidden}
+    blocks = int(device[3:6]) // 16  # LC4128 has 128 macrocells, 16 to a logic block
     return open_cpld_timing.analyse(
-        open_cpld_timing.lc4k(raw, names, outputs, delays), info, note,
+        open_cpld_timing.lc4k(raw, names, outputs, delays, blocks), info, note,
         ["3.3 V LVCMOS pads and slow output slew, as the image sets them"], target)
 
 

@@ -23,7 +23,7 @@ TOPS = ("acc8", "fir")
 
 
 def inspect(folder, family, top, mode, cli, seeds, grid, objective):
-    [out] = (folder / "fpgaflow_runs").glob("build_*")
+    [out] = folder.glob("fpgaflow_runs*/build_*")
     flow = validate(out, PARTS[family], objective == "fast-build")
     if objective == "minimum-area" and flow["optimization"]["objective"] != objective:
         raise ValueError(f"Wrong objective in {out}")

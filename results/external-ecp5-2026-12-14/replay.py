@@ -137,7 +137,7 @@ def native_build(src, mode, exe, tc, work, logs, cpu):
     if mode == "current":
         cmd.append("--rebuild")
     rc = run(cmd, ROOT, env, logs / "build.log", cpu)
-    [build] = (work / "fpgaflow_runs").glob("build_*")
+    [build] = work.glob("fpgaflow_runs*/build_*")
     for filename in ("synth.log", "s1.log", "pack.log", "flow.json"):
         if (build / filename).is_file():
             shutil.copyfile(build / filename, logs / filename)

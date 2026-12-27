@@ -2948,7 +2948,7 @@ from scratch without publishing a receipt.
   false. A simulation failure still fails the build and prevents a new receipt. The next unchanged
   repeat of a successful build can use the complete verified result.
 - The normal cleanup policy retains up to 20 native build directories under `fpgaflow_runs` in the
-  system temporary directory. Clearing these directories removes the saved results. A restore copies
+  system temporary directory. On Linux and macOS the name ends in the user number. Clearing these directories removes the saved results. A restore copies
   independent files so an edit to a restored artifact cannot modify its source.
 - Choose **Rebuild all stages** in Studio or pass `--rebuild` to refresh a result. Set
   `FPGAFLOW_NO_CACHE` to disable both lookup and saving. Use this for build inputs outside the staged

@@ -59,18 +59,12 @@ pub fn state(project: &Path, files: &[(String, String)]) -> Vec<(String, FileSta
     files.iter().map(|(name, text)| (name.clone(), file_state(&project.join(name), text))).collect()
 }
 
-/// Replaces a file in one step, so that a full disk or a crash never leaves half of it.
 pub(super) fn replace(path: &Path, text: &str) -> Result<(), String> {
     let failed = |e: io::Error| format!("Cannot write {}: {e}", path.display());
     if let Some(folder) = path.parent() {
         fs::create_dir_all(folder).map_err(failed)?;
     }
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".new");
-    fs::write(&temporary, text).and_then(|_| fs::rename(&temporary, path)).map_err(|e| {
-        let _ = fs::remove_file(&temporary);
-        failed(e)
-    })
+    crate::core::replace_file(path, text).map_err(failed)
 }
 
 /// Writes the files that differ and returns their names. If one of them was changed by hand,

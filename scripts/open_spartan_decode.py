@@ -39,6 +39,8 @@ PRJCOMBINE_HASHES = {
 
 
 def parse_bit_header(raw: bytes) -> tuple[dict[str, str], int]:
+    if len(raw) > 32 * 1024 * 1024:
+        raise ValueError("Xilinx .bit file exceeds 32 MiB limit")
     if len(raw) < 16 or raw[0:2] != b"\x00\x09":
         raise ValueError("Invalid Xilinx .bit header preamble")
     idx = 2 + int.from_bytes(raw[0:2], "big")
@@ -50,6 +52,8 @@ def parse_bit_header(raw: bytes) -> tuple[dict[str, str], int]:
         tag = chr(raw[idx])
         idx += 1
         if tag == "e":
+            if idx + 4 > len(raw):
+                raise ValueError("Truncated 'e' payload length in .bit header")
             plen = int.from_bytes(raw[idx : idx + 4], "big")
             fields["e_len"] = str(plen)
             payload_off = idx + 4
@@ -58,8 +62,12 @@ def parse_bit_header(raw: bytes) -> tuple[dict[str, str], int]:
             return fields, payload_off
         if tag not in ("a", "b", "c", "d"):
             raise ValueError(f"Unexpected .bit header tag {tag!r}")
+        if idx + 2 > len(raw):
+            raise ValueError(f"Truncated length for .bit header tag {tag!r}")
         flen = int.from_bytes(raw[idx : idx + 2], "big")
         idx += 2
+        if idx + flen > len(raw):
+            raise ValueError(f"Truncated value for .bit header tag {tag!r}")
         fields[tag] = raw[idx : idx + flen].rstrip(b"\x00").decode("ascii", errors="replace")
         idx += flen
     raise ValueError("Missing 'e' payload section in .bit header")
@@ -159,9 +167,17 @@ def _parse_s3e(raw: bytes, start: int, hdr: dict[str, str]) -> ParsedBitstream:
         h = words[k]
         k += 1
         t = h >> 29
+        op = (h >> 27) & 3
         if t == 1:
+            if h == 0x20000000 or op == 0:  # NOP must not clobber last_reg before Type-2 FDRI
+                continue
             reg = (h >> 13) & 0x3FFF
             cnt = h & 0x7FF
+            if op != 2:  # ignore non-write packets (e.g. READ) without clobbering regs/last_reg/CRC
+                k += cnt
+                continue
+            if k + cnt > len(words):
+                raise ValueError("Truncated S3E Type-1 packet")
             last_reg = reg
             data = words[k : k + cnt]
             k += cnt
@@ -169,25 +185,31 @@ def _parse_s3e(raw: bytes, start: int, hdr: dict[str, str]) -> ParsedBitstream:
                 for d in data:
                     crc_checks.append((d, crc))
                     crc = 0
-            else:
+            elif reg != 8:  # UG332 excludes LOUT from CRC calculation
                 for d in data:
                     if reg == 4 and d == 7:  # CMD RCRC
                         crc = 0
                     else:
                         crc = _s3e_crc_step(crc, reg, d)
-            if h == 0x20000000:
-                continue
             rname = REG_NAMES.get(reg, f"R{reg}")
             if cnt:
                 regs[rname] = data
             if reg == 2:
                 fdri.extend(data)
         elif t == 2:
+            if op == 0:
+                continue
             cnt = h & 0x7FFFFFF
+            if op != 2:
+                k += cnt
+                continue
+            if k + cnt > len(words):
+                raise ValueError("Truncated S3E Type-2 packet")
             data = words[k : k + cnt]
             k += cnt
-            for d in data:
-                crc = _s3e_crc_step(crc, last_reg, d)
+            if last_reg != 8:  # UG332 excludes LOUT from CRC calculation
+                for d in data:
+                    crc = _s3e_crc_step(crc, last_reg, d)
             if last_reg == 2:
                 fdri.extend(data)
                 if k < len(words):
@@ -243,10 +265,14 @@ def _parse_s6(raw: bytes, start: int, hdr: dict[str, str]) -> ParsedBitstream:
         if t == 1:
             cnt = h & 0x1F
         elif t == 2:
+            if k + 2 > len(words):
+                raise ValueError("Truncated S6 Type-2 packet length")
             cnt = (words[k] << 16) | words[k + 1]
             k += 2
         else:
             continue
+        if k + cnt > len(words):
+            raise ValueError("Truncated S6 packet payload")
         data = words[k : k + cnt]
         k += cnt
         if op != 2:

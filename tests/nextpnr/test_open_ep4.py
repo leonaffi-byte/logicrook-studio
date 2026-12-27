@@ -20,12 +20,15 @@ KIT = Path(os.environ.get("OPEN_EP4_KIT", Path(os.environ.get("LOCALAPPDATA", ""
 def find_yosys():
     if os.environ.get("OPEN_EP4_YOSYS"):
         return Path(os.environ["OPEN_EP4_YOSYS"])
-    for rel in ("../../gui/target/release/toolchain/bin/fpgaflow-synth.exe",
-                "../../toolchain/bin/fpgaflow-synth.exe"):
-        cand = ROOT / rel
-        if cand.is_file():
-            return cand
-    return ROOT / "../../gui/target/release/toolchain/bin/fpgaflow-synth.exe"
+    # The checkout may lie two folders below a development tree that has the tools.
+    for base in (ROOT, ROOT / "../.."):
+        for rel in ("gui/target/release/toolchain/bin", "toolchain/bin"):
+            for name in ("fpgaflow-synth.exe", "fpgaflow-synth"):
+                cand = base / rel / name
+                if cand.is_file():
+                    return cand
+    found = shutil.which("yosys")
+    return Path(found) if found else ROOT / "toolchain/bin/fpgaflow-synth.exe"
 
 
 YOSYS = find_yosys()
@@ -166,6 +169,9 @@ class TestOpenEP4(unittest.TestCase):
                 ep4.bind_ports(net, bad)
 
     def test_real(self):
+        if not os.environ.get("OPEN_EP4_KIT") and not os.environ.get("OPEN_EP4_YOSYS"):
+            if not (KIT / "kit.tgz").is_file() or not YOSYS.is_file():
+                self.skipTest(f"needs pinned EP4 kit ({KIT / 'kit.tgz'}) and Yosys ({YOSYS})")
         self.assertTrue((KIT / "kit.tgz").is_file(), f"missing pinned kit at {KIT / 'kit.tgz'}")
         self.assertTrue(YOSYS.is_file(), f"missing Yosys binary at {YOSYS}")
         with tempfile.TemporaryDirectory() as tmp:

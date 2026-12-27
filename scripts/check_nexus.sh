@@ -7,8 +7,8 @@
 set -euo pipefail
 prlimit --core=1 --pid $$
 source "$(dirname "$0")/env.sh"
-D="$(cd "$1" && pwd)"; A="$(realpath "$2")"; W="$(realpath -m "${3:-$(dirname "$A")/check}")"
-TB=""; CHECK_IGNORE=""; CHECK_RST=""; source "$D/design.cfg"
+D="$(cd "$1" && pwd)"; A="$(realpath "$2")"; W="$(realpath -ms "${3:-$(dirname "$2")/check}")"
+TB=""; CHECK_IGNORE=""; CHECK_RST=""; read_design_cfg "$D" TOP DEVICE PACKAGE SRCS
 source "$ROOT/scripts/gate_replay.sh"
 prepare_replay
 rm -rf "$W"; mkdir -p "$W/rtl" "$W/gate"; cd "$W"
@@ -16,13 +16,13 @@ YC="${YOSYS_NEXUS:-$YOSYS_LATTICE}"
 OXDB="${OXIDE_DB:-$OXIDE/database/LIFCL}"
 FWTMP="$(mktemp -d)"; trap 'rm -rf "$FWTMP"' EXIT
 FWI="$(fw_inc "$FWTMP")"
-src=(); for s in $SRCS; do src+=("$D/$s"); done
 python3 "$ROOT/tools/nexus_vlog.py" --db "$OXDB" --pdc "$D/pins.pdc" --package "$PACKAGE" --prjoxide "$PRJOXIDE" --work gate --stats gate/stats.json -n gate_raw "$A" > gate/gate_raw.v 2> gate/vlog.log \
 	|| { echo "CHECK FAIL: $(tail -1 gate/vlog.log)"; exit 1; }
 ( shopt -s nullglob
   sha256sum "$A" "$D/pins.pdc" "$W/gate/gate_raw.v" "$W/gate/"*.mem > gate/vlog.tmp 2>/dev/null \
 	&& mv gate/vlog.tmp gate/vlog.sha256 ) || true
-(cd "$D" && "$YC" -q -p "read_verilog $FWI $SRCS; hierarchy -top $TOP; proc; ${YOSYS_PRE:-} write_json \"$W/ports.json\"") > /dev/null
+(cd "$D" && "$YC" -q -p "read_verilog $FWI $SRCS; hierarchy -top $TOP; proc; ${YOSYS_PRE:-} write_json $FWTMP/ports.json") > /dev/null
+mv "$FWTMP/ports.json" ports.json
 if [ -n "$TB" ]; then
 	cp "$ROOT/$TB" tb.v
 	N=$(python3 -c 'import json,sys; p=json.load(open(sys.argv[1]))["modules"][sys.argv[2]]["ports"]; print(len(p["dout"]["bits"]) if "dout" in p else 0)' ports.json "$TOP" 2>/dev/null || echo 0)
@@ -36,7 +36,7 @@ if [ "${SIM:-auto}" = verilator ]; then use_v=1
 elif [ "${SIM:-auto}" = auto ] && command -v verilator >/dev/null 2>&1 && [ "$(wc -l < gate/gate_raw.v)" -gt 15000 ] && ! grep -qE 'weak1|weak0|\bBB\b|\bOBZ\b' tb.v gate/gate_raw.v; then use_v=1; fi
 if [ "$use_v" = 1 ]; then
 	gflag=(); [ -n "${N:-}" ] && gflag=(-GN="$N")
-	( cd rtl && rm -rf obj_v trace.txt && verilator --binary --timing -j 0 --top-module tb --Mdir obj_v -o sim_v --Wno-fatal --Wno-lint --Wno-style --Wno-ASSIGNIN --Wno-TIMESCALEMOD --Wno-INITIALDLY --Wno-DEFPARAM --Wno-BLKSEQ --Wno-MULTIDRIVEN --Wno-UNOPTFLAT --Wno-IMPLICIT --Wno-DECLFILENAME "${gflag[@]}" -I"$ROOT/lib/fw" "${src[@]}" -v "$ROOT/lib/nexus/hard_sim.v" ../tb.v > v_build.log 2>&1 && timeout "${SIM_TMO:-900}" ./obj_v/sim_v > sim.log 2>&1 ) & pid_r=$!
+	( cd rtl && rm -rf obj_v trace.txt && verilator --binary --timing -j 0 --top-module tb --Mdir obj_v -o sim_v --Wno-fatal --Wno-lint --Wno-style --Wno-ASSIGNIN --Wno-TIMESCALEMOD --Wno-INITIALDLY --Wno-DEFPARAM --Wno-BLKSEQ --Wno-MULTIDRIVEN --Wno-UNOPTFLAT --Wno-IMPLICIT --Wno-DECLFILENAME "${gflag[@]}" -I"$ROOT/lib/fw" "${SRC_PATHS[@]}" -v "$ROOT/lib/nexus/hard_sim.v" ../tb.v > v_build.log 2>&1 && timeout "${SIM_TMO:-900}" ./obj_v/sim_v > sim.log 2>&1 ) & pid_r=$!
 	( cd gate && rm -rf obj_v trace.txt && verilator --binary --timing -j 0 --top-module tb --Mdir obj_v -o sim_v --Wno-fatal --Wno-lint --Wno-style --Wno-ASSIGNIN --Wno-TIMESCALEMOD --Wno-INITIALDLY --Wno-DEFPARAM --Wno-BLKSEQ --Wno-MULTIDRIVEN --Wno-UNOPTFLAT --Wno-IMPLICIT --Wno-DECLFILENAME "${gflag[@]}" gate_raw.v gate.v -v "$ROOT/tools/nexus_slice_sim.v" -v "$ROOT/tools/nexus_ebr_sim.v" -v "$ROOT/tools/nexus_dsp_sim.v" -v "$ROOT/lib/nexus/hard_sim.v" ../tb.v > v_build.log 2>&1 && timeout "${SIM_TMO:-900}" ./obj_v/sim_v > sim.log 2>&1 ) & pid_g=$!
 	if wait "$pid_r" && wait "$pid_g" && [ -s rtl/trace.txt ] && [ -s gate/trace.txt ]; then
 		if python3 "$ROOT/scripts/trace_cmp.py" rtl/trace.txt gate/trace.txt > trace_cmp.out 2>&1 && grep -q '^CHECK PASS' trace_cmp.out; then
@@ -44,7 +44,7 @@ if [ "$use_v" = 1 ]; then
 		fi
 	fi
 fi
-( cd rtl && iverilog -g2012 -I"$ROOT/lib/fw" "${P[@]}" -o sim "${src[@]}" -l "$ROOT/lib/nexus/hard_sim.v" ../tb.v && vvp -n sim > sim.log ) & pid_r=$!
+( cd rtl && iverilog -g2012 -I"$ROOT/lib/fw" "${P[@]}" -o sim "${SRC_PATHS[@]}" -l "$ROOT/lib/nexus/hard_sim.v" ../tb.v && vvp -n sim > sim.log ) & pid_r=$!
 run_gate_sim() {
 	local s=0
 	timeout "${SIM_TMO:-900}" vvp -n sim "$@" > sim.log || s=$?

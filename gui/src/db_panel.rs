@@ -7,11 +7,36 @@ use crate::chipdb::{self, Family, Location, PackInfo, Phase};
 use crate::theme::{self, icon, pal, Status};
 use eframe::egui;
 use egui::{Align, Layout, Margin, RichText};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+/// Re-scan chipdb directories at most once every 5 seconds unless explicitly invalidated.
+const LOCATION_CACHE_TTL: Duration = Duration::from_secs(5);
+
+/// How long closing the app waits for cancelled downloads to stop curl and delete their files.
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
+
+struct LocationCache {
+    bundled: Option<PathBuf>,
+    packs: PathBuf,
+    entries: [Option<Location>; 4],
+    at: Instant,
+}
+
+fn family_index(fam: Family) -> usize {
+    match fam {
+        Family::Ice40 => 0,
+        Family::Ecp5 => 1,
+        Family::MachXo => 2,
+        Family::Nexus => 3,
+    }
+}
 
 enum Msg {
     Phase(Family, Phase),
@@ -37,6 +62,8 @@ pub struct DbManager {
     jobs: HashMap<Family, Job>,
     /// An install from a file, which names its family only once unpacked.
     file_job: bool,
+    /// The threads of the installs, to wait for when the app closes.
+    workers: Vec<JoinHandle<()>>,
     errors: HashMap<Family, String>,
     index: Option<Result<Vec<PackInfo>, String>>,
     index_loading: bool,
@@ -45,6 +72,8 @@ pub struct DbManager {
     events: Vec<DbEvent>,
     /// The family a blocked build waits for, and the device it is for.
     prompt: Option<(Family, String)>,
+    /// Cached per-family location scan to avoid hitting `fs::read_dir` every frame.
+    loc_cache: RefCell<Option<LocationCache>>,
 }
 
 fn family_devices(f: Family) -> &'static str {
@@ -73,17 +102,15 @@ fn capitalize(s: &str) -> String {
     }
 }
 
-/// Opens a folder in the system's file manager.
+/// Opens a folder in the system's file manager off the UI thread.
 pub fn open_folder(path: &Path) {
-    let _ = std::fs::create_dir_all(path);
-    let prog = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
-    let _ = std::process::Command::new(prog).arg(path).spawn();
+    crate::workspace::open_folder_in_os(path);
+}
+
+impl Drop for DbManager {
+    fn drop(&mut self) {
+        self.cancel_all();
+    }
 }
 
 impl DbManager {
@@ -93,6 +120,7 @@ impl DbManager {
             bundled_share,
             jobs: HashMap::new(),
             file_job: false,
+            workers: Vec::new(),
             errors: HashMap::new(),
             index: None,
             index_loading: false,
@@ -100,11 +128,57 @@ impl DbManager {
             rx,
             events: Vec::new(),
             prompt: None,
+            loc_cache: RefCell::new(None),
         }
     }
 
+    /// Cancels every active chip database download on application exit. A worker needs a moment to
+    /// stop curl and delete the partial file, which would otherwise go on without the app.
+    pub fn cancel_all(&mut self) {
+        for job in self.jobs.values() {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+        let workers = std::mem::take(&mut self.workers);
+        let end = Instant::now() + CLOSE_WAIT;
+        while workers.iter().any(|w| !w.is_finished()) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn start_worker(&mut self, work: impl FnOnce() + Send + 'static) {
+        self.workers.retain(|w| !w.is_finished());
+        self.workers.push(std::thread::spawn(work));
+    }
+
+    /// Invalidates the cached directory scan so the next `location()` call re-checks disk.
+    pub fn invalidate_cache(&self) {
+        *self.loc_cache.borrow_mut() = None;
+    }
+
     pub fn location(&self, fam: Family) -> Option<Location> {
-        chipdb::locate(self.bundled_share.as_deref(), fam)
+        let packs = chipdb::packs_dir();
+        let mut cache = self.loc_cache.borrow_mut();
+        let fresh = cache.as_ref().is_some_and(|c| {
+            c.at.elapsed() < LOCATION_CACHE_TTL
+                && c.bundled == self.bundled_share
+                && c.packs == packs
+        });
+        if !fresh {
+            let b = self.bundled_share.as_deref();
+            let entries = [
+                chipdb::locate_in(b, &packs, Family::Ice40),
+                chipdb::locate_in(b, &packs, Family::Ecp5),
+                chipdb::locate_in(b, &packs, Family::MachXo),
+                chipdb::locate_in(b, &packs, Family::Nexus),
+            ];
+            *cache = Some(LocationCache {
+                bundled: self.bundled_share.clone(),
+                packs,
+                entries,
+                at: Instant::now(),
+            });
+        }
+        cache.as_ref().unwrap().entries[family_index(fam)].clone()
     }
 
     pub fn installed(&self) -> Vec<Family> {
@@ -124,6 +198,7 @@ impl DbManager {
         let Some(fam) = Family::from_flow(flow) else {
             return true;
         };
+        self.invalidate_cache();
         if self.location(fam).is_some() {
             return true;
         }
@@ -149,6 +224,7 @@ impl DbManager {
                     }
                     match res {
                         Ok(f) => {
+                            self.invalidate_cache();
                             self.errors.remove(&f);
                             self.events.push(DbEvent::Installed(f));
                         }
@@ -203,7 +279,7 @@ impl DbManager {
         let cancel = Arc::new(AtomicBool::new(false));
         self.jobs.insert(fam, Job { phase: Phase::Downloading(0, self.pack_info(fam).map(|p| p.size).unwrap_or(0)), cancel: cancel.clone() });
         let (tx, c) = (self.tx.clone(), ctx.clone());
-        std::thread::spawn(move || {
+        self.start_worker(move || {
             let dest = chipdb::packs_dir();
             let mut last = std::time::Instant::now();
             let mut progress = |ph: Phase| {
@@ -234,7 +310,7 @@ impl DbManager {
         };
         self.file_job = true;
         let (tx, c) = (self.tx.clone(), ctx.clone());
-        std::thread::spawn(move || {
+        self.start_worker(move || {
             let res = chipdb::install_archive(&file, &chipdb::packs_dir(), expect);
             let _ = tx.send(Msg::Done(None, res));
             c.request_repaint();
@@ -243,7 +319,10 @@ impl DbManager {
 
     fn remove(&mut self, fam: Family) {
         match chipdb::remove(&chipdb::packs_dir(), fam) {
-            Ok(()) => self.events.push(DbEvent::Removed(fam)),
+            Ok(()) => {
+                self.invalidate_cache();
+                self.events.push(DbEvent::Removed(fam));
+            }
             Err(e) => self.events.push(DbEvent::Failed(Some(fam), e)),
         }
     }
@@ -361,6 +440,7 @@ impl DbManager {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let dir = chipdb::packs_dir();
                 if theme::ghost_button(ui, icon::FOLDER_OPEN, "Open folder").on_hover_text(dir.display().to_string()).clicked() {
+                    let _ = std::fs::create_dir_all(&dir);
                     open_folder(&dir);
                 }
             });
@@ -455,5 +535,56 @@ impl DbManager {
     /// One line for the home page: which families are ready.
     pub fn summary(&self) -> (Vec<Family>, Vec<Family>) {
         Family::ALL.into_iter().partition(|f| self.location(*f).is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn location_scan_is_cached_and_invalidated_on_demand() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_db_panel_cache_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let mgr = DbManager::new(Some(dir.clone()));
+        // This computer may have the iCE40 pack installed; the bundled folder comes first either way.
+        let before = mgr.location(Family::Ice40);
+        assert_ne!(before, Some(Location::Bundled(dir.clone())));
+        // Create bundled icebox on disk after caching: the cached result stays until invalidated.
+        fs::create_dir_all(dir.join("icebox")).unwrap();
+        assert_eq!(mgr.location(Family::Ice40), before);
+        mgr.invalidate_cache();
+        assert_eq!(mgr.location(Family::Ice40), Some(Location::Bundled(dir.clone())));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn closing_waits_for_a_cancelled_download_but_not_forever() {
+        let mut mgr = DbManager::new(None);
+        let (cancel, cleaned) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        mgr.jobs.insert(Family::Nexus, Job { phase: Phase::Verifying, cancel: cancel.clone() });
+        let done = cleaned.clone();
+        mgr.start_worker(move || {
+            while !cancel.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            std::thread::sleep(Duration::from_millis(200)); // stops curl, deletes the file
+            done.store(true, Ordering::Relaxed);
+        });
+        drop(mgr);
+        assert!(cleaned.load(Ordering::Relaxed));
+
+        // An install that cannot be cancelled does not keep the app open.
+        let mut mgr = DbManager::new(None);
+        mgr.start_worker(|| std::thread::sleep(Duration::from_secs(30)));
+        let start = Instant::now();
+        mgr.cancel_all();
+        assert!(start.elapsed() >= CLOSE_WAIT);
+        // closing calls this more than once
+        mgr.cancel_all();
+        drop(mgr);
+        assert!(start.elapsed() < CLOSE_WAIT * 3);
     }
 }

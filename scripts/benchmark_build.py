@@ -95,7 +95,7 @@ def measure(cmd, folder):
         kernel.CloseHandle(job)
     row = dict(rc=rc, wall_ms=round(wall / 1e6, 2), cpu_ms=round((info.user + info.kernel) / 1e4, 2),
                peak=peak, processes=info.total)
-    reports = list((folder / "fpgaflow_runs").glob("build_*/flow.json"))
+    reports = list(folder.glob("fpgaflow_runs*/build_*/flow.json"))
     if not reports:
         output = (folder / "stdout").read_text(errors="replace")
         if rc == 2 and "OpenXC7 not found at" in output:

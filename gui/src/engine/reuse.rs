@@ -15,6 +15,9 @@ const FILES: &[&str] = &[
     "design.config",
     "design.fasm",
     "design.jed",
+    "design.txt",
+    "design.routed.json",
+    "design.route.rbf",
     "best.log",
     "synth.log",
     "pack.log",
@@ -25,6 +28,7 @@ const FILES: &[&str] = &[
     "post_pnr_v.log",
     "gowin_sp9.v",
     "gowin_iobuf.v",
+    "gatemate_pll.v",
     "artix7_ram.v",
     "artix7_clock.v",
     "pins.pcf",
@@ -64,6 +68,7 @@ pub(super) struct Entry {
     plan: Plan,
     winner: u32,
     resources: routing::Resources,
+    route_notes: Vec<String>,
     report: BuildReport,
     hashes: BTreeMap<String, String>,
 }
@@ -72,6 +77,8 @@ pub(super) struct Keys {
     complete: String,
     synthesis: String,
     plan: Plan,
+    /// What the report says about the routes, the bitstream and the timing. A build that reuses them repeats it.
+    pub(super) route_notes: Vec<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -455,6 +462,31 @@ fn stage_inputs(
     Some(key)
 }
 
+fn resolve_python(python: &std::ffi::OsStr) -> Option<PathBuf> {
+    let direct = Path::new(python);
+    if direct.is_file() {
+        return Some(direct.to_path_buf());
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let cand = dir.join(python);
+        if cand.is_file() {
+            return Some(cand);
+        }
+        #[cfg(windows)]
+        {
+            let name = python.to_string_lossy();
+            if !name.to_ascii_lowercase().ends_with(".exe") {
+                let exe = dir.join(format!("{name}.exe"));
+                if exe.is_file() {
+                    return Some(exe);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -> Option<String> {
     let mut k = String::new();
     let mut tools = vec![
@@ -471,11 +503,9 @@ fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -
             tools.push(path.clone());
         }
     }
-    if dev.flow == "gowin" {
-        writeln!(k, "gw5a-registers-v1={:?}", std::env::var_os("FPGAFLOW_GW5A_OUTPUT_REGISTERS")).ok()?;
-    }
     writeln!(k, "clocked-check-v3={:?}", std::env::var_os("FPGAFLOW_CHECK_ENGINE")).ok()?;
     if crate::core::is_series7(&dev.flow) {
+        let asm_mode = std::env::var("FPGAFLOW_OPENXC7_ASSEMBLER").unwrap_or_else(|_| "auto".into());
         writeln!(k,"xc7-assembler={:?}",std::env::var_os("FPGAFLOW_OPENXC7_ASSEMBLER")).ok()?;
         writeln!(k,"xc7-library-v2={:?}",std::env::var_os("FPGAFLOW_OPENXC7_LIBRARY")).ok()?;
         writeln!(k,"xc7-product-pairs={:?}",std::env::var_os("FPGAFLOW_OPENXC7_PRODUCT_PAIRS")).ok()?;
@@ -492,11 +522,68 @@ fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -
         } else {
             tools.push(root.join(format!("share/nextpnr/himbaechel/xilinx/chipdb-{die}.bin")));
         }
-        let python=std::env::var_os("OPENXC7_PYTHON")
+        let python = std::env::var_os("OPENXC7_PYTHON")
             .unwrap_or_else(|| if cfg!(windows) { "python.exe".into() } else { "python3".into() });
-        let interpreter=std::env::split_paths(&std::env::var_os("PATH")?)
-            .map(|dir|dir.join(&python)).find(|p|p.is_file())?;
-        tools.push(interpreter);
+        if let Some(interpreter) = resolve_python(&python) {
+            tools.push(interpreter);
+        } else if asm_mode == "auto" {
+            // Native Rust assembler does not require Python on PATH.
+            writeln!(k, "xc7-python=none").ok()?;
+        } else {
+            return None;
+        }
+    } else if dev.flow == "gowin" {
+        writeln!(k, "gw5a-registers-v1={:?}", std::env::var_os("FPGAFLOW_GW5A_OUTPUT_REGISTERS")).ok()?;
+        writeln!(k, "gowin-native={:?}", std::env::var_os("FPGAFLOW_GOWIN_NATIVE")).ok()?;
+        writeln!(k, "gowin-packer={:?}", std::env::var_os("FPGAFLOW_GOWIN_PACKER")).ok()?;
+        writeln!(k, "gowin-root={:?}", std::env::var_os("FPGAFLOW_GOWIN")).ok()?;
+        let gw_root = gowin::root(tc);
+        tools.extend([
+            tc.root.join("gowin.path"),
+            tc.root.join("gowin-router"),
+            tc.root.join("gowin-area"),
+            tc.root.join("gowin-pack"),
+            gw_root.join("bin"),
+            gw_root.join(format!("share/nextpnr/himbaechel/gowin/chipdb-{}.bin", dev.die)),
+        ]);
+        // The packer of the suite is a launcher. Its code and data are a Python package.
+        let packages: Vec<_> = fs::read_dir(gw_root.join("lib")).into_iter().flatten().flatten()
+            .map(|python| python.path().join("site-packages/apycula"))
+            .filter(|package| package.is_dir())
+            .collect();
+        if packages.is_empty() && find_exe(&gw_root.join("bin"), &["gowin_pack"]).is_some() {
+            return None;
+        }
+        tools.extend(packages);
+        if let Some(dir) = gowin::local_graph_dir(&dev.die) {
+            tools.push(tc.root.join(dir));
+        }
+    } else if dev.flow == "gatemate" {
+        writeln!(k, "gatemate-root={:?}", std::env::var_os("FPGAFLOW_GATEMATE")).ok()?;
+        writeln!(k, "gowin-root={:?}", std::env::var_os("FPGAFLOW_GOWIN")).ok()?;
+        let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{}.bin", dev.device);
+        let gm_root = std::env::var_os("FPGAFLOW_GATEMATE")
+            .or_else(|| std::env::var_os("FPGAFLOW_GOWIN"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                if tc.root.join(&db).is_file() {
+                    tc.root.clone()
+                } else {
+                    gowin::root(tc)
+                }
+            });
+        tools.extend([gm_root.join("bin"), gm_root.join(db)]);
+    } else if dev.flow == "cyclonev" {
+        writeln!(k, "mistral-root={:?}", std::env::var_os("FPGAFLOW_MISTRAL")).ok()?;
+        if let Ok(router) = cyclonev::router(&tc.root) {
+            tools.push(router);
+        } else {
+            let root = std::env::var_os("FPGAFLOW_MISTRAL")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| tc.root.join("mistral"));
+            tools.push(root);
+        }
     } else {
         let family = chipdb::Family::from_flow(&dev.flow)?;
         let location = tc.db_location(family)?;
@@ -637,6 +724,7 @@ fn build_keys(
         ),
         synthesis,
         plan,
+        route_notes: Vec::new(),
     })
 }
 
@@ -696,6 +784,7 @@ pub(super) fn remember(
             plan: keys.plan,
             winner,
             resources,
+            route_notes: keys.route_notes,
             report: rep.clone(),
             hashes,
         },
@@ -930,7 +1019,10 @@ pub(super) fn restore_implementation(
     let (image, config) = match keys.plan.flow.as_str() {
         "ice40" => ("design.bin", "design.asc"),
         "ecp5" | "machxo2" => ("design.bit", "design.config"),
-        "nexus" => ("design.bit", "design.fasm"),
+        "nexus" | "artix7" | "spartan7" | "kintex7" | "zynq7" => ("design.bit", "design.fasm"),
+        "gowin" => ("design.fs", "design.routed.json"),
+        "gatemate" => ("design.bit", "design.txt"),
+        "cyclonev" => ("design.rbf", "design.route.rbf"),
         _ => return None,
     };
     let bit = old.join(image);
@@ -949,7 +1041,7 @@ pub(super) fn restore_implementation(
     rep.reused_seeds = rep.seeds.iter().map(|s| s.seed).collect();
     rep.check_state = "not run".into();
     rep.check_line.clear();
-    rep.notes.clear();
+    rep.notes = hit.route_notes;
 
     let mut files = BTreeMap::new();
     for name in [
@@ -965,6 +1057,19 @@ pub(super) fn restore_implementation(
         "formal.log",
     ] {
         files.insert(name.to_owned(), hit.hashes.get(name)?.clone());
+    }
+    for optional in [
+        "route.report.json",
+        "gowin_sp9.v",
+        "gowin_iobuf.v",
+        "gatemate_pll.v",
+        "artix7_ram.v",
+        "artix7_clock.v",
+        "route_input.json",
+    ] {
+        if let Some(hash) = hit.hashes.get(optional) {
+            files.insert(optional.to_owned(), hash.clone());
+        }
     }
     if rep.timing_source.starts_with("icetime ") {
         files.insert("timing.txt".into(), hit.hashes.get("timing.txt")?.clone());
@@ -1121,6 +1226,9 @@ const OUTPUTS: &[&str] = &[
     "design.config",
     "design.fasm",
     "design.jed",
+    "design.txt",
+    "design.routed.json",
+    "design.route.rbf",
     "flow.json",
     "pack.log",
     "best.log",
@@ -1256,17 +1364,20 @@ fn finish_hit(
     if retained.is_empty() {
         materialize(old, dir, &hit.hashes)?;
     } else {
-        // Synthesis and pin generation already ran. Preserve their files and
-        // hash the current synthesis log before publishing the larger plan.
+        // Synthesis, pin generation and the mapping for the router already ran.
+        // Preserve their files and hash the current synthesis log before
+        // publishing the larger plan.
         let mut copies = hit.hashes.clone();
-        for path in ["synth.json", "pins.pcf", "pins.lpf", "pins.pdc"] {
-            if let Some(expected) = copies.remove(path) {
-                if chipdb::sha256_file(&dir.join(path)).ok()? != expected {
+        copies.remove("synth.log");
+        for (name, expected) in &hit.hashes {
+            let path = dir.join(name);
+            if copies.contains_key(name) && path.is_file() {
+                if chipdb::sha256_file(&path).ok()? != *expected {
                     return None;
                 }
+                copies.remove(name);
             }
         }
-        copies.remove("synth.log");
         hit.hashes.insert(
             "synth.log".into(),
             chipdb::sha256_file(&dir.join("synth.log")).ok()?,
@@ -1315,6 +1426,7 @@ mod tests {
                 effort: "default".into(),
                 count: 1,
             },
+            route_notes: Vec::new(),
         }
     }
 
@@ -1409,10 +1521,12 @@ mod tests {
                 ..rep.seeds[0].clone()
             })
             .collect();
-        let pins = if flow == "ice40" {
-            "pins.pcf"
-        } else {
-            "pins.lpf"
+        let pins = match flow {
+            "ice40" => "pins.pcf",
+            "gowin" => "pins.cst",
+            "gatemate" => "pins.ccf",
+            "cyclonev" => "pins.qsf",
+            _ => "pins.lpf",
         };
         fs::write(old.join(pins), b"pins").unwrap();
         fs::write(old.join("synth.log"), b"original").unwrap();
@@ -1471,6 +1585,23 @@ mod tests {
         assert_eq!(again.seeds.len(), 8);
         assert_eq!(fs::read(next.join("design.bin")).unwrap(), b"image");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn more_seeds_keep_the_old_routes_on_every_flow() {
+        for flow in ["ecp5", "gowin", "gatemate", "cyclonev"] {
+            let (root, dir, request, pins) = expansion_fixture(flow, 2);
+            let (_, old) = find(Lookup::Synthesis(&request), &dir).unwrap();
+            let entry = old
+                .compatible_trials(&request, &pins, routing::Resources::Logic, false)
+                .unwrap();
+            let retry: Vec<_> = (1..=8).filter(|seed| !entry.retained_ids().contains(seed)).collect();
+            assert!(retry.len() < 8);
+            let merged = entry.merge(&request, trials(&retry, 45.0), &dir, Instant::now());
+            assert!(matches!(merged, Expansion::OriginalWinner(_)), "{flow}");
+            assert_eq!(fs::read(dir.join("design.bin")).unwrap(), b"image");
+            let _ = fs::remove_dir_all(root);
+        }
     }
 
     #[test]
@@ -1568,6 +1699,7 @@ mod tests {
             plan: plan.clone(),
             winner: 1,
             resources: routing::Resources::Logic,
+            route_notes: Vec::new(),
             report: rep,
             hashes: BTreeMap::new(),
         };
@@ -2173,5 +2305,137 @@ mod tests {
         assert!(!local_dependencies("\x60include FILENAME"));
         assert!(!local_dependencies("initial $readmemh(path, rom);"));
         assert!(!local_dependencies("use std.textio.all;"));
+    }
+
+    #[test]
+    fn installation_key_supports_gowin_gatemate_cyclonev_and_series7() {
+        let root = new_run_dir("reuse_key_flows").unwrap();
+        let bin = root.join("toolchain/bin");
+        let share = root.join("toolchain/share");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(share.join("yosys")).unwrap();
+        fs::create_dir_all(root.join("lib")).unwrap();
+        let tc = NativeToolchain {
+            root: root.clone(),
+            bin_dir: bin,
+            share_dir: share,
+            synth: None,
+            pnr_ice40: None,
+            pnr_ecp5: None,
+            pnr_machxo2: None,
+            pnr_nexus: None,
+            pack_ice40: None,
+            time_ice40: None,
+            pack_ecp5: None,
+            pack_nexus: None,
+            iverilog: None,
+            vvp: None,
+            ghdl: None,
+        };
+        let req = BuildRequest {
+            root: root.clone(),
+            ..Default::default()
+        };
+        let make_dev = |flow: &str, device: &str, die: &str| DeviceRow {
+            family: flow.into(),
+            device: device.into(),
+            aliases: vec![],
+            flow: flow.into(),
+            nextpnr: String::new(),
+            yfam: String::new(),
+            die: die.into(),
+            packages: vec![],
+            status: "checked".into(),
+            build: "yes".into(),
+            check: "yes".into(),
+            formal: "yes".into(),
+            timer: "yes".into(),
+            timing_source: String::new(),
+            limits: String::new(),
+            blocked_on: String::new(),
+            speed: String::new(),
+            tried: String::new(),
+            evidence: String::new(),
+        };
+        // B-1: Gowin, GateMate, Cyclone V, and Artix-7 must all produce a valid cache key.
+        for (flow, device, die) in [
+            ("gowin", "GW1N-9C", "GW1N-9C"),
+            ("gatemate", "CCGM1A1", "CCGM1A1"),
+            ("cyclonev", "5CEBA4F23C7", "5CEBA4F23C7"),
+            ("artix7", "XC7A35T", "xc7a35t"),
+        ] {
+            let dev = make_dev(flow, device, die);
+            let key = installation_key(&tc, &req, &dev);
+            assert!(key.is_some(), "installation_key returned None for flow {flow}");
+        }
+        // The Gowin packer in the suite starts a Python package.
+        let suite = root.join("oss-cad-suite");
+        fs::create_dir_all(suite.join("bin")).unwrap();
+        for name in ["gowin_pack", "gowin_pack.exe"] {
+            fs::write(suite.join("bin").join(name), "launcher").unwrap();
+        }
+        let gowin = make_dev("gowin", "GW1N-9C", "GW1N-9C");
+        assert!(installation_key(&tc, &req, &gowin).is_none());
+        let package = suite.join("lib/python3.11/site-packages/apycula");
+        fs::create_dir_all(&package).unwrap();
+        fs::write(package.join("gowin_pack.py"), "one").unwrap();
+        let before = installation_key(&tc, &req, &gowin).unwrap();
+        assert_eq!(installation_key(&tc, &req, &gowin).unwrap(), before);
+        fs::write(package.join("gowin_pack.py"), "other").unwrap();
+        assert_ne!(installation_key(&tc, &req, &gowin).unwrap(), before);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn restore_implementation_supports_gowin_gatemate_and_cyclonev() {
+        for (flow, image, config, cons) in [
+            ("gowin", "design.fs", "design.routed.json", "pins.cst"),
+            ("gatemate", "design.bit", "design.txt", "pins.ccf"),
+            ("cyclonev", "design.rbf", "design.route.rbf", "pins.qsf"),
+        ] {
+            let root = new_run_dir(&format!("reuse_impl_{flow}")).unwrap();
+            let original = root.join("build_1");
+            let fresh = root.join("build_2");
+            fs::create_dir(&original).unwrap();
+            fs::create_dir(&fresh).unwrap();
+            let mut rep = report(&original);
+            rep.fmax = 50.0;
+            rep.selected_seed = Some(1);
+            rep.bitstream = Some(original.join(image));
+            rep.sha256 = chipdb::sha256_hex(b"image");
+            fs::write(original.join(image), b"image").unwrap();
+            for name in [
+                config,
+                cons,
+                "pack.log",
+                "post_pnr_v.log",
+                "gate_check.v",
+                "route.report.json",
+            ] {
+                fs::write(original.join(name), b"data").unwrap();
+            }
+            if flow == "gatemate" {
+                fs::write(original.join("gatemate_pll.v"), b"module CC_PLL; endmodule").unwrap();
+            }
+            let mut orig_keys = keys("original");
+            orig_keys.route_notes = vec!["The clock is slower than wanted.".into()];
+            orig_keys.plan.flow = flow.into();
+            remember(orig_keys, &rep, 1, routing::Resources::Logic).unwrap();
+            fs::write(fresh.join(cons), b"data").unwrap();
+            fs::write(fresh.join("synth.json"), b"trace").unwrap();
+            let mut changed = keys("edited");
+            changed.plan.flow = flow.into();
+            changed.synthesis = "edited RTL".into();
+            let hit = restore_implementation(&changed, &fresh, &fresh.join(cons), routing::Resources::Logic);
+            assert!(hit.is_some(), "restore_implementation failed for {flow}");
+            let hit = hit.unwrap();
+            assert_eq!(hit.bitstream, Some(fresh.join(image)));
+            assert_eq!(hit.notes, ["The clock is slower than wanted."]);
+            // The check of the routed netlist compiles this model.
+            assert_eq!(fresh.join("gatemate_pll.v").is_file(), flow == "gatemate");
+            assert!(fresh.join(image).is_file());
+            assert!(fresh.join("route.report.json").is_file());
+            let _ = fs::remove_dir_all(root);
+        }
     }
 }

@@ -8,8 +8,8 @@
 # as a list), pads with their output enables. Prints "CHECK PASS (...)" or "CHECK FAIL: ...".
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-D="$(cd "$1" && pwd)"; A="$(realpath "$2")"; W="$(realpath -m "${3:-$(dirname "$A")/check}")"
-TB=""; FAMILY=ice40; source "$D/design.cfg"
+D="$(cd "$1" && pwd)"; A="$(realpath "$2")"; W="$(realpath -ms "${3:-$(dirname "$2")/check}")"
+TB=""; FAMILY=ice40; read_design_cfg "$D" TOP DEVICE PACKAGE SRCS
 [ "$FAMILY" = machxo2 ] && exec bash "$ROOT/scripts/check_machxo.sh" "$@"
 rm -rf "$W"; mkdir -p "$W/rtl" "$W/gate"; cd "$W"
 SHARE="$(dirname "$(readlink -f "$(which "$YOSYS")")")/../share/yosys"
@@ -31,9 +31,8 @@ EOPY
 else python3 "$ROOT/scripts/sim_cells.py" "$SHARE/ice40/cells_sim.v" > "$CELLS" 2> /dev/null; fi
 FWTMP="$(mktemp -d)"; trap 'rm -rf "$FWTMP"' EXIT
 FWI="$(fw_inc "$FWTMP")"
-SV=""; for s in $SRCS; do case "$s" in *.sv) SV="-sv" ;; esac; done
-src=(); for s in $SRCS; do src+=("$D/$s"); done
-ports() { (cd "$D" && "$YOSYS" -q -p "read_verilog $SV $FWI $SRCS; hierarchy -top $TOP; proc; ${YOSYS_PRE:-} write_json \"$W/ports.json\"") > /dev/null; }
+SV=""; for s in "${SRC_FILES[@]}"; do case "$s" in *.sv) SV="-sv" ;; esac; done
+ports() { (cd "$D" && "$YOSYS" -q -p "read_verilog $SV $FWI $SRCS; hierarchy -top $TOP; proc; ${YOSYS_PRE:-} write_json $FWTMP/ports.json") > /dev/null && mv "$FWTMP/ports.json" ports.json; }
 if [ -z "$TB" ] || [ "$FAMILY" = ecp5 ]; then ports; fi	# the RTL's ports: generated testbench, ECP5 wrapper
 source "$ROOT/scripts/gate_replay.sh"
 prepare_replay "${CHECK_CYCLES:-20000}"
@@ -61,7 +60,7 @@ sim_v() {
 		&& ./obj_v/sim_v > sim.log 2>&1 )
 }
 run_rtl_iv() {
-	( cd rtl && iverilog -g2012 -I"$ROOT/lib/fw" "${INC[@]}" "${P[@]}" -o sim "${src[@]}" "${HARD[@]}" ${HARD[@]:+-l "$ROOT/lib/ecp5/prim_sim.v" -l "$ROOT/lib/ecp5/dsp_sim.v"} -l "$CELLS" ../tb.v 2> iverilog.log && vvp -n sim > sim.log )
+	( cd rtl && iverilog -g2012 -I"$ROOT/lib/fw" "${INC[@]}" "${P[@]}" -o sim "${SRC_PATHS[@]}" "${HARD[@]}" ${HARD[@]:+-l "$ROOT/lib/ecp5/prim_sim.v" -l "$ROOT/lib/ecp5/dsp_sim.v"} -l "$CELLS" ../tb.v 2> iverilog.log && vvp -n sim > sim.log )
 }
 if [ "$FAMILY" = ecp5 ]; then
 	prlimit --core=1 --pid $$	# no crash dumps: "ulimit -c 0" does not stop the WSL crash handler
@@ -86,7 +85,7 @@ if [ "$FAMILY" = ecp5 ]; then
 	elif [ "${SIM:-auto}" = auto ] && [ "$(wc -l < gate/gate_raw.v)" -gt 15000 ] && ! grep -qE 'weak1|weak0|ECP5_HARD_GSR|ECP5_HARD_DTR' tb.v gate/gate_raw.v; then use_v=1; fi
 	v_ok=0
 	if [ "$use_v" = 1 ]; then
-		( sim_v rtl "${N:-}" -I"$ROOT/lib/fw" "${INC[@]}" "${src[@]}" -v "$ROOT/lib/ecp5/prim_sim.v" -v "$ROOT/lib/ecp5/dsp_sim.v" -v "$ROOT/lib/ecp5/gsr_net.v" -v "$ROOT/lib/ecp5/hard_sim.v" -v "$CELLS" ../tb.v ) & pid_r=$!
+		( sim_v rtl "${N:-}" -I"$ROOT/lib/fw" "${INC[@]}" "${SRC_PATHS[@]}" -v "$ROOT/lib/ecp5/prim_sim.v" -v "$ROOT/lib/ecp5/dsp_sim.v" -v "$ROOT/lib/ecp5/gsr_net.v" -v "$ROOT/lib/ecp5/hard_sim.v" -v "$CELLS" ../tb.v ) & pid_r=$!
 		( sim_v gate "${N:-}" "${INC[@]}" gate_raw.v gate.v -v "$ROOT/lib/ecp5/trellis_slice_sim.v" -v "$ROOT/lib/ecp5/ebr_sim.v" -v "$ROOT/lib/ecp5/dsp_sim.v" -v "$ROOT/lib/ecp5/gsr_net.v" -v "$ROOT/lib/ecp5/hard_sim.v" -v "$CELLS" ../tb.v ) & pid_g=$!
 		if wait "$pid_r" && wait "$pid_g" && [ -s rtl/trace.txt ] && [ -s gate/trace.txt ] && ! grep -q -E 'FATAL|not modelled' gate/sim.log rtl/sim.log; then
 			if python3 "$ROOT/scripts/trace_cmp.py" rtl/trace.txt gate/trace.txt > trace_cmp.out 2>&1 && grep -q '^CHECK PASS' trace_cmp.out; then

@@ -3202,9 +3202,12 @@ def build(args: argparse.Namespace) -> int:
             raise Refused(f"Source file not found: {s}")
         if s.suffix.lower() not in (".v", ".sv"):
             raise Refused(f"Only Verilog/SystemVerilog sources are supported, got {s.name}")
-        vname = s.name
+        if re.search(r'["\r\n]', str(s)):
+            raise Refused(f"A quote or a line break in a path would end its name in the Yosys script. Rename {str(s)!r}")
+        ext = s.suffix.lower()
+        vname = s.name if re.fullmatch(r"\w[\w.-]*", s.name, re.A) else f"src{idx}{ext}"
         if vname.lower() in seen_names:
-            vname = f"src{idx}_{s.name}"
+            vname = f"src{idx}_{vname}"
         seen_names.add(vname.lower())
         source_specs.append({"absPath": str(s), "virtualName": vname})
 
@@ -3238,15 +3241,14 @@ def build(args: argparse.Namespace) -> int:
         runner_path.write_text(RUNNER_MJS, encoding="utf-8")
         worker_path.write_text(WORKER_MJS, encoding="utf-8")
         reads = [f'read_verilog -sv "{s.as_posix()}"' for s in sources]
-        if open_tristate.floats(tmp, reads):
-            if not native_yosys:
-                raise Refused("A source with a z literal needs a native Yosys. Supply it with --yosys")
-            try:
-                resolved = open_tristate.resolve(native_yosys, tmp, reads, args.top, verilog=True)
-            except ValueError as error:
-                raise Refused(str(error)) from error
-            if resolved != reads:
-                source_specs = [{"absPath": str(tmp / "resolved.v"), "virtualName": "resolved.v"}]
+        try:
+            if open_tristate.floats(tmp, reads):
+                if not native_yosys:
+                    raise Refused("A source with a z literal needs a native Yosys. Supply it with --yosys")
+                if open_tristate.resolve(native_yosys, tmp, reads, args.top, verilog=True) != reads:
+                    source_specs = [{"absPath": str(tmp / "resolved.v"), "virtualName": "resolved.v"}]
+        except ValueError as error:
+            raise Refused(str(error)) from error
         cfg_path.write_text(
             json.dumps(
                 {
@@ -3283,6 +3285,8 @@ def build(args: argparse.Namespace) -> int:
 
         # Hermetic environment: never read or write user's ~/.silinx directory.
         env = dict(os.environ)
+        env.pop("NODE_OPTIONS", None)
+        env.pop("NODE_PATH", None)
         env["SILINX_CONFIG_DIR"] = str(silinx_cfg_dir)
         if cache_dir is not None:
             v8_cache = cache_dir / "v8-compile-cache"

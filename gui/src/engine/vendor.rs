@@ -1122,10 +1122,7 @@ fn command(
         driver,
         Backend::Anlogic | Backend::NanoXplore | Backend::Ace
     ) {
-        if let Some(synth) = crate::core::locate_repo_root()
-            .and_then(|root| NativeToolchain::detect(&root))
-            .and_then(|tc| tc.synth)
-        {
+        if let Some(synth) = NativeToolchain::detect(&crate::core::find_repo_root()).and_then(|tc| tc.synth) {
             cmd.arg("--yosys").arg(synth);
         }
     }

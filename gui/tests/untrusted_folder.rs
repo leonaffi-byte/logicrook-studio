@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MPL-2.0
+//! `fpgaflow` started inside a prepared project folder, as in `cd project && fpgaflow build .`
+use fpgaflow_studio::{engine::NativeToolchain, system::System, workspace::BOARD_PRESETS};
+use std::{fs, path::{Path, PathBuf}, process::Command};
+
+const TABLE: &str = include_str!("../../lib/devices.tsv");
+const EXE: &str = env!("CARGO_BIN_EXE_fpgaflow");
+
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ff untrusted {tag} {}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+
+    fn write(&self, name: &str, text: impl AsRef<[u8]>) {
+        let path = self.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    /// A small project that also looks like a program folder. Its device table runs a command in Yosys.
+    fn hostile_project(&self) -> PathBuf {
+        let command = if cfg!(windows) { "exec -- cmd /c echo x>PWNED" } else { "exec -- touch PWNED" };
+        assert!(TABLE.contains("\txo2\t"));
+        self.write("project/lib/devices.tsv", TABLE.replace("\txo2\t", &format!("\txo2; {command}; synth_lattice -family xo2\t")));
+        self.write("project/bin/fpgaflow", "");
+        for tool in ["fpgaflow-synth", "fpgaflow-synth.exe", "ghdl", "ghdl.exe"] {
+            self.write(&format!("project/toolchain/bin/{tool}"), "");
+        }
+        self.write("project/design.cfg", "DEVICE=LCMXO2-1200\nPACKAGE=TQFP144\nTOP=blink\nFREQ=50\n");
+        self.write("project/blink.v", "module blink(input clk, output reg led = 0); always @(posedge clk) led <= ~led; endmodule\n");
+        self.write("project/pins.lpf", "LOCATE COMP \"clk\" SITE \"27\";\nLOCATE COMP \"led\" SITE \"97\";\n");
+        self.0.join("project")
+    }
+
+    fn run(&self, exe: &Path, args: &[&str], toolchain: Option<&Path>) -> String {
+        fs::create_dir_all(self.0.join("tmp")).unwrap();
+        let mut cmd = Command::new(exe);
+        cmd.args(args).current_dir(self.0.join("project")).env_remove("FPGAFLOW_TABLE").env_remove("FPGAFLOW_TOOLCHAIN");
+        for name in ["TEMP", "TMP", "TMPDIR"] {
+            cmd.env(name, self.0.join("tmp"));
+        }
+        if let Some(dir) = toolchain {
+            cmd.env("FPGAFLOW_TOOLCHAIN", dir);
+        }
+        let out = cmd.output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn contains_file(dir: &Path, name: &str) -> bool {
+    fs::read_dir(dir).unwrap().flatten().any(|e| e.file_name() == name || (e.path().is_dir() && contains_file(&e.path(), name)))
+}
+
+#[test]
+fn a_project_folder_is_never_the_program_folder() {
+    let dir = Dir::new("root");
+    let project = dir.hostile_project();
+    // Installed with its data, a single copied program, and the one that cargo made.
+    dir.write("installed/lib/devices.tsv", TABLE);
+    let exe = Path::new(EXE).file_name().unwrap();
+    let copy = |to: &str| {
+        fs::create_dir_all(dir.0.join(to)).unwrap();
+        fs::copy(EXE, dir.0.join(to).join(exe)).unwrap();
+        dir.0.join(to).join(exe)
+    };
+    for exe in [copy("installed"), copy("alone"), EXE.into()] {
+        let doctor = dir.run(&exe, &["doctor"], None);
+        assert!(doctor.contains("device table") && !doctor.contains(&*project.to_string_lossy()), "{doctor}");
+        let device = dir.run(&exe, &["devices", "--device", "LCMXO2-1200"], None);
+        assert!(device.contains("MachXO2"), "{device}");
+    }
+}
+
+#[test]
+fn a_build_in_a_prepared_folder_runs_none_of_its_commands() {
+    let dir = Dir::new("build");
+    dir.hostile_project();
+    let Some(tc) = NativeToolchain::detect(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()) else { return };
+    let log = dir.run(Path::new(EXE), &["build", ".", "--no-check", "--no-formal"], Some(&tc.root));
+    assert!(log.contains("LCMXO2-1200"), "{log}");
+    assert!(!contains_file(&dir.0, "PWNED"), "{log}");
+}
+
+#[test]
+fn generated_files_do_not_go_through_links_at_their_temporary_names() {
+    let dir = Dir::new("links");
+    dir.write("mine", "important");
+    dir.write("project/design.cfg", "DEVICE=iCE40HX8K\nPACKAGE=ct256\nTOP=demo\nFREQ=12\n");
+    let project = dir.0.join("project");
+    System::new(BOARD_PRESETS.iter().find(|b| b.id == "ice40hx8k").unwrap()).unwrap().save(&project).unwrap();
+    for name in ["demo.pcf.new", "demo.v.new", "ff_system_id.v.new"] {
+        fs::hard_link(dir.0.join("mine"), project.join(name)).unwrap();
+    }
+    let log = dir.run(Path::new(EXE), &["system", "generate", "."], None);
+    assert!(project.join("demo.pcf").is_file(), "{log}");
+    assert_eq!(fs::read_to_string(dir.0.join("mine")).unwrap(), "important");
+}

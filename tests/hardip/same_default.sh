@@ -19,7 +19,7 @@ fi
 one() {
 	local d=$1 D="$ROOT/designs/$1" T="$W/$1" r k c f
 	rm -rf "$T"; mkdir -p "$T"
-	( PNR_OPTS=""; YOSYS_PRE=""; source "$D/design.cfg"
+	( PNR_OPTS=""; YOSYS_PRE=""; read_design_cfg "$D" DEVICE PACKAGE FREQ || exit 2
 	  ADDSUB1=1 bash "$ROOT/scripts/synth.sh" "$D" "$T/synth.json" abc9 > "$T/synth.log" 2>&1 || { echo "$d: FAIL synthesis"; exit; }
 	  for k in base new; do
 		[ $k = base ] && b="$BASE" || b="$NEW"

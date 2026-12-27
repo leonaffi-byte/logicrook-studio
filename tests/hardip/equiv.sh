@@ -7,9 +7,9 @@ H="$(cd "$(dirname "$0")" && pwd)"
 source "$H/../../scripts/env.sh"
 D="$(cd "$1" && pwd)"; G="$(realpath "$2")"; J="$(realpath "$3")"; A="$(realpath "$4")"
 W="$(realpath -m "${5:-$(dirname "$A")/equiv}")"
-YOSYS_PRE=""; source "$D/design.cfg"
+read_design_cfg "$D" TOP DEVICE PACKAGE
 rm -rf "$W"; mkdir -p "$W"; cd "$W"
-python3 -c "import json, sys; j = json.load(open(sys.argv[1])); j[\"modules\"] = {n: m for n, m in j[\"modules\"].items() if \"blackbox\" not in m.get(\"attributes\", {})}; json.dump(j, open(\"gold.json\", \"w\"))" "$G"; G="$W/gold.json"
+python3 -c "import json, sys; j = json.load(open(sys.argv[1])); j[\"modules\"] = {n: m for n, m in j[\"modules\"].items() if \"blackbox\" not in m.get(\"attributes\", {})}; json.dump(j, open(\"gold.json\", \"w\"))" "$G"; G=gold.json
 # the ports on SB_IO_OD in the netlist: the bitstream does not say so on the iCE5LP and UltraPlus (tools/icebox_vlog.py)
 OD=$(python3 - "$G" <<'PY'
 import json, sys

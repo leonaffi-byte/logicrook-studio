@@ -77,6 +77,24 @@ pub(super) fn installed_router(base: &Path, area: bool, untimed: bool) -> Option
         .then_some(file)
 }
 
+pub(super) fn local_graph_dir(die: &str) -> Option<&'static str> {
+    match die {
+        "GW1N-1" => Some("gowin-gw1n-1"),
+        "GW1NZ-1" => Some("gowin-gw1nz-1"),
+        "GW5AT-60B" => Some("gowin-gw5at-60b"),
+        "GW5AST-138C" => Some("gowin-gw5ast-138c"),
+        "GW1N-2" => Some("gowin-1p5"),
+        "GW1N-4" => Some("gowin-gw1n-4"),
+        "GW1N-9" => Some("gowin-gw1n-9"),
+        "GW1N-9C" => Some("gowin-gw1n-9c"),
+        "GW1NS-4" => Some("gowin-gw1ns-4"),
+        "GW2A-18" => Some("gowin-gw2a-18"),
+        "GW2A-18C" => Some("gowin-gw2a-18c"),
+        "GW5A-25A" => Some("gowin-25a"),
+        _ => None,
+    }
+}
+
 fn local_graph(base: &Path, die: &str) -> Option<PathBuf> {
     let (folder, patch, data): (&str, &[u8], &str) = match die {
         "GW1N-1" => ("gowin-gw1n-1", b"",

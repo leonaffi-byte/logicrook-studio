@@ -5,7 +5,7 @@ set -euo pipefail
 prlimit --core=1 --pid $$	# no crash dumps: "ulimit -c 0" does not stop the WSL crash handler
 source "$(dirname "$0")/../../scripts/env.sh"
 D="$(cd "$1" && pwd)"; O="$(cd "$2" && pwd)"
-source "$D/design.cfg"
+read_design_cfg "$D" DEVICE PACKAGE FREQ
 read -r vi _ _ s _ < "$O/best.txt"
 LPF=(); [ -f "$D/pins.lpf" ] && LPF=(--lpf "$D/pins.lpf")
 J=$(cat "$O/$vi/synth.txt")

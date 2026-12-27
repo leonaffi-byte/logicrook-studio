@@ -584,8 +584,12 @@ def xpla3(dev, config, products, sums, names, outputs, t):
     return cells
 
 
-def lc4k(readback, names, outputs, t):
-    """TN1004. The images use the macrocell path, 3.3 V LVCMOS pads and the library's slow slew rate."""
+def lc4k(readback, names, outputs, t, blocks):
+    """TN1004. The images use the macrocell path, 3.3 V LVCMOS pads and the library's slow slew rate.
+
+    A signal is slower for each further logic block that it feeds (BLA). The readback names pads, not
+    blocks, so the count is the worst case: every macrocell in a block of its own, up to all of them.
+    """
     pin = ("LVCMOS33_in", t["LVCMOS33_in"])
     drive = (("LVCMOS33_out", t["LVCMOS33_out"]), ("SLEW", t["SLEW"]))
     rows, reach = [], {}
@@ -593,12 +597,12 @@ def lc4k(readback, names, outputs, t):
         _, label, clock, mode, rest = line.split(" ", 4)
         rows.append((label, clock, mode, rest))
         for word in re.findall(r"[+-]([pq]\w+)", rest):
-            reach.setdefault(word, set()).add(label[0])
+            reach.setdefault(word, set()).add(label)
     cells = {}
 
     def product(arcs, text, parts):
         for word in re.findall(r"[+-]([pq]\w+)", text):
-            extra = len(reach[word]) - 1
+            extra = min(len(reach[word]), blocks) - 1
             way = (("ROUTE", t["ROUTE"]),) + ((("BLA", extra * t["BLA"]),) if extra else ())
             if word[0] == "q":
                 add(arcs, ("mc", word[1:]), (("FBK", t["FBK"]),) + way + parts)
@@ -695,9 +699,10 @@ def coolrunner2(chip, ports, outputs, t, labels=None):
             if c["CLK_DDR"] == "1":
                 cell.falling = None
             cell.function = frozenset((s, p) for s, _, p in found), cell.falling
-            clocked(cell, t, "SUI" if mode.startswith("FCLK") else "SUI_PT")
+            direct = c.get("REG_D_MUX", "XOR") != "XOR"
+            clocked(cell, t, "SUI" if mode.startswith("FCLK") else ("SUI_DPT" if direct else "SUI_PT"))
             cell.through = (("LDI", t["LDI"]),)
-            if c.get("REG_D_MUX", "XOR") != "XOR":
+            if direct:
                 cell.data = {("pad", ports[b, m]): (("DIN", t["DIN"]), pin) + schmitt((b, m))}
             if c["REG_MODE"] == "DFFCE":
                 row(cell.enable, b, 10 + 3 * m, control)

@@ -14,7 +14,7 @@ python scripts/build_libero.py --device MPF100T --package FCG484 --speed=-1 --ra
 
 - Add `--libero` with the installed launcher path if it is unavailable on PATH. Each run needs a new output directory.
 - Repeat `--source` for standalone Verilog, SystemVerilog or VHDL sources. Inputs are staged under generated names. Relative includes, files for initializing memories, SmartDesign component libraries and processor configuration are outside this flow.
-- Use trusted inputs only. The tool reads your constraint files directly. Supply an explicit primary `create_clock` in the SDC and all applicable I/O constraints and exceptions. Review timing coverage and warnings even when the command succeeds.
+- **Use only HDL and constraints you trust, because Libero runs the Tcl commands in PDC and SDC files.** The driver copies both files unchanged. Supply an explicit primary `create_clock` in the SDC and all applicable I/O constraints and exceptions. Review timing coverage and warnings even when the command succeeds.
 - Use one fixed `set_io` per port bit. The [PolarFire PDC guide](https://ww1.microchip.com/downloads/aemDocuments/documents/FPGA/swdocs/libero/pf_pdc_ug_2025_1.pdf#page=3) uses `-port_name`, `-pin_name`, `-fixed true` and `-io_std`. For [SmartFusion2 and IGLOO2](https://ww1.microchip.com/downloads/aemDocuments/documents/FPGA/core-docs/Libero/2022_2/tool/pdc_ug.pdf#page=11), use the positional port name, `-pinname`, `-fixed yes` and `-iostd`. The checker handles simple port names and numeric bus indices, brace quoting, line continuations and option/value pairs. It rejects duplicate, missing or changed assignments in the exported I/O PDC. It cannot independently count external ports or establish board electrical compatibility.
 
 ## Scope

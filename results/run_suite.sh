@@ -3,7 +3,7 @@
 exec > ${LOG:-/root/suite.log} 2>&1
 P="$(cd "$(dirname "$0")/.." && pwd)"; S="$P/scripts"; source "$S/env.sh"
 for d in ${DESIGNS:-multi_rv2 rv1_hx8k rv1_up5k}; do
-	D="$P/designs/$d"; W=/root/gap/$d; mkdir -p $W; source "$D/design.cfg"
+	D="$P/designs/$d"; W=/root/gap/$d; mkdir -p $W; read_design_cfg "$D" DEVICE || continue
 	iceunpack "$D/ice/bitmap.bin" $W/vendor.asc 2>/dev/null
 	echo "== $d iCEcube2 icetime=$(it_mhz $DEVICE $W/vendor.asc)"
 	while IFS='|' read -r n yb v; do

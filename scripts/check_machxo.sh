@@ -10,8 +10,8 @@
 set -euo pipefail
 ulimit -c 0	# ecppack aborts on settings it cannot set: no crash dumps
 source "$(dirname "$0")/env.sh"
-D="$(cd "$1" && pwd)"; A="$(realpath "$2")"; W="$(realpath -m "${3:-$(dirname "$A")/check}")"
-TB=""; source "$D/design.cfg"
+D="$(cd "$1" && pwd)"; A="$(realpath "$2")"; W="$(realpath -ms "${3:-$(dirname "$2")/check}")"
+TB=""; read_design_cfg "$D" TOP DEVICE PACKAGE SRCS
 source "$ROOT/scripts/gate_replay.sh"
 prepare_replay
 rm -rf "$W"; mkdir -p "$W/rtl" "$W/gate" "$W/rtl2" "$W/gate2"; cd "$W"
@@ -23,7 +23,6 @@ CELLS="$SHARE/lattice/cells_sim_$YF.v"; INC=(-I"$SHARE/lattice" -DNO_INCLUDES)
 PRIMS="$ROOT/lib/machxo/prims_sim.v"
 FWTMP="$(mktemp -d)"; trap 'rm -rf "$FWTMP"' EXIT
 FWI="$(fw_inc "$FWTMP")"
-src=(); for s in $SRCS; do src+=("$D/$s"); done
 # first, before anything reads the RTL: the bitstream must belong to its configuration, and a block without a model is refused
 CFG="${A%.bit}.config"; uc=$(sed -n 's/^\.sysconfig USERCODE \(0x[0-9A-Fa-f]*\).*/\1/p' "$CFG" | head -1)
 # CONFIG_SECURE=ON: build.sh adds the security command after ecppack (tools/machxo_jed.py --secure); the repack gets it too
@@ -37,7 +36,8 @@ python3 "$ROOT/tools/machxo_vlog.py" --config "$CFG" --hard gate/hard.v --names 
 	-n gate_raw "$A" > gate/raw.v 2> gate/vlog.log || { echo "CHECK FAIL: $(tail -1 gate/vlog.log)"; exit 1; }
 sha256sum "$A" "$CFG" "$D/pins.lpf" "$W/gate/"{raw.v,hard.v,names.json} > gate/vlog.tmp 2>/dev/null \
 	&& mv gate/vlog.tmp gate/vlog.sha256 || true
-(cd "$D" && "$YOSYS" -q -p "read_verilog -lib \"$ROOT/lib/machxo/prims_bb.v\"; read_verilog $FWI $SRCS; hierarchy -top $TOP; proc; ${YOSYS_PRE:-} write_json \"$W/ports.json\"") > /dev/null
+(cd "$D" && "$YOSYS" -q -p "read_verilog -lib \"$ROOT/lib/machxo/prims_bb.v\"; read_verilog $FWI $SRCS; hierarchy -top $TOP; proc; ${YOSYS_PRE:-} write_json $FWTMP/ports.json") > /dev/null
+mv "$FWTMP/ports.json" ports.json
 gen() {	# tb.v of one run: no pulses, or pulses
 	local pulse="$1" out="$2"
 	if [ -n "$TB" ]; then
@@ -53,7 +53,7 @@ gen 0 tb.v; gen "${CHECK_PULSE_PERIOD:-1000}" tb2.v
 awk -v f=gate/hard.v '/^module gate_raw\(/ {in_g=1} in_g && /^endmodule/ {while ((getline l < f) > 0) print l; in_g=0} 1' gate/raw.v > gate/gate_raw.v
 python3 "$ROOT/scripts/machxo_wrap.py" ports.json "$TOP" gate/gate_raw.v > gate/gate.v 2> gate/wrap.err || { echo "CHECK FAIL: $(tail -1 gate/wrap.err)"; exit 1; }
 # Run both RTL and bitstream simulations for both testbenches (no-pulse + reset-pulse) in parallel
-run_rtl() { ( cd "$1" && iverilog -g2012 -I"$ROOT/lib/fw" "${INC[@]}" "${P[@]}" -o sim "${src[@]}" -l "$PRIMS" -l "$ROOT/tools/machxo_ebr_sim.v" -l "$CELLS" -l "$SHARE/lattice/cells_ff.vh" -l "$SHARE/lattice/cells_io.vh" "$W/$2" 2> iverilog.log && vvp -n sim > sim.log ); }
+run_rtl() { ( cd "$1" && iverilog -g2012 -I"$ROOT/lib/fw" "${INC[@]}" "${P[@]}" -o sim "${SRC_PATHS[@]}" -l "$PRIMS" -l "$ROOT/tools/machxo_ebr_sim.v" -l "$CELLS" -l "$SHARE/lattice/cells_ff.vh" -l "$SHARE/lattice/cells_io.vh" "$W/$2" 2> iverilog.log && vvp -n sim > sim.log ); }
 run_gate() { ( cd "$1" && iverilog -g2012 "${INC[@]}" "${P[@]}" -o sim "$W/gate/gate_raw.v" "$W/gate/gate.v" "$ROOT/tools/machxo_slice_sim.v" "$ROOT/tools/machxo_ebr_sim.v" -l "$PRIMS" "$CELLS" "$W/$2" 2> iverilog.log && vvp -n sim "${guard[@]}" > sim.log ); }
 run_rtl rtl tb.v & p1=$!
 run_gate gate tb.v & p2=$!

@@ -7,11 +7,11 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 D="$(cd "$1" && pwd)"; G="$(realpath "$2")"; J="$(realpath "$3")"; A="$(realpath "$4")"
-W="$(realpath -m "${5:-$(dirname "$A")/equiv}")"
-YOSYS_PRE=""; source "$D/design.cfg"
+W="$(realpath -ms "${5:-$(dirname "$4")/equiv}")"
+read_design_cfg "$D" TOP DEVICE PACKAGE
 rm -rf "$W"; mkdir -p "$W"; cd "$W"
 # the netlist without the cell library modules Yosys 0.70 writes into it (box models with $buf cells 0.33 cannot read)
-python3 -c "import json, sys; j = json.load(open(sys.argv[1])); j[\"modules\"] = {n: m for n, m in j[\"modules\"].items() if \"blackbox\" not in m.get(\"attributes\", {})}; json.dump(j, open(\"gold.json\", \"w\"))" "$G"; G="$W/gold.json"
+python3 -c "import json, sys; j = json.load(open(sys.argv[1])); j[\"modules\"] = {n: m for n, m in j[\"modules\"].items() if \"blackbox\" not in m.get(\"attributes\", {})}; json.dump(j, open(\"gold.json\", \"w\"))" "$G"; G=gold.json
 "$ICEBOX_VLOG" -n "$TOP" -d "$(vlog_pkg)" -p "$D/pins.pcf" "$A" > gate.v
 python3 "$ROOT/scripts/equiv_names.py" gate.v "$J" > gate_named.v 2> names.log
 python3 "$ROOT/scripts/equiv_bb.py" "$G" gate_named.v > gate_bb.v 2> bb.log
