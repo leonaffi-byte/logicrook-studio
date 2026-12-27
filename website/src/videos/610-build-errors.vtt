@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.646 line:80%
+Sooner or later, a build stops.
+
+00:00:04.676 --> 00:00:06.503 line:80%
+Let's cause that on purpose.
+
+00:00:06.533 --> 00:00:10.416 line:80%
+I've added a new output called pulse, and forgot something.
+
+00:00:10.446 --> 00:00:13.400 line:80%
+Now I press Build, and we'll see how it ends.
+
+00:00:14.682 --> 00:00:14.932 line:80%
+Red.
+
+00:00:14.962 --> 00:00:16.752 line:80%
+First, see how far it got.
+
+00:00:16.782 --> 00:00:20.042 line:80%
+Synthesis is green, so the code itself is fine.
+
+00:00:20.072 --> 00:00:24.662 line:80%
+It stopped at place and route, and nothing after that was started.
+
+00:00:25.142 --> 00:00:27.711 line:80%
+The reason is down here, in the output.
+
+00:00:27.741 --> 00:00:31.643 line:80%
+It made several attempts, and they all failed the same way.
+
+00:00:31.673 --> 00:00:32.709 line:80%
+And this is why.
+
+00:00:32.739 --> 00:00:35.042 line:80%
+The output called pulse has no pin.
+
+00:00:35.522 --> 00:00:38.666 line:80%
+So I open the pin file.
+
+00:00:38.696 --> 00:00:43.669 line:80%
+And there it is, on line 6, but switched off by the hash in front.
+
+00:00:43.699 --> 00:00:46.702 line:80%
+I take that away, and pulse gets pin 96.
+
+00:00:47.182 --> 00:00:47.968 line:80%
+Build again.
+
+00:00:47.998 --> 00:00:49.668 line:80%
+That also saves the file.
+
+00:00:49.698 --> 00:00:54.831 line:80%
+Now it runs right to the end, and it's verified.
+
+00:00:55.311 --> 00:00:57.210 line:80%
+All six signals have a pin now.
+
+00:00:57.240 --> 00:00:58.516 line:80%
+So that's my routine.
+
+00:00:58.546 --> 00:01:01.130 line:80%
+Which stage stopped, then the first error.
+
+00:01:01.160 --> 00:01:03.681 line:80%
+The later ones often come from the first.

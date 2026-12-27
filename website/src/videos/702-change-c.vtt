@@ -1,0 +1,55 @@
+WEBVTT
+
+00:00:02.622 --> 00:00:06.389 line:80%
+Changing the program doesn't mean building the chip again,
+
+00:00:06.419 --> 00:00:08.288 line:80%
+and that saves a lot of time.
+
+00:00:08.318 --> 00:00:12.020 line:80%
+A compiler for the processor was found, that's this line.
+
+00:00:12.050 --> 00:00:13.722 line:80%
+And main.c is our program.
+
+00:00:14.202 --> 00:00:14.915 line:80%
+It's short.
+
+00:00:14.945 --> 00:00:18.902 line:80%
+Here it prints the text, and here the speed starts at four.
+
+00:00:19.382 --> 00:00:20.792 line:80%
+I'll change two things.
+
+00:00:20.822 --> 00:00:24.673 line:80%
+It should say hello first, and start at seven instead of four.
+
+00:00:24.703 --> 00:00:25.362 line:80%
+That's all.
+
+00:00:26.075 --> 00:00:28.331 line:80%
+Back on the System page, we get a hint.
+
+00:00:28.361 --> 00:00:32.375 line:80%
+The file isn't saved yet, and the board still runs the older program.
+
+00:00:33.472 --> 00:00:35.650 line:80%
+One click on Load does the rest.
+
+00:00:35.680 --> 00:00:38.824 line:80%
+It saves, compiles and sends the program over.
+
+00:00:38.854 --> 00:00:42.412 line:80%
+It's 888 bytes long, so there's plenty of room left.
+
+00:00:43.376 --> 00:00:45.971 line:80%
+There's our hello, and the speed is seven.
+
+00:00:46.001 --> 00:00:47.596 line:80%
+One thing to know, though.
+
+00:00:47.626 --> 00:00:50.158 line:80%
+After a restart, the old program is back.
+
+00:00:50.188 --> 00:00:53.346 line:80%
+If the new one should stay, build the FPGA with it.

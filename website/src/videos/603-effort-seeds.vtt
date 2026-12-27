@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.737 line:80%
+This design should run at 110 MHz, and it missed by 3.
+
+00:00:06.767 --> 00:00:08.580 line:80%
+That's annoyingly close.
+
+00:00:08.610 --> 00:00:11.959 line:80%
+Before you rewrite any code, look down here.
+
+00:00:11.989 --> 00:00:14.570 line:80%
+The tool tried only one placement.
+
+00:00:15.050 --> 00:00:18.732 line:80%
+Every placement starts from a random number, the seed.
+
+00:00:18.762 --> 00:00:21.069 line:80%
+Another seed gives another layout.
+
+00:00:21.099 --> 00:00:25.400 line:80%
+Effort decides how many it tries, from 4 to 16 for this family.
+
+00:00:25.430 --> 00:00:27.600 line:80%
+But here, Seeds is fixed at one.
+
+00:00:28.080 --> 00:00:29.983 line:80%
+So I set it back to Automatic.
+
+00:00:30.013 --> 00:00:32.496 line:80%
+With normal effort, that's eight tries.
+
+00:00:32.526 --> 00:00:33.591 line:80%
+Then click Build.
+
+00:00:33.621 --> 00:00:38.230 line:80%
+The Verilog stays as it is, and a few seconds later we can open Reports.
+
+00:00:38.760 --> 00:00:42.531 line:80%
+Eight bars, and the line is our 110 MHz.
+
+00:00:42.561 --> 00:00:48.709 line:80%
+Seven of them are too slow, somewhere between 102 and almost 110.
+
+00:00:48.739 --> 00:00:51.750 line:80%
+Seed 4 made it, with 113.77 MHz.
+
+00:00:52.230 --> 00:00:55.008 line:80%
+Compare seeds opens the details of every try.
+
+00:00:55.038 --> 00:00:56.818 line:80%
+Seed 4 is marked as selected.
+
+00:00:56.848 --> 00:01:01.810 line:80%
+It doesn't matter that others came later, the best valid run is the one you get.
+
+00:01:02.290 --> 00:01:06.547 line:80%
+Back at the top, the verdict is Verified, with almost 4 MHz to spare,
+
+00:01:06.577 --> 00:01:08.348 line:80%
+and we didn't touch the code.
+
+00:01:08.378 --> 00:01:11.703 line:80%
+I use Fast while I'm editing, Normal most of the time,
+
+00:01:11.733 --> 00:01:13.940 line:80%
+and more seeds when it's this close.

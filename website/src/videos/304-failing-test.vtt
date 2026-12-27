@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:02.621 --> 00:00:07.135 line:80%
+This counter should go from zero to nine and then start over.
+
+00:00:07.165 --> 00:00:08.401 line:80%
+F5 runs its test.
+
+00:00:08.881 --> 00:00:10.224 line:80%
+That didn't go well.
+
+00:00:10.254 --> 00:00:11.831 line:80%
+The badge is red.
+
+00:00:11.861 --> 00:00:14.233 line:80%
+But the log tells us where to look.
+
+00:00:14.263 --> 00:00:18.351 line:80%
+At 100 nanoseconds, the test expected a nine and got a zero.
+
+00:00:18.831 --> 00:00:19.881 line:80%
+So let's go there.
+
+00:00:19.911 --> 00:00:23.121 line:80%
+I close the console and switch the numbers to decimal.
+
+00:00:23.151 --> 00:00:27.501 line:80%
+Then I click near 100 nanoseconds, and the cursor marks the spot.
+
+00:00:27.981 --> 00:00:30.263 line:80%
+Now look at what came before.
+
+00:00:30.293 --> 00:00:32.176 line:80%
+Six, seven, eight, zero.
+
+00:00:32.206 --> 00:00:33.771 line:80%
+The nine is missing.
+
+00:00:33.801 --> 00:00:36.561 line:80%
+It started over one step too early.
+
+00:00:37.041 --> 00:00:38.112 line:80%
+Back to the code.
+
+00:00:38.142 --> 00:00:41.932 line:80%
+Line 9 decides when to start over, and there's the mistake.
+
+00:00:41.962 --> 00:00:43.421 line:80%
+It compares with eight.
+
+00:00:43.901 --> 00:00:46.254 line:80%
+Make it a nine, and save with Ctrl+S.
+
+00:00:46.284 --> 00:00:47.156 line:80%
+One character.
+
+00:00:47.186 --> 00:00:50.441 line:80%
+These bugs are always small once you've found them.
+
+00:00:50.921 --> 00:00:51.462 line:80%
+F5 again.
+
+00:00:51.492 --> 00:00:57.611 line:80%
+The badge is green, the log says PASS, and now there's a nine before the zero.

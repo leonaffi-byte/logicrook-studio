@@ -1,0 +1,6 @@
+set_io clk    21
+set_io rst    20
+set_io led[0] 97
+set_io led[1] 99
+set_io led[2] 102
+set_io led[3] 105

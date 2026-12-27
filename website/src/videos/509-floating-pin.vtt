@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.793 line:80%
+When two chips share a wire, only one of them may talk at a time.
+
+00:00:06.823 --> 00:00:08.603 line:80%
+The other one has to let go.
+
+00:00:08.633 --> 00:00:11.189 line:80%
+This part decides whether it's our turn.
+
+00:00:11.219 --> 00:00:13.388 line:80%
+And if it isn't, the pin gets a z.
+
+00:00:13.418 --> 00:00:14.810 line:80%
+We let go of the wire.
+
+00:00:15.290 --> 00:00:16.906 line:80%
+I press F5 to simulate.
+
+00:00:16.936 --> 00:00:18.838 line:80%
+See the line in the middle?
+
+00:00:18.868 --> 00:00:21.129 line:80%
+It's not high, and it's not low.
+
+00:00:21.159 --> 00:00:22.560 line:80%
+The pin is floating.
+
+00:00:23.040 --> 00:00:26.196 line:80%
+If I click there, the value column says z.
+
+00:00:26.226 --> 00:00:28.017 line:80%
+Over here, enable is on.
+
+00:00:28.047 --> 00:00:32.190 line:80%
+The pin goes high, then low, and then it lets go again.
+
+00:00:32.670 --> 00:00:34.021 line:80%
+That's the simulation.
+
+00:00:34.051 --> 00:00:38.541 line:80%
+A real chip needs a special output for this, so let's see if we get one.
+
+00:00:38.571 --> 00:00:39.420 line:80%
+I press Build.
+
+00:00:39.950 --> 00:00:41.003 line:80%
+And now the report.
+
+00:00:41.033 --> 00:00:43.569 line:80%
+The routed design was compared with the code.
+
+00:00:43.599 --> 00:00:47.047 line:80%
+The pin was floating about half of the time, in both of them.
+
+00:00:47.077 --> 00:00:51.380 line:80%
+The formal check looked at it, too, the value and whether the pin is driven.
+
+00:00:51.860 --> 00:00:55.262 line:80%
+So it's verified, with a pin that can really let go.
+
+00:00:55.292 --> 00:00:56.582 line:80%
+One piece of advice.
+
+00:00:56.612 --> 00:01:01.070 line:80%
+Use the z only at the pin itself, not somewhere deep in your design.

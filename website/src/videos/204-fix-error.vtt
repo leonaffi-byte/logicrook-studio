@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.471 line:80%
+Waiting for a build that stops at a typo is annoying, so I press F7 first.
+
+00:00:07.501 --> 00:00:09.779 line:80%
+Two errors and a warning this time.
+
+00:00:09.809 --> 00:00:11.890 line:80%
+Always start with the first one.
+
+00:00:11.920 --> 00:00:14.330 line:80%
+The rest is often only an echo of it.
+
+00:00:14.810 --> 00:00:18.171 line:80%
+A click on the file link takes us to line thirteen.
+
+00:00:18.201 --> 00:00:20.233 line:80%
+The message is about pulse_cnt.
+
+00:00:20.263 --> 00:00:22.760 line:80%
+Strange, because this line looks fine.
+
+00:00:23.240 --> 00:00:25.673 line:80%
+When that happens, look one line up.
+
+00:00:25.703 --> 00:00:30.326 line:80%
+Line twelve has no semicolon, so the checker read both lines as one.
+
+00:00:30.356 --> 00:00:32.310 line:80%
+Add it, and save with Ctrl+S.
+
+00:00:32.840 --> 00:00:34.970 line:80%
+I save the file and press F7 again.
+
+00:00:35.000 --> 00:00:38.117 line:80%
+Both errors are gone, so it really was one mistake.
+
+00:00:38.147 --> 00:00:39.721 line:80%
+The warning is still here.
+
+00:00:39.751 --> 00:00:43.732 line:80%
+It won't stop a build, but it says a number was cut to four bits,
+
+00:00:43.762 --> 00:00:45.830 line:80%
+and that's rarely what you wanted.
+
+00:00:46.310 --> 00:00:48.658 line:80%
+Click it, and we're on line sixteen.
+
+00:00:48.688 --> 00:00:53.611 line:80%
+Four bits only count to fifteen, so ninety-nine silently turned into three.
+
+00:00:53.641 --> 00:00:55.725 line:80%
+With eight bits the number fits.
+
+00:00:55.755 --> 00:00:56.980 line:80%
+Change it and save.
+
+00:00:57.460 --> 00:00:59.478 line:80%
+One last F7, to be on the safe side.
+
+00:00:59.508 --> 00:01:03.518 line:80%
+Zero errors, zero warnings, and the marks beside the code are gone too.
+
+00:01:03.548 --> 00:01:08.070 line:80%
+Finding that mistake later, in a circuit that counts wrong, can take an evening.

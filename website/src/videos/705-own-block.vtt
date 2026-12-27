@@ -1,0 +1,79 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.775 line:80%
+What if none of the ready blocks does what you need?
+
+00:00:05.805 --> 00:00:07.245 line:80%
+Then you write your own.
+
+00:00:07.275 --> 00:00:10.788 line:80%
+Custom, at the bottom of the list.
+
+00:00:10.818 --> 00:00:14.218 line:80%
+Mine is called adder, because it should add two numbers.
+
+00:00:14.248 --> 00:00:16.301 line:80%
+You get a file that already works.
+
+00:00:16.781 --> 00:00:18.790 line:80%
+It starts with four registers.
+
+00:00:18.820 --> 00:00:22.721 line:80%
+I need one more, for the result, and call it sum.
+
+00:00:23.771 --> 00:00:24.914 line:80%
+Now the Verilog file.
+
+00:00:24.944 --> 00:00:27.653 line:80%
+These signals connect the block to the processor.
+
+00:00:27.683 --> 00:00:30.951 line:80%
+They're the same in every block, so leave them as they are.
+
+00:00:31.431 --> 00:00:34.269 line:80%
+Further down is the place for your own code.
+
+00:00:34.299 --> 00:00:36.682 line:80%
+There's even a comment that marks it.
+
+00:00:36.712 --> 00:00:37.921 line:80%
+One line is enough.
+
+00:00:37.951 --> 00:00:42.224 line:80%
+When the program reads our new register, it gets value plus limit.
+
+00:00:42.254 --> 00:00:42.811 line:80%
+And save.
+
+00:00:43.477 --> 00:00:47.156 line:80%
+On the C side, I write the two numbers into the block,
+
+00:00:47.186 --> 00:00:49.114 line:80%
+and read the sum on the next line.
+
+00:00:49.144 --> 00:00:49.977 line:80%
+Save that, too.
+
+00:00:50.981 --> 00:00:54.219 line:80%
+I've compiled it already.
+
+00:00:54.249 --> 00:00:59.969 line:80%
+So connect the virtual board, and wait for the start.
+
+00:00:59.999 --> 00:01:01.145 line:80%
+19 plus 23 is 42.
+
+00:01:01.175 --> 00:01:05.434 line:80%
+And it wasn't the processor that added them, it was our block.
+
+00:01:05.914 --> 00:01:07.678 line:80%
+Is that really calculated?
+
+00:01:07.708 --> 00:01:12.931 line:80%
+I press plus, which makes the first number one larger.
+
+00:01:12.961 --> 00:01:13.138 line:80%
+43.
+
+00:01:13.168 --> 00:01:14.932 line:80%
+That's good enough for me.

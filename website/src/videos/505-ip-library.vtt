@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.519 line:80%
+Before you write a block yourself, look here.
+
+00:00:05.549 --> 00:00:06.886 line:80%
+It may already exist.
+
+00:00:06.916 --> 00:00:09.815 line:80%
+There are a hundred modules, sorted by topic.
+
+00:00:09.845 --> 00:00:13.720 line:80%
+I need something for a rotary encoder, so I type quadrature.
+
+00:00:14.200 --> 00:00:16.367 line:80%
+Quadrature Decoder sounds right.
+
+00:00:16.397 --> 00:00:19.181 line:80%
+Read the description and the ports first.
+
+00:00:19.211 --> 00:00:23.780 line:80%
+Position is a signed number with 16 bits, and reset is active high.
+
+00:00:24.260 --> 00:00:27.176 line:80%
+It's plain Verilog, so you can see how it works.
+
+00:00:27.206 --> 00:00:32.269 line:80%
+With every clock it compares the encoder with the last step, and counts up or down.
+
+00:00:32.299 --> 00:00:36.810 line:80%
+If both signals change together, a step was missed, and invalid goes high.
+
+00:00:37.290 --> 00:00:39.056 line:80%
+Add to project copies the file.
+
+00:00:39.086 --> 00:00:42.880 line:80%
+From now on it's yours, and you can change it like any other file.
+
+00:00:43.360 --> 00:00:45.755 line:80%
+You connect it like any other module.
+
+00:00:45.785 --> 00:00:47.394 line:80%
+Here that's done already.
+
+00:00:47.424 --> 00:00:49.950 line:80%
+Position and invalid go to the outputs.
+
+00:00:50.430 --> 00:00:51.582 line:80%
+F5 runs the test.
+
+00:00:51.612 --> 00:00:55.199 line:80%
+Four steps, and the position goes from zero to four.
+
+00:00:55.229 --> 00:00:57.980 line:80%
+Then the input jumps from zero to three.
+
+00:00:58.010 --> 00:01:02.640 line:80%
+That's no normal step, so invalid goes high and the position stays.

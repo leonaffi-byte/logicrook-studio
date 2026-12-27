@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Read the handbook](https://logicrook.dev/guide/) · [Download the beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.5)
+[**logicrook.dev**](https://logicrook.dev/) · [Try the counter online](https://logicrook.dev/#try) · [Watch the lessons](https://logicrook.dev/videos/) · [Read the handbook](https://logicrook.dev/guide/) · [Download the beta](https://github.com/leonaffi-byte/logicrook-studio/releases/tag/v1.0.0-beta.5)
 
 **LogicRook Studio is a one-stop, open-source FPGA development environment for hobbyists and professionals.**
 
@@ -384,6 +384,7 @@ is represented by stand-ins. What each check proves and what it does not, with m
 - `scripts/`: build, check, formal and installer scripts; `scripts/env.sh` names the tools.
 - `patches/`: this project's changes to Yosys, nextpnr, IceStorm and Trellis, applied by `scripts/fetch_sources.sh`.
 - `tools/`: decompilers, timers and simulation models used by the checks.
+- `training/`: the [training kit](training/README.md) with the steps, spoken text and project files of the video lessons.
 - `designs/`: benchmarks and test designs; `tests/`: `run_all.sh` and the tests it runs; `results/`: measurements.
 
 ## License

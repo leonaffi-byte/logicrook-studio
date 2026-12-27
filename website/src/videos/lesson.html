@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <link rel="canonical" href="https://logicrook.dev/videos/{{id}}/">
+  <meta property="og:url" content="https://logicrook.dev/videos/{{id}}/">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="{{about}}. A video of {{length}} with captions, all steps as text and the project files.">
+  <meta name="theme-color" content="#f9f8f5">
+  <meta property="og:type" content="video.other">
+  <meta property="og:site_name" content="LogicRook Studio">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{about}}.">
+  <meta property="og:image" content="https://logicrook.dev/videos/{{id}}.webp">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="720">
+  <meta name="twitter:card" content="summary_large_image">
+  <title>{{title}} · LogicRook Studio</title>
+  <script type="application/ld+json">{{data}}</script>
+  <link rel="icon" href="../../assets/app.svg" type="image/svg+xml">
+  <link rel="preload" href="../../assets/Inter-SemiBold.woff2" as="font" type="font/woff2" crossorigin>
+  <script>try{let choice=localStorage.getItem('lr-theme');document.documentElement.dataset.theme=choice==='dark'||choice==='light'?choice:matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}catch{}</script>
+  <link rel="stylesheet" href="../../style.css">
+  <script defer src="../../studio.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<!--symbols-->
+<header class="mast">
+  <div class="wrap nav">
+    <a class="brand" href="../../"><img src="../../assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <nav id="links" aria-label="Main">
+      <a href="../../#try">Try online</a><a href="../">Videos</a><a class="compact" href="../../#download">Download</a><a href="../../guide/">Docs</a><a href="../../#benchmarks">Benchmarks</a>
+      <a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a>
+    </nav>
+    <div class="nav-actions">
+      <button type="button" class="plain theme" id="theme" aria-label="Toggle dark theme"><svg aria-hidden="true"><use href="#moon"/></svg><span>Dark</span></button>
+      <a class="btn small" href="../../#download">Download</a>
+      <button type="button" class="plain menu" aria-expanded="false" aria-controls="links" aria-label="Menu"><svg aria-hidden="true"><use href="#menu-icon"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main" class="wrap section lesson">
+  <p class="eyebrow"><a href="../#{{chapter-id}}">{{chapter}}</a> · Lesson {{place}} of {{places}}</p>
+  <h1>{{title}}</h1>
+  <p class="lead">{{about}}.</p>
+  <div class="watch">
+    <video id="player" controls playsinline preload="none" width="1920" height="1080" src="../{{id}}.mp4" poster="../{{id}}.webp" aria-label="{{title}}"><track kind="captions" srclang="en" label="English" src="../{{id}}.vtt"></video>
+    <ol aria-label="Lessons in this chapter">
+{{list}}
+    </ol>
+  </div>
+  <div class="actions turn">{{turn}}</div>
+  <section class="written" aria-labelledby="steps">
+    <h2 id="steps">The lesson in writing</h2>
+    <p class="desc">Select a time to play the video from there.</p>
+    <ol>
+{{steps}}
+    </ol>
+  </section>
+  <p class="footnote">{{files}} Recorded on Linux in {{recorded}}. The boards are simulated.</p>
+</main>
+<footer>
+  <div class="wrap foot">
+    <div><a class="brand" href="../../"><img src="../../assets/mark-light.svg" width="36" height="36" alt="">LogicRook Studio</a>
+    <p>Built on the work of Yosys, nextpnr and the open FPGA community.</p>
+    <a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.5/THIRD_PARTY_LICENSES.md">Project credits</a></div>
+    <div><h3>Learn</h3><a href="../">Videos</a><a href="../../guide/#first-build">First build</a><a href="../../guide/">Handbook</a><a href="../../labs/basys-3/">Counter lab</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.5/docs/comparison.md">Compare tools</a></div>
+    <div><h3>Contribute</h3><a href="https://github.com/leonaffi-byte/logicrook-studio">GitHub</a><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.5/CONTRIBUTING.md">Contributing guide</a><a href="https://github.com/leonaffi-byte/logicrook-studio/issues">Issue tracker</a><a href="https://github.com/leonaffi-byte/logicrook-studio/releases">Releases</a></div>
+    <div><h3>Licenses</h3><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.5/LICENSE">Studio · MPL 2.0</a><a href="../../assets/ISC.txt">IP library · ISC</a><a href="../../assets/Inter-OFL.txt">Inter</a><a href="../../assets/JetBrainsMono-OFL.txt">JetBrains Mono</a></div>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.751 line:80%
+This is the chip, seen from above.
+
+00:00:04.781 --> 00:00:08.690 line:80%
+Every small square is a tile, and the colored ones are in use.
+
+00:00:08.720 --> 00:00:09.834 line:80%
+That's our filter.
+
+00:00:09.864 --> 00:00:13.520 line:80%
+On the right, you can see how much of everything it takes.
+
+00:00:14.000 --> 00:00:15.828 line:80%
+There are two ways to color it.
+
+00:00:15.858 --> 00:00:17.986 line:80%
+Density shows where it gets crowded.
+
+00:00:18.016 --> 00:00:20.504 line:80%
+The warmer the color, the fuller the tile.
+
+00:00:20.534 --> 00:00:22.542 line:80%
+And this line is the slowest path.
+
+00:00:22.572 --> 00:00:24.940 line:80%
+It limits the speed of the whole design.
+
+00:00:25.420 --> 00:00:27.708 line:80%
+All those thin lines are connections.
+
+00:00:27.738 --> 00:00:31.177 line:80%
+I go back to Resources and switch them off.
+
+00:00:31.207 --> 00:00:34.121 line:80%
+With Coordinates, each tile shows its position.
+
+00:00:34.151 --> 00:00:36.815 line:80%
+Hold Control and turn the wheel to zoom in.
+
+00:00:37.295 --> 00:00:40.420 line:80%
+Fit brings back the whole chip.
+
+00:00:40.450 --> 00:00:43.022 line:80%
+The yellow tiles at the edge are the pins.
+
+00:00:43.052 --> 00:00:44.447 line:80%
+They're also in a list.
+
+00:00:44.477 --> 00:00:48.350 line:80%
+I click A2, where the clock comes in, and its tile gets marked.
+
+00:00:48.830 --> 00:00:52.040 line:80%
+You can also search for a name from your code.
+
+00:00:52.070 --> 00:00:54.365 line:80%
+I type acc0, one of the big sums.
+
+00:00:54.395 --> 00:00:58.170 line:80%
+More than 800 hits, and they all light up on the chip.
+
+00:00:58.650 --> 00:01:00.535 line:80%
+Enter takes me to the first one.
+
+00:01:00.565 --> 00:01:03.527 line:80%
+I see where it sits, and how many places it feeds.
+
+00:01:03.557 --> 00:01:06.220 line:80%
+And Show in code opens the line it came from.

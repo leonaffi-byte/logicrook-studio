@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.691 line:80%
+This counter uses a signal called next_val.
+
+00:00:05.721 --> 00:00:07.782 line:80%
+Remember that name for later.
+
+00:00:07.812 --> 00:00:10.090 line:80%
+F5 runs the test, and it passes.
+
+00:00:10.570 --> 00:00:11.897 line:80%
+But that was your code.
+
+00:00:11.927 --> 00:00:14.907 line:80%
+What about the circuit that comes out of the build?
+
+00:00:14.937 --> 00:00:16.736 line:80%
+For that we need a build first.
+
+00:00:16.766 --> 00:00:17.444 line:80%
+Click Build.
+
+00:00:17.474 --> 00:00:23.780 line:80%
+It also leaves a description of the finished circuit on the disk.
+
+00:00:24.260 --> 00:00:27.745 line:80%
+On the Simulation page, switch from RTL to Post-route.
+
+00:00:27.775 --> 00:00:29.632 line:80%
+The testbench stays the same.
+
+00:00:29.662 --> 00:00:31.650 line:80%
+It won't notice the difference.
+
+00:00:32.130 --> 00:00:32.787 line:80%
+F5 again.
+
+00:00:32.817 --> 00:00:38.587 line:80%
+This time it runs the finished circuit, with models of the real iCE40 cells.
+
+00:00:38.617 --> 00:00:40.800 line:80%
+All 17 checks pass here, too.
+
+00:00:41.280 --> 00:00:43.425 line:80%
+What does it look like inside?
+
+00:00:43.455 --> 00:00:48.357 line:80%
+Under dut there are 141 signals now, and next_val isn't one of them.
+
+00:00:48.387 --> 00:00:50.750 line:80%
+The tools have rebuilt the logic.
+
+00:00:50.780 --> 00:00:53.070 line:80%
+Only the ports kept their names.
+
+00:00:53.550 --> 00:00:56.132 line:80%
+One thing this can't tell you is the speed.
+
+00:00:56.162 --> 00:01:00.262 line:80%
+The count changes right on the clock edge, as if wires took no time.
+
+00:01:00.292 --> 00:01:02.327 line:80%
+The delays are on the Timing page.
+
+00:01:02.807 --> 00:01:06.380 line:80%
+Let's compare it with the first run, in decimal.
+
+00:01:06.410 --> 00:01:10.149 line:80%
+It goes from zero to fifteen and back to zero, same as before.
+
+00:01:10.179 --> 00:01:13.249 line:80%
+So the inside has changed, and the behavior hasn't.

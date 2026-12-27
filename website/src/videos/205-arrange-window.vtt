@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.480 line:80%
+On a laptop, the panes around the code eat up a lot of room.
+
+00:00:06.510 --> 00:00:08.943 line:80%
+Ctrl+2 hides the results on the right.
+
+00:00:08.973 --> 00:00:11.083 line:80%
+Press it again, and they're back.
+
+00:00:11.113 --> 00:00:14.130 line:80%
+Ctrl+1 does the same for the files on the left.
+
+00:00:14.610 --> 00:00:17.239 line:80%
+You can also drag the line between two panes.
+
+00:00:17.269 --> 00:00:20.017 line:80%
+Make Files wider when your file names are long.
+
+00:00:20.047 --> 00:00:24.685 line:80%
+And if you went too far, a double-click on that line puts it back to its normal
+
+00:00:24.715 --> 00:00:25.040 line:80%
+width.
+
+00:00:25.520 --> 00:00:28.224 line:80%
+When I only want to read code, I press F11.
+
+00:00:28.254 --> 00:00:32.611 line:80%
+Both side panes disappear, and the menu on the left shrinks to icons.
+
+00:00:32.641 --> 00:00:34.900 line:80%
+The console still opens with Ctrl+J,
+
+00:00:34.930 --> 00:00:38.270 line:80%
+so you can check a message without leaving this view.
+
+00:00:38.750 --> 00:00:41.529 line:80%
+Long comments like to run off the right edge.
+
+00:00:41.559 --> 00:00:45.088 line:80%
+Press Alt+Z or click Wrap, and they fold into the window.
+
+00:00:45.118 --> 00:00:48.022 line:80%
+That bent arrow means it's still the same line.
+
+00:00:48.052 --> 00:00:49.770 line:80%
+Nothing changed in the file.
+
+00:00:50.250 --> 00:00:51.820 line:80%
+Ctrl+comma opens Settings.
+
+00:00:51.850 --> 00:00:56.681 line:80%
+There are two sliders, one for the whole interface and one for the editor text.
+
+00:00:56.711 --> 00:00:58.588 line:80%
+I'll make only the code bigger.
+
+00:00:58.618 --> 00:01:01.480 line:80%
+The preview above shows how it's going to look.
+
+00:01:01.960 --> 00:01:06.393 line:80%
+The light theme is one click away, here or with the button at the top.
+
+00:01:06.423 --> 00:01:08.082 line:80%
+It changes right away.
+
+00:01:08.112 --> 00:01:10.441 line:80%
+I prefer the dark one, so back we go.
+
+00:01:10.471 --> 00:01:15.096 line:80%
+And if the panes are ever a mess, Reset editor layout puts them all back.

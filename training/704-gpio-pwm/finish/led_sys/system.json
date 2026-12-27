@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "board": "ice40hx8k",
+  "clock_hz": 12000000,
+  "memory_kb": 8,
+  "cpu": {
+    "mul_div": false,
+    "fast_shift": false
+  },
+  "peripherals": [
+    {
+      "slot": 1,
+      "name": "gpio",
+      "type": "gpio",
+      "width": 8
+    },
+    {
+      "slot": 2,
+      "name": "pwm",
+      "board_leds": "pins",
+      "type": "pwm",
+      "channels": 4,
+      "bits": 8
+    }
+  ]
+}

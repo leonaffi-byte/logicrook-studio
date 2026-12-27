@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.032 line:80%
+Sometimes a design has to move to another chip.
+
+00:00:05.062 --> 00:00:09.840 line:80%
+Click the chip in the top bar, and you get a list of everything that's supported.
+
+00:00:10.417 --> 00:00:13.757 line:80%
+If you have a datasheet, or the part itself in front of you,
+
+00:00:13.787 --> 00:00:17.019 line:80%
+type the full part number.
+
+00:00:17.049 --> 00:00:20.839 line:80%
+That one number gives you the chip, the package and the speed grade.
+
+00:00:21.319 --> 00:00:23.118 line:80%
+You can also choose by hand.
+
+00:00:23.148 --> 00:00:23.967 line:80%
+Click Change.
+
+00:00:23.997 --> 00:00:28.801 line:80%
+Under Package are all the cases this chip comes in.
+
+00:00:29.281 --> 00:00:30.471 line:80%
+We keep the package.
+
+00:00:30.501 --> 00:00:32.911 line:80%
+The speed grade hides in the order code.
+
+00:00:32.941 --> 00:00:35.595 line:80%
+It's the digit before BG, and I'll take a 7.
+
+00:00:35.625 --> 00:00:40.048 line:80%
+Software checked means that builds for this chip went through the checks,
+
+00:00:40.078 --> 00:00:42.061 line:80%
+on a computer and not on a board.
+
+00:00:42.541 --> 00:00:44.868 line:80%
+That's the one, so click Use device.
+
+00:00:44.898 --> 00:00:48.027 line:80%
+The top bar shows the new chip.
+
+00:00:48.057 --> 00:00:49.336 line:80%
+One warning, though.
+
+00:00:49.366 --> 00:00:53.330 line:80%
+A new package has other pins, so look at your pin file again.
+
+00:00:53.810 --> 00:00:55.840 line:80%
+The clock is right next to it.
+
+00:00:55.870 --> 00:00:58.723 line:80%
+Click on 40 MHz, type 50, and press Enter.
+
+00:00:58.753 --> 00:01:03.460 line:80%
+Both changes are now in design.cfg, and the next build will use them.

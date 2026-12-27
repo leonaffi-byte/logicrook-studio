@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.447 line:80%
+How does a number get from your C program into your Verilog?
+
+00:00:06.477 --> 00:00:07.669 line:80%
+Through a register.
+
+00:00:07.699 --> 00:00:11.161 line:80%
+I add one to the fade block, and call it tag.
+
+00:00:11.191 --> 00:00:13.090 line:80%
+It gets the next free address.
+
+00:00:13.570 --> 00:00:17.413 line:80%
+The hardware has to know about it as well, and that part is up to you.
+
+00:00:17.443 --> 00:00:18.906 line:80%
+I've already added it here.
+
+00:00:18.936 --> 00:00:21.533 line:80%
+One line for reading, and one for writing.
+
+00:00:22.013 --> 00:00:24.942 line:80%
+For the C side, there's nothing to do.
+
+00:00:24.972 --> 00:00:28.760 line:80%
+This header is written for you, and the new register is in it.
+
+00:00:28.790 --> 00:00:30.053 line:80%
+The name is FADE_TAG.
+
+00:00:30.533 --> 00:00:32.831 line:80%
+Now the program.
+
+00:00:32.861 --> 00:00:36.986 line:80%
+I write 42 into the register, read it back and print it.
+
+00:00:37.016 --> 00:00:37.654 line:80%
+And save.
+
+00:00:39.819 --> 00:00:40.724 line:80%
+Then Compile.
+
+00:00:40.754 --> 00:00:44.105 line:80%
+If I had misspelled the name, I'd find out now.
+
+00:00:44.135 --> 00:00:46.479 line:80%
+It fits, with a lot of room left.
+
+00:00:47.577 --> 00:00:52.864 line:80%
+Now I connect the virtual board, and it starts with the new hardware.
+
+00:00:52.894 --> 00:00:53.280 line:80%
+Tag 42.
+
+00:00:53.310 --> 00:00:56.606 line:80%
+So the number went into the Verilog and came back again.

@@ -1,0 +1,3164 @@
+{
+ "recorded": "1.0.0-beta.5",
+ "release": "training-1",
+ "date": "2026-12-27",
+ "featured": [
+  "103-first-project",
+  "301-first-simulation",
+  "401-first-board",
+  "601-first-build",
+  "701-first-system",
+  "801-first-capture"
+ ],
+ "chapters": [
+  {
+   "id": "start",
+   "title": "Getting started",
+   "about": "Open the program, set up a project and pick your chip.",
+   "lessons": [
+    {
+     "id": "101-first-start",
+     "title": "Start the program and check the tools",
+     "about": "Confirm the tools are installed before you start a design",
+     "seconds": 76.7,
+     "sha256": "6b8df5a109d1e8e78f563f790d7beb7773c31baa1cf0e00c02ba42d098226147",
+     "bytes": 3192559,
+     "was": [],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Start page: projects left, tools right",
+       "text": "Before you write any code, let's see if the tools are ready. This is the Start page. Projects and examples are on the left. The card on the right shows what's installed.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check the green \"Toolchain ready\" light",
+       "text": "The short answer is down in the corner. A green dot, and Toolchain ready. All the main tools were found. The card says the same.",
+       "start": 12.8
+      },
+      {
+       "caption": "Open Toolchain details to inspect tools",
+       "text": "For the long answer, open Toolchain details. That's a page in Settings, and its first line sums it up.",
+       "start": 21.3
+      },
+      {
+       "caption": "Synth, router and packer build the image",
+       "text": "Every chip family needs three tools. The first one turns your code into logic. The second places that logic on the chip and connects it. And the third writes the file a chip can load.",
+       "start": 28.2
+      },
+      {
+       "caption": "Simulators test code before you build",
+       "text": "Then there are two simulators, Icarus for Verilog, and GHDL for VHDL. With those you can try a circuit on your computer, long before you build it.",
+       "start": 39.7
+      },
+      {
+       "caption": "\"Optional\" is only for extra chip families",
+       "text": "Scroll down, and you'll see some red crosses. Don't worry about them. These are extra tools for chips like the Cyclone V or the GateMate. If you don't use one, you don't need them.",
+       "start": 49.7
+      },
+      {
+       "caption": "Run a self-test to check the whole chain",
+       "text": "Finding the tools is one thing. Do they work together? Under Self-test, choose a family and click Run. It builds a tiny design and checks the result. Passed. So the setup is fine, and you can start on a real design.",
+       "start": 59.7
+      }
+     ]
+    },
+    {
+     "id": "102-window-tour",
+     "title": "Find your way around the window",
+     "about": "Follow a design from top to bottom and use the main shortcuts",
+     "seconds": 89.4,
+     "sha256": "1f1238d7d1208750a9499c3adee9952395f67b56b1fcfeca4d7741206b1ea0f6",
+     "bytes": 6743350,
+     "was": [
+      "07-tour"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Left rail: start in Design to write code",
+       "text": "One of the examples is open here, a small serial port. The menu on the left follows a design from top to bottom. Under Design you write code, assign pins and add ready-made blocks.",
+       "start": 2.5
+      },
+      {
+       "caption": "Verify and Implement sit right below Design",
+       "text": "Next comes Verify. Simulation shows how your circuit behaves before anything is built. After a build, look under Implement. That's where you find the reports, the timing and a picture of the chip.",
+       "start": 14.6
+      },
+      {
+       "caption": "Top bar: active project, chip and clock",
+       "text": "The bar at the top says what you're working on. Here's the project, next to it the chip, and this is the clock speed you're aiming for. Click any of them to change it.",
+       "start": 27.0
+      },
+      {
+       "caption": "Simulate, Build and side-panel toggles",
+       "text": "On the right are the two buttons you'll use most. Simulate tries the design out. Build turns it into a file for the chip. And these two show or hide the panels at the sides.",
+       "start": 36.8
+      },
+      {
+       "caption": "Open the Console for build and test logs",
+       "text": "Messages from the tools stay out of sight until you want them. Click Console down here, or press Ctrl+J. There's a tab for builds, one for simulations, and one for problems in your code.",
+       "start": 47.9
+      },
+      {
+       "caption": "Jump anywhere with Quick open",
+       "text": "If you don't feel like hunting through menus, use Quick open. Ctrl+K does the same. Three letters are enough here, and Enter takes me to the Timing page.",
+       "start": 59.7
+      },
+      {
+       "caption": "Switch between dark and light themes",
+       "text": "Dark isn't for everyone, especially next to a window. The sun switches to the light look, and the moon brings the dark one back.",
+       "start": 68.9
+      },
+      {
+       "caption": "Press F1 for the workflow and shortcuts",
+       "text": "You don't have to remember all this. Press F1, or click the question mark. You get the steps of a design, and below them all the shortcuts.",
+       "start": 78.7
+      }
+     ]
+    },
+    {
+     "id": "103-first-project",
+     "title": "Create your first project",
+     "about": "Start a board project from a template and check the created files",
+     "seconds": 81.7,
+     "sha256": "46568021b34d293ac0150944afce7c1547f0dd1bb29b7ca6f6fec5c43e0d1412",
+     "bytes": 5204863,
+     "was": [
+      "08-first-project"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Open New project from the Start page",
+       "text": "Starting with a new board often means digging through its documents for the chip, the clock and the pins. Click New project, or press Ctrl+N. If your board is in this list, that part is already done.",
+       "start": 2.5
+      },
+      {
+       "caption": "Name the project and pick a board",
+       "text": "First a name. I'll call it led counter. Then the board. We take the iCEBreaker, and the chip and its 12 MHz clock come with it.",
+       "start": 14.7
+      },
+      {
+       "caption": "Pick a template, language and check the path",
+       "text": "Further down, choose a starting point. The binary counter is a good one, and we stay with Verilog. This line shows where the folder goes. Then click Create project.",
+       "start": 25.5
+      },
+      {
+       "caption": "Four files appear in the Files panel",
+       "text": "And here it is. Four files: the design, a test for it, the pins, and the settings. All four are open as tabs.",
+       "start": 36.3
+      },
+      {
+       "caption": "Inspect the counter code and board pin file",
+       "text": "The design is a counter that shows its value on two LEDs. The next tab is more interesting. It ties the clock and both LEDs to the right pins of this board, so you don't have to look them up.",
+       "start": 45.3
+      },
+      {
+       "caption": "Check the testbench and design.cfg",
+       "text": "Then there's the test. It goes through all four values of the counter and prints PASS if they're right. The last tab holds the chip, the package, the top module and the clock.",
+       "start": 57.9
+      },
+      {
+       "caption": "Run Simulate to verify the new project",
+       "text": "Let's see if it works before we change anything. Click Simulate. The log says PASS, and in the waveform above it you can watch the counter go up.",
+       "start": 68.7
+      }
+     ]
+    },
+    {
+     "id": "104-copy-example",
+     "title": "Start from a working example",
+     "about": "Copy a built-in example, inspect its settings and run Simulate",
+     "seconds": 69.7,
+     "sha256": "14dbdb4a5ed381347315d81b7aac34e5b4b86f30b35735e172fd03f247cecc23",
+     "bytes": 6129675,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Pick a built-in example from the Start page",
+       "text": "When I try a new chip family, I like to start with something that already works. There are five examples here, each with its chip and clock. You always get a copy, so you can't break the original.",
+       "start": 2.5
+      },
+      {
+       "caption": "Click Copy & open on the FIR filter",
+       "text": "I'll take the FIR filter. Click Copy and open. If you ruin your copy, get another one. That's what they're for.",
+       "start": 14.1
+      },
+      {
+       "caption": "Read the FIR filter source in fir.v",
+       "text": "Here's the code. The upper part takes in new samples and stores the coefficients. The lower part multiplies them and adds everything up. That's the whole filter.",
+       "start": 22.1
+      },
+      {
+       "caption": "Check the target and Build settings",
+       "text": "Before we run it, a look at the settings. It's made for an ECP5 at 40 MHz. The top module is called fir, and both checks are on.",
+       "start": 31.9
+      },
+      {
+       "caption": "Press Simulate for a first sign of life",
+       "text": "The fastest way to see some life in it is a simulation. Click Simulate, or press F5. There's no testbench here, so the inputs are made up automatically, for 256 clock cycles.",
+       "start": 42.1
+      },
+      {
+       "caption": "Zoom in and note the stimulus-only badge",
+       "text": "Hold Ctrl and roll the wheel to get closer. After the reset, the output starts to move. But mind this yellow note, no checks. We've seen that something happens. Nobody has checked yet that it's right.",
+       "start": 54.2
+      }
+     ]
+    },
+    {
+     "id": "105-open-folder",
+     "title": "Open a design you already have",
+     "about": "Turn an existing folder of Verilog files into a project",
+     "seconds": 71.3,
+     "sha256": "3fa79eebc74d90974e97df5772e035834116f24474aec0ebc3cf9647038f924d",
+     "bytes": 3690613,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Click Open folder on the Start page",
+       "text": "Maybe you already have a folder full of Verilog. Click Open folder, or press Ctrl+O. Find your folder, here it's pwm demo, and confirm with OK.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check how the Files panel sorts your files",
+       "text": "Your files stay exactly as they are. The design files are listed under Sources. The testbench was recognized and has its own section.",
+       "start": 14.9
+      },
+      {
+       "caption": "Set the top module under Build settings",
+       "text": "There are two modules here, and the program has to know which one is on top. Click into Top, type pwm top, and press Enter. That choice goes into a small settings file.",
+       "start": 23.9
+      },
+      {
+       "caption": "See the one file added to your folder",
+       "text": "And that file is the only thing that was added to your folder. Open it, and you'll find four short lines: the chip, the package, the clock and the top module.",
+       "start": 35.2
+      },
+      {
+       "caption": "Pin the source list in design.cfg",
+       "text": "Normally, every file under Sources is used. If you have old versions lying around, name the right files yourself, in a line that starts with SRCS, and save. From then on, only these are built.",
+       "start": 45.2
+      },
+      {
+       "caption": "Run Simulate to check the imported design",
+       "text": "Now a test, before you touch any code. Simulate runs the testbench that was already in the folder. PASS. The output is high for four of sixteen cycles, as it should be.",
+       "start": 57.5
+      }
+     ]
+    },
+    {
+     "id": "106-choose-chip",
+     "title": "Pick the chip and the package",
+     "about": "Switch target device, package, speed grade and clock frequency",
+     "seconds": 66.5,
+     "sha256": "d621e045bf330213b70e3bb5fb97a2b970e8bb445007a22cc44c777a14f986f0",
+     "bytes": 3434300,
+     "was": [
+      "09-choose-device"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Open Target device from the top bar",
+       "text": "Sometimes a design has to move to another chip. Click the chip in the top bar, and you get a list of everything that's supported.",
+       "start": 2.5
+      },
+      {
+       "caption": "Search by an exact printed part number",
+       "text": "If you have a datasheet, or the part itself in front of you, type the full part number. That one number gives you the chip, the package and the speed grade.",
+       "start": 10.3
+      },
+      {
+       "caption": "Click Change to pick another package",
+       "text": "You can also choose by hand. Click Change. Under Package are all the cases this chip comes in.",
+       "start": 21.2
+      },
+      {
+       "caption": "Choose the speed grade and check status",
+       "text": "We keep the package. The speed grade hides in the order code. It's the digit before BG, and I'll take a 7. Software checked means that builds for this chip went through the checks, on a computer and not on a board.",
+       "start": 29.2
+      },
+      {
+       "caption": "Apply the new target with Use device",
+       "text": "That's the one, so click Use device. The top bar shows the new chip. One warning, though. A new package has other pins, so look at your pin file again.",
+       "start": 42.4
+      },
+      {
+       "caption": "Set the target clock frequency in the top bar",
+       "text": "The clock is right next to it. Click on 40 MHz, type 50, and press Enter. Both changes are now in design.cfg, and the next build will use them.",
+       "start": 53.7
+      }
+     ]
+    },
+    {
+     "id": "107-chip-data",
+     "title": "Install data for a chip family",
+     "about": "Download chip routing data for the families you target",
+     "seconds": 59.3,
+     "sha256": "955e50eb188711fd0cb94c5c2be9b5c5dec57a14b8de7df1580187a0e66ce0b6",
+     "bytes": 2400453,
+     "was": [
+      "10-chip-data"
+     ],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Check which chip databases are installed",
+       "text": "For every chip family, the program needs a file that describes the chip. The one for Nexus isn't here yet. It says Install. Manage databases opens the list.",
+       "start": 2.5
+      },
+      {
+       "caption": "Why chip databases are kept separate",
+       "text": "This file knows the wires in the chip, how fast they are, and where the pins sit. That's a lot of data, so you only download what you need. After that, it works offline.",
+       "start": 13.4
+      },
+      {
+       "caption": "Click Install next to Nexus",
+       "text": "Let's get the one for Nexus. Click Install. It's a download of 5.4 MB, so this takes a moment.",
+       "start": 23.8
+      },
+      {
+       "caption": "Confirm the green Installed badge",
+       "text": "Done. Nexus says Installed, like the others. If you need the space back one day, Remove deletes the file. Your projects stay.",
+       "start": 31.3
+      },
+      {
+       "caption": "Offline machines can install from a file",
+       "text": "What about a computer that never goes online? Bring the file on a USB stick and use Install from file. Open folder shows where these files are kept.",
+       "start": 40.4
+      },
+      {
+       "caption": "Back on Start, Nexus now reads Installed",
+       "text": "Back on the Start page, Nexus is ready. You can build for it from now on, with or without a connection.",
+       "start": 50.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "editor",
+   "title": "Writing code",
+   "about": "Type less, find things quickly and fix mistakes early.",
+   "lessons": [
+    {
+     "id": "201-type-less",
+     "title": "Type less with snippets and completion",
+     "about": "Build a Verilog counter with snippets, completion and shortcuts",
+     "seconds": 75.6,
+     "sha256": "5b81a77f436edd953949d2887818cce590be6ed973634a87450fed8f4b66f1d2",
+     "bytes": 2889635,
+     "was": [
+      "11-editor"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with the module ports ready",
+       "text": "I've typed the same always block more often than I'd like to admit. This counter already has its ports, but nothing inside yet. We'll add the logic here and let the editor do most of the typing.",
+       "start": 2.5
+      },
+      {
+       "caption": "Insert a clocked always snippet",
+       "text": "Four spaces, then the first letters of always. A list opens by itself. If it ever doesn't, Ctrl+Space brings it up. Choose the clocked version and press Tab. The whole block arrives, already indented.",
+       "start": 14.4
+      },
+      {
+       "caption": "Complete port and signal names",
+       "text": "Names work like that too. In the reset branch I type three letters of the output port. The list offers the rest, and Tab takes it. The enable input and the counter line below go in the same way.",
+       "start": 27.9
+      },
+      {
+       "caption": "Duplicate a line with Ctrl+D",
+       "text": "The second output looks almost like this one, so I won't type it again. Ctrl+D puts a copy right below the line. Double-click the old name, complete the new one, and change the bit to zero.",
+       "start": 40.3
+      },
+      {
+       "caption": "Comment out lines with Ctrl+/",
+       "text": "Sometimes a few lines have to step aside while you test something. Select them and press Ctrl+/. Both turn into comments. Select them again, same keys, and they're back.",
+       "start": 52.1
+      },
+      {
+       "caption": "Save and check the counter",
+       "text": "Ctrl+S saves the file, and F7 checks it. No errors, no warnings. The counter is complete, and we typed only a small part of it ourselves.",
+       "start": 63.0
+      }
+     ]
+    },
+    {
+     "id": "202-navigate",
+     "title": "Find your way in a larger design",
+     "about": "Jump between files, definitions, symbols and line numbers",
+     "seconds": 72.4,
+     "sha256": "9bd66c43c6edfe96ebea07a43a555d24d6349d525f039ce8297c286b0b9e86e9",
+     "bytes": 3789448,
+     "was": [
+      "12-find-anything"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "A project with several source files",
+       "text": "With two files, clicking around is fine. With seven, like in this serial port project, it starts to get on your nerves. So here are four ways to move around that beat hunting through tabs.",
+       "start": 2.5
+      },
+      {
+       "caption": "Quick open: jump to any file",
+       "text": "Ctrl+K opens a search box. Type a piece of the file name, and the list shrinks with every letter. On the right you can see what kind of entry it is. Enter opens the buffer module.",
+       "start": 14.2
+      },
+      {
+       "caption": "Quick open also runs commands",
+       "text": "The same box runs commands. I type hide results, and next to the command is its own shortcut, handy for next time. Press Enter, and the results pane folds away.",
+       "start": 25.8
+      },
+      {
+       "caption": "F12 jumps to a definition",
+       "text": "Back in the top module. This line uses baud_gen, and I'd like to see how that one is written. F12 opens its definition, even if the file was closed. Ctrl+Shift+Tab takes us one tab back.",
+       "start": 36.2
+      },
+      {
+       "caption": "Scan a file with the Outline",
+       "text": "For a long file there's the Outline in the toolbar. It lists what the file contains, with line numbers. Click an entry, and you're on that line.",
+       "start": 49.4
+      },
+      {
+       "caption": "Go to a line number with Ctrl+G",
+       "text": "And when a log complains about some line, press Ctrl+G and type the number. Twenty-nine, in our case. Enter, and there's the block. Learn these four, and you'll rarely search for a tab again.",
+       "start": 58.0
+      }
+     ]
+    },
+    {
+     "id": "203-search-replace",
+     "title": "Search and replace in every file",
+     "about": "Rename a signal across a whole project and verify the result",
+     "seconds": 70.5,
+     "sha256": "6621b66634e4cd53c19d5e7cece9180df9875e75939d0df69e978043f76dca5a",
+     "bytes": 3170199,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Search all files before you rename",
+       "text": "This signal, step_tick, needs a better name. But who uses it? Put the caret on the name and press Ctrl+Shift+F. Seven lines, in two files.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check the matches and jump to the first file",
+       "text": "Have a look at them first. Three are in the top module, and the other four are in tick_gen. Enter opens the first one.",
+       "start": 13.8
+      },
+      {
+       "caption": "Replace all matches in the active file",
+       "text": "Ctrl+H opens find and replace, with the old name already filled in. I type clk_tick. It finds four here, because one line has the name twice. Replace all changes them together, and Ctrl+Z would undo it.",
+       "start": 21.3
+      },
+      {
+       "caption": "See what is still left in the project",
+       "text": "Escape closes the bar. Then I run the project search once more. It also reads tabs that aren't saved yet, so only the four in tick_gen are left. Enter takes us there.",
+       "start": 36.3
+      },
+      {
+       "caption": "Finish the rename in the second file",
+       "text": "Ctrl+H again. Both names are still in there, and all four matches light up. One more Replace all, and the old name is gone.",
+       "start": 47.5
+      },
+      {
+       "caption": "Save all files and check with F7",
+       "text": "Ctrl+Shift+S saves both files, and F7 checks them. No errors, no warnings, so everything still connects. I do this after every rename. It finds the wire you forgot.",
+       "start": 55.9
+      }
+     ]
+    },
+    {
+     "id": "204-fix-error",
+     "title": "Read an error and fix it",
+     "about": "Use F7 and Problems to catch syntax errors and hidden warnings",
+     "seconds": 71.1,
+     "sha256": "f6986cb6c4aebb37b84dbe5bc53bb83520de50a94314bca884cb6882eacc5e17",
+     "bytes": 2787040,
+     "was": [
+      "13-fix-errors"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check syntax with F7 before you build",
+       "text": "Waiting for a build that stops at a typo is annoying, so I press F7 first. Two errors and a warning this time. Always start with the first one. The rest is often only an echo of it.",
+       "start": 2.5
+      },
+      {
+       "caption": "Click the error to jump to line 13",
+       "text": "A click on the file link takes us to line thirteen. The message is about pulse_cnt. Strange, because this line looks fine.",
+       "start": 14.7
+      },
+      {
+       "caption": "Check the line above for the real mistake",
+       "text": "When that happens, look one line up. Line twelve has no semicolon, so the checker read both lines as one. Add it, and save with Ctrl+S.",
+       "start": 23.1
+      },
+      {
+       "caption": "Check again: only the warning remains",
+       "text": "I save the file and press F7 again. Both errors are gone, so it really was one mistake. The warning is still here. It won't stop a build, but it says a number was cut to four bits, and that's rarely what you wanted.",
+       "start": 32.7
+      },
+      {
+       "caption": "Jump to the warning and fix the width",
+       "text": "Click it, and we're on line sixteen. Four bits only count to fifteen, so ninety-nine silently turned into three. With eight bits the number fits. Change it and save.",
+       "start": 46.2
+      },
+      {
+       "caption": "Confirm zero errors and zero warnings",
+       "text": "One last F7, to be on the safe side. Zero errors, zero warnings, and the marks beside the code are gone too. Finding that mistake later, in a circuit that counts wrong, can take an evening.",
+       "start": 57.3
+      }
+     ]
+    },
+    {
+     "id": "205-arrange-window",
+     "title": "Arrange the window",
+     "about": "Hide and resize panes, toggle the console, and set font and theme",
+     "seconds": 78.1,
+     "sha256": "4055be4a4460acccf25846af253146384bc5509026a28543d7c0cae3cfde54da",
+     "bytes": 5179323,
+     "was": [
+      "14-workspace"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Hide side panes for more room",
+       "text": "On a laptop, the panes around the code eat up a lot of room. Ctrl+2 hides the results on the right. Press it again, and they're back. Ctrl+1 does the same for the files on the left.",
+       "start": 2.5
+      },
+      {
+       "caption": "Drag dividers and double-click to reset",
+       "text": "You can also drag the line between two panes. Make Files wider when your file names are long. And if you went too far, a double-click on that line puts it back to its normal width.",
+       "start": 14.5
+      },
+      {
+       "caption": "Focus on code with F11 and the console",
+       "text": "When I only want to read code, I press F11. Both side panes disappear, and the menu on the left shrinks to icons. The console still opens with Ctrl+J, so you can check a message without leaving this view.",
+       "start": 25.4
+      },
+      {
+       "caption": "Wrap long lines with Alt+Z",
+       "text": "Long comments like to run off the right edge. Press Alt+Z or click Wrap, and they fold into the window. That bent arrow means it's still the same line. Nothing changed in the file.",
+       "start": 38.6
+      },
+      {
+       "caption": "Change editor font size independently",
+       "text": "Ctrl+comma opens Settings. There are two sliders, one for the whole interface and one for the editor text. I'll make only the code bigger. The preview above shows how it's going to look.",
+       "start": 50.1
+      },
+      {
+       "caption": "Switch theme and reset the layout",
+       "text": "The light theme is one click away, here or with the button at the top. It changes right away. I prefer the dark one, so back we go. And if the panes are ever a mess, Reset editor layout puts them all back.",
+       "start": 61.8
+      }
+     ]
+    },
+    {
+     "id": "206-design-cfg",
+     "title": "What design.cfg does",
+     "about": "Edit the file that sets your top module, sources, clock and chip",
+     "seconds": 74.6,
+     "sha256": "92f0fa403ba536eaa6bf82ae96c0c89eeb172a465647458a79780eb47b41bf9e",
+     "bytes": 2711103,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Open design.cfg from the Files pane",
+       "text": "Every project has one small text file that says how to build it. It's called design.cfg, and it sits here with your other files. There's one setting per line, so any text editor can read it.",
+       "start": 2.5
+      },
+      {
+       "caption": "TOP and SRCS choose what gets built",
+       "text": "TOP is the name of the top module. Write it exactly as in the code, because capital letters count. SRCS lists the design files, with a space in between. The testbench doesn't belong here.",
+       "start": 14.3
+      },
+      {
+       "caption": "CLK, FREQ, DEVICE and PACKAGE",
+       "text": "CLK is the clock input, and FREQ is the speed you want, in megahertz. The three lines below name the chip family, the chip and its package.",
+       "start": 26.1
+      },
+      {
+       "caption": "Change FREQ and see the top bar update",
+       "text": "I change FREQ from twelve to twenty-four and press Ctrl+S. Do save before you use the buttons in the top bar, because they write to this same file. And there it is at the top, twenty-four megahertz.",
+       "start": 35.3
+      },
+      {
+       "caption": "Add a second source file to SRCS",
+       "text": "Our top module uses prescaler, which lives in a file of its own. So prescaler.v goes into the list too, inside the quotes, and I save. Forget this, and the build complains that a module is missing.",
+       "start": 48.2
+      },
+      {
+       "caption": "Build to confirm the updated config",
+       "text": "Ctrl+B starts a trial build with both files. The timing check now uses twenty-four megahertz, and the design passes. If you keep your code under version control, this file belongs there too.",
+       "start": 60.8
+      }
+     ]
+    },
+    {
+     "id": "207-vhdl-project",
+     "title": "Work in VHDL",
+     "about": "Organize a VHDL package, entity and testbench, check and simulate",
+     "seconds": 68.9,
+     "sha256": "506b0f77be64f927b88e99a44103099acc6a3a70925fd83a9cae12f285b13f3a",
+     "bytes": 3885669,
+     "was": [
+      "18-vhdl"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "A VHDL project with a package and an entity",
+       "text": "In VHDL, shared constants usually go into a package. This project has a counter, a package and a testbench. On line four, the counter pulls the package in.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check the package and file order in design.cfg",
+       "text": "The package holds two numbers, a width of four bits and a limit of five. In the file list, the counter comes before the package it needs. Some tools refuse that. Here, the order doesn't matter.",
+       "start": 14.0
+      },
+      {
+       "caption": "Check syntax with F7 in any file order",
+       "text": "F7 shows that it works. The files get sorted by what they declare, so timing_pkg goes first, and the check comes back clean.",
+       "start": 27.3
+      },
+      {
+       "caption": "Review the self-checking VHDL testbench",
+       "text": "Before we simulate, a look at the testbench. It runs twenty-four clock cycles and expects four pulses. If it counted four, it prints PASS and stops by itself.",
+       "start": 35.9
+      },
+      {
+       "caption": "Simulate in VHDL-2008 with F5",
+       "text": "F5 starts the simulation. VHDL was already selected for us. The log says PASS, and the run ends at five hundred eleven nanoseconds.",
+       "start": 46.5
+      },
+      {
+       "caption": "Confirm the counter in the waveform",
+       "text": "In the waveform, q counts from zero to five, and pulse fires every time it wraps around. From here on it's the same as in Verilog. Edit, check, simulate.",
+       "start": 56.0
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "simulation",
+   "title": "Simulation",
+   "about": "Check a design before you build it and read what the waveform shows.",
+   "lessons": [
+    {
+     "id": "301-first-simulation",
+     "title": "Run your first simulation",
+     "about": "Check a design in simulation without writing a testbench",
+     "seconds": 80.3,
+     "sha256": "130e548c3080d44ff22152a21d720a155c6f0a350b2399407edabad8219c2019",
+     "bytes": 3696608,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a design and no testbench",
+       "text": "Here's a four-bit counter. Does it count? You'd like to know that before you build anything. There's no test for it yet, and for a first look you don't need one.",
+       "start": 2.5
+      },
+      {
+       "caption": "Press F5 to run the simulation",
+       "text": "Press F5, or click Simulate at the top. The design is compiled, it runs, and the waveform opens.",
+       "start": 12.1
+      },
+      {
+       "caption": "Automatic clock and reset, 256 cycles",
+       "text": "Something has to feed the counter, so the program made up its own inputs. There's a 10 nanosecond clock, and a reset that lasts five cycles. It stops after 256 cycles, and it says that it checked nothing.",
+       "start": 19.8
+      },
+      {
+       "caption": "Zoom in on the first cycles",
+       "text": "I close the console to get more room. All 256 cycles are squeezed into one screen, so there isn't much to see. Hold Ctrl, point near the start, and roll the wheel.",
+       "start": 33.3
+      },
+      {
+       "caption": "Follow clock, reset and count",
+       "text": "Now you can follow it. The x at the start means unknown. Nothing has set the counter yet. While reset is high, it stays at zero. Then reset goes low, and it counts up with every clock.",
+       "start": 44.5
+      },
+      {
+       "caption": "Click to read values at any time",
+       "text": "Click anywhere in the waveform, and you get a cursor. This column shows the value of every signal at that point. Click somewhere else, and the values follow.",
+       "start": 56.7
+      },
+      {
+       "caption": "What Automatic means",
+       "text": "One more thing. Automatic means it uses your testbench if there is one, and makes up inputs if there isn't. The yellow note says that nobody has checked the result. For that you need a real test, and that's next.",
+       "start": 65.6
+      }
+     ]
+    },
+    {
+     "id": "302-generate-testbench",
+     "title": "Generate a testbench",
+     "about": "Build a starter testbench for any module and drive real inputs",
+     "seconds": 85.9,
+     "sha256": "692515aa25370c3671603e758992de29a861fc23ce560ce7574f194a8946cf49",
+     "bytes": 4566570,
+     "was": [
+      "17-testbench"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a module to test",
+       "text": "This module makes a pulse, and duty sets how wide it is. The output is high while a counter is below that number. With random inputs you'd never see that clearly, so we want our own test.",
+       "start": 2.5
+      },
+      {
+       "caption": "Click Testbench in the editor bar",
+       "text": "Half of a testbench is always the same. Click Testbench, and you don't have to type that half. Here it is in a new tab, with every port of our module connected.",
+       "start": 15.1
+      },
+      {
+       "caption": "Clock, signals and the module instance",
+       "text": "Let's read it from the top. The inputs are variables the test can change, and the output is a wire. This line makes a 50 MHz clock. And here's our module. It's named dut, short for device under test.",
+       "start": 24.9
+      },
+      {
+       "caption": "Reset and the stimulus loop",
+       "text": "Below that is the test itself. Reset stays on for four clock edges. After that, a loop puts a new random number on duty with every clock, 128 times.",
+       "start": 39.1
+      },
+      {
+       "caption": "Replace random input with two duty values",
+       "text": "That's the part we want to change. Instead of a random number, duty should be four at first, and twelve from cycle 64 on.",
+       "start": 50.9
+      },
+      {
+       "caption": "Press F5 and save the testbench",
+       "text": "F5 runs it. The file is new, so you're asked where to save it. I call it tb_pwm.v and put it in the project folder. The simulation starts by itself.",
+       "start": 59.3
+      },
+      {
+       "caption": "Watch the pulses widen in the waveform",
+       "text": "I close the console and switch the numbers to decimal. Duty is four, and then twelve. The pulses follow. At first they fill a quarter of the time, and later three quarters.",
+       "start": 71.1
+      }
+     ]
+    },
+    {
+     "id": "303-self-checking-test",
+     "title": "Write a test that checks itself",
+     "about": "Check expected outputs in code so a test prints PASS or fails",
+     "seconds": 72.7,
+     "sha256": "d07d78a78c8c0416bd979b6160b45ec0c934363e50e598b9afaf53cd440e9db5",
+     "bytes": 3528459,
+     "was": [
+      "15-self-checking-test"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Why check outputs in code",
+       "text": "Here's a small counter that goes from zero to three and starts over. You could look at the waveform after every change, but sooner or later you won't. This test does the looking for you.",
+       "start": 2.5
+      },
+      {
+       "caption": "Open the self-checking testbench",
+       "text": "Let's open it. At the top are the signals. Reset starts high. Here the counter is connected, and this line makes a clock of 10 nanoseconds.",
+       "start": 13.7
+      },
+      {
+       "caption": "Check the reset state with $fatal",
+       "text": "Now the first check. It waits for the falling edge of the clock, because by then the counter has settled. If the value isn't zero, fatal stops the test right there, with a message.",
+       "start": 24.1
+      },
+      {
+       "caption": "Check every step and print PASS",
+       "text": "Then reset goes low, and the loop checks four steps: one, two, three, and back to zero. The test only gets to this line, and prints PASS, if all of that was right.",
+       "start": 35.0
+      },
+      {
+       "caption": "Press F5 to run the test",
+       "text": "Press F5. It finds the testbench by itself. Green, Testbench finished. And in the log there's PASS, with all five checks.",
+       "start": 46.9
+      },
+      {
+       "caption": "Confirm the waveform matches",
+       "text": "If you still like to see it, here's the waveform, in decimal. Zero during reset, then one, two, three, zero. But from now on, one key tells you if the counter still works.",
+       "start": 56.8
+      }
+     ]
+    },
+    {
+     "id": "304-failing-test",
+     "title": "When a test fails",
+     "about": "Read a failure line, find the moment in the waveform, and fix it",
+     "seconds": 60.7,
+     "sha256": "4efd188baf5a26ff327ee88674b86d100e208d6258ebee5da79c62d8bedf6937",
+     "bytes": 3921162,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Run the test on a decade counter",
+       "text": "This counter should go from zero to nine and then start over. F5 runs its test.",
+       "start": 2.5
+      },
+      {
+       "caption": "Read the red failure line",
+       "text": "That didn't go well. The badge is red. But the log tells us where to look. At 100 nanoseconds, the test expected a nine and got a zero.",
+       "start": 8.8
+      },
+      {
+       "caption": "Jump to the failing time in the waveform",
+       "text": "So let's go there. I close the console and switch the numbers to decimal. Then I click near 100 nanoseconds, and the cursor marks the spot.",
+       "start": 18.7
+      },
+      {
+       "caption": "Spot the off-by-one in the wave",
+       "text": "Now look at what came before. Six, seven, eight, zero. The nine is missing. It started over one step too early.",
+       "start": 27.9
+      },
+      {
+       "caption": "Find the mistake in the source",
+       "text": "Back to the code. Line 9 decides when to start over, and there's the mistake. It compares with eight.",
+       "start": 36.9
+      },
+      {
+       "caption": "Fix the limit and save",
+       "text": "Make it a nine, and save with Ctrl+S. One character. These bugs are always small once you've found them.",
+       "start": 43.8
+      },
+      {
+       "caption": "Run F5 again and see PASS",
+       "text": "F5 again. The badge is green, the log says PASS, and now there's a nine before the zero.",
+       "start": 50.8
+      }
+     ]
+    },
+    {
+     "id": "305-measure-time",
+     "title": "Measure time in a waveform",
+     "about": "Find out how often a signal really fires",
+     "seconds": 67.4,
+     "sha256": "91b2476f67e09cb8b90dd9a9367e4dea3e8bdde4099e201606bb5f64a96322c7",
+     "bytes": 2845489,
+     "was": [
+      "2-simulate"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "The question: how often does \"pulse\" fire?",
+       "text": "This design raises a short pulse now and then. I want to know exactly how often. You could count grid lines, but that's a good way to get it wrong.",
+       "start": 2.5
+      },
+      {
+       "caption": "Click near an edge to place cursor A",
+       "text": "So click the pulse row, close to one of the edges. Cursor A lands on the edge itself, even when your aim is a little off.",
+       "start": 11.5
+      },
+      {
+       "caption": "Step from edge to edge",
+       "text": "These two arrows take the cursor to the previous or the next change of that signal. The first press stops at the falling edge. The second one brings us to the next pulse.",
+       "start": 19.2
+      },
+      {
+       "caption": "Right-click to place cursor B",
+       "text": "Now right-click the pulse we came from. That drops a second cursor, and the time between the two is shaded.",
+       "start": 29.0
+      },
+      {
+       "caption": "Read the distance and the frequency",
+       "text": "The answer is up here in the corner. The gap is one microsecond, so the pulse repeats at one megahertz. With a 100 MHz clock, that's once every hundred cycles.",
+       "start": 35.6
+      },
+      {
+       "caption": "Ctrl + wheel: zoom in on an edge",
+       "text": "Want to look closer? Hold Ctrl and roll the wheel over the cursor. Now each clock cycle is visible, and the pulse turns out to be exactly one cycle wide.",
+       "start": 47.0
+      },
+      {
+       "caption": "Fit the whole run, remove cursor B",
+       "text": "This button brings the whole run back into view. The cross in the corner removes cursor B, and you're ready for the next measurement.",
+       "start": 57.4
+      }
+     ]
+    },
+    {
+     "id": "306-read-buses",
+     "title": "Read buses as numbers, text or curves",
+     "about": "Display multi-bit signals in the format that makes sense",
+     "seconds": 79.3,
+     "sha256": "a5eb15cfd9be0e2fe60e3b87c411b25d117b5e5c9ec44e8a12e320b684f331cd",
+     "bytes": 3845842,
+     "was": [
+      "16-waveforms"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Every bus starts in hexadecimal",
+       "text": "This design has a few eight-bit buses, and all of them are shown in hex. That's short, but what does 53 or 97 tell you? Not much.",
+       "start": 2.5
+      },
+      {
+       "caption": "Switch the whole view to decimal or binary",
+       "text": "These buttons change all of them together. Dec shows plain numbers. Bin shows every bit. I go back to hex, because each signal can also have its own format.",
+       "start": 12.6
+      },
+      {
+       "caption": "Show one bus as ASCII text",
+       "text": "Take the first one, tag. Right-click it, and choose ASCII. It spells S, I, N, E. The other signals stay in hex.",
+       "start": 23.8
+      },
+      {
+       "caption": "Read a signed bus as negative numbers",
+       "text": "The next one, sine, can be negative, and hex hides that. Right-click it, and choose Signed. What looked like 97 is really minus 105.",
+       "start": 34.4
+      },
+      {
+       "caption": "Draw a bus as an analog curve",
+       "text": "Still, a row of numbers doesn't look like a sine. Right-click it again, and turn on Analog plot. There's the curve, from minus 120 to 120.",
+       "start": 46.0
+      },
+      {
+       "caption": "Pick a custom colour for a trace",
+       "text": "With more than one curve, colours help. Right-click the sine and pick one of these. I'll take amber. Now the ramp gets a curve too, in purple, and you can tell them apart.",
+       "start": 56.8
+      },
+      {
+       "caption": "Every format side by side",
+       "text": "It's the same data as before, but now you can read it. There's a word, a sine and a ramp. The values at the cursor use the same formats.",
+       "start": 67.5
+      }
+     ]
+    },
+    {
+     "id": "307-wave-layout",
+     "title": "Save your waveform layout",
+     "about": "Arrange signals once and bring that exact view back on later runs",
+     "seconds": 67.7,
+     "sha256": "83ab0592db649307eb517e426a2054e5f33e16d0b7ac937a9ec28f0ceb8c63ce",
+     "bytes": 3252733,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with the default signal list",
+       "text": "After a simulation, you get a list of signals that the program picked. This one is for debugging, and I don't need it today.",
+       "start": 2.5
+      },
+      {
+       "caption": "Remove signals you don't need",
+       "text": "Click it and press Delete, and it's gone. On the left, its tick is gone too. That's also the place to bring it back.",
+       "start": 9.4
+      },
+      {
+       "caption": "Drag rows into a logical order",
+       "text": "Next, the order. I like clock and reset at the top, so I drag them there. Now they come first, and the four outputs follow below.",
+       "start": 16.9
+      },
+      {
+       "caption": "Style the signals you care about",
+       "text": "The outputs should be readable, too. Tag becomes text, and the sine becomes an amber curve. All of this belongs to the layout, the order, the formats and the colours.",
+       "start": 26.3
+      },
+      {
+       "caption": "Save the layout with the project",
+       "text": "I don't want to do this again tomorrow. So I open the Layout menu and click Save layout. It goes into the project folder, in a small file of its own.",
+       "start": 38.0
+      },
+      {
+       "caption": "Clear the view or start fresh",
+       "text": "Does it really work? Clear all removes every signal. Zero in view, and an empty screen.",
+       "start": 47.9
+      },
+      {
+       "caption": "Load the layout to bring everything back",
+       "text": "Open Layout again, but this time choose Load layout. Here's the file. Open it, and everything is back, in the same order and with the same curve.",
+       "start": 55.0
+      }
+     ]
+    },
+    {
+     "id": "308-post-route-sim",
+     "title": "Simulate the routed design",
+     "about": "Run your testbench against the placed and routed netlist",
+     "seconds": 76.2,
+     "sha256": "a37b2a17984a453de458e31b8d33dd08ec15bb41230d0cce98703fda84600b44",
+     "bytes": 4266357,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a passing RTL test",
+       "text": "This counter uses a signal called next_val. Remember that name for later. F5 runs the test, and it passes.",
+       "start": 2.5
+      },
+      {
+       "caption": "Build the design for a routed netlist",
+       "text": "But that was your code. What about the circuit that comes out of the build? For that we need a build first. Click Build. It also leaves a description of the finished circuit on the disk.",
+       "start": 10.4
+      },
+      {
+       "caption": "Switch Simulation from RTL to Post-route",
+       "text": "On the Simulation page, switch from RTL to Post-route. The testbench stays the same. It won't notice the difference.",
+       "start": 24.1
+      },
+      {
+       "caption": "Run F5 on the post-route netlist",
+       "text": "F5 again. This time it runs the finished circuit, with models of the real iCE40 cells. All 17 checks pass here, too.",
+       "start": 32.0
+      },
+      {
+       "caption": "What changed inside the design",
+       "text": "What does it look like inside? Under dut there are 141 signals now, and next_val isn't one of them. The tools have rebuilt the logic. Only the ports kept their names.",
+       "start": 41.2
+      },
+      {
+       "caption": "Functional check, not timing delays",
+       "text": "One thing this can't tell you is the speed. The count changes right on the clock edge, as if wires took no time. The delays are on the Timing page.",
+       "start": 53.4
+      },
+      {
+       "caption": "Compare the external ports with RTL",
+       "text": "Let's compare it with the first run, in decimal. It goes from zero to fifteen and back to zero, same as before. So the inside has changed, and the behavior hasn't.",
+       "start": 62.7
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "boards",
+   "title": "Virtual boards",
+   "about": "Switches, displays and serial lines on the screen. You need no hardware.",
+   "lessons": [
+    {
+     "id": "401-first-board",
+     "title": "Run a design on a virtual board",
+     "about": "Try switches, buttons, LEDs and digits without hardware",
+     "seconds": 76.1,
+     "sha256": "ce13544ad28d4d98132295230062426eeea4291458770b69de09622e81cf89a5",
+     "bytes": 2917813,
+     "was": [
+      "1-virtual-board"
+     ],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Open Virtual FPGA from the start page",
+       "text": "No board on your desk? You can still try one. Click Virtual FPGA on the Start page. It doesn't need a cable, or even a build.",
+       "start": 2.5
+      },
+      {
+       "caption": "Pick a board and check the simulator line",
+       "text": "It starts with a simple board. I'll take the Basys 3 instead, which has sixteen switches, sixteen LEDs and a small display. This line is important. What you see is a simulation of the code, not a real board.",
+       "start": 11.4
+      },
+      {
+       "caption": "Step one clock cycle at a time",
+       "text": "Step moves the clock by one. The demo is a counter, so I click it three times. Two LEDs show a binary three, and the display agrees.",
+       "start": 25.6
+      },
+      {
+       "caption": "Flip switches while paused or running",
+       "text": "Every switch flips the LED above it. I move switch 15, and its LED lights up, even though the clock isn't running. With a second switch, the value down here changes as well.",
+       "start": 35.0
+      },
+      {
+       "caption": "Clear the switches and press Run",
+       "text": "Clear switches puts them all back. Now press Run. The LEDs count in binary, at ten clocks per second, so you can follow it with your eyes.",
+       "start": 46.0
+      },
+      {
+       "caption": "Use board buttons to hold or clear",
+       "text": "The buttons work, too. While I hold U, the counter stops. When I let go, it carries on. And C sets it back to zero.",
+       "start": 55.3
+      },
+      {
+       "caption": "Pause to inspect the state",
+       "text": "Pause stops the clock, and everything stays as it is. Reset would start from the beginning. And further down is the code of this demo. You can change it right here.",
+       "start": 64.0
+      }
+     ]
+    },
+    {
+     "id": "402-find-board",
+     "title": "Find your board",
+     "about": "Search presets and Top 50, then open a virtual board panel",
+     "seconds": 65.1,
+     "sha256": "b620f54ce4484c865246b9840b11c19bb75e122fb20030cb639f844ad3ff5b72",
+     "bytes": 3005976,
+     "was": [
+      "20-boards"
+     ],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Open New project to browse boards",
+       "text": "Is your board supported? Click New project, and you get the list.",
+       "start": 2.5
+      },
+      {
+       "caption": "Search by maker and read a board card",
+       "text": "You can search for a maker. I type Digilent, and get all of theirs, with the chip, the clock and what's on the board. Click one, and below you see the package and where the pin list comes from.",
+       "start": 7.4
+      },
+      {
+       "caption": "Search by name and switch to Top 50",
+       "text": "Or search for the board itself. I clear the box and type DE10. These are the ones you can build for. Top 50 is a different list, with popular boards. Some of those can only be simulated.",
+       "start": 19.7
+      },
+      {
+       "caption": "Spot simulation-only boards in Top 50",
+       "text": "The DE10-Lite, for example, is number six. Under Hardware it says Simulation only. You can try a design on it, but you can't build for it here. Simulate opens the board.",
+       "start": 32.3
+      },
+      {
+       "caption": "Check the board note and press Run",
+       "text": "The note at the top says it again, no hardware build. Press Run, and the demo starts to count.",
+       "start": 44.8
+      },
+      {
+       "caption": "Test a switch and active-low button B0",
+       "text": "Let's try it. Switch 9 flips its LED while the counter runs. B0 clears the counter. On this board, a pressed button gives a zero, and the simulation does the same.",
+       "start": 51.7
+      }
+     ]
+    },
+    {
+     "id": "403-own-design-board",
+     "title": "Put your own design on the board",
+     "about": "Map custom Verilog port names to Generic FPGA and edit live",
+     "seconds": 67.1,
+     "sha256": "84edc081f23db1c6052ca1aece3c4e8b2e5c5cf5f7c58af565abd5dbde8c42c8",
+     "bytes": 2856067,
+     "was": [
+      "21-own-design"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Load your Verilog and check its port names",
+       "text": "Now your own code on the virtual board. I've loaded a file, and its module was found. But the ports have other names than the board. The clock is called sys_clk, and the LEDs are called lights.",
+       "start": 2.5
+      },
+      {
+       "caption": "Map each panel signal to your port name",
+       "text": "So we write down what belongs together. First the name on the board, then the name in your code, for the clock, the reset, the switches and the LEDs. The reset comes by itself, for one clock at the start.",
+       "start": 15.9
+      },
+      {
+       "caption": "Run the design and watch the chasing light",
+       "text": "Press Run, and the code is compiled and started. One light moves along the row. That's our design at work.",
+       "start": 28.8
+      },
+      {
+       "caption": "Flip switches S0 and S1 to steer it",
+       "text": "The switches are connected as well. Switch zero makes it faster. Now it moves with every clock. Switch one sends it the other way.",
+       "start": 36.2
+      },
+      {
+       "caption": "Edit the code right inside the panel",
+       "text": "Want to change something? You don't have to leave this window. I pause it, and here's the starting pattern, with a single one in it. I'll add another one. After an edit, the simulation resets by itself.",
+       "start": 44.8
+      },
+      {
+       "caption": "Run again to see the updated pattern",
+       "text": "I press Run again, so it compiles the new code. Now two lights are moving. If you like the result, Save copy keeps it.",
+       "start": 56.4
+      }
+     ]
+    },
+    {
+     "id": "404-serial-output",
+     "title": "Read the serial output",
+     "about": "Set clocks per bit and read UART text on a virtual board",
+     "seconds": 60.2,
+     "sha256": "cb7d1212ff8a746949f5452422b072584a6814a246265397e868d5dc4ad09248",
+     "bytes": 2180810,
+     "was": [
+      "19-serial"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check Generated project and UART TX",
+       "text": "This design sends text over a serial line. On a real board, you'd need a cable and a terminal to see it. Here I loaded the project, and a small monitor appeared.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check CLKS_PER_BIT and the uart_tx port",
+       "text": "It has to know how long one bit takes. That's in the code. 104 clocks for each bit, which gives the usual 115200 baud. And this is the output it listens to.",
+       "start": 12.6
+      },
+      {
+       "caption": "Turn up the speed to 100000 cycles/s",
+       "text": "One letter takes about a thousand clocks. At ten clocks per second, you'd wait almost two minutes for it. So I choose the fastest speed, a hundred thousand.",
+       "start": 25.0
+      },
+      {
+       "caption": "Run the board and read the serial text",
+       "text": "Now press Run, and give it a second. There's the text, line after line.",
+       "start": 34.8
+      },
+      {
+       "caption": "Clear the log and pause the run",
+       "text": "Clear empties the monitor, and new lines keep coming in. Pause stops everything, so you can read in peace.",
+       "start": 40.9
+      },
+      {
+       "caption": "Confirm the board LED and full view",
+       "text": "By the way, this LED changes with every message. I like a small sign of life like that on a real board, too. Now change the text in the code, and see if it arrives.",
+       "start": 47.8
+      }
+     ]
+    },
+    {
+     "id": "405-send-bytes",
+     "title": "Send bytes to your design",
+     "about": "Drive UART RX with Send byte, read the reply and handle busy",
+     "seconds": 56.8,
+     "sha256": "16e8bea04e6bd16a0739d6d71456e0434dcb44f66bcdebf09daeaef41d58c76d",
+     "bytes": 2360661,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Map uart_rx and uart_tx on Generic FPGA",
+       "text": "This time, we're the ones who send. The design is tiny. It returns whatever comes in. In the port list I connect both serial lines, one to receive and one to transmit.",
+       "start": 2.5
+      },
+      {
+       "caption": "Set clocks per bit and playback speed",
+       "text": "We don't want to wait long. So each bit gets only eight clocks. A whole byte now needs 81 of them, and I run them at a thousand per second.",
+       "start": 14.3
+      },
+      {
+       "caption": "Send a byte while paused",
+       "text": "65 is the number for a capital A. Send byte puts it on the line. The clock was standing still, so this moves it by one step.",
+       "start": 23.8
+      },
+      {
+       "caption": "See the busy message when sending too early",
+       "text": "That byte is still on its way. What if I already send the next one? Busy, byte dropped. The first one isn't harmed.",
+       "start": 33.2
+      },
+      {
+       "caption": "Run the board so the echoed letter arrives",
+       "text": "So I press Run and let the first one finish. And there it is, our letter A.",
+       "start": 41.1
+      },
+      {
+       "caption": "Send another byte while running",
+       "text": "Now it keeps running. I change the number to 66 and send that, too. There's the B, right behind it.",
+       "start": 46.8
+      }
+     ]
+    },
+    {
+     "id": "406-spi-i2c",
+     "title": "Talk to a virtual SPI or I2C chip",
+     "about": "Write and read back the virtual I2C memory at address 0x50",
+     "seconds": 72.7,
+     "sha256": "9d5570e98e6a932b5404c4a8a9d39f5b3745695ea71ae8267c4302f9dcb536fc",
+     "bytes": 3139537,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check the I2C address, offset and data",
+       "text": "The virtual board has a small memory chip on an I2C bus. Like most of them, it has an address, hex 50. My design writes one byte into it, an A5, and then reads it back.",
+       "start": 2.5
+      },
+      {
+       "caption": "Connect scl, sda and rst in Custom ports",
+       "text": "This button adds the two wires of the bus. My design has a reset as well, so I type that in behind them.",
+       "start": 15.0
+      },
+      {
+       "caption": "Raise the clock speed and press Run",
+       "text": "Ten clocks a second is very slow for this. I'll take a thousand. One byte there and back needs a few hundred clocks. Then I press Run, and the first LEDs come on.",
+       "start": 22.4
+      },
+      {
+       "caption": "Read the messages in Bus activity",
+       "text": "Under Bus activity you see what went over the wires. Here's our byte on its way to the memory, and here it comes back.",
+       "start": 33.8
+      },
+      {
+       "caption": "Verify the returned byte on the LEDs",
+       "text": "The LEDs show what my design has received. On, off, on, off, off, on, off, on. In hex, that's A5.",
+       "start": 40.9
+      },
+      {
+       "caption": "Change the data byte to 0x3C",
+       "text": "Let's make sure that's no accident. I stop it, clear the list and turn the A5 into a 3C, right here in the source.",
+       "start": 51.6
+      },
+      {
+       "caption": "Run again and confirm the new value",
+       "text": "Then I run it once more, and there's the 3C, in the list and on the LEDs. SPI has its own button. There you get your own bytes back.",
+       "start": 59.7
+      }
+     ]
+    },
+    {
+     "id": "407-video-signal",
+     "title": "See a video signal as a picture",
+     "about": "Stream a 64 by 48 pixel pattern to the virtual board video panel",
+     "seconds": 68.2,
+     "sha256": "d69a7b17c2c9866f3ac6b664c8aefe7a9cdfaacc4671115854584ec1f7f71f63",
+     "bytes": 3034586,
+     "was": [
+      "22-video-signal"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Connect the three video signals",
+       "text": "You can even see a picture on the virtual board, if your design makes one. The Video button adds the three signals it needs. I add the reset as well, so everything starts at zero.",
+       "start": 2.5
+      },
+      {
+       "caption": "How valid, start of frame and RGB work",
+       "text": "Three signals, that's all. The first one says that there's a pixel now. The second one marks the first pixel of every picture. And the third one is the color, eight bits for each pixel.",
+       "start": 13.1
+      },
+      {
+       "caption": "Set the clock speed and run",
+       "text": "The picture is small, 64 by 48 pixels, but that's still three thousand clocks. So I choose the highest speed, a hundred thousand clocks per second. Then I press Run, and it takes a moment to compile.",
+       "start": 24.7
+      },
+      {
+       "caption": "Watch the 64 by 48 picture live",
+       "text": "And there it is. Moving color bars, and a red square that bounces off the edges. The LEDs count the pictures.",
+       "start": 38.4
+      },
+      {
+       "caption": "Pause and change the pattern in Verilog",
+       "text": "Let's change something. This number picks the background. Zero means bars. I make it a one.",
+       "start": 46.3
+      },
+      {
+       "caption": "Run again and see the new pattern",
+       "text": "Back up, and I run it again. Now we get a checkerboard. It's only a simulation, not a real monitor. But mistakes in a picture are a lot easier to see here than in a waveform.",
+       "start": 54.0
+      }
+     ]
+    },
+    {
+     "id": "408-record-board",
+     "title": "Record the board as a waveform",
+     "about": "Capture virtual board actions to a VCD and trace every clock edge",
+     "seconds": 64.2,
+     "sha256": "beb47af7364cd8add9ac1f9dc14e4a3d605f43779da4712a15b29f042aebd23b",
+     "bytes": 2385645,
+     "was": [],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Enable Record waveform before stepping",
+       "text": "LEDs only tell you how things ended. But this board is a simulation, so it can write down every signal on the way. For that, I tick Record waveform before the first clock.",
+       "start": 2.5
+      },
+      {
+       "caption": "Step the counter and press button B0",
+       "text": "Now I give it something to record. Five single clocks, and the LEDs show a five. That's four plus one, if you read the lights. Button B0 sets the counter back to zero. Then four more clocks.",
+       "start": 14.6
+      },
+      {
+       "caption": "Save the VCD and open the waveform",
+       "text": "This button saves the recording and opens it. Do that before you press Reset, or it's gone.",
+       "start": 29.1
+      },
+      {
+       "caption": "Inspect board pins and internal signals",
+       "text": "Here's the recording. There are the pins of the board, and count as well. That one is inside the design, and no LED belongs to it.",
+       "start": 35.2
+      },
+      {
+       "caption": "Find the button press in the waveform",
+       "text": "This is the moment when I pressed the button. And further down, you see what it did. The count was at five, and with the next clock it's back at zero.",
+       "start": 43.5
+      },
+      {
+       "caption": "Place cursor A to read exact values",
+       "text": "If you click into the waveform, a cursor stays there. This column then shows all values at that moment. That's handy when something was too quick for your eyes.",
+       "start": 52.6
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "blocks",
+   "title": "Pins, clocks and blocks",
+   "about": "Connect the outside world and use parts that already exist.",
+   "lessons": [
+    {
+     "id": "501-pin-planner",
+     "title": "Connect ports to pins",
+     "about": "Map signals to package pins and write the constraint file",
+     "seconds": 81.1,
+     "sha256": "356b923bf537c7746b6e9a813e0add47e8b0d8a301413f662c8bebda13c0f9b4",
+     "bytes": 3553036,
+     "was": [
+      "4-pins-and-ip"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Ports on the left, package on the right",
+       "text": "Your code has port names, and the chip has pins. Here they come together. On the left are the ports. Two have no pin yet. On the right is the package. Filled dots are free, and empty rings are power or configuration.",
+       "start": 2.5
+      },
+      {
+       "caption": "Select a port, then click a free pin",
+       "text": "Click a port, here it's the button. Then point at a pin, and you see its bank. All pins in one bank share a supply voltage. Click, and it's assigned. The next open port is already selected.",
+       "start": 17.3
+      },
+      {
+       "caption": "A pin already in use brings up a warning",
+       "text": "What if a pin is taken? B1 belongs to an LED. You get a question first, so nothing moves by accident. I cancel, because that LED should stay where it is.",
+       "start": 30.4
+      },
+      {
+       "caption": "Wrong pins are marked in red",
+       "text": "You can also type the name of a pin. A1 is for power, so it turns red. The line at the bottom counts it as a mistake, too.",
+       "start": 41.4
+      },
+      {
+       "caption": "Assign the last port and check voltage",
+       "text": "I delete that and put the last LED on B2. Then there's the voltage. It has to match what your board uses, so look that up. Here it stays at 3.3 volts.",
+       "start": 49.5
+      },
+      {
+       "caption": "Apply changes to the constraint file",
+       "text": "So far, none of your files have changed. Apply to constraints writes the pins into the pin file. Now five of five ports have a pin.",
+       "start": 60.7
+      },
+      {
+       "caption": "Inspect and save the constraint file",
+       "text": "Let's look at that file. These lines are new, a pin and a voltage for each port. Save it with Ctrl+S, and the next build uses it.",
+       "start": 69.7
+      }
+     ]
+    },
+    {
+     "id": "502-convert-constraints",
+     "title": "Reuse a pin file from another tool",
+     "about": "Translate XDC, PCF or LPF constraints and check dropped lines",
+     "seconds": 66.8,
+     "sha256": "479d3067f6444d87334b340610baa1a08bc033426bbdfad9b7786a0687c96fb0",
+     "bytes": 3408979,
+     "was": [
+      "27-convert-constraints"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Load an existing constraint file",
+       "text": "Say you're moving a design from another board, and all you have is its old pin file. Load it here. The format is recognized, it's an XDC file.",
+       "start": 2.5
+      },
+      {
+       "caption": "Pick the target format and convert",
+       "text": "Our new chip is an iCE40, and that family uses a different format. Choose PCF, and click Convert.",
+       "start": 13.1
+      },
+      {
+       "caption": "Check pins and the converted clock",
+       "text": "The lines look different now, but they say the same. Seven ports with their pins. And the clock. A period of 10 nanoseconds has become 100 MHz.",
+       "start": 25.5
+      },
+      {
+       "caption": "Read the note on omitted settings",
+       "text": "Don't skip the small print. Seven pins and one clock were translated. Drive strength, slew rate and pull resistors were not, because this format has no place for them.",
+       "start": 32.8
+      },
+      {
+       "caption": "LPF keeps I/O standards too",
+       "text": "For an ECP5, choose LPF instead and convert again. That format can store the voltage standard, so this time it's included.",
+       "start": 43.1
+      },
+      {
+       "caption": "Copy the output and remap the pins",
+       "text": "Back to PCF. Copy the result into a pin file of your own. One job is left for you. The old pins, like W5, don't exist on the new chip. The Pin planner shows which ones you still have to choose.",
+       "start": 51.5
+      }
+     ]
+    },
+    {
+     "id": "503-pll",
+     "title": "Make a new clock with a PLL",
+     "about": "Pick a target frequency, check the error and wire up locked",
+     "seconds": 75.0,
+     "sha256": "e3d4c243e69e00b6d0460711f231a447406c7a0b9b6251127eecb1fbe4f5ea98",
+     "bytes": 4314957,
+     "was": [
+      "23-pll"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Set the input and target frequencies",
+       "text": "Your board has one clock, but the design often needs another. That's what a PLL is for. Let's ask for 50 MHz from an input of 12.",
+       "start": 2.5
+      },
+      {
+       "caption": "Read the real frequency and error",
+       "text": "There's a catch. It multiplies and divides by whole numbers. From 12 MHz, the closest it gets is 48. That's four percent off. You get a warning here, so you don't find out later.",
+       "start": 12.2
+      },
+      {
+       "caption": "Match the board clock for zero error",
+       "text": "But our board has a 25 MHz clock. With that as the input, the numbers change. Now it's exactly 50 MHz, with no error.",
+       "start": 25.0
+      },
+      {
+       "caption": "Add a reset port and read the preview",
+       "text": "I also want a reset for it. Below you see the module that comes out. Clock in, reset, clock out, and a signal called locked. We'll need that last one.",
+       "start": 34.6
+      },
+      {
+       "caption": "Add the generated module to the project",
+       "text": "Add to project saves it as a file. Inside is the chip's own PLL, with all the numbers filled in.",
+       "start": 45.4
+      },
+      {
+       "caption": "Connect it and hold reset until locked",
+       "text": "A file alone does nothing, so here it's connected. The 25 MHz clock goes in, and the 50 MHz clock comes out. This line keeps the design in reset until the PLL is locked. Before that, the clock isn't stable.",
+       "start": 52.2
+      },
+      {
+       "caption": "Check the wired design with F7",
+       "text": "F7 checks both files. No errors, so the new clock is ready for a build.",
+       "start": 67.0
+      }
+     ]
+    },
+    {
+     "id": "504-fifo",
+     "title": "Add a FIFO to your design",
+     "about": "Set width and depth, wire up full and empty, and verify in sim",
+     "seconds": 66.8,
+     "sha256": "67eb1208e9ce45e3f0f748ad7f667ac89484dc6c1dace61bb8c126a34ddb0bdd",
+     "bytes": 5180193,
+     "was": [
+      "24-ip-cores"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Open Synchronous FIFO in IP cores",
+       "text": "One part of a design writes in bursts, and another one reads at its own pace. A FIFO sits in between and keeps the words in order. You'll find it under IP cores. These are its ports.",
+       "start": 2.5
+      },
+      {
+       "caption": "Set the word width and depth",
+       "text": "How big should it be? Each word gets 16 bits, and 16 words are enough for this test. The line below says how much memory that takes.",
+       "start": 15.4
+      },
+      {
+       "caption": "Check read latency and the status flags",
+       "text": "Two things are good to know before you use it. The data comes one clock after you ask for it. And when it's full or empty, extra requests are ignored. Full, empty and count tell you where you stand.",
+       "start": 24.7
+      },
+      {
+       "caption": "Add the module and wire it into the design",
+       "text": "Add to project saves the file. In this design it's already connected, every port to its signal.",
+       "start": 38.0
+      },
+      {
+       "caption": "Simulate writing until full goes high",
+       "text": "F5 runs the test. It writes sixteen words without reading any. Count reaches hex 10, that's sixteen, and full goes high. One more word is ignored.",
+       "start": 44.7
+      },
+      {
+       "caption": "Read the words back until empty returns",
+       "text": "Now it reads. Full drops, and the words come out in the order they went in. At the end, count is back at zero, and empty goes high.",
+       "start": 55.8
+      }
+     ]
+    },
+    {
+     "id": "505-ip-library",
+     "title": "Use a module from the library",
+     "about": "Search 100 ready-made cores, check ports and verify in sim",
+     "seconds": 65.6,
+     "sha256": "98d44d5ab004301e8c06d06d6b66f71a96fa66910d403995b7f3e730f9ea655f",
+     "bytes": 4252682,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Search the 100-module library",
+       "text": "Before you write a block yourself, look here. It may already exist. There are a hundred modules, sorted by topic. I need something for a rotary encoder, so I type quadrature.",
+       "start": 2.5
+      },
+      {
+       "caption": "Read the description and port list",
+       "text": "Quadrature Decoder sounds right. Read the description and the ports first. Position is a signed number with 16 bits, and reset is active high.",
+       "start": 14.1
+      },
+      {
+       "caption": "Check the Verilog logic in the preview",
+       "text": "It's plain Verilog, so you can see how it works. With every clock it compares the encoder with the last step, and counts up or down. If both signals change together, a step was missed, and invalid goes high.",
+       "start": 24.1
+      },
+      {
+       "caption": "Add the module to your project",
+       "text": "Add to project copies the file. From now on it's yours, and you can change it like any other file.",
+       "start": 37.2
+      },
+      {
+       "caption": "Wire the library core in your top module",
+       "text": "You connect it like any other module. Here that's done already. Position and invalid go to the outputs.",
+       "start": 43.2
+      },
+      {
+       "caption": "Simulate to verify the behavior",
+       "text": "F5 runs the test. Four steps, and the position goes from zero to four. Then the input jumps from zero to three. That's no normal step, so invalid goes high and the position stays.",
+       "start": 50.3
+      }
+     ]
+    },
+    {
+     "id": "506-block-diagram",
+     "title": "Draw a design as blocks",
+     "about": "Place blocks, wire buses and check rules before exporting",
+     "seconds": 62.3,
+     "sha256": "1b2e6df7f568815e95048a2c0742ec0f4e95c70d4fc7ce406312f457835f3a43",
+     "bytes": 3465242,
+     "was": [
+      "25-block-diagram"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with the three-block diagram",
+       "text": "You don't have to write everything as text. On this page, you build a design from blocks. It starts with three of them: a divider, a counter and a display decoder. Clock and reset are connected for you.",
+       "start": 2.5
+      },
+      {
+       "caption": "Adjust the clock divider on b1",
+       "text": "Click a block to change it. This one ticks once every 25 million clocks. For a simulation that's far too slow, so I set it to 4.",
+       "start": 15.3
+      },
+      {
+       "caption": "Add a Hex ASCII block from the catalog",
+       "text": "Now a new block. I'd like to have the counter as a character, too. So I search for hex ascii, and add it. Here it is, b4.",
+       "start": 24.4
+      },
+      {
+       "caption": "Wire a bus slice and a constant",
+       "text": "It isn't connected yet. Nibble gets its value from the counter, starting at bit 4, so that's the upper half. Lowercase gets a fixed zero.",
+       "start": 33.6
+      },
+      {
+       "caption": "Live checks reject a feedback cycle",
+       "text": "What if you connect something that can't work? I send the display output back to the counter. That's refused, because loops aren't supported. The old connection stays as it was.",
+       "start": 42.6
+      },
+      {
+       "caption": "Review the wired diagram and live Verilog",
+       "text": "All four blocks are connected. And below is the same design as Verilog. It has kept up with every change.",
+       "start": 52.9
+      }
+     ]
+    },
+    {
+     "id": "507-diagram-export",
+     "title": "Turn a diagram into Verilog",
+     "about": "Save the diagram JSON, export Verilog and check it in the editor",
+     "seconds": 54.2,
+     "sha256": "59e73e031c2e83dc1a638af2c6031a2953194d4f2eab8de5d6444c917847b617",
+     "bytes": 5013841,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Save the diagram as JSON first",
+       "text": "The diagram only exists in this window until you save it. Click Save diagram and give it a name. This line tells you where it went.",
+       "start": 2.5
+      },
+      {
+       "caption": "Export a standalone Verilog file",
+       "text": "Maybe you want to use it somewhere else. Export Verilog writes a single file, and all the blocks are inside.",
+       "start": 11.2
+      },
+      {
+       "caption": "Add graph_top.v to your project",
+       "text": "To use it in this project, click Add to project instead. Now graph_top.v is listed with your sources.",
+       "start": 18.2
+      },
+      {
+       "caption": "Inspect the generated top module",
+       "text": "Let's read it. At the top are the ports: clock, reset, and the output of every block. Below that are the three blocks, connected as in the picture.",
+       "start": 25.7
+      },
+      {
+       "caption": "Bundled modules appear right below",
+       "text": "Further down are the blocks themselves, each of them once. So don't add the same blocks to the project again. The check would complain about duplicates.",
+       "start": 35.7
+      },
+      {
+       "caption": "Check the exported Verilog with F7",
+       "text": "Press F7, and there are no errors and no warnings. It's normal Verilog now, ready to simulate or build.",
+       "start": 44.6
+      }
+     ]
+    },
+    {
+     "id": "508-memory-file",
+     "title": "Fill a memory from a file",
+     "about": "Load hex data, edit words, copy the snippet and simulate",
+     "seconds": 55.2,
+     "sha256": "49f35963e2b7d44a3e19f260f23c5c8e8d954e87990abb31df5430c14a0c5a89",
+     "bytes": 2946440,
+     "was": [
+      "26-memory"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Load an existing hex file into Memory",
+       "text": "A memory in your design often needs some data to start with, a table, for example. I already have a file like that, so I load it here. Sixteen words, with sixteen bits each.",
+       "start": 2.5
+      },
+      {
+       "caption": "Edit a single word in the hex grid",
+       "text": "The first word is selected. I type a new value and press Enter. And there it is in the table. A55A is easy to spot later.",
+       "start": 14.7
+      },
+      {
+       "caption": "Copy Verilog and add the file to the project",
+       "text": "Copy Verilog gives you the lines that load the file, so you don't have to type them. Then I add the file to the project, because the simulation and the build have to find it.",
+       "start": 24.0
+      },
+      {
+       "caption": "Check the matching readmemh line in Verilog",
+       "text": "Here's the design that uses it. The file name has to be exactly the same. If it's wrong, the memory stays empty. And this part reads one word with every clock.",
+       "start": 33.4
+      },
+      {
+       "caption": "Simulate and verify the first values",
+       "text": "I press F5 to simulate. After the reset, the first word comes out, our A55A. And then the rest of the file, in the right order.",
+       "start": 43.2
+      }
+     ]
+    },
+    {
+     "id": "509-floating-pin",
+     "title": "Let a pin float",
+     "about": "Drive 1'bz on a shared line and verify tri-state in sim and build",
+     "seconds": 64.1,
+     "sha256": "f54aea76536a1ff46e8e43b9e7fff1ba61df439aac1164ddeb59eaa461e31628",
+     "bytes": 3479676,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Why a shared pin needs high impedance",
+       "text": "When two chips share a wire, only one of them may talk at a time. The other one has to let go. This part decides whether it's our turn. And if it isn't, the pin gets a z. We let go of the wire.",
+       "start": 2.5
+      },
+      {
+       "caption": "Simulate to see the floating state",
+       "text": "I press F5 to simulate. See the line in the middle? It's not high, and it's not low. The pin is floating.",
+       "start": 15.2
+      },
+      {
+       "caption": "Read z, 1 and 0 on the waveform",
+       "text": "If I click there, the value column says z. Over here, enable is on. The pin goes high, then low, and then it lets go again.",
+       "start": 22.9
+      },
+      {
+       "caption": "Build the design for the chip",
+       "text": "That's the simulation. A real chip needs a special output for this, so let's see if we get one. I press Build.",
+       "start": 32.5
+      },
+      {
+       "caption": "Check how the report verifies the pin",
+       "text": "And now the report. The routed design was compared with the code. The pin was floating about half of the time, in both of them. The formal check looked at it, too, the value and whether the pin is driven.",
+       "start": 39.8
+      },
+      {
+       "caption": "Verified with the tri-state output intact",
+       "text": "So it's verified, with a pin that can really let go. One piece of advice. Use the z only at the pin itself, not somewhere deep in your design.",
+       "start": 51.7
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "build",
+   "title": "Build and results",
+   "about": "Turn a design into a chip image, read the reports and make it better.",
+   "lessons": [
+    {
+     "id": "601-first-build",
+     "title": "Build a design for a chip",
+     "about": "Turn Verilog into a chip image and check every stage",
+     "seconds": 80.5,
+     "sha256": "b8247bbede7a85111c87d05ce09d4c4f26aa67bf9a1e1bc1a817f27be5f7b951",
+     "bytes": 3695853,
+     "was": [
+      "3-build"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a small counter and its pins",
+       "text": "This is a small counter, and we want it in this iCE40 chip, the one with 144 pins, at 50 MHz. It takes two files: the Verilog, and a list that says which signal goes to which pin.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check the build settings",
+       "text": "Open Build settings. The top module needs the same name as in the code. I leave both checks on. They take a moment, and they catch a circuit that came out wrong.",
+       "start": 15.8
+      },
+      {
+       "caption": "Click Build to start the build",
+       "text": "Now click Build, or press Ctrl+B. Your files are saved first. On the right, six steps turn green one after the other. With a design this small, it's over in a couple of seconds.",
+       "start": 25.6
+      },
+      {
+       "caption": "First three stages: gates, wires and image",
+       "text": "So what happened? Synthesis turned the Verilog into logic cells. Place and route found a spot for every cell and wired them up. It tried eight times. Bitstream packed the best one into the file for the chip.",
+       "start": 37.5
+      },
+      {
+       "caption": "Last three stages: speed and equivalence",
+       "text": "The other three are checks. Timing asks if we reach 50 MHz. The simulation runs it side by side with your Verilog. And the formal check proves that placing and wiring didn't change the logic.",
+       "start": 51.4
+      },
+      {
+       "caption": "Read the result line and summary",
+       "text": "The console says it in one line, Result: VERIFIED. And here are the numbers: up to 294 MHz, with 15 logic cells. That green check mark is what I want to see before I go any further.",
+       "start": 63.6
+      }
+     ]
+    },
+    {
+     "id": "602-read-report",
+     "title": "Read the build report",
+     "about": "Understand resources, speed and Verified versus Unverified",
+     "seconds": 82.1,
+     "sha256": "cdf2d30700fc7a9a8d5a3a74b8b55afdc6d5016d778f525affbc6c129f4acb26",
+     "bytes": 4413131,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with the verdict and clock speed",
+       "text": "After a build, open Reports. Verified means three things went well, the timing and both checks. Next to it is the speed. We asked for 50 MHz, and this design could run at 371.",
+       "start": 2.5
+      },
+      {
+       "caption": "Read the three verification rows",
+       "text": "Here are those three again, one per row. The simulation compared 2,000 clock cycles with your Verilog and found no difference. The formal check covers every input and every state, and it passed as well.",
+       "start": 16.9
+      },
+      {
+       "caption": "Know what Verified does not cover",
+       "text": "But don't read too much into that word. The speed comes from a model of the chip. Nobody has measured a real board. And if your Verilog does the wrong thing, a verified build does exactly the same wrong thing.",
+       "start": 29.3
+      },
+      {
+       "caption": "Check logic cells, pins and block RAM",
+       "text": "Next, how full is the chip? We use 37 of 1,280 logic cells, that's two percent. Look at the other bars too, because one of them may fill up first. Here it's 19 pins and one of 16 memory blocks.",
+       "start": 41.5
+      },
+      {
+       "caption": "Turn off a check and rebuild",
+       "text": "Let's see the other verdict. In Build settings, I switch off the formal check, and build again. When it's done, we go back to Reports.",
+       "start": 56.8
+      },
+      {
+       "caption": "Read the Unverified verdict",
+       "text": "Unverified. The file is there and the timing is fine, but the formal check says Not run. The design may well be good. We don't know yet. So switch the check back on before you rely on the result.",
+       "start": 66.8
+      }
+     ]
+    },
+    {
+     "id": "603-effort-seeds",
+     "title": "Try more seeds for a better result",
+     "about": "Use Effort and Seeds when a design misses timing by a little",
+     "seconds": 76.9,
+     "sha256": "4bd5685fc0e68a22affa3477f8742c56570b5bcbfa17c32a322eddfa6257e624",
+     "bytes": 4008946,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "One seed missed a tight clock target",
+       "text": "This design should run at 110 MHz, and it missed by 3. That's annoyingly close. Before you rewrite any code, look down here. The tool tried only one placement.",
+       "start": 2.5
+      },
+      {
+       "caption": "What a seed is, and how Effort sets it",
+       "text": "Every placement starts from a random number, the seed. Another seed gives another layout. Effort decides how many it tries, from 4 to 16 for this family. But here, Seeds is fixed at one.",
+       "start": 14.9
+      },
+      {
+       "caption": "Switch Seeds to Automatic and rebuild",
+       "text": "So I set it back to Automatic. With normal effort, that's eight tries. Then click Build. The Verilog stays as it is, and a few seconds later we can open Reports.",
+       "start": 28.0
+      },
+      {
+       "caption": "Read the seed chart in Reports",
+       "text": "Eight bars, and the line is our 110 MHz. Seven of them are too slow, somewhere between 102 and almost 110. Seed 4 made it, with 113.77 MHz.",
+       "start": 38.6
+      },
+      {
+       "caption": "Open the table of runs",
+       "text": "Compare seeds opens the details of every try. Seed 4 is marked as selected. It doesn't matter that others came later, the best valid run is the one you get.",
+       "start": 52.1
+      },
+      {
+       "caption": "Same Verilog, verified result",
+       "text": "Back at the top, the verdict is Verified, with almost 4 MHz to spare, and we didn't touch the code. I use Fast while I'm editing, Normal most of the time, and more seeds when it's this close.",
+       "start": 62.2
+      }
+     ]
+    },
+    {
+     "id": "604-reused-results",
+     "title": "Why the second build is so quick",
+     "about": "See what gets restored, what reuses synthesis and what reruns",
+     "seconds": 71.2,
+     "sha256": "dcfbcc41eb9c57bc2014053f5165332645a34979ead0e062783e99a017c46e8e",
+     "bytes": 3280344,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Build again with no changes",
+       "text": "This design has been built once already, and I haven't changed anything. So what does a second build do? It's done before you can blink. Verified build restored.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check the console and restore time",
+       "text": "The console says why. Same inputs, same checksums, so it took the saved result. In Reports, the restore took a few milliseconds. The first build needed nine seconds.",
+       "start": 13.1
+      },
+      {
+       "caption": "Change only the clock target",
+       "text": "What if only the clock target changes? I set it to 90 MHz and build. The Verilog is still the same, so synthesis is skipped. Only the part after it runs again.",
+       "start": 24.4
+      },
+      {
+       "caption": "Edit one line of Verilog",
+       "text": "Now a real change. Line 18 adds, and I turn that plus into a minus. That makes it a different circuit, so the saved one is no use anymore.",
+       "start": 35.7
+      },
+      {
+       "caption": "Rebuild and watch every stage rerun",
+       "text": "Build saves the file and starts from the top. This time nothing was reused. Synthesis, all eight placements and both checks ran again, and it still took only seconds.",
+       "start": 45.5
+      },
+      {
+       "caption": "Force a fresh build with Ctrl+Shift+B",
+       "text": "The new circuit reaches 116 MHz with 201 logic cells. And if you ever distrust the saved results, Ctrl+Shift+B builds everything from scratch.",
+       "start": 58.2
+      }
+     ]
+    },
+    {
+     "id": "605-smaller-design",
+     "title": "Make a design smaller",
+     "about": "Use the Minimum area objective to cut logic cell usage",
+     "seconds": 71.5,
+     "sha256": "7db743689f1bfea802f60e860b1841a490f6a5c0ae6c53a4f8fab33bd5957943",
+     "bytes": 3557020,
+     "was": [
+      "29-smaller-design"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start from the Performance baseline",
+       "text": "This filter runs on an ECP5. It takes 548 lookup tables and reaches almost 136 MHz. We only need 40. That's speed we can trade for space.",
+       "start": 2.5
+      },
+      {
+       "caption": "Switch Objective to Minimum area",
+       "text": "In Build settings there's a menu called Objective. Right now it says Performance. Minimum area tells the tool to look for the smallest version that still meets the clock.",
+       "start": 15.2
+      },
+      {
+       "caption": "Rebuild with Minimum area",
+       "text": "Now build again. It prepares four versions of the logic and tries the smallest one first. If that one is fast enough and passes the checks, it's done. Then we go to Reports.",
+       "start": 25.4
+      },
+      {
+       "caption": "Read the new cell count",
+       "text": "We're at 492 now, that's 56 fewer. The speed went down by 2 MHz, which nobody will miss at this clock. And the build is still Verified.",
+       "start": 36.5
+      },
+      {
+       "caption": "Check the mapping comparison table",
+       "text": "Under Verification, you can see all four versions, from 492 up to 548. The first one was small enough and fast enough, so the others were skipped.",
+       "start": 47.1
+      },
+      {
+       "caption": "Compare both builds in History",
+       "text": "History puts both builds one above the other. Ten percent less logic, for one change in a menu. Multipliers and memory blocks are counted separately, and this setting won't shrink those.",
+       "start": 57.8
+      }
+     ]
+    },
+    {
+     "id": "606-timing-path",
+     "title": "Read a timing path",
+     "about": "Find the slowest path, read cell and wire delays and jump to code",
+     "seconds": 88.8,
+     "sha256": "0c1fd6ff3a77d6382ff6f0a59c0cc4f0e7f846c285447124dae2865cb3e7500e",
+     "bytes": 4850406,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Read the top timing summary",
+       "text": "This design stops at 113 MHz. The Timing page shows what holds it back. We asked for 100 MHz, so each clock has 10 nanoseconds, and 1.21 are left over. The slowest path takes the other 8.79.",
+       "start": 2.5
+      },
+      {
+       "caption": "Find where the worst path starts",
+       "text": "Further down is that path, step by step. It runs from one register to another. This one starts at ra. Clock to Q is the time the register needs to show its new value, 0.54 nanoseconds.",
+       "start": 18.8
+      },
+      {
+       "caption": "Separate wire delay from cell delay",
+       "text": "From there it's wire, cell, wire, cell. Routing is the wire. This first one costs 1.27 nanoseconds. Logic is a lookup table, only 0.45. The column called Total adds it all up.",
+       "start": 32.5
+      },
+      {
+       "caption": "Follow the path to the end register",
+       "text": "Scroll down to the end. Here's a long wire, 1.49 nanoseconds in one hop. Setup is the last line, at register acc. The total is 8.66. That's a second estimate, so it's a little off the one at the top.",
+       "start": 47.7
+      },
+      {
+       "caption": "Jump straight to the source line",
+       "text": "These names are hard to read, so use the Source column. It says mac8.v, line 8. Or click the code icon in the first row, and the editor opens at that register.",
+       "start": 63.2
+      },
+      {
+       "caption": "Connect the path back to your Verilog",
+       "text": "Here's ra, and line 18 is where the time goes, a multiplication and an addition in one clock. Now you know where to help. A register in the middle would cut that path in two.",
+       "start": 74.7
+      }
+     ]
+    },
+    {
+     "id": "607-fix-timing",
+     "title": "Fix a design that is too slow",
+     "about": "Split a long logic path with a pipeline register to meet timing",
+     "seconds": 92.1,
+     "sha256": "3aa7e2f7f1e39e6f34c7216fd987681d86c1ea98124e4b6ffd05ab47e502136f",
+     "bytes": 6129846,
+     "was": [
+      "28-fix-timing"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Six additions in one clock cycle",
+       "text": "Here's a design with a problem. It should run at 100 MHz. But look at this, six additions, one after the other, and all of them in a single clock cycle. That's a lot.",
+       "start": 2.5
+      },
+      {
+       "caption": "Build fails at 59.86 MHz",
+       "text": "So let's build it. It's a small one, so this doesn't take long. The logic is right, both checks pass. The speed isn't. We get about 60 MHz, and we need a hundred.",
+       "start": 14.8
+      },
+      {
+       "caption": "Inspect timing to see the bottleneck",
+       "text": "Now, where does the time go? Inspect timing takes us there. We're almost seven nanoseconds late. And the signal has to pass 26 levels of logic before it reaches a register.",
+       "start": 28.4
+      },
+      {
+       "caption": "Jump from the path back to the code",
+       "text": "Further down is the slow path, step by step. This part comes from line 11, our first addition. The small icon opens the code.",
+       "start": 41.1
+      },
+      {
+       "caption": "Cut the chain with a pipeline register",
+       "text": "The usual cure is a register in the middle. Each half then gets a clock cycle of its own. This one already stores s3 on every clock. So on line 14, I use the stored value instead of s3.",
+       "start": 50.4
+      },
+      {
+       "caption": "Rebuild and check the new speed",
+       "text": "Build again, with the same settings and the same checks. This time, everything is green. Almost 107 MHz, and all it cost us is 16 flip-flops.",
+       "start": 63.3
+      },
+      {
+       "caption": "Positive slack, one cycle more latency",
+       "text": "Back to Timing for one last look. The minus has turned into a plus. There is a price, though. The result now comes one clock later, so check that the rest of your design can live with that.",
+       "start": 76.9
+      }
+     ]
+    },
+    {
+     "id": "608-chip-view",
+     "title": "See your design on the chip",
+     "about": "Explore placed logic, pins, density and critical paths on the die",
+     "seconds": 69.3,
+     "sha256": "78d8a122a191a5ab428b0dc19d93b65b795a1f6780c2bf7dbcdbd7d1d17fdf79",
+     "bytes": 5287389,
+     "was": [
+      "30-chip-view"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Where your placed logic sits",
+       "text": "This is the chip, seen from above. Every small square is a tile, and the colored ones are in use. That's our filter. On the right, you can see how much of everything it takes.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check density and the critical path",
+       "text": "There are two ways to color it. Density shows where it gets crowded. The warmer the color, the fuller the tile. And this line is the slowest path. It limits the speed of the whole design.",
+       "start": 13.9
+      },
+      {
+       "caption": "Hide nets and zoom into tiles",
+       "text": "All those thin lines are connections. I go back to Resources and switch them off. With Coordinates, each tile shows its position. Hold Control and turn the wheel to zoom in.",
+       "start": 25.3
+      },
+      {
+       "caption": "Check I/O pins along the edge",
+       "text": "Fit brings back the whole chip. The yellow tiles at the edge are the pins. They're also in a list. I click A2, where the clock comes in, and its tile gets marked.",
+       "start": 37.2
+      },
+      {
+       "caption": "Search for a cell or net by name",
+       "text": "You can also search for a name from your code. I type acc0, one of the big sums. More than 800 hits, and they all light up on the chip.",
+       "start": 48.7
+      },
+      {
+       "caption": "Inspect a match and jump to code",
+       "text": "Enter takes me to the first one. I see where it sits, and how many places it feeds. And Show in code opens the line it came from.",
+       "start": 58.5
+      }
+     ]
+    },
+    {
+     "id": "609-build-history",
+     "title": "Compare two builds",
+     "about": "Track LUTs and clock speed across runs in build history",
+     "seconds": 69.2,
+     "sha256": "9a7688ad686691fbcb8b77c13e029492188c1bf64d69df4deb00795fa29be7da",
+     "bytes": 4186557,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a baseline build",
+       "text": "Did that change really help? For that, you need something to compare with. This filter was built for performance. It reaches 136 MHz, and takes 548 LUTs.",
+       "start": 2.5
+      },
+      {
+       "caption": "Change one setting at a time",
+       "text": "Now I change one thing, and only one. Otherwise, you won't know what made the difference. That's the objective, and I set it to minimum area.",
+       "start": 14.7
+      },
+      {
+       "caption": "Rebuild with the new objective",
+       "text": "Then I build again. It takes longer this time, because it tries several ways to get smaller. 134 MHz now, with 492 LUTs.",
+       "start": 25.3
+      },
+      {
+       "caption": "Open Reports and switch to History",
+       "text": "You don't have to write these numbers down. Open Reports, over here on the left, and then History. Every build is in there, with the newest on top.",
+       "start": 35.5
+      },
+      {
+       "caption": "Read the deltas for speed and LUTs",
+       "text": "First make sure you compare the same project on the same chip. The difference is in brackets. We lost two megahertz and saved 56 LUTs. We only need 40 megahertz, so I'd take that.",
+       "start": 45.0
+      },
+      {
+       "caption": "Know what Clear history does",
+       "text": "Clear history empties this list. Your files stay where they are. Only the numbers are kept here, not the builds themselves. So if a result matters to you, save it.",
+       "start": 56.9
+      }
+     ]
+    },
+    {
+     "id": "610-build-errors",
+     "title": "When a build stops",
+     "about": "Find which stage stopped, read the error, fix it and rebuild",
+     "seconds": 66.7,
+     "sha256": "cf8d9501336f615e4daa354418410eb1b2db83c50143b156acf171f5dfcd1481",
+     "bytes": 3328466,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Build a design with a missing pin",
+       "text": "Sooner or later, a build stops. Let's cause that on purpose. I've added a new output called pulse, and forgot something. Now I press Build, and we'll see how it ends.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check which stage stopped in Results",
+       "text": "Red. First, see how far it got. Synthesis is green, so the code itself is fine. It stopped at place and route, and nothing after that was started.",
+       "start": 14.6
+      },
+      {
+       "caption": "Read the first error in Output",
+       "text": "The reason is down here, in the output. It made several attempts, and they all failed the same way. And this is why. The output called pulse has no pin.",
+       "start": 25.0
+      },
+      {
+       "caption": "Open the pin file and fix line 6",
+       "text": "So I open the pin file. And there it is, on line 6, but switched off by the hash in front. I take that away, and pulse gets pin 96.",
+       "start": 35.4
+      },
+      {
+       "caption": "Rebuild to save and verify",
+       "text": "Build again. That also saves the file. Now it runs right to the end, and it's verified.",
+       "start": 47.1
+      },
+      {
+       "caption": "Confirm all six pins are placed",
+       "text": "All six signals have a pin now. So that's my routine. Which stage stopped, then the first error. The later ones often come from the first.",
+       "start": 55.2
+      }
+     ]
+    },
+    {
+     "id": "611-save-share",
+     "title": "Save a result and share a project",
+     "about": "Export reports, copy the bitstream and bundle a project archive",
+     "seconds": 70.0,
+     "sha256": "110a5a2bbdc2de4c77e0d69ca3b8c40cbbbfbb4432a0f52c7580fa36751cab40",
+     "bytes": 3878122,
+     "was": [
+      "31-save-results"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Confirm the build before exporting",
+       "text": "The build folder is only temporary. So if a result is good, keep a copy. First I check that it's the right chip and the right clock. And all three checks should be green.",
+       "start": 2.5
+      },
+      {
+       "caption": "Open Export for reports and archives",
+       "text": "Export is up here on the right. You can save a report for the browser, one as plain text, or the whole project as a zip.",
+       "start": 13.8
+      },
+      {
+       "caption": "Save a Markdown report for version control",
+       "text": "I take the text version. It fits nicely next to the code, and you can see later what has changed. Give it a name, and it's saved.",
+       "start": 23.0
+      },
+      {
+       "caption": "Export a project archive to share",
+       "text": "Now the whole project, for a colleague, say. Open Export again, and choose Project archive. It gets a name, too, and a moment later the zip is ready.",
+       "start": 32.5
+      },
+      {
+       "caption": "Know what goes inside the archive",
+       "text": "What's in it? Your code, the pins, the settings, the reports and the finished bitstream. The large working files stay out. And this number is like a fingerprint. If it matches later, it's the same bitstream.",
+       "start": 43.5
+      },
+      {
+       "caption": "Copy the bitstream or open the build folder",
+       "text": "If you only need the file for the chip, use Save bitstream. And if you're curious, Build folder shows all the files from this build.",
+       "start": 56.9
+      }
+     ]
+    },
+    {
+     "id": "612-program-page",
+     "title": "Check an image before you use it",
+     "about": "Inspect bitstream size, target, checksum and verification status",
+     "seconds": 73.2,
+     "sha256": "3e0a49518a8016f7fb4b32a32854c44c9eef7e64eea0be88449357f414ed977b",
+     "bytes": 4189965,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check the file name, size and target",
+       "text": "Before a file goes into a chip, I take a minute for the Program page. Here's the name of the file and its size. And it says what it was built for. That should be exactly the chip on your board.",
+       "start": 2.5
+      },
+      {
+       "caption": "Match the SHA-256 checksum",
+       "text": "This long number is the fingerprint of the file. The same number is in the report, so you can tell whether the two belong together.",
+       "start": 14.2
+      },
+      {
+       "caption": "Confirm every verification row is green",
+       "text": "The report also has something this page doesn't show. The three checks, and they all passed. Here's the fingerprint again. It's the same one.",
+       "start": 21.7
+      },
+      {
+       "caption": "Turn off one check to see the warning",
+       "text": "What would it look like if a check was missing? Let's try. In the editor, I switch off the formal check.",
+       "start": 30.8
+      },
+      {
+       "caption": "Rebuild and read Not fully verified",
+       "text": "Then I build again. Everything else is still checked, so it takes a few seconds. And now it says Not fully verified. The file is there, but one of the checks was never done.",
+       "start": 39.9
+      },
+      {
+       "caption": "Spot the warning on the Program page",
+       "text": "Back on the Program page, everything looks the same at first. But there's a warning in the menu, and another one at the bottom. Don't miss those.",
+       "start": 52.2
+      },
+      {
+       "caption": "No board is connected or written here",
+       "text": "I'll stop here, before the programmer, because I have no board connected. The software can't see your wiring. So check the voltage and the pins yourself before you go on.",
+       "start": 60.7
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "system",
+   "title": "Your own small computer",
+   "about": "A RISC-V processor inside the FPGA and a C program that you can change.",
+   "lessons": [
+    {
+     "id": "701-first-system",
+     "title": "Build a small RISC-V computer",
+     "about": "Create a RISC-V system and run it on the virtual board",
+     "seconds": 80.1,
+     "sha256": "105c0f85b48b6c3b3cff3c941fa0b9210ebc41619a3430392393d570d804327f",
+     "bytes": 3411480,
+     "was": [
+      "5-system-builder"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start a new project for the HX8K board",
+       "text": "Some things are easier to write in C than in Verilog. So let's put a small computer on the chip. New project, and I search for the HX8K board. That's a small one with eight LEDs.",
+       "start": 2.5
+      },
+      {
+       "caption": "Choose the System template",
+       "text": "The template is called System. It comes with a processor and one example block. I give it a name and create it.",
+       "start": 15.8
+      },
+      {
+       "caption": "Check the processor, memory and blocks",
+       "text": "And there's our computer. A small RISC-V processor, with eight kilobytes of memory. The table shows what's connected to it. A console for text, and a block called fade that dims the LEDs.",
+       "start": 25.0
+      },
+      {
+       "caption": "See what the fade block exposes",
+       "text": "On the right are the details. Fade is a normal Verilog file, so you can open it. The program talks to it through these two registers, speed and level.",
+       "start": 37.5
+      },
+      {
+       "caption": "Connect to the virtual board",
+       "text": "A first program is included. I leave it on Virtual board and press Connect. After a moment, the processor starts, and here's its first line.",
+       "start": 47.5
+      },
+      {
+       "caption": "Send a key over the serial console",
+       "text": "It listens, too. I click down here and press plus. The program got the key, and the speed goes from four to five.",
+       "start": 56.7
+      },
+      {
+       "caption": "Open the virtual board view",
+       "text": "And the LEDs? They're under Show board. This all runs in slow motion, because every single clock is simulated. A real board would be a lot quicker.",
+       "start": 66.2
+      }
+     ]
+    },
+    {
+     "id": "702-change-c",
+     "title": "Change the C program",
+     "about": "Edit main.c and reload it without rebuilding the FPGA",
+     "seconds": 56.3,
+     "sha256": "939426adbe2c50b50d480b06ba3f0b88f12a32d2c19782f7da86acc9e742b53b",
+     "bytes": 2688132,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Open main.c from the Program card",
+       "text": "Changing the program doesn't mean building the chip again, and that saves a lot of time. A compiler for the processor was found, that's this line. And main.c is our program.",
+       "start": 2.5
+      },
+      {
+       "caption": "See what the starter program does",
+       "text": "It's short. Here it prints the text, and here the speed starts at four.",
+       "start": 14.1
+      },
+      {
+       "caption": "Edit the text and the starting speed",
+       "text": "I'll change two things. It should say hello first, and start at seven instead of four. That's all.",
+       "start": 19.3
+      },
+      {
+       "caption": "Return to System and check the status",
+       "text": "Back on the System page, we get a hint. The file isn't saved yet, and the board still runs the older program.",
+       "start": 26.0
+      },
+      {
+       "caption": "Load the new code without an FPGA build",
+       "text": "One click on Load does the rest. It saves, compiles and sends the program over. It's 888 bytes long, so there's plenty of room left.",
+       "start": 32.7
+      },
+      {
+       "caption": "Check the live output on the board",
+       "text": "There's our hello, and the speed is seven. One thing to know, though. After a restart, the old program is back. If the new one should stay, build the FPGA with it.",
+       "start": 42.8
+      }
+     ]
+    },
+    {
+     "id": "703-add-register",
+     "title": "Add a register of your own",
+     "about": "Expose a hardware register to C, write it and read it back",
+     "seconds": 59.6,
+     "sha256": "8170fafb5d4ac56185489fcfb0362eff5384bf3029c47df9a0c59bcf5c9eda27",
+     "bytes": 2775255,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Add a register to the fade block",
+       "text": "How does a number get from your C program into your Verilog? Through a register. I add one to the fade block, and call it tag. It gets the next free address.",
+       "start": 2.5
+      },
+      {
+       "caption": "Match the same offset in fade.v",
+       "text": "The hardware has to know about it as well, and that part is up to you. I've already added it here. One line for reading, and one for writing.",
+       "start": 13.4
+      },
+      {
+       "caption": "Check the generated name in system.h",
+       "text": "For the C side, there's nothing to do. This header is written for you, and the new register is in it. The name is FADE_TAG.",
+       "start": 21.9
+      },
+      {
+       "caption": "Write and read the register in main.c",
+       "text": "Now the program. I write 42 into the register, read it back and print it. And save.",
+       "start": 30.4
+      },
+      {
+       "caption": "Compile against the updated header",
+       "text": "Then Compile. If I had misspelled the name, I'd find out now. It fits, with a lot of room left.",
+       "start": 38.5
+      },
+      {
+       "caption": "Run and verify the round trip",
+       "text": "Now I connect the virtual board, and it starts with the new hardware. Tag 42. So the number went into the Verilog and came back again.",
+       "start": 46.8
+      }
+     ]
+    },
+    {
+     "id": "704-gpio-pwm",
+     "title": "Add lights and a dimmer",
+     "about": "Add GPIO and PWM peripherals and drive LEDs from C",
+     "seconds": 74.9,
+     "sha256": "f5e427fec2748fbc78caa51a774d0b12f0cceeb9f98f1fc088ca07a35f8c6ba6",
+     "bytes": 3928200,
+     "was": [
+      "32-add-hardware"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Add a GPIO block for the board LEDs",
+       "text": "For the usual things, you don't have to write any Verilog. Add peripheral has a list of ready blocks. I take GPIO, which switches pins on and off. And I connect it to the LEDs.",
+       "start": 2.5
+      },
+      {
+       "caption": "Add a PWM block for dimming",
+       "text": "On and off isn't enough for dimming. PWM does that. It switches so fast that an LED only looks darker. You set the period once, and then a level for each output.",
+       "start": 16.3
+      },
+      {
+       "caption": "Drive both blocks in two lines of C",
+       "text": "In C, that takes two lines. The first one sets the pattern for the LEDs, the second one the three brightness levels. Save it, and we can try it.",
+       "start": 27.6
+      },
+      {
+       "caption": "See GPIO light the virtual board",
+       "text": "I've connected the virtual board and opened the view. Four LEDs are on, exactly as in our pattern.",
+       "start": 37.2
+      },
+      {
+       "caption": "Flip the LED pattern live",
+       "text": "Now watch the LEDs. I press plus in the console, and they swap. The other four are on.",
+       "start": 43.9
+      },
+      {
+       "caption": "Move the board LEDs over to PWM",
+       "text": "The LEDs can only belong to one block. So I take them away from GPIO, and give them to PWM, in the same place.",
+       "start": 50.9
+      },
+      {
+       "caption": "Watch PWM pulse the LEDs",
+       "text": "Connect again, and there's the dimmer. L0 is fully on. The next two flicker, because we see it in slow motion. On a real board, your eyes would only notice that they're darker.",
+       "start": 60.8
+      }
+     ]
+    },
+    {
+     "id": "705-own-block",
+     "title": "Connect your own Verilog block",
+     "about": "Attach a custom Wishbone module and call it from C",
+     "seconds": 77.9,
+     "sha256": "684494f75f6318c2595a3cb0d9e49b85f405a23bfc8f7e85413604d3c526c596",
+     "bytes": 3678291,
+     "was": [
+      "33-own-block"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Create a custom Verilog block",
+       "text": "What if none of the ready blocks does what you need? Then you write your own. Custom, at the bottom of the list. Mine is called adder, because it should add two numbers. You get a file that already works.",
+       "start": 2.5
+      },
+      {
+       "caption": "Add a sum register at offset 0x10",
+       "text": "It starts with four registers. I need one more, for the result, and call it sum.",
+       "start": 16.7
+      },
+      {
+       "caption": "Check the Wishbone bus ports",
+       "text": "Now the Verilog file. These signals connect the block to the processor. They're the same in every block, so leave them as they are.",
+       "start": 23.6
+      },
+      {
+       "caption": "Return the sum in Verilog",
+       "text": "Further down is the place for your own code. There's even a comment that marks it. One line is enough. When the program reads our new register, it gets value plus limit. And save.",
+       "start": 31.3
+      },
+      {
+       "caption": "Call the block from main.c",
+       "text": "On the C side, I write the two numbers into the block, and read the sum on the next line. Save that, too.",
+       "start": 43.4
+      },
+      {
+       "caption": "Compile and run on the virtual board",
+       "text": "I've compiled it already. So connect the virtual board, and wait for the start. 19 plus 23 is 42. And it wasn't the processor that added them, it was our block.",
+       "start": 50.9
+      },
+      {
+       "caption": "Test a new input live",
+       "text": "Is that really calculated? I press plus, which makes the first number one larger. 43. That's good enough for me.",
+       "start": 65.8
+      }
+     ]
+    },
+    {
+     "id": "706-c-error",
+     "title": "Find a mistake in the C program",
+     "about": "Read a C compiler error in Problems, jump to it and reload",
+     "seconds": 52.7,
+     "sha256": "5929dd4abd1a5293bb2771d836ac859623eb83b716a63e3c6403fac5fc935474",
+     "bytes": 2707973,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Introduce a missing semicolon in main.c",
+       "text": "Let me show you what happens when there's a mistake in the C code. I change the text on line five, and leave out the semicolon at the end. That happens to me often enough without trying.",
+       "start": 2.5
+      },
+      {
+       "caption": "Press Load and see the build stop",
+       "text": "Then I press Load. One error. So nothing was sent to the board.",
+       "start": 13.0
+      },
+      {
+       "caption": "Read the message while the board stays live",
+       "text": "And the board? It still runs the old program, as if nothing had happened. Down here is the reason. A semicolon is missing in main.c, on line five.",
+       "start": 20.7
+      },
+      {
+       "caption": "Click the error to jump to the line",
+       "text": "I click the message, and I'm on the right line. It's marked in red.",
+       "start": 31.5
+      },
+      {
+       "caption": "Put the semicolon back and reload",
+       "text": "So the semicolon goes back to where it belongs. And I press Load once more. This time, it compiles, and the new program is sent.",
+       "start": 36.3
+      },
+      {
+       "caption": "Confirm the fixed program runs",
+       "text": "There's the new text, with the hello in front. And the list of problems is empty.",
+       "start": 44.7
+      }
+     ]
+    },
+    {
+     "id": "707-system-to-fpga",
+     "title": "Test the system and build it",
+     "about": "Run the system testbench and build an image for the FPGA",
+     "seconds": 66.5,
+     "sha256": "184f3ff8b207f322d220bb19b8966547b45d60777505181bc576790a749d3916",
+     "bytes": 3732707,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Run the system's own simulation test",
+       "text": "Before this goes into a chip, I'd like to see hardware and program work together. The project has a test for that. I only have to press Simulate.",
+       "start": 2.5
+      },
+      {
+       "caption": "Read the passing console transcript",
+       "text": "The test starts the processor and presses the plus key, like we did by hand. The program answers with speed four, and then with five. That's what the test expected, so it passed.",
+       "start": 12.0
+      },
+      {
+       "caption": "Inspect the bus and UART waveforms",
+       "text": "And above that are the signals between the processor and its blocks. You'll only need them when something goes wrong.",
+       "start": 23.4
+      },
+      {
+       "caption": "Build the system for the iCE40HX8K",
+       "text": "Now for the chip. Build FPGA takes almost three minutes here, so I've sped it up. The program is built in, so it starts by itself later.",
+       "start": 30.5
+      },
+      {
+       "caption": "Check the verified build report",
+       "text": "That looks good. It's verified. We need 12 megahertz, and it could do 79. The simulation and the formal check passed as well.",
+       "start": 44.6
+      },
+      {
+       "caption": "Check logic cells and block RAM used",
+       "text": "How much room is left? The computer takes less than half of the logic, and about two thirds of the memory blocks. So there's still space for a few blocks of your own.",
+       "start": 54.9
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "analyzer",
+   "title": "Look inside with the analyzer",
+   "about": "Record internal signals while the design runs.",
+   "lessons": [
+    {
+     "id": "801-first-capture",
+     "title": "Capture signals from a running design",
+     "about": "Probe internal signals on the virtual board without editing code",
+     "seconds": 76.8,
+     "sha256": "0ed83f1883660e6f63159f67e4a409d0e2fe143470618510795db3aa974c5a0f",
+     "bytes": 3719188,
+     "was": [
+      "6-logic-analyzer"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a normal Verilog design",
+       "text": "Sometimes you'd like to look inside a design while it runs. These registers here, for example, never leave the chip. The usual trick is to wire them to pins. The analyzer saves you that work.",
+       "start": 2.5
+      },
+      {
+       "caption": "Pick the internal signals to watch",
+       "text": "It has already found the signals in the code. I tick the three I want, pulse, count and burst. Together they take 10 of the 32 bits we have.",
+       "start": 14.7
+      },
+      {
+       "caption": "Set a trigger and choose the board",
+       "text": "When should it record? At the moment pulse goes high, so I choose Rising edge. Then the board. I take the HX8K, and the clock is filled in for me.",
+       "start": 24.4
+      },
+      {
+       "caption": "Connect to the virtual board",
+       "text": "We'll do this on the virtual board. Connect takes a copy of the design, adds the recorder and starts it. When it's green, we can begin.",
+       "start": 36.3
+      },
+      {
+       "caption": "Arm the analyzer to capture",
+       "text": "Arm means get ready and wait for the trigger. That doesn't take long here. And we have a recording, a bit more than a thousand clocks.",
+       "start": 45.7
+      },
+      {
+       "caption": "Inspect the trigger point",
+       "text": "The trigger is at sample 256, so we also see what came before it. I click it and zoom in. Pulse goes high at count 40, and burst follows one clock later.",
+       "start": 55.6
+      },
+      {
+       "caption": "Your Verilog files stay untouched",
+       "text": "And what about the code? Back to the editor. Nothing has changed. The recorder was only in the copy.",
+       "start": 67.4
+      }
+     ]
+    },
+    {
+     "id": "802-triggers",
+     "title": "Wait for the right moment",
+     "about": "Combine edge and bus triggers without rebuilding the design",
+     "seconds": 86.4,
+     "sha256": "be12db932c7a7d1ba249f31755d47d5682255cf10228beca02c45e13c00e1955",
+     "bytes": 3662490,
+     "was": [
+      "34-catch-event"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with the analyzer connected",
+       "text": "A design runs through millions of clocks, and you want to see one of them. So the trigger matters. I'm already connected to the virtual board, with three signals to watch.",
+       "start": 2.5
+      },
+      {
+       "caption": "Trigger on a rising edge",
+       "text": "Let's begin with something simple. Strobe is a single wire, so I choose Rising edge. Then Arm. And here comes the recording.",
+       "start": 12.9
+      },
+      {
+       "caption": "Inspect the edge trigger",
+       "text": "I zoom in on the trigger. There's strobe, going high. But this is only the first one that came along, and maybe not the one you need.",
+       "start": 24.3
+      },
+      {
+       "caption": "Match a bus range with x",
+       "text": "Let's wait for a number instead. Back to Setup. We're still connected, nothing has to be built again. In count I type 0x6x. The x at the end means that any digit will do.",
+       "start": 33.0
+      },
+      {
+       "caption": "Arm again without rebuilding",
+       "text": "Arm once more. The recorder is already in there, so this only takes a moment. It stops at 60, the first number that fits. Strobe is low there, and that's fine, because we didn't ask for it.",
+       "start": 47.9
+      },
+      {
+       "caption": "Combine two conditions on the same clock",
+       "text": "Now I want both. Back to Setup again. The number stays, and strobe gets its rising edge back. Both have to be true on the same clock.",
+       "start": 60.5
+      },
+      {
+       "caption": "Both conditions match at 68",
+       "text": "So let's arm it, and see if that finds the right one. This time it passes 60 and the next few, and stops at 68, where strobe goes high as well. That's the moment I was looking for.",
+       "start": 69.7
+      }
+     ]
+    },
+    {
+     "id": "803-capture-settings",
+     "title": "Choose how much to record",
+     "about": "Balance the 32-bit limit, sample depth, block RAM and pre-trigger",
+     "seconds": 97.4,
+     "sha256": "31671d476cddbae0d0bd47e03008be187c5fd604157a2e6f4bc5154795fbe201",
+     "bytes": 4519202,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "The analyzer holds up to 32 probe bits",
+       "text": "How much can you record? There's a limit, 32 bits at once. Tick and count already take 25 of them, so only seven bits of frame still fit.",
+       "start": 2.5
+      },
+      {
+       "caption": "Depth and width set the memory cost",
+       "text": "The other question is how long. The depth is the number of samples. I choose the largest one, on a small board. All of it has to go into the chip's own memory. Debug build shows whether it fits. That takes a few seconds, so let's wait for the answer.",
+       "start": 12.9
+      },
+      {
+       "caption": "Read the block RAM limit and trim probes",
+       "text": "It doesn't. We'd need 32 memory blocks, and this chip has 16. So I record less. Eight bits of count are enough, and so are 256 samples.",
+       "start": 30.0
+      },
+      {
+       "caption": "Set samples before the trigger and connect",
+       "text": "Then there's the question of what came before the trigger. I want 64 samples of that. The rest comes after it. Now I connect the virtual board, and when it's ready, I press Arm.",
+       "start": 40.6
+      },
+      {
+       "caption": "Sixty-four samples before the trigger",
+       "text": "There it is, the trigger at sample 64. In the picture, that's about a quarter of the way. The red line is still from our first attempt.",
+       "start": 52.9
+      },
+      {
+       "caption": "Raise Before trigger without rebuilding",
+       "text": "When you're looking for a cause, the time before matters more. So back to Setup, I type 192, and we're still connected. So I only press Arm again.",
+       "start": 61.1
+      },
+      {
+       "caption": "More history before the trigger",
+       "text": "Now the trigger is far to the right, and we see a lot more of what led to it. Here, for example, frame changes a while before the pulse.",
+       "start": 73.1
+      },
+      {
+       "caption": "Confirm the smaller setup fits on the chip",
+       "text": "One more thing. I try Debug build again, with the smaller settings. Now it fits, in a single memory block. So start small, and add more when you need it.",
+       "start": 81.1
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "terminal",
+   "title": "The command line",
+   "about": "Check, simulate and build without the window.",
+   "lessons": [
+    {
+     "id": "901-cli-first",
+     "title": "First steps in the terminal",
+     "about": "Check your CLI tools, search boards and create a starter project",
+     "seconds": 66.5,
+     "sha256": "c33035ac4f488ec5eebd8b25ce39d7a77823a5e045ee06b4025d1562712cbc75",
+     "bytes": 3374248,
+     "was": [
+      "35-command-line"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check that fpgaflow is on your path",
+       "text": "Everything here also works without a window, which is handy for scripts. The command is called fpgaflow, and I ask for its version first. If you get an answer like this, it's installed.",
+       "start": 2.5
+      },
+      {
+       "caption": "Run doctor to check tools and chip data",
+       "text": "Next, fpgaflow doctor looks at the tools behind it. These should all say OK. A few others say missing, but they're optional, and only some chips need them. At the bottom is the chip data, all installed.",
+       "start": 14.1
+      },
+      {
+       "caption": "Search supported boards by chip family",
+       "text": "Now let's find a board. I list them all and keep only the iCE40 ones. The first column is the short name you'll need. We take icestick, which has a 12 MHz clock.",
+       "start": 27.7
+      },
+      {
+       "caption": "Create a project from a board preset",
+       "text": "To get a project for it, I give the board, a name for the folder, and a template to start from. One line, and the project is there.",
+       "start": 38.0
+      },
+      {
+       "caption": "Inspect the generated project files",
+       "text": "What did we get? A pin file, a counter in Verilog, the settings, and a testbench.",
+       "start": 46.0
+      },
+      {
+       "caption": "Read design.cfg for chip and clock",
+       "text": "The settings are plain text. There's the chip, its package, the top module and the clock. Studio reads the same file, so you can switch between the two whenever you like.",
+       "start": 53.5
+      }
+     ]
+    },
+    {
+     "id": "902-cli-simulate",
+     "title": "Check and simulate from the terminal",
+     "about": "Run lint, simulate a testbench, build and inspect the outputs",
+     "seconds": 59.8,
+     "sha256": "50607aacae188639170988b18a0b57bfd698cb66bd5763c08804f08a6db770ae",
+     "bytes": 2283825,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check the Verilog source with lint",
+       "text": "Before anything else, let's check the code. The command is fpgaflow lint, and then the file. No errors, no warnings.",
+       "start": 2.5
+      },
+      {
+       "caption": "Simulate the project with its testbench",
+       "text": "Next, simulate it. I also want to keep the waveform, so I add a file name for that. It found the testbench in the folder and used it. All 32 counter values were right, so it prints PASS.",
+       "start": 11.8
+      },
+      {
+       "caption": "Keep the waveform when you need to debug",
+       "text": "And here's that file, demo.vcd. When a test passes, you won't need it. When one fails, open it in Studio and look at the signals.",
+       "start": 24.5
+      },
+      {
+       "caption": "Build and export into a fresh folder",
+       "text": "Now the build, with four seeds and a folder for the results. You get the speed, the size and both checks. And the last line is the verdict, Verified.",
+       "start": 33.7
+      },
+      {
+       "caption": "Inspect the exported results folder",
+       "text": "In that folder, design.bin is the file for the chip, and flow.json has all the numbers. The rest is logs and netlists, if you want to look closer. Next time, you can put these three commands in a script.",
+       "start": 43.9
+      }
+     ]
+    },
+    {
+     "id": "903-cli-scripts",
+     "title": "Use builds in your own scripts",
+     "about": "Check build exit codes so a script stops on failed runs",
+     "seconds": 61.6,
+     "sha256": "c7d21dd486167d1d60d3947ecee031bb70f1a87e9263b2cf6fc66c219d92acf6",
+     "bytes": 2567326,
+     "was": [
+      "36-automate"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "A five-line script to gate builds",
+       "text": "If a script starts your builds, it needs to know how they ended. You don't have to search the log for that. This one runs a build and remembers the exit code. If it isn't zero, the script stops.",
+       "start": 2.5
+      },
+      {
+       "caption": "Exit code 0 means verified",
+       "text": "First, a project that works. All the checks passed, and the code is zero. So zero really means verified. Finished isn't enough.",
+       "start": 14.6
+      },
+      {
+       "caption": "Exit code 3 means built but unverified",
+       "text": "What if I leave out a check? This time, I skip the formal one. There is a bitstream, but it's marked as not fully verified. And the code is three. Your script can treat that as a warning, or as a stop.",
+       "start": 24.4
+      },
+      {
+       "caption": "Exit code 1 stops on a timing miss",
+       "text": "Now something that can't work, 500 MHz on this small chip. Not even close. The code is one, and our script stops right there.",
+       "start": 37.6
+      },
+      {
+       "caption": "Fix the target and get exit 0",
+       "text": "With a hundred megahertz, it should be fine. There are two more codes, by the way. Two means a wrong input, and four means that a tool had a problem. The speed is reached, and we're back at zero.",
+       "start": 47.3
+      }
+     ]
+    },
+    {
+     "id": "904-cli-offline",
+     "title": "Work without internet",
+     "about": "Install a chip database from a file and build offline",
+     "seconds": 55.4,
+     "sha256": "8ca079fa9df3e2deaf78fc637eb9014cbc6ecdc56329c7bb262090d5dc657d77",
+     "bytes": 1741302,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check which chip families are installed",
+       "text": "Some lab computers have no internet, and for good reasons. You can still work on them. This command lists the chip data on the computer. iCE40 is missing.",
+       "start": 2.5
+      },
+      {
+       "caption": "Builds stop when chip data is missing",
+       "text": "What happens if I build anyway? It stops right away, and tells you what's missing and how to get it.",
+       "start": 13.2
+      },
+      {
+       "caption": "Install the pack from a local file",
+       "text": "So you download the pack on another computer, and bring it over on a stick, for example. It has to be the pack for your version. I install it from the file. It's about a hundred megabytes, so give it a moment. That's it, and it didn't need a network.",
+       "start": 21.6
+      },
+      {
+       "caption": "Confirm iCE40 is now installed",
+       "text": "The list says installed. It's in a folder of your own user, so you don't need an administrator for this.",
+       "start": 35.9
+      },
+      {
+       "caption": "Run a full verified build offline",
+       "text": "Now the same build again. It runs right through, and it's verified. Everything happened on this computer, and nothing was sent anywhere.",
+       "start": 43.6
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "more",
+   "title": "Other chips",
+   "about": "Tang Nano, older CPLDs and other Lattice families.",
+   "lessons": [
+    {
+     "id": "1001-retarget",
+     "title": "Move a design to another chip",
+     "about": "Retarget portable Verilog from iCE40 to ECP5 and compare results",
+     "seconds": 75.3,
+     "sha256": "ad91ccc56bddaaeb73995c1324b1dda52a07d3373d4691ca2ed1a1061a320765",
+     "bytes": 4662540,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with portable Verilog on iCE40",
+       "text": "Sometimes a design has to move to another chip. This one calculates a checksum. It's plain Verilog, and nothing in it is made for one special chip. On the iCE40 it can run at 378 MHz and takes 26 cells.",
+       "start": 2.5
+      },
+      {
+       "caption": "Pick the new ECP5 chip and package",
+       "text": "First I click the chip name, up here in the bar. This is the new one, an ECP5. The package has to match the one on your board.",
+       "start": 17.8
+      },
+      {
+       "caption": "Compare the old PCF and new LPF pins",
+       "text": "The pins need more care. In the old file they're plain numbers. The clock is on 21, for example. The new chip has names like A2, and it wants a different kind of file. So I've written a second one.",
+       "start": 27.2
+      },
+      {
+       "caption": "Build the same Verilog for ECP5",
+       "text": "The program takes the pin file that fits the chip. So I only press Build and wait a few seconds for all six stages. Verified again, now at 471 MHz.",
+       "start": 40.1
+      },
+      {
+       "caption": "Open Reports History to compare chips",
+       "text": "How do the two compare? For that I open the reports. This page shows the last build, and all of them are under History.",
+       "start": 52.7
+      },
+      {
+       "caption": "Compare speed and size across families",
+       "text": "Every build gets a line here. The ECP5 is faster, but it takes 32 LUTs instead of 26. Both builds are verified, and I didn't change a single line of Verilog.",
+       "start": 61.3
+      }
+     ]
+    },
+    {
+     "id": "1002-tang-nano",
+     "title": "Build for a Tang Nano 9K",
+     "about": "Use OSS CAD Suite to create and build a Gowin project",
+     "seconds": 75.0,
+     "sha256": "59e140e22c7fb802f19d3df2e99cb260648df9a4e4bdd232888f5328853e43c4",
+     "bytes": 4359236,
+     "was": [
+      "37-tang-nano"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Gowin needs a separate free tool package",
+       "text": "The Tang Nano 9K has a Gowin chip, and that takes a few extra tools. Under Toolchain details I can see if they're there. Mine are. They come with a free package called OSS CAD Suite.",
+       "start": 2.5
+      },
+      {
+       "caption": "Create a Tang Nano 9K project",
+       "text": "Now a new project. I give it a name and type the name of the board. There it is. A small counter is enough for a start, so I click Create project.",
+       "start": 15.6
+      },
+      {
+       "caption": "Check the chip, clock, and CST pin file",
+       "text": "The chip and the 27 MHz clock came with the board. So did the pins. On Gowin this file ends in CST, and it also sets the voltage level for each pin.",
+       "start": 27.7
+      },
+      {
+       "caption": "Build and pack the bitstream with Apicula",
+       "text": "Then I press Build, like for any other chip. The first build takes a moment. Six stages, all green.",
+       "start": 38.5
+      },
+      {
+       "caption": "Check the verdict and timing in Reports",
+       "text": "And the report? It's verified. 193 MHz would be possible, and the board runs at 27, so there's a lot of room. The simulation and the formal check have both passed.",
+       "start": 48.3
+      },
+      {
+       "caption": "Find the packed design.fs file",
+       "text": "This is the file for the board, design.fs. But read this line, too. It was only checked in software, not on a real board. So test it carefully the first time.",
+       "start": 61.6
+      }
+     ]
+    },
+    {
+     "id": "1003-older-chips",
+     "title": "Build for an older CPLD",
+     "about": "Fit a Verilog design to an XC9572XL and inspect the JEDEC output",
+     "seconds": 69.8,
+     "sha256": "a0e304e346caefe49f9825199c173b8fc8a91af732b1090d80cd2deefc32c78a",
+     "bytes": 3027279,
+     "was": [
+      "38-older-chips"
+     ],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a small counter and pin file",
+       "text": "Do you still have a board with an older chip on it? Some of those are supported, too. My example is a small counter, and this file says which signal goes to which pin.",
+       "start": 2.5
+      },
+      {
+       "caption": "Open the extra bitstream tools",
+       "text": "These chips aren't in the normal list. You'll find them here, under Synthesis and bitstreams. I tick Open bitstream tools, so I only see the ones that don't need any other software.",
+       "start": 12.5
+      },
+      {
+       "caption": "Find XC9572XL and open its fitter",
+       "text": "Then I search for the chip. Select it, and there's a button to build for it. Now it wants to know a few things.",
+       "start": 23.8
+      },
+      {
+       "caption": "Pick the VQ44 order code and pin file",
+       "text": "The exact part comes first. It should match what's printed on your chip. Then the file with the pins. You always need that one here, because the pins aren't chosen for you.",
+       "start": 30.4
+      },
+      {
+       "caption": "Fit the logic and write the JEDEC file",
+       "text": "The clock is already filled in. Now I press Build bitstream, and it doesn't take long. The result is a file for the programmer. It was also read back and checked, every single fuse.",
+       "start": 43.9
+      },
+      {
+       "caption": "Understand the Unverified label",
+       "text": "It still says Unverified, and it means that. This was only checked in software, never on a real chip. The speed is an estimate from the data sheet, too. So be careful with the first test.",
+       "start": 55.9
+      }
+     ]
+    },
+    {
+     "id": "1004-machxo-nexus",
+     "title": "MachXO2 and Nexus chips",
+     "about": "Build one design for both families and see what differs",
+     "seconds": 93.9,
+     "sha256": "c95c3a33b18e158355e60e65b78d83a5dbcd2c05163ef028e13675820a8f9e1c",
+     "bytes": 5400967,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a small counter on MachXO2",
+       "text": "MachXO2 and Nexus are two more families from Lattice. I'll build the same counter for both, first for this small MachXO2. It's only a trial, so I let the program choose the pins.",
+       "start": 2.5
+      },
+      {
+       "caption": "Build the counter for MachXO2",
+       "text": "Then I press Build. It goes from synthesis to the finished bitstream and checks the result on the way. Six stages, all green. This one took six seconds.",
+       "start": 14.6
+      },
+      {
+       "caption": "Read the MachXO2 report and outputs",
+       "text": "Now I close the console and open the report. It's verified, with plenty of speed to spare, and the counter takes 14 LUTs. There are two files for the chip. One is the bitstream, the other holds the same settings as text you can read.",
+       "start": 25.0
+      },
+      {
+       "caption": "Switch the target to a Nexus chip",
+       "text": "And now the other chip. I click the name up here and search for a CrossLink-NX. That's one of the Nexus chips. The package is fine for me, so I click Use device.",
+       "start": 39.6
+      },
+      {
+       "caption": "Build the same counter for Nexus",
+       "text": "I don't touch the Verilog at all. Build again. It's the same six stages, only with the tools for this family. It's a much bigger chip, and this time it took eighteen seconds.",
+       "start": 50.7
+      },
+      {
+       "caption": "Check what is special in the Nexus report",
+       "text": "And what does this report say? Verified again. 753 MHz sounds like a lot, but that's a tiny counter. A real design won't get near it. The bitstream has grown to almost 800 KB, and the text file uses another format.",
+       "start": 63.2
+      },
+      {
+       "caption": "Compare both builds in History",
+       "text": "One warning, though. The program chose these pins, so don't load either file onto a board. In History you see both builds next to each other. One counter, two chips.",
+       "start": 80.4
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

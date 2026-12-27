@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.950 line:80%
+One part of a design writes in bursts, and another one reads at its own pace.
+
+00:00:07.980 --> 00:00:11.570 line:80%
+A FIFO sits in between and keeps the words in order.
+
+00:00:11.600 --> 00:00:13.658 line:80%
+You'll find it under IP cores.
+
+00:00:13.688 --> 00:00:15.050 line:80%
+These are its ports.
+
+00:00:15.530 --> 00:00:16.931 line:80%
+How big should it be?
+
+00:00:16.961 --> 00:00:21.157 line:80%
+Each word gets 16 bits, and 16 words are enough for this test.
+
+00:00:21.187 --> 00:00:24.360 line:80%
+The line below says how much memory that takes.
+
+00:00:24.840 --> 00:00:27.834 line:80%
+Two things are good to know before you use it.
+
+00:00:27.864 --> 00:00:30.858 line:80%
+The data comes one clock after you ask for it.
+
+00:00:30.888 --> 00:00:34.540 line:80%
+And when it's full or empty, extra requests are ignored.
+
+00:00:34.570 --> 00:00:37.630 line:80%
+Full, empty and count tell you where you stand.
+
+00:00:38.110 --> 00:00:40.091 line:80%
+Add to project saves the file.
+
+00:00:40.121 --> 00:00:44.380 line:80%
+In this design it's already connected, every port to its signal.
+
+00:00:44.860 --> 00:00:46.091 line:80%
+F5 runs the test.
+
+00:00:46.121 --> 00:00:49.356 line:80%
+It writes sixteen words without reading any.
+
+00:00:49.386 --> 00:00:53.585 line:80%
+Count reaches hex 10, that's sixteen, and full goes high.
+
+00:00:53.615 --> 00:00:55.440 line:80%
+One more word is ignored.
+
+00:00:55.920 --> 00:00:56.688 line:80%
+Now it reads.
+
+00:00:56.718 --> 00:01:00.433 line:80%
+Full drops, and the words come out in the order they went in.
+
+00:01:00.463 --> 00:01:03.810 line:80%
+At the end, count is back at zero, and empty goes high.

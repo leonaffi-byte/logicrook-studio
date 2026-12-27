@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.246 line:80%
+Now your own code on the virtual board.
+
+00:00:05.276 --> 00:00:08.311 line:80%
+I've loaded a file, and its module was found.
+
+00:00:08.341 --> 00:00:11.444 line:80%
+But the ports have other names than the board.
+
+00:00:11.474 --> 00:00:15.530 line:80%
+The clock is called sys_clk, and the LEDs are called lights.
+
+00:00:16.010 --> 00:00:18.388 line:80%
+So we write down what belongs together.
+
+00:00:18.418 --> 00:00:23.451 line:80%
+First the name on the board, then the name in your code, for the clock, the reset,
+
+00:00:23.481 --> 00:00:25.056 line:80%
+the switches and the LEDs.
+
+00:00:25.086 --> 00:00:28.390 line:80%
+The reset comes by itself, for one clock at the start.
+
+00:00:29.353 --> 00:00:32.319 line:80%
+Press Run, and the code is compiled and started.
+
+00:00:32.349 --> 00:00:34.191 line:80%
+One light moves along the row.
+
+00:00:34.221 --> 00:00:35.813 line:80%
+That's our design at work.
+
+00:00:36.293 --> 00:00:38.316 line:80%
+The switches are connected as well.
+
+00:00:38.346 --> 00:00:39.959 line:80%
+Switch zero makes it faster.
+
+00:00:39.989 --> 00:00:41.719 line:80%
+Now it moves with every clock.
+
+00:00:41.749 --> 00:00:43.713 line:80%
+Switch one sends it the other way.
+
+00:00:44.895 --> 00:00:46.280 line:80%
+Want to change something?
+
+00:00:46.310 --> 00:00:48.318 line:80%
+You don't have to leave this window.
+
+00:00:48.348 --> 00:00:52.225 line:80%
+I pause it, and here's the starting pattern, with a single one in it.
+
+00:00:52.255 --> 00:00:53.414 line:80%
+I'll add another one.
+
+00:00:53.444 --> 00:00:56.075 line:80%
+After an edit, the simulation resets by itself.
+
+00:00:57.039 --> 00:00:59.893 line:80%
+I press Run again, so it compiles the new code.
+
+00:00:59.923 --> 00:01:01.489 line:80%
+Now two lights are moving.
+
+00:01:01.519 --> 00:01:04.129 line:80%
+If you like the result, Save copy keeps it.

@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.142 line:80%
+This design sends text over a serial line.
+
+00:00:05.172 --> 00:00:08.848 line:80%
+On a real board, you'd need a cable and a terminal to see it.
+
+00:00:08.878 --> 00:00:12.250 line:80%
+Here I loaded the project, and a small monitor appeared.
+
+00:00:12.730 --> 00:00:15.656 line:80%
+It has to know how long one bit takes.
+
+00:00:15.686 --> 00:00:17.133 line:80%
+That's in the code.
+
+00:00:17.163 --> 00:00:21.722 line:80%
+104 clocks for each bit, which gives the usual 115200 baud.
+
+00:00:21.752 --> 00:00:24.600 line:80%
+And this is the output it listens to.
+
+00:00:25.080 --> 00:00:27.558 line:80%
+One letter takes about a thousand clocks.
+
+00:00:27.588 --> 00:00:31.412 line:80%
+At ten clocks per second, you'd wait almost two minutes for it.
+
+00:00:31.442 --> 00:00:34.470 line:80%
+So I choose the fastest speed, a hundred thousand.
+
+00:00:34.950 --> 00:00:38.043 line:80%
+Now press Run, and give it a second.
+
+00:00:38.073 --> 00:00:40.559 line:80%
+There's the text, line after line.
+
+00:00:41.039 --> 00:00:44.454 line:80%
+Clear empties the monitor, and new lines keep coming in.
+
+00:00:44.484 --> 00:00:47.469 line:80%
+Pause stops everything, so you can read in peace.
+
+00:00:47.952 --> 00:00:50.671 line:80%
+By the way, this LED changes with every message.
+
+00:00:50.701 --> 00:00:54.051 line:80%
+I like a small sign of life like that on a real board, too.
+
+00:00:54.081 --> 00:00:57.202 line:80%
+Now change the text in the code, and see if it arrives.

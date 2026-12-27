@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "board": "icestick",
+  "pins": null,
+  "clock": "clk",
+  "clock_hz": 12000000,
+  "depth": 256,
+  "pre": 192,
+  "take_uart": false,
+  "probes": [
+    {
+      "name": "tick",
+      "msb": 0,
+      "lsb": 0,
+      "trigger": "r"
+    },
+    {
+      "name": "count",
+      "msb": 7,
+      "lsb": 0,
+      "trigger": "xxxxxxxx"
+    },
+    {
+      "name": "frame",
+      "msb": 6,
+      "lsb": 0,
+      "trigger": "xxxxxxx"
+    }
+  ]
+}

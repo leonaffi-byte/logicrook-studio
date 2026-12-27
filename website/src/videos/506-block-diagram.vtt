@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.254 line:80%
+You don't have to write everything as text.
+
+00:00:05.284 --> 00:00:08.042 line:80%
+On this page, you build a design from blocks.
+
+00:00:08.072 --> 00:00:12.566 line:80%
+It starts with three of them: a divider, a counter and a display decoder.
+
+00:00:12.596 --> 00:00:14.920 line:80%
+Clock and reset are connected for you.
+
+00:00:15.400 --> 00:00:17.224 line:80%
+Click a block to change it.
+
+00:00:17.254 --> 00:00:20.244 line:80%
+This one ticks once every 25 million clocks.
+
+00:00:20.274 --> 00:00:24.020 line:80%
+For a simulation that's far too slow, so I set it to 4.
+
+00:00:24.500 --> 00:00:25.661 line:80%
+Now a new block.
+
+00:00:25.691 --> 00:00:29.306 line:80%
+I'd like to have the counter as a character, too.
+
+00:00:29.336 --> 00:00:32.134 line:80%
+So I search for hex ascii, and add it.
+
+00:00:32.164 --> 00:00:33.250 line:80%
+Here it is, b4.
+
+00:00:33.730 --> 00:00:35.133 line:80%
+It isn't connected yet.
+
+00:00:35.163 --> 00:00:40.366 line:80%
+Nibble gets its value from the counter, starting at bit 4, so that's the upper half.
+
+00:00:40.396 --> 00:00:42.110 line:80%
+Lowercase gets a fixed zero.
+
+00:00:42.754 --> 00:00:45.307 line:80%
+What if you connect something that can't work?
+
+00:00:45.337 --> 00:00:47.890 line:80%
+I send the display output back to the counter.
+
+00:00:47.920 --> 00:00:50.529 line:80%
+That's refused, because loops aren't supported.
+
+00:00:50.559 --> 00:00:52.494 line:80%
+The old connection stays as it was.
+
+00:00:52.974 --> 00:00:54.808 line:80%
+All four blocks are connected.
+
+00:00:54.838 --> 00:00:57.294 line:80%
+And below is the same design as Verilog.
+
+00:00:57.324 --> 00:00:59.344 line:80%
+It has kept up with every change.

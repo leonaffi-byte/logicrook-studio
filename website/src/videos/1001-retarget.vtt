@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.100 line:80%
+Sometimes a design has to move to another chip.
+
+00:00:06.130 --> 00:00:08.415 line:80%
+This one calculates a checksum.
+
+00:00:08.445 --> 00:00:13.418 line:80%
+It's plain Verilog, and nothing in it is made for one special chip.
+
+00:00:13.448 --> 00:00:17.450 line:80%
+On the iCE40 it can run at 378 MHz and takes 26 cells.
+
+00:00:17.930 --> 00:00:21.617 line:80%
+First I click the chip name, up here in the bar.
+
+00:00:21.647 --> 00:00:23.595 line:80%
+This is the new one, an ECP5.
+
+00:00:23.625 --> 00:00:26.802 line:80%
+The package has to match the one on your board.
+
+00:00:27.332 --> 00:00:28.851 line:80%
+The pins need more care.
+
+00:00:28.881 --> 00:00:31.305 line:80%
+In the old file they're plain numbers.
+
+00:00:31.335 --> 00:00:33.371 line:80%
+The clock is on 21, for example.
+
+00:00:33.401 --> 00:00:37.890 line:80%
+The new chip has names like A2, and it wants a different kind of file.
+
+00:00:37.920 --> 00:00:39.762 line:80%
+So I've written a second one.
+
+00:00:40.242 --> 00:00:43.957 line:80%
+The program takes the pin file that fits the chip.
+
+00:00:43.987 --> 00:00:50.031 line:80%
+So I only press Build and wait a few seconds for all six stages.
+
+00:00:50.061 --> 00:00:52.353 line:80%
+Verified again, now at 471 MHz.
+
+00:00:52.833 --> 00:00:54.269 line:80%
+How do the two compare?
+
+00:00:54.299 --> 00:00:56.054 line:80%
+For that I open the reports.
+
+00:00:56.084 --> 00:01:00.263 line:80%
+This page shows the last build, and all of them are under History.
+
+00:01:01.394 --> 00:01:03.407 line:80%
+Every build gets a line here.
+
+00:01:03.437 --> 00:01:07.282 line:80%
+The ECP5 is faster, but it takes 32 LUTs instead of 26.
+
+00:01:07.312 --> 00:01:12.284 line:80%
+Both builds are verified, and I didn't change a single line of Verilog.

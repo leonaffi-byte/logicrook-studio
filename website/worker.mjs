@@ -1,3 +1,4 @@
+import moved from './moved.mjs';
 // Keep the handbook's path, query and browser fragment on the canonical domain.
 const origin = 'https://logicrook.dev';
 // The hashes belong to the inline scripts of the pages. test.mjs compares them.
@@ -27,7 +28,7 @@ const security = {
 };
 // Fonts, icons, handbook screenshots and videos have stable names and change rarely.
 // Pages, the script and the style sheet keep the default revalidation.
-const day = /^\/(assets|guide\/images|videos)\/./;
+const day = /^\/(assets|guide\/images|videos)\/[^/]+\.\w+$/;
 // Safari plays a video only if the server answers byte ranges. The static files do not.
 async function bytes(request, response) {
   response.headers.set('Accept-Ranges', 'bytes');
@@ -55,6 +56,8 @@ export default {
     if (url.origin !== origin) {
       return new Response(null, {status: 308, headers: {...security, Location: origin + url.pathname + url.search}});
     }
+    const lesson = moved.get(/^\/videos\/([^/]+)\.mp4$/.exec(url.pathname)?.[1]);
+    if (lesson) return new Response(null, {status: 301, headers: {...security, Location: `${origin}/videos/${lesson}/`}});
     const found = await env.ASSETS.fetch(request);
     const response = new Response(found.body, found);
     for (const [name, value] of Object.entries(security)) response.headers.set(name, value);

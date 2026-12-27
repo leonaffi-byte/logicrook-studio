@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.202 line:80%
+Is your board supported?
+
+00:00:04.232 --> 00:00:06.890 line:80%
+Click New project, and you get the list.
+
+00:00:07.485 --> 00:00:09.055 line:80%
+You can search for a maker.
+
+00:00:09.085 --> 00:00:12.855 line:80%
+I type Digilent, and get all of theirs, with the chip,
+
+00:00:12.885 --> 00:00:14.870 line:80%
+the clock and what's on the board.
+
+00:00:14.900 --> 00:00:19.315 line:80%
+Click one, and below you see the package and where the pin list comes from.
+
+00:00:19.795 --> 00:00:21.839 line:80%
+Or search for the board itself.
+
+00:00:21.869 --> 00:00:23.847 line:80%
+I clear the box and type DE10.
+
+00:00:23.877 --> 00:00:26.323 line:80%
+These are the ones you can build for.
+
+00:00:26.353 --> 00:00:29.535 line:80%
+Top 50 is a different list, with popular boards.
+
+00:00:29.565 --> 00:00:31.945 line:80%
+Some of those can only be simulated.
+
+00:00:32.425 --> 00:00:35.231 line:80%
+The DE10-Lite, for example, is number six.
+
+00:00:35.261 --> 00:00:37.865 line:80%
+Under Hardware it says Simulation only.
+
+00:00:37.895 --> 00:00:41.916 line:80%
+You can try a design on it, but you can't build for it here.
+
+00:00:41.946 --> 00:00:43.605 line:80%
+Simulate opens the board.
+
+00:00:44.890 --> 00:00:48.222 line:80%
+The note at the top says it again, no hardware build.
+
+00:00:48.252 --> 00:00:50.760 line:80%
+Press Run, and the demo starts to count.
+
+00:00:51.864 --> 00:00:52.672 line:80%
+Let's try it.
+
+00:00:52.702 --> 00:00:55.639 line:80%
+Switch 9 flips its LED while the counter runs.
+
+00:00:55.669 --> 00:00:57.058 line:80%
+B0 clears the counter.
+
+00:00:57.088 --> 00:01:02.154 line:80%
+On this board, a pressed button gives a zero, and the simulation does the same.

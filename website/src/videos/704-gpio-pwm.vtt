@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.549 line:80%
+For the usual things, you don't have to write any Verilog.
+
+00:00:06.579 --> 00:00:09.417 line:80%
+Add peripheral has a list of ready blocks.
+
+00:00:09.447 --> 00:00:12.420 line:80%
+I take GPIO, which switches pins on and off.
+
+00:00:12.450 --> 00:00:14.400 line:80%
+And I connect it to the LEDs.
+
+00:00:16.376 --> 00:00:18.827 line:80%
+On and off isn't enough for dimming.
+
+00:00:18.857 --> 00:00:19.792 line:80%
+PWM does that.
+
+00:00:19.822 --> 00:00:23.238 line:80%
+It switches so fast that an LED only looks darker.
+
+00:00:23.268 --> 00:00:27.236 line:80%
+You set the period once, and then a level for each output.
+
+00:00:27.766 --> 00:00:29.461 line:80%
+In C, that takes two lines.
+
+00:00:29.491 --> 00:00:32.273 line:80%
+The first one sets the pattern for the LEDs,
+
+00:00:32.303 --> 00:00:35.021 line:80%
+the second one the three brightness levels.
+
+00:00:35.051 --> 00:00:36.746 line:80%
+Save it, and we can try it.
+
+00:00:37.299 --> 00:00:40.689 line:80%
+I've connected the virtual board and opened the view.
+
+00:00:40.719 --> 00:00:43.529 line:80%
+Four LEDs are on, exactly as in our pattern.
+
+00:00:44.009 --> 00:00:45.332 line:80%
+Now watch the LEDs.
+
+00:00:45.362 --> 00:00:48.993 line:80%
+I press plus in the console, and they swap.
+
+00:00:49.023 --> 00:00:50.559 line:80%
+The other four are on.
+
+00:00:51.039 --> 00:00:54.348 line:80%
+The LEDs can only belong to one block.
+
+00:00:54.378 --> 00:00:59.494 line:80%
+So I take them away from GPIO, and give them to PWM, in the same place.
+
+00:01:00.943 --> 00:01:03.823 line:80%
+Connect again, and there's the dimmer.
+
+00:01:03.853 --> 00:01:04.718 line:80%
+L0 is fully on.
+
+00:01:04.748 --> 00:01:07.999 line:80%
+The next two flicker, because we see it in slow motion.
+
+00:01:08.029 --> 00:01:11.876 line:80%
+On a real board, your eyes would only notice that they're darker.

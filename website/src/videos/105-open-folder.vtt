@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.450 line:80%
+Maybe you already have a folder full of Verilog.
+
+00:00:06.480 --> 00:00:09.265 line:80%
+Click Open folder, or press Ctrl+O.
+
+00:00:09.295 --> 00:00:14.530 line:80%
+Find your folder, here it's pwm demo, and confirm with OK.
+
+00:00:15.060 --> 00:00:17.355 line:80%
+Your files stay exactly as they are.
+
+00:00:17.385 --> 00:00:20.067 line:80%
+The design files are listed under Sources.
+
+00:00:20.097 --> 00:00:23.490 line:80%
+The testbench was recognized and has its own section.
+
+00:00:23.970 --> 00:00:28.949 line:80%
+There are two modules here, and the program has to know which one is on top.
+
+00:00:28.979 --> 00:00:31.980 line:80%
+Click into Top, type pwm top, and press Enter.
+
+00:00:32.010 --> 00:00:34.880 line:80%
+That choice goes into a small settings file.
+
+00:00:35.360 --> 00:00:39.106 line:80%
+And that file is the only thing that was added to your folder.
+
+00:00:39.136 --> 00:00:43.064 line:80%
+Open it, and you'll find four short lines: the chip, the package,
+
+00:00:43.094 --> 00:00:44.830 line:80%
+the clock and the top module.
+
+00:00:45.310 --> 00:00:47.987 line:80%
+Normally, every file under Sources is used.
+
+00:00:48.017 --> 00:00:52.332 line:80%
+If you have old versions lying around, name the right files yourself,
+
+00:00:52.362 --> 00:00:54.976 line:80%
+in a line that starts with SRCS, and save.
+
+00:00:55.006 --> 00:00:57.180 line:80%
+From then on, only these are built.
+
+00:00:57.660 --> 00:01:00.099 line:80%
+Now a test, before you touch any code.
+
+00:01:00.129 --> 00:01:03.932 line:80%
+Simulate runs the testbench that was already in the folder.
+
+00:01:03.962 --> 00:01:04.257 line:80%
+PASS.
+
+00:01:04.287 --> 00:01:08.350 line:80%
+The output is high for four of sixteen cycles, as it should be.

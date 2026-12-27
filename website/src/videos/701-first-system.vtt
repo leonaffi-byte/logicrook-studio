@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:02.621 --> 00:00:06.289 line:80%
+Some things are easier to write in C than in Verilog.
+
+00:00:06.319 --> 00:00:09.819 line:80%
+So let's put a small computer on the chip.
+
+00:00:09.849 --> 00:00:12.959 line:80%
+New project, and I search for the HX8K board.
+
+00:00:12.989 --> 00:00:15.401 line:80%
+That's a small one with eight LEDs.
+
+00:00:15.931 --> 00:00:17.731 line:80%
+The template is called System.
+
+00:00:17.761 --> 00:00:20.660 line:80%
+It comes with a processor and one example block.
+
+00:00:20.690 --> 00:00:22.551 line:80%
+I give it a name and create it.
+
+00:00:25.084 --> 00:00:26.702 line:80%
+And there's our computer.
+
+00:00:26.732 --> 00:00:30.460 line:80%
+A small RISC-V processor, with eight kilobytes of memory.
+
+00:00:30.490 --> 00:00:33.031 line:80%
+The table shows what's connected to it.
+
+00:00:33.061 --> 00:00:37.184 line:80%
+A console for text, and a block called fade that dims the LEDs.
+
+00:00:37.664 --> 00:00:39.496 line:80%
+On the right are the details.
+
+00:00:39.526 --> 00:00:42.705 line:80%
+Fade is a normal Verilog file, so you can open it.
+
+00:00:42.735 --> 00:00:47.134 line:80%
+The program talks to it through these two registers, speed and level.
+
+00:00:47.614 --> 00:00:49.366 line:80%
+A first program is included.
+
+00:00:49.396 --> 00:00:52.292 line:80%
+I leave it on Virtual board and press Connect.
+
+00:00:52.322 --> 00:00:56.364 line:80%
+After a moment, the processor starts, and here's its first line.
+
+00:00:56.844 --> 00:00:57.878 line:80%
+It listens, too.
+
+00:00:57.908 --> 00:01:00.072 line:80%
+I click down here and press plus.
+
+00:01:00.102 --> 00:01:05.874 line:80%
+The program got the key, and the speed goes from four to five.
+
+00:01:06.354 --> 00:01:07.169 line:80%
+And the LEDs?
+
+00:01:07.199 --> 00:01:08.794 line:80%
+They're under Show board.
+
+00:01:08.824 --> 00:01:14.737 line:80%
+This all runs in slow motion, because every single clock is simulated.
+
+00:01:14.767 --> 00:01:17.077 line:80%
+A real board would be a lot quicker.

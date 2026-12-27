@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.461 line:80%
+Every project has one small text file that says how to build it.
+
+00:00:06.491 --> 00:00:10.271 line:80%
+It's called design.cfg, and it sits here with your other files.
+
+00:00:10.301 --> 00:00:13.960 line:80%
+There's one setting per line, so any text editor can read it.
+
+00:00:14.440 --> 00:00:16.511 line:80%
+TOP is the name of the top module.
+
+00:00:16.541 --> 00:00:20.404 line:80%
+Write it exactly as in the code, because capital letters count.
+
+00:00:20.434 --> 00:00:23.679 line:80%
+SRCS lists the design files, with a space in between.
+
+00:00:23.709 --> 00:00:25.780 line:80%
+The testbench doesn't belong here.
+
+00:00:26.260 --> 00:00:30.575 line:80%
+CLK is the clock input, and FREQ is the speed you want, in megahertz.
+
+00:00:30.605 --> 00:00:34.920 line:80%
+The three lines below name the chip family, the chip and its package.
+
+00:00:35.400 --> 00:00:39.073 line:80%
+I change FREQ from twelve to twenty-four and press Ctrl+S.
+
+00:00:39.103 --> 00:00:42.265 line:80%
+Do save before you use the buttons in the top bar,
+
+00:00:42.295 --> 00:00:44.628 line:80%
+because they write to this same file.
+
+00:00:44.658 --> 00:00:47.820 line:80%
+And there it is at the top, twenty-four megahertz.
+
+00:00:48.300 --> 00:00:52.264 line:80%
+Our top module uses prescaler, which lives in a file of its own.
+
+00:00:52.294 --> 00:00:56.571 line:80%
+So prescaler.v goes into the list too, inside the quotes, and I save.
+
+00:00:56.601 --> 00:01:00.440 line:80%
+Forget this, and the build complains that a module is missing.
+
+00:01:00.920 --> 00:01:03.399 line:80%
+Ctrl+B starts a trial build with both files.
+
+00:01:03.429 --> 00:01:07.447 line:80%
+The timing check now uses twenty-four megahertz, and the design passes.
+
+00:01:07.477 --> 00:01:11.610 line:80%
+If you keep your code under version control, this file belongs there too.

@@ -30,6 +30,7 @@ patches/nextpnr-gowin/*.patch text eol=lf
 *.html text eol=lf
 *.yml text eol=lf
 designs/*/iceref export-ignore
-website/src/videos/*.mp4 export-ignore
+*.vtt text eol=lf
 results/ice_fw_rebuild.log export-ignore
 results/ice_new_designs.log export-ignore
+training/** linguist-documentation

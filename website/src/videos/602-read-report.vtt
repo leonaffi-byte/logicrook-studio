@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.866 line:80%
+After a build, open Reports.
+
+00:00:04.896 --> 00:00:10.230 line:80%
+Verified means three things went well, the timing and both checks.
+
+00:00:10.260 --> 00:00:12.181 line:80%
+Next to it is the speed.
+
+00:00:12.211 --> 00:00:16.570 line:80%
+We asked for 50 MHz, and this design could run at 371.
+
+00:00:17.050 --> 00:00:19.418 line:80%
+Here are those three again, one per row.
+
+00:00:19.448 --> 00:00:23.794 line:80%
+The simulation compared 2,000 clock cycles with your Verilog and found no
+
+00:00:23.824 --> 00:00:24.454 line:80%
+difference.
+
+00:00:24.484 --> 00:00:28.950 line:80%
+The formal check covers every input and every state, and it passed as well.
+
+00:00:29.430 --> 00:00:31.624 line:80%
+But don't read too much into that word.
+
+00:00:31.654 --> 00:00:33.962 line:80%
+The speed comes from a model of the chip.
+
+00:00:33.992 --> 00:00:35.844 line:80%
+Nobody has measured a real board.
+
+00:00:35.874 --> 00:00:38.182 line:80%
+And if your Verilog does the wrong thing,
+
+00:00:38.212 --> 00:00:41.090 line:80%
+a verified build does exactly the same wrong thing.
+
+00:00:41.570 --> 00:00:43.656 line:80%
+Next, how full is the chip?
+
+00:00:43.686 --> 00:00:47.653 line:80%
+We use 37 of 1,280 logic cells, that's two percent.
+
+00:00:47.683 --> 00:00:52.825 line:80%
+Look at the other bars too, because one of them may fill up first.
+
+00:00:52.855 --> 00:00:56.430 line:80%
+Here it's 19 pins and one of 16 memory blocks.
+
+00:00:56.910 --> 00:00:58.579 line:80%
+Let's see the other verdict.
+
+00:00:58.609 --> 00:01:03.184 line:80%
+In Build settings, I switch off the formal check, and build again.
+
+00:01:03.214 --> 00:01:05.490 line:80%
+When it's done, we go back to Reports.
+
+00:01:06.885 --> 00:01:07.560 line:80%
+Unverified.
+
+00:01:07.590 --> 00:01:12.431 line:80%
+The file is there and the timing is fine, but the formal check says Not run.
+
+00:01:12.461 --> 00:01:14.225 line:80%
+The design may well be good.
+
+00:01:14.255 --> 00:01:15.378 line:80%
+We don't know yet.
+
+00:01:15.408 --> 00:01:19.095 line:80%
+So switch the check back on before you rely on the result.

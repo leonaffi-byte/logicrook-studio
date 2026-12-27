@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.017 line:80%
+This time, we're the ones who send.
+
+00:00:05.047 --> 00:00:06.334 line:80%
+The design is tiny.
+
+00:00:06.364 --> 00:00:08.344 line:80%
+It returns whatever comes in.
+
+00:00:08.374 --> 00:00:13.960 line:80%
+In the port list I connect both serial lines, one to receive and one to transmit.
+
+00:00:14.440 --> 00:00:16.188 line:80%
+We don't want to wait long.
+
+00:00:16.218 --> 00:00:18.492 line:80%
+So each bit gets only eight clocks.
+
+00:00:18.522 --> 00:00:23.430 line:80%
+A whole byte now needs 81 of them, and I run them at a thousand per second.
+
+00:00:23.910 --> 00:00:26.133 line:80%
+65 is the number for a capital A.
+
+00:00:26.163 --> 00:00:28.182 line:80%
+Send byte puts it on the line.
+
+00:00:28.212 --> 00:00:32.893 line:80%
+The clock was standing still, so this moves it by one step.
+
+00:00:33.373 --> 00:00:35.339 line:80%
+That byte is still on its way.
+
+00:00:35.369 --> 00:00:37.734 line:80%
+What if I already send the next one?
+
+00:00:37.764 --> 00:00:38.997 line:80%
+Busy, byte dropped.
+
+00:00:39.027 --> 00:00:40.793 line:80%
+The first one isn't harmed.
+
+00:00:41.273 --> 00:00:44.323 line:80%
+So I press Run and let the first one finish.
+
+00:00:44.353 --> 00:00:46.423 line:80%
+And there it is, our letter A.
+
+00:00:46.903 --> 00:00:48.259 line:80%
+Now it keeps running.
+
+00:00:48.289 --> 00:00:51.705 line:80%
+I change the number to 66 and send that, too.
+
+00:00:51.735 --> 00:00:53.750 line:80%
+There's the B, right behind it.

@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.623 --> 00:00:05.542 line:80%
+Do you still have a board with an older chip on it?
+
+00:00:05.572 --> 00:00:07.450 line:80%
+Some of those are supported, too.
+
+00:00:07.480 --> 00:00:12.133 line:80%
+My example is a small counter, and this file says which signal goes to which pin.
+
+00:00:12.613 --> 00:00:14.910 line:80%
+These chips aren't in the normal list.
+
+00:00:14.940 --> 00:00:18.217 line:80%
+You'll find them here, under Synthesis and bitstreams.
+
+00:00:18.247 --> 00:00:22.932 line:80%
+I tick Open bitstream tools, so I only see the ones that don't need any other
+
+00:00:22.962 --> 00:00:23.483 line:80%
+software.
+
+00:00:23.963 --> 00:00:25.454 line:80%
+Then I search for the chip.
+
+00:00:25.484 --> 00:00:28.158 line:80%
+Select it, and there's a button to build for it.
+
+00:00:28.188 --> 00:00:30.073 line:80%
+Now it wants to know a few things.
+
+00:00:31.753 --> 00:00:33.317 line:80%
+The exact part comes first.
+
+00:00:33.347 --> 00:00:35.916 line:80%
+It should match what's printed on your chip.
+
+00:00:35.946 --> 00:00:39.451 line:80%
+Then the file with the pins.
+
+00:00:39.481 --> 00:00:43.585 line:80%
+You always need that one here, because the pins aren't chosen for you.
+
+00:00:44.065 --> 00:00:45.982 line:80%
+The clock is already filled in.
+
+00:00:46.012 --> 00:00:49.668 line:80%
+Now I press Build bitstream, and it doesn't take long.
+
+00:00:49.698 --> 00:00:52.180 line:80%
+The result is a file for the programmer.
+
+00:00:52.210 --> 00:00:55.509 line:80%
+It was also read back and checked, every single fuse.
+
+00:00:55.989 --> 00:00:58.551 line:80%
+It still says Unverified, and it means that.
+
+00:00:58.581 --> 00:01:01.850 line:80%
+This was only checked in software, never on a real chip.
+
+00:01:01.880 --> 00:01:04.796 line:80%
+The speed is an estimate from the data sheet, too.
+
+00:01:04.826 --> 00:01:06.799 line:80%
+So be careful with the first test.

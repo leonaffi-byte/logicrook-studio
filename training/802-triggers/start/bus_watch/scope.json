@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "board": "ice40hx8k",
+  "clock": "clk",
+  "clock_hz": 12000000,
+  "depth": 256,
+  "pre": 64,
+  "take_uart": false,
+  "probes": [
+    { "name": "strobe", "msb": 0, "lsb": 0, "trigger": "x" },
+    { "name": "count", "msb": 7, "lsb": 0, "trigger": "xxxxxxxx" },
+    { "name": "phase", "msb": 1, "lsb": 0, "trigger": "xx" }
+  ]
+}

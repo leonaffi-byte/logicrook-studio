@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.274 line:80%
+This module makes a pulse, and duty sets how wide it is.
+
+00:00:06.304 --> 00:00:09.958 line:80%
+The output is high while a counter is below that number.
+
+00:00:09.988 --> 00:00:14.760 line:80%
+With random inputs you'd never see that clearly, so we want our own test.
+
+00:00:15.240 --> 00:00:17.523 line:80%
+Half of a testbench is always the same.
+
+00:00:17.553 --> 00:00:20.725 line:80%
+Click Testbench, and you don't have to type that half.
+
+00:00:20.755 --> 00:00:24.580 line:80%
+Here it is in a new tab, with every port of our module connected.
+
+00:00:25.060 --> 00:00:26.931 line:80%
+Let's read it from the top.
+
+00:00:26.961 --> 00:00:31.930 line:80%
+The inputs are variables the test can change, and the output is a wire.
+
+00:00:31.960 --> 00:00:34.113 line:80%
+This line makes a 50 MHz clock.
+
+00:00:34.143 --> 00:00:35.662 line:80%
+And here's our module.
+
+00:00:35.692 --> 00:00:38.760 line:80%
+It's named dut, short for device under test.
+
+00:00:39.240 --> 00:00:41.538 line:80%
+Below that is the test itself.
+
+00:00:41.568 --> 00:00:44.332 line:80%
+Reset stays on for four clock edges.
+
+00:00:44.362 --> 00:00:50.540 line:80%
+After that, a loop puts a new random number on duty with every clock, 128 times.
+
+00:00:51.020 --> 00:00:53.259 line:80%
+That's the part we want to change.
+
+00:00:53.289 --> 00:00:57.062 line:80%
+Instead of a random number, duty should be four at first,
+
+00:00:57.092 --> 00:00:58.930 line:80%
+and twelve from cycle 64 on.
+
+00:00:59.410 --> 00:01:00.239 line:80%
+F5 runs it.
+
+00:01:00.269 --> 00:01:04.146 line:80%
+The file is new, so you're asked where to save it.
+
+00:01:04.176 --> 00:01:08.210 line:80%
+I call it tb_pwm.v and put it in the project folder.
+
+00:01:08.240 --> 00:01:10.710 line:80%
+The simulation starts by itself.
+
+00:01:11.190 --> 00:01:15.689 line:80%
+I close the console and switch the numbers to decimal.
+
+00:01:15.719 --> 00:01:17.577 line:80%
+Duty is four, and then twelve.
+
+00:01:17.607 --> 00:01:18.711 line:80%
+The pulses follow.
+
+00:01:18.741 --> 00:01:22.929 line:80%
+At first they fill a quarter of the time, and later three quarters.

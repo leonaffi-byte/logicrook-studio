@@ -1,0 +1,82 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.960 line:80%
+A design runs through millions of clocks, and you want to see one of them.
+
+00:00:06.990 --> 00:00:08.318 line:80%
+So the trigger matters.
+
+00:00:08.348 --> 00:00:12.570 line:80%
+I'm already connected to the virtual board, with three signals to watch.
+
+00:00:13.050 --> 00:00:15.453 line:80%
+Let's begin with something simple.
+
+00:00:15.483 --> 00:00:18.960 line:80%
+Strobe is a single wire, so I choose Rising edge.
+
+00:00:18.990 --> 00:00:20.044 line:80%
+Then Arm.
+
+00:00:20.074 --> 00:00:22.120 line:80%
+And here comes the recording.
+
+00:00:24.410 --> 00:00:26.308 line:80%
+I zoom in on the trigger.
+
+00:00:26.338 --> 00:00:27.928 line:80%
+There's strobe, going high.
+
+00:00:27.958 --> 00:00:32.668 line:80%
+But this is only the first one that came along, and maybe not the one you need.
+
+00:00:33.148 --> 00:00:35.572 line:80%
+Let's wait for a number instead.
+
+00:00:35.602 --> 00:00:38.313 line:80%
+Back to Setup.
+
+00:00:38.343 --> 00:00:42.378 line:80%
+We're still connected, nothing has to be built again.
+
+00:00:42.408 --> 00:00:43.988 line:80%
+In count I type 0x6x.
+
+00:00:44.018 --> 00:00:47.516 line:80%
+The x at the end means that any digit will do.
+
+00:00:49.196 --> 00:00:49.991 line:80%
+Arm once more.
+
+00:00:50.021 --> 00:00:53.648 line:80%
+The recorder is already in there, so this only takes a moment.
+
+00:00:53.678 --> 00:00:56.184 line:80%
+It stops at 60, the first number that fits.
+
+00:00:56.214 --> 00:01:00.136 line:80%
+Strobe is low there, and that's fine, because we didn't ask for it.
+
+00:01:00.616 --> 00:01:01.660 line:80%
+Now I want both.
+
+00:01:01.690 --> 00:01:03.003 line:80%
+Back to Setup again.
+
+00:01:03.033 --> 00:01:06.697 line:80%
+The number stays, and strobe gets its rising edge back.
+
+00:01:06.727 --> 00:01:09.316 line:80%
+Both have to be true on the same clock.
+
+00:01:10.964 --> 00:01:15.820 line:80%
+So let's arm it, and see if that finds the right one.
+
+00:01:15.850 --> 00:01:19.324 line:80%
+This time it passes 60 and the next few, and stops at 68,
+
+00:01:19.354 --> 00:01:21.229 line:80%
+where strobe goes high as well.
+
+00:01:21.259 --> 00:01:23.442 line:80%
+That's the moment I was looking for.
