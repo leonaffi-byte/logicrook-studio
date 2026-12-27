@@ -1005,7 +1005,7 @@ OBJECTIVE=balanced
 </tr>
 <tr>
 <td><code>FAMILY</code>, <code>SPEED</code>, <code>DIA_PART</code></td>
-<td>Family, speed and full-part metadata found in repository examples. Check the actual resolved part in Reports. Avoid carrying old part metadata into a retargeted project.</td>
+<td>Family, speed and full-part metadata found in repository examples. Check the actual resolved part in Reports. Choosing another device or package in Studio removes the old part number and a speed grade that does not fit. Do the same when you edit the file yourself.</td>
 </tr>
 <tr>
 <td><code>OBJECTIVE</code></td>
@@ -1051,7 +1051,7 @@ endmodule
 <li>In <strong>Simulation</strong>, select <strong>RTL</strong> and <code>counter_tb.v</code> or leave <strong>Automatic</strong> with this single testbench. Press <strong>F5</strong>. Look for <code>PASS</code> in the Simulation log.</li>
 <li>Display <code>clk</code>, <code>rst</code> and <code>count</code> in decimal. Expect 0 after reset and then 1, 2, 3, 0 at the next four falling edges. The last check exercises wraparound.</li>
 <li>In the working copy only, replace <code>1'b1</code> with <code>1'b0</code> in the design. Save and run again. The test should stop at <code>FAIL step 1</code>. Restore the increment, save and rerun until you see <code>PASS</code>.</li>
-<li>For a trial implementation select <strong>Auto-assign pins (trial build)</strong> and press <strong>Ctrl+B</strong>. Stop at the report. Arbitrary pin assignments are unsuitable for a board.</li>
+<li>For a trial implementation select <strong>Auto-assign pins (trial build)</strong> and press <strong>Ctrl+B</strong>. A trial build does not use a pin file for another device family. On iCE40, ECP5, MachXO and Nexus it also replaces pins that the package does not have. The build notes name them. Stop at the report. Arbitrary pin assignments are unsuitable for a board.</li>
 </ol>
 <p>From the parent directory, <code>fpgaflow sim counter --vcd count.vcd</code> runs the same test. Use <code>fpgaflow build counter --auto-pins -o trial</code> for the optional build. A failing test tells you something different from an equivalence failure. Even a broken counter can be faithfully implemented.</p>
 <footer><a href="#first-build">← First build · FIR filter</a><a href="#editor">Editor and shortcuts →</a></footer></div><aside><h2>On this page</h2><a href="#projects/create-a-project">Create a project</a><a href="#projects/find-a-development-board">Find a development board</a><a href="#projects/run-firmware-without-a-board">Run firmware without a board</a><a href="#projects/open-an-existing-design">Open an existing design</a><a href="#projects/understand-designcfg">Understand design.cfg</a><a href="#projects/write-a-self-checking-test">Write a self-checking test</a></aside></article>
@@ -2329,7 +2329,7 @@ try {
 </tr>
 </tbody>
 </table>
-<p><strong>Post-route simulation</strong> compares the source RTL and a routed model over finite stimuli. Look for mismatches and unknown samples. <strong>Formal equivalence</strong> compares circuit representations under the supported assumptions. Matched hard-block inputs may be compared without proving a model of the hard block's internals. A counterexample is a failure. An inconclusive proof remains unverified. Neither technique tests the board or guarantees that the original HDL met its specification.</p>
+<p><strong>Post-route simulation</strong> compares the source RTL and a routed model over finite stimuli. Look for mismatches and unknown samples. <strong>Formal equivalence</strong> compares circuit representations under the supported assumptions. Matched hard-block inputs may be compared without proving a model of the hard block's internals. A counterexample is a failure. An inconclusive proof remains unverified. If the check timed out, close other programs and build again. Neither technique tests the board or guarantees that the original HDL met its specification.</p>
 <p>When offered, open <strong>View verification logs</strong> and choose <strong>Copy excerpt</strong> for the last part of each relevant log. Open <strong>Build folder</strong> for full evidence. The <a href="../checks.md">verification reference</a> also covers the Linux/WSL flow. Its bitstream-decoding checks and the native post-route netlist checks have different scope.</p>
 <h3 id="analysis/check-which-simulator-ran">Check which simulator ran</h3>
 <p>On a fresh 7-series or Gowin build, any objective can use the native checker. Look in the build log for
@@ -2430,7 +2430,7 @@ See the <a href="../../results/clocked/README.md">paired measurements</a> and th
 <h2 id="delivery/inspect-the-image-without-a-board">Inspect the image without a board</h2>
 <p><img src="images/program.png" alt="Program device view displaying the example bitstream, target, SHA-256 and Detect control" /></p>
 <p><em>The FIR exercise ends on this screen. Compare the image and target with the saved report. No cable detection or write was used to capture it.</em></p>
-<p>A hash helps identify the exact file. It cannot establish electrical compatibility. If you changed the device or package, rebuild. If you changed HDL, pin assignments or constraints after the build, the previous image is stale even when its target still matches.</p>
+<p>The <strong>Bitstream</strong> card shows the result of the build. <strong>Not fully verified</strong> comes with the reasons, such as a skipped check. A hash helps identify the exact file. It cannot establish electrical compatibility. If you changed the device or package, rebuild. If you changed HDL, pin assignments or constraints after the build, the previous image is stale even when its target still matches.</p>
 <h2 id="delivery/hardware-workflow-and-limits">Hardware workflow and limits</h2>
 <p>This section describes the controls. Hardware operation remains untested in this project. Use a board-specific reviewed design, its actual schematic and the appropriate cable and tool documentation. Stop if the target, oscillator, I/O standards, bank voltage or pinout is uncertain. Never program the trial counter or tutorial benchmark.</p>
 <ul>

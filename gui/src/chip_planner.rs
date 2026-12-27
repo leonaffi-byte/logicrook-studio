@@ -2720,7 +2720,7 @@ impl ChipPlanner {
         if std::mem::take(&mut self.focus_search) {
             response.request_focus();
         }
-        let enter = response.lost_focus() && ui.input(|i| !i.modifiers.command && i.key_pressed(egui::Key::Enter));
+        let enter = response.lost_focus() && ui.input(|i| crate::widgets::pressed_with(i, egui::Key::Enter, |m| !m.command));
         let escape = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape));
         if escape {
             self.search.clear();
@@ -2733,7 +2733,7 @@ impl ChipPlanner {
         self.refresh_search();
         response.clone().on_hover_text("Find a cell or net (Ctrl+F). Enter goes forward, Shift+Enter goes back.");
         if enter {
-            self.step_match(ui.input(|i| i.modifiers.shift));
+            self.step_match(ui.input(|i| crate::widgets::pressed_with(i, egui::Key::Enter, |m| m.shift)));
             response.request_focus();
         }
         if self.search_cache.query.is_empty() {
@@ -3572,6 +3572,8 @@ pub struct PinPlanner {
     /// Top-level module the ports were taken from.
     pub top_module: String,
     status_error: bool,
+    /// The next rescan is the one that `apply` causes. Its message stays.
+    keep_status: bool,
     /// Ports edited in the table that are not yet written to the constraints file.
     pending: HashSet<String>,
     row_keys: Vec<String>,
@@ -3581,6 +3583,10 @@ pub struct PinPlanner {
 /// True if the port has a pin that the package does not have.
 fn lacks_pin(package: Option<&PackageInfo>, site: &str) -> bool {
     !site.trim().is_empty() && package.is_some_and(|info| !info.has_pin(site))
+}
+
+fn pin_count(n: usize) -> String {
+    format!("{n} pin{}", if n == 1 { "" } else { "s" })
 }
 
 fn is_clock_name(port: &str) -> bool {
@@ -3642,9 +3648,12 @@ fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
 impl PinPlanner {
     /// Rebuild the port table from the open HDL and constraint tabs. Cheap when nothing changed:
     /// the sync key hashes the device, package and the content of every HDL/constraints tab.
-    /// Edits made in the table and not yet applied are kept across rescans.
-    pub fn sync_from_editor(&mut self, editor: &CodeEditor, device: &str, package: &str, force: bool) {
+    /// Edits made in the table and not yet applied are kept across rescans. Files for another family, which stay in
+    /// the project after a change of the chip, name pins that mean nothing here.
+    pub fn sync_from_editor(&mut self, editor: &CodeEditor, flow: &str, device: &str, package: &str, force: bool) {
+        let native = crate::workspace::constraints_ext(flow);
         let mut h = DefaultHasher::new();
+        flow.hash(&mut h);
         device.hash(&mut h);
         package.hash(&mut h);
         for t in &editor.tabs {
@@ -3662,7 +3671,7 @@ impl PinPlanner {
 
         let mut site_map: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
         for tab in &editor.tabs {
-            if let Some(fmt) = constraint_fmt_for(&tab.name) {
+            if let Some(fmt) = constraint_fmt_for(&tab.name).filter(|fmt| *fmt == native) {
                 for (port, (site, io)) in parse_pin_constraints(fmt, &tab.content) {
                     let e = site_map.entry(port).or_insert((String::new(), None));
                     if !site.is_empty() {
@@ -3726,6 +3735,9 @@ impl PinPlanner {
         self.rows = rows;
         self.row_keys = self.rows.iter().map(|r| r.port.to_lowercase()).collect();
         self.selected_row = sel_port.and_then(|sp| self.rows.iter().position(|r| r.port == sp));
+        if std::mem::take(&mut self.keep_status) {
+            return;
+        }
         self.status_error = false;
         self.status_msg = if self.top_module.is_empty() {
             if files.is_empty() {
@@ -3761,6 +3773,8 @@ impl PinPlanner {
             .filter(|r| !r.site.trim().is_empty())
             .map(|r| r.site.trim().to_uppercase())
             .collect();
+        // A pin of another package is as good as none.
+        let open = |r: &PinAssignment| r.site.trim().is_empty() || !info.has_pin(&r.site);
         let free: Vec<String> = info
             .pins
             .iter()
@@ -3773,7 +3787,7 @@ impl PinPlanner {
         let mut order: Vec<usize> = (0..self.rows.len()).collect();
         order.sort_by_key(|&i| !is_clock_name(&self.rows[i].port));
         for i in order {
-            if !self.rows[i].site.trim().is_empty() {
+            if !open(&self.rows[i]) {
                 continue;
             }
             let Some(pin) = pool.next() else { break };
@@ -3781,13 +3795,13 @@ impl PinPlanner {
             self.pending.insert(self.rows[i].port.clone());
             n += 1;
         }
-        let left = self.rows.iter().filter(|r| r.site.trim().is_empty()).count();
+        let left = self.rows.iter().filter(|r| open(r)).count();
         if n == 0 && left > 0 {
             self.set_status("No free user I/O pins are left on this package.", true);
         } else if left > 0 {
-            self.set_status(format!("Assigned {n} pins; {left} ports still need a pin (package is full)."), true);
+            self.set_status(format!("Assigned {}; {left} ports still need a pin (package is full).", pin_count(n)), true);
         } else {
-            self.set_status(format!("Assigned {n} pins. Apply them to write the constraints file."), false);
+            self.set_status(format!("Assigned {}. Apply them to write the constraints file.", pin_count(n)), false);
         }
     }
 
@@ -3802,7 +3816,18 @@ impl PinPlanner {
             _ => ("lpf", "lpf", Lang::Lpf),
         };
         let suffix = format!(".{ext}");
-        let assigned = self.rows.iter().filter(|r| !r.site.trim().is_empty()).count();
+        // A pin that the package does not have would fail every build. Its port stays as it is in the file.
+        let info = match &self.package_cache {
+            Some((_, _, Ok(info))) => Some(info),
+            _ => None,
+        };
+        let (wrong, rows): (Vec<_>, Vec<_>) = self.rows.iter().cloned().partition(|r| lacks_pin(info, &r.site));
+        let skipped = (!wrong.is_empty()).then(|| {
+            let ports = wrong.iter().take(4).map(|r| r.port.as_str()).collect::<Vec<_>>().join(", ");
+            let more = if wrong.len() > 4 { format!(" and {} more", wrong.len() - 4) } else { String::new() };
+            format!("Not written, because this package does not have the pin: {ports}{more}.")
+        });
+        let assigned = rows.iter().filter(|r| !r.site.trim().is_empty()).count();
         let active_match = editor
             .tabs
             .get(editor.active)
@@ -3819,24 +3844,30 @@ impl PinPlanner {
                 return;
             }
             Some(i) => {
-                let merged = merge_constraints(fmt, &editor.tabs[i].content, &self.rows);
+                let merged = merge_constraints(fmt, &editor.tabs[i].content, &rows);
                 let name = editor.tabs[i].name.clone();
                 if merged != editor.tabs[i].content {
                     editor.tabs[i].content = merged;
                     editor.tabs[i].dirty = true;
-                    self.set_status(format!("Updated {name} with {assigned} pins. Save the file to keep the changes."), false);
+                    self.keep_status = true;
+                    self.set_status(format!("Updated {name} with {}. Save the file to keep the changes.", pin_count(assigned)), false);
                 } else {
                     self.set_status(format!("{name} is already up to date."), false);
                 }
             }
+            None if assigned == 0 && skipped.is_some() => self.set_status("", true),
             None => {
                 let fname = format!("pins.{ext}");
-                let text = merge_constraints(fmt, "", &self.rows);
+                let text = merge_constraints(fmt, "", &rows);
                 editor.new_tab(&fname, &text, lang);
-                self.set_status(format!("Created {fname} with {assigned} pins. Save it into the project folder."), false);
+                self.keep_status = true;
+                self.set_status(format!("Created {fname} with {}. Save it into the project folder.", pin_count(assigned)), false);
             }
         }
-        self.pending.clear();
+        self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+        if let Some(why) = skipped {
+            self.set_status(format!("{} {why}", self.status_msg).trim_start(), true);
+        }
     }
 
     pub fn ui(
@@ -3847,7 +3878,7 @@ impl PinPlanner {
         device: &str,
         package: &str,
     ) -> Option<CrossProbeAction> {
-        self.sync_from_editor(editor, device, package, false);
+        self.sync_from_editor(editor, flow, device, package, false);
         self.ensure_package(device, package);
         let p = pal();
         let mut action = None;
@@ -3860,7 +3891,7 @@ impl PinPlanner {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if theme::icon_button(ui, icon::ARROWS_CLOCKWISE, "Rescan HDL and constraints").clicked() {
-                    self.sync_from_editor(editor, device, package, true);
+                    self.sync_from_editor(editor, flow, device, package, true);
                 }
                 let r = ui
                     .add_enabled_ui(pkg_err.is_none() && !self.rows.is_empty() && !matches!(flow, "cyclonev" | "gatemate"), |ui| theme::button(ui, icon::MAGIC_WAND, "Auto-assign"))
@@ -4878,6 +4909,103 @@ mod tests {
         assert_eq!(p.rows[0].site, "B2");
         assert_eq!(p.rows[1].site, "");
         assert_eq!(p.pending.len(), 2);
+    }
+
+    /// A planner for "clk" and "led", as after a change to a chip with the pins A1 to A3.
+    fn retargeted(files: &[(&str, &str, Lang)]) -> (egui::Context, PinPlanner, CodeEditor) {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.new_tab("top.v", "module top(input wire clk, output wire led);\nendmodule\n", Lang::Verilog);
+        for (name, text, lang) in files {
+            ed.new_tab(name, text, *lang);
+        }
+        let pins = ["A1", "A2", "A3"].map(|name| PackagePin { name: name.into(), ..Default::default() });
+        let info = PackageInfo::new("CABGA256", pins.into());
+        let p = PinPlanner {
+            package_cache: Some(("LFE5U-25F".into(), "CABGA256".into(), Ok(info))),
+            ..Default::default()
+        };
+        (ctx, p, ed)
+    }
+
+    fn show_ecp5(ctx: &egui::Context, p: &mut PinPlanner, ed: &mut CodeEditor) {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 700.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| p.ui(ui, ed, "ecp5", "LFE5U-25F", "CABGA256"));
+        });
+    }
+
+    fn sites(p: &PinPlanner) -> Vec<(&str, &str)> {
+        p.rows.iter().map(|r| (r.port.as_str(), r.site.as_str())).collect()
+    }
+
+    #[test]
+    fn pins_of_another_family_are_not_taken_over() {
+        let pcf = "set_io clk 21\nset_io led 44\n";
+        let (ctx, mut p, mut ed) = retargeted(&[("pins.pcf", pcf, Lang::Pcf)]);
+        show_ecp5(&ctx, &mut p, &mut ed);
+        assert_eq!(sites(&p), [("clk", ""), ("led", "")]);
+        p.auto_assign();
+        assert_eq!(sites(&p), [("clk", "A1"), ("led", "A2")]);
+        assert!(p.status_msg.starts_with("Assigned 2 pins"), "{}", p.status_msg);
+        p.apply(&mut ed, "ecp5");
+        let written = |ed: &CodeEditor, name: &str| ed.tabs.iter().find(|t| t.name == name).map(|t| t.content.clone());
+        let lpf = written(&ed, "pins.lpf").unwrap();
+        assert!(lpf.contains(r#"LOCATE COMP "led" SITE "A2";"#), "{lpf}");
+        assert_eq!(written(&ed, "pins.pcf").unwrap(), pcf);
+        // The old file is still open. The new one counts, in any order.
+        show_ecp5(&ctx, &mut p, &mut ed);
+        assert_eq!(sites(&p), [("clk", "A1"), ("led", "A2")]);
+        let lpf_first = [("pins.lpf", lpf.as_str(), Lang::Lpf), ("old.pcf", pcf, Lang::Pcf)];
+        let (ctx, mut p, mut ed) = retargeted(&lpf_first);
+        show_ecp5(&ctx, &mut p, &mut ed);
+        assert_eq!(sites(&p), [("clk", "A1"), ("led", "A2")]);
+    }
+
+    #[test]
+    fn auto_assign_replaces_pins_that_the_package_does_not_have() {
+        // The same family in another package: the file has the right format and wrong pins.
+        let lpf = "LOCATE COMP \"clk\" SITE \"A2\";\nLOCATE COMP \"led\" SITE \"T15\";\n";
+        let (ctx, mut p, mut ed) = retargeted(&[("pins.lpf", lpf, Lang::Lpf)]);
+        show_ecp5(&ctx, &mut p, &mut ed);
+        assert_eq!(sites(&p), [("clk", "A2"), ("led", "T15")]);
+        p.auto_assign();
+        assert_eq!(sites(&p), [("clk", "A2"), ("led", "A1")]);
+        assert!(p.status_msg.starts_with("Assigned 1 pin"), "{}", p.status_msg);
+        p.apply(&mut ed, "ecp5");
+        let text = &ed.tabs[1].content;
+        assert!(text.contains(r#"SITE "A1""#) && !text.contains("T15"), "{text}");
+    }
+
+    #[test]
+    fn pins_that_the_package_does_not_have_are_not_written() {
+        let (ctx, mut p, mut ed) = retargeted(&[]);
+        show_ecp5(&ctx, &mut p, &mut ed);
+        p.rows[1].site = "44".into();
+        p.pending.insert("led".into());
+        p.apply(&mut ed, "ecp5");
+        assert_eq!(ed.tabs.len(), 1, "a file without a usable pin");
+        assert!(p.status_error && p.status_msg.contains("led"), "{}", p.status_msg);
+        assert!(p.pending.contains("led"));
+        // A good pin is written, and the port with the wrong one stays open.
+        p.rows[0].site = "A3".into();
+        p.pending.insert("clk".into());
+        p.apply(&mut ed, "ecp5");
+        let text = &ed.tabs[1].content;
+        assert!(text.contains(r#"SITE "A3""#) && !text.contains("44"), "{text}");
+        assert!(p.status_error && p.status_msg.contains("led"), "{}", p.status_msg);
+        assert!(p.pending.contains("led") && !p.pending.contains("clk"));
+        // The rescan of the changed files leaves the message, and one after the next edit does not.
+        show_ecp5(&ctx, &mut p, &mut ed);
+        assert!(p.status_error && p.status_msg.contains("led"), "{}", p.status_msg);
+        ed.tabs[1].content.push('\n');
+        show_ecp5(&ctx, &mut p, &mut ed);
+        assert!(!p.status_error && !p.status_msg.contains("led"), "{}", p.status_msg);
     }
 
     #[test]

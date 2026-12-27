@@ -817,6 +817,17 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
     Some(names.len())
 }
 
+/// Whether the netlist has memory cells.
+pub(super) fn has_memory(post: &str) -> bool {
+    [
+        "TRELLIS_RAMW", r#""MODE":"DPRAM""#, "ICESTORM_RAM", "DP8KC", "FPGAFLOW_X7_BRAM", "FPGAFLOW_GW_SP9",
+        "RAM64X1S", "RAM32M", "RAM256X1S", "ECP5_EBR", "NX_EBR", "OXIDE_EBR", "DP16KD",
+        "MISTRAL_M10K", "MISTRAL_MLAB", "CC_BRAM_20K", "CC_BRAM_40K",
+    ]
+    .iter()
+    .any(|cell| post.contains(cell))
+}
+
 pub(super) fn prepare(dir: &Path, top: &str, post: &str, lib: &str) -> Option<(usize, usize)> {
     // A packed memory left in the check netlist failed validation.
     if post.contains(r#""type":"OXIDE_EBR""#) {

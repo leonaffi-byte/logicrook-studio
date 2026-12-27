@@ -412,6 +412,7 @@ struct StudioApp {
     // Views
     chip_planner: ChipPlanner,
     pin_planner: PinPlanner,
+    presses: widgets::PressQueue,
     analysis: AnalysisView,
     wizards: WizardsHub,
     constraints_tab: ConstraintsTab,
@@ -568,6 +569,7 @@ impl StudioApp {
             smoke_result: None,
             chip_planner: ChipPlanner::new(),
             pin_planner: PinPlanner::default(),
+            presses: Default::default(),
             analysis: AnalysisView::new(),
             wizards: WizardsHub::default(),
             constraints_tab: ConstraintsTab::PinPlanner,
@@ -845,6 +847,7 @@ impl StudioApp {
             ("FREQ", trim_num(self.freq_mhz)),
             ("TOP", self.top_module.trim().to_string()),
         ];
+        updates.extend(self.part_updates(&core::parse_cfg(&dir.join("design.cfg"))));
         if core::Objective::MinimumArea.supported_on(&self.flow()) || self.objective != core::Objective::Performance {
             if !self.objective.supported_on(&self.flow()) {
                 self.objective = core::Objective::Performance;
@@ -867,6 +870,34 @@ impl StudioApp {
             self.rescan_files();
             true
         }
+    }
+
+    /// Keys of design.cfg that describe the chip in another way. After a change of the chip, the scripts and the
+    /// command line would still build for the old one. An empty value removes the key.
+    fn part_updates(&self, cfg: &std::collections::HashMap<String, String>) -> Vec<(&'static str, String)> {
+        let target = |device: &str, package: &str| {
+            let (row, rest) = engine::resolve_device(&self.devices, device).ok()?;
+            let package = engine::normalize_package(row, package).unwrap_or_else(|| package.to_string());
+            Some((row, rest, package))
+        };
+        let get = |key: &str| cfg.get(key).map_or("", String::as_str);
+        let Some((new, rest, package)) = target(&self.device, &self.package) else { return Vec::new() };
+        let old = target(get("DEVICE"), get("PACKAGE"));
+        if old.as_ref().is_some_and(|(row, r, p)| row.device == new.device && *r == rest && *p == package) {
+            return Vec::new();
+        }
+        let mut updates: Vec<_> = ["DIA_PART", "FLOW_PART", "ICE_PART", "ICE_DEV", "ICE_LIB", "ICE_PKG", "ICE_TECH"]
+            .map(|key| (key, String::new())).into();
+        for (key, value) in [("FAMILY", &new.flow), ("YFAM", &new.yfam)] {
+            if cfg.contains_key(key) {
+                updates.push((key, value.clone()));
+            }
+        }
+        let same_family = old.is_some_and(|(row, ..)| row.flow == new.flow);
+        if !same_family || engine::resolve_part(new, &rest, &self.device, &self.package, get("SPEED"), None).is_err() {
+            updates.push(("SPEED", String::new()));
+        }
+        updates
     }
 
     fn set_device(&mut self, device: &str, package: &str) {
@@ -1629,6 +1660,12 @@ fn is_hdl(name: &str) -> bool {
 // ===========================================================================================
 
 impl eframe::App for StudioApp {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
+        if self.presses.feed(&mut input.events) {
+            ctx.request_repaint();
+        }
+    }
+
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll(ctx);
         self.poll_analyzer(ctx);
@@ -1750,7 +1787,8 @@ impl StudioApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K)) {
+        use widgets::pressed_with;
+        if ctx.input(|i| pressed_with(i, egui::Key::K, |m| m.command)) {
             self.commands.show();
             return;
         }
@@ -1764,7 +1802,7 @@ impl StudioApp {
         if self.project.is_some() {
             let width = ctx.screen_rect().width();
             for (key, pane) in [(egui::Key::Num1, EditorPane::Files), (egui::Key::Num2, EditorPane::Build)] {
-                if ctx.input_mut(|i| !i.modifiers.alt && !i.modifiers.shift
+                if ctx.input_mut(|i| pressed_with(i, key, |m| m.command && !m.alt && !m.shift)
                     && i.consume_key(egui::Modifiers::COMMAND, key)) {
                     if let Some(show) = self.pane_action(pane, width) {
                         self.set_pane(pane, show, width);
@@ -1777,20 +1815,21 @@ impl StudioApp {
         if lint {
             self.start_lint(ctx);
         }
-        let (build, sim, newp, open, search, console, settings) = ctx.input(|i| {
-            let c = i.modifiers.command;
+        let ((build, rebuild), sim, newp, open, search, console, settings) = ctx.input(|i| {
+            let ctrl = |key| pressed_with(i, key, |m| m.command);
+            let ctrl_shift = |key| pressed_with(i, key, |m| m.command && m.shift);
             (
-                (c && i.key_pressed(egui::Key::Enter)) || (c && i.key_pressed(egui::Key::B)),
+                (ctrl(egui::Key::Enter) || ctrl(egui::Key::B), ctrl_shift(egui::Key::Enter) || ctrl_shift(egui::Key::B)),
                 i.key_pressed(egui::Key::F5),
-                c && !i.modifiers.shift && i.key_pressed(egui::Key::N),
-                c && i.key_pressed(egui::Key::O),
-                c && i.modifiers.shift && i.key_pressed(egui::Key::F),
-                c && i.key_pressed(egui::Key::J),
-                c && i.key_pressed(egui::Key::Comma),
+                pressed_with(i, egui::Key::N, |m| m.command && !m.shift),
+                ctrl(egui::Key::O),
+                ctrl_shift(egui::Key::F),
+                ctrl(egui::Key::J),
+                ctrl(egui::Key::Comma),
             )
         });
         if build {
-            self.start_build(ctx);
+            self.build_project(ctx, rebuild);
         }
         if sim {
             self.start_sim(ctx);
@@ -1802,7 +1841,7 @@ impl StudioApp {
             self.open_project_dialog(ctx);
         }
         // In the editor, Ctrl+Shift+F is handled by the editor (it pre-fills the word under the caret).
-        if self.page == Page::Chip && ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::F)) {
+        if self.page == Page::Chip && ctx.input(|i| pressed_with(i, egui::Key::F, |m| m.command && !m.shift)) {
             self.chip_planner.request_search();
         }
         if search && self.project.is_some() && self.page != Page::Editor {
@@ -3266,7 +3305,12 @@ impl StudioApp {
                 ui.set_max_width(ui.available_width().min(980.0));
                 Self::page_header(ui, "Program device", "Load the bitstream into the FPGA over USB.");
 
-                theme::card_with_header(ui, "Bitstream", |_| {}, |ui| match (&rep, &bit) {
+                let result = rep.as_ref().filter(|_| bit.is_some());
+                let chip = |ui: &mut egui::Ui| if let Some(r) = result {
+                    let (status, label) = report::result_status(r);
+                    theme::status_chip(ui, status, label);
+                };
+                theme::card_with_header(ui, "Bitstream", chip, |ui| match (&rep, &bit) {
                     (Some(r), Some(b)) => {
                         let fname = b.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                         let size = fs::metadata(b).map(|m| m.len()).unwrap_or(0);
@@ -3279,6 +3323,14 @@ impl StudioApp {
                                 theme::kv_row(ui, "SHA-256", theme::faint(r.sha256.clone()));
                             }
                         });
+                        let reasons = r.verdict_reasons();
+                        if !reasons.is_empty() {
+                            ui.add_space(8.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(icon::WARNING).color(p.warning));
+                                ui.label(RichText::new(format!("Build result: {}.", reasons.join(", "))).color(p.warning));
+                            });
+                        }
                         if target_changed {
                             ui.add_space(8.0);
                             ui.horizontal_wrapped(|ui| {

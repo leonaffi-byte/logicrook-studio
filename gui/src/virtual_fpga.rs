@@ -933,7 +933,10 @@ impl VirtualFpga {
                 self.signals(ui);
             });
         ui.add_space(6.);
-        if self.source == self.layout.demo() && !self.starter && self.scope.is_none() {
+        // Rows above the source stay when it changes, or the box would jump away from the mouse.
+        if self.source != self.layout.demo() && !self.starter && self.scope.is_none() {
+            ui.label(theme::small("Run or step your own source."));
+        } else if !self.starter && self.scope.is_none() {
             let mut help = String::from("Run or step the counter.");
             if !self.layout.switches.is_empty() {
                 help.push_str(" Switches flip bits.");
@@ -984,19 +987,20 @@ impl VirtualFpga {
                     }
                 }
             });
-            if self.serial_text.is_empty() {
-                ui.label(theme::small(
-                    "Waiting for a byte. For the Hello project choose 100000 cycles/s.",
-                ));
-            } else {
-                egui::ScrollArea::vertical()
-                    .max_height(76.)
-                    .id_salt("virtual_uart")
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .max_height(76.)
+                .auto_shrink([true, false])
+                .id_salt("virtual_uart")
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if self.serial_text.is_empty() {
+                        ui.label(theme::small(
+                            "Waiting for a byte. For the Hello project choose 100000 cycles/s.",
+                        ));
+                    } else {
                         ui.monospace(&self.serial_text);
-                    });
-            }
+                    }
+                });
         }
         if !self.error.is_empty() {
             ui.colored_label(p.danger, &self.error);
@@ -1078,7 +1082,10 @@ impl VirtualFpga {
                     )
                     .changed()
                 {
+                    // The message stays readable during the repair. The next run clears it.
+                    let error = std::mem::take(&mut self.error);
                     self.reset();
+                    self.error = error;
                 }
             });
         ui.label(theme::small(
@@ -1194,7 +1201,7 @@ mod tests {
 
     #[test]
     fn typing_in_the_demo_source_keeps_the_focus() {
-        // The first edit removes the help line above the editor.
+        // The first edit changes the help line above the editor.
         let mut simulator = VirtualFpga::default();
         type_abc(&mut simulator, DEMO);
         assert!(simulator.source.contains("abc"), "{}", simulator.source);
@@ -1202,12 +1209,93 @@ mod tests {
 
     #[test]
     fn typing_after_a_compile_error_keeps_the_focus() {
-        // The first edit removes the message above the editor.
+        // The message above the editor stays until the next run.
         let mut simulator = VirtualFpga::default();
         simulator.source = "module virtual_top; endmodule".into();
         simulator.error = "syntax error".into();
         type_abc(&mut simulator, "module virtual_top; endmodule");
         assert!(simulator.source.contains("abc"), "{}", simulator.source);
+        assert_eq!(simulator.error, "syntax error");
+        simulator.set_running(true);
+        assert!(simulator.error.is_empty());
+    }
+
+    fn texts(output: egui::FullOutput) -> Vec<(String, egui::Rect)> {
+        output.shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            _ => None,
+        }).collect()
+    }
+
+    /// egui drags the scrolled content behind a button by the whole movement of the frame with the press.
+    #[test]
+    fn quick_clicks_on_step_do_not_move_the_window() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut simulator = VirtualFpga::default();
+        simulator.open = true;
+        // The first step still waits for the simulator.
+        let (_compiler, waiting) = mpsc::channel();
+        simulator.starting = Some(waiting);
+        let mut presses = widgets::PressQueue::default();
+        let mut draw = |simulator: &mut VirtualFpga, mut events: Vec<egui::Event>| {
+            presses.feed(&mut events);
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000., 560.))),
+                events, ..Default::default()
+            };
+            let all = texts(ctx.run(input, |ctx| simulator.show(ctx, Path::new(""))));
+            all.into_iter().find(|(text, _)| text == "Step  +1").map(|(_, rect)| rect)
+        };
+        for _ in 0..3 { draw(&mut simulator, vec![]); }
+        let button = draw(&mut simulator, vec![]).expect("the button is visible");
+        for click in 0..3 {
+            // The way to the button and the press arrive in the same slow frame.
+            draw(&mut simulator, vec![egui::Event::PointerMoved(button.center() + Vec2::new(-40., 30.))]);
+            for pressed in [true, false] {
+                draw(&mut simulator, vec![egui::Event::PointerMoved(button.center()), egui::Event::PointerButton {
+                    pos: button.center(), pressed, button: egui::PointerButton::Primary, modifiers: Default::default(),
+                }]);
+            }
+            assert_eq!(draw(&mut simulator, vec![]), Some(button), "after click {click}");
+            assert!(simulator.step, "the click itself still counts");
+        }
+    }
+
+    #[test]
+    fn an_edit_does_not_move_the_source_box() {
+        let mut failed = VirtualFpga::default();
+        failed.source = "module virtual_top; endmodule".into();
+        failed.error = "syntax error".into();
+        let mut serial = VirtualFpga::default();
+        serial.adapter.custom = true;
+        serial.adapter.ports = "clk uart_tx".into();
+        serial.source = "module hello; endmodule".into();
+        serial.serial_text = "Hello\nHello\nHello\n".into();
+        for (name, mut simulator) in [("demo", VirtualFpga::default()), ("error", failed), ("serial", serial)] {
+            let ctx = egui::Context::default();
+            theme::install_fonts(&ctx);
+            let source = simulator.source.clone();
+            let mut draw = |events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000., 2400.))),
+                    events, ..Default::default()
+                };
+                texts(ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| simulator.panel(ui));
+                }))
+            };
+            draw(vec![]);
+            let before = draw(vec![]).into_iter().find(|(text, _)| *text == source).expect("the source").1;
+            for pressed in [true, false] {
+                draw(vec![egui::Event::PointerMoved(before.center()), egui::Event::PointerButton {
+                    pos: before.center(), pressed, button: egui::PointerButton::Primary, modifiers: Default::default(),
+                }]);
+            }
+            draw(vec![egui::Event::Text("abc".into())]);
+            let after = draw(vec![]).into_iter().find(|(text, _)| text.contains("abc")).expect("the edit").1;
+            assert_eq!(after.top(), before.top(), "{name}");
+        }
     }
 
     #[test]

@@ -1470,14 +1470,15 @@ fn pin_sort_key(p: &str) -> (String, u64, String) {
     (letters, digits.parse().unwrap_or(0), p.to_string())
 }
 
-/// Package pins from the open databases, sorted naturally. Empty when the database is missing.
-fn load_package_pins(tc: &NativeToolchain, dev: &DeviceRow, pkg: &str) -> Vec<String> {
+/// Package pins from the open databases, sorted naturally. Empty when the database is missing. `trial` leaves out the
+/// pins that a build must not choose by itself.
+fn load_package_pins(tc: &NativeToolchain, dev: &DeviceRow, pkg: &str, trial: bool) -> Vec<String> {
     let mut pins = Vec::new();
     match dev.flow.as_str() {
         "ice40" => {
             let path = tc.icebox_dir().join(format!("chipdb-{}.txt", dev.die_name()));
             if let Ok(txt) = fs::read_to_string(path) {
-                pins.extend(ice40_trial_pins(dev, pkg, &txt).into_iter().map(|(pin, ..)| pin));
+                pins.extend(ice40_package_pins(dev, pkg, &txt, trial).into_iter().map(|(pin, ..)| pin));
             }
         }
         "ecp5" | "machxo2" => {
@@ -1511,7 +1512,7 @@ fn load_package_pins(tc: &NativeToolchain, dev: &DeviceRow, pkg: &str) -> Vec<St
                             // general-purpose IO only: D-PHY, SerDes and ADC pads have no PIO
                             let pio = pad.get("pio").and_then(|x| x.as_i64()).unwrap_or(-1);
                             let bank = pad.get("bank").and_then(|x| x.as_i64()).unwrap_or(-1);
-                            if pio < 0 || !(0..=15).contains(&bank) {
+                            if trial && (pio < 0 || !(0..=15).contains(&bank)) {
                                 continue;
                             }
                             if let Some(pin) = pad
@@ -1536,6 +1537,19 @@ fn load_package_pins(tc: &NativeToolchain, dev: &DeviceRow, pkg: &str) -> Vec<St
     pins
 }
 
+/// Removes the assignments to pins that are not in `known`. Returns them as "port pin".
+fn drop_missing_pins(pins: &mut BTreeMap<String, String>, known: &[String]) -> Vec<String> {
+    let mut missing = Vec::new();
+    pins.retain(|port, pin| {
+        let found = known.iter().any(|k| k.eq_ignore_ascii_case(pin));
+        if !found {
+            missing.push(format!("{port} {pin}"));
+        }
+        found
+    });
+    missing
+}
+
 fn ice40_pins_key(dev: &DeviceRow, pkg: &str) -> String {
     if dev.nextpnr_name() == "hx4k" || dev.nextpnr_name() == "lp4k" {
         format!("{}:4k", pkg)
@@ -1547,7 +1561,7 @@ fn ice40_pins_key(dev: &DeviceRow, pkg: &str) -> String {
 /// Read the installed chip database first. Patched nextpnr has additional
 /// packages supplied by Project Combine. UltraLite LED pads require an
 /// explicitly instantiated SB_IO_OD, so never auto-assign ordinary I/O there.
-fn ice40_trial_pins(dev: &DeviceRow, pkg: &str, text: &str) -> Vec<(String, (u32, u32))> {
+fn ice40_package_pins(dev: &DeviceRow, pkg: &str, text: &str, trial: bool) -> Vec<(String, (u32, u32))> {
     let key = ice40_pins_key(dev, pkg);
     let mut pins = Vec::new();
     let mut active = false;
@@ -1569,7 +1583,7 @@ fn ice40_trial_pins(dev: &DeviceRow, pkg: &str, text: &str) -> Vec<(String, (u32
         pins = lattice_parts::extra_ice40_pins(dev.die_name(), &key);
     }
     pins.into_iter()
-        .filter(|&(_, x, y, z)| !(dev.die_name() == "ul1k" && y == 15
+        .filter(|&(_, x, y, z)| !(trial && dev.die_name() == "ul1k" && y == 15
             && (x == 2 || x == 10 || (x == 3 && z == 0))))
         .map(|(pin, x, y, _)| (pin.to_string(), (x, y)))
         .collect()
@@ -1581,7 +1595,7 @@ fn ice40_gbuf_pins(tc: &NativeToolchain, dev: &DeviceRow, pkg: &str) -> Vec<Stri
     let Ok(txt) = fs::read_to_string(path) else {
         return Vec::new();
     };
-    let pin_xy = ice40_trial_pins(dev, pkg, &txt);
+    let pin_xy = ice40_package_pins(dev, pkg, &txt, true);
     let gbuf_xy: HashSet<(u32, u32)> = txt.lines()
         .skip_while(|l| l.trim() != ".gbufin").skip(1)
         .take_while(|l| !l.starts_with('.'))
@@ -3592,6 +3606,50 @@ fn gather_sources(
     Ok(s)
 }
 
+/// The constraint files of a build. `native` is the text of those in the format of the chip.
+#[derive(Default)]
+struct ReadConstraints {
+    merged: ParsedConstraints,
+    native: String,
+    /// Pin files of another family. They stay in a project after a change of the chip.
+    ignored: Vec<String>,
+}
+
+/// A trial build chooses its pins itself, so it takes none from a file for another family. `exact` families accept
+/// no other format at all.
+fn read_constraints(files: &[(String, PathBuf)], native_ext: &str, exact: bool, trial: bool, family: &str) -> Result<ReadConstraints, String> {
+    let mut read = ReadConstraints::default();
+    for (ext, path) in files {
+        let foreign = if exact { ext != native_ext } else { matches!(ext.as_str(), "xdc" | "cst" | "ccf" | "qsf") };
+        let ignore_pins = trial && ext != native_ext && ext != "sdc";
+        if foreign && !ignore_pins {
+            return Err(format!("{} is not a {native_ext} constraint file for {family}", path.display()));
+        }
+        let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let parsed = parse_constraints_text(ext, &text);
+        if ignore_pins {
+            if !parsed.pins.is_empty() {
+                read.ignored.push(path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            }
+        } else {
+            if ext == native_ext {
+                read.native.push_str(&text);
+                read.native.push('\n');
+            }
+            read.merged.pins.extend(parsed.pins);
+            read.merged.io_types.extend(parsed.io_types);
+        }
+        read.merged.clocks.extend(parsed.clocks);
+    }
+    if exact {
+        read.merged = parse_constraints_text(native_ext, &read.native);
+        if !read.merged.notes.is_empty() {
+            return Err(read.merged.notes.join("\n"));
+        }
+    }
+    Ok(read)
+}
+
 /// `read_verilog` arguments, quoted, relative to the build directory.
 fn yosys_file_list(out_dir: &Path, files: &[PathBuf]) -> String {
     files
@@ -4011,25 +4069,13 @@ fn build_pipeline<R: Fn()>(
         "ecp5" | "machxo2" => "lpf",
         _ => "pdc",
     };
-    let mut merged = ParsedConstraints::default();
-    let mut native_txt = String::new();
-    for (ext, fp) in &cons_files {
-        if (ext == "xdc") != xc7.is_some() || (ext == "cst") != gw.is_some() || (ext == "ccf") != gm.is_some() || (ext == "qsf") != cv.is_some() {
-            return Err(Stop::Refused(format!("{} is not a {native_ext} constraint file for {}", fp.display(), dev.family)));
-        }
-        let txt = fs::read_to_string(fp).map_err(|e| Stop::Refused(format!("{}: {e}",fp.display())))?;
-        if ext == native_ext {
-            native_txt.push_str(&txt);
-            native_txt.push('\n');
-        }
-        let pc = parse_constraints_text(ext, &txt);
-        merged.pins.extend(pc.pins);
-        merged.io_types.extend(pc.io_types);
-        merged.clocks.extend(pc.clocks);
-    }
-    if xc7.is_some() || gw.is_some() || gm.is_some() || cv.is_some() {
-        merged = parse_constraints_text(native_ext, &native_txt);
-        if !merged.notes.is_empty() {return Err(Stop::Refused(merged.notes.join("\n")));}
+    let exact = xc7.is_some() || gw.is_some() || gm.is_some() || cv.is_some();
+    let ReadConstraints { mut merged, native: mut native_txt, ignored } =
+        read_constraints(&cons_files, native_ext, exact, req.auto_pins, &dev.family).map_err(Stop::Refused)?;
+    if !ignored.is_empty() {
+        let note = format!("Pins of {} not used: the file is for another device family", ignored.join(", "));
+        ctx.log(&note);
+        notes.push(note);
     }
     if merged.pins.is_empty() && !req.auto_pins && !req.allow_unconstrained {
         return Err(Stop::Refused(format!(
@@ -4470,9 +4516,17 @@ fn build_pipeline<R: Fn()>(
         fs::write(&native_cons, &native_txt).map_err(|e| Stop::Refused(format!("cannot write {}: {}", native_cons.display(), e)))?;
     } else {
         if req.auto_pins {
-            let avail = load_package_pins(tc, &dev, &pkg);
+            let avail = load_package_pins(tc, &dev, &pkg, true);
             if avail.is_empty() {
                 return Err(Stop::Refused(format!("auto-pins: no pin database for {} {}", dev.device, pkg)));
+            }
+            // The file can still be the one of another package.
+            let known = load_package_pins(tc, &dev, &pkg, false);
+            let missing = drop_missing_pins(&mut merged.pins, &known);
+            if !missing.is_empty() {
+                let note = format!("Pins that {pkg} does not have were replaced: {}", missing.join(", "));
+                ctx.log(&note);
+                notes.push(note);
             }
             let mut bits: Vec<String> = Vec::new();
             for (pname, width) in &port_bits {
@@ -5078,6 +5132,7 @@ fn build_pipeline<R: Fn()>(
     let mut formal_lib = String::new();
     let mut separate = None;
     let mut route_notes = Vec::new();
+    let proof_expired = AtomicBool::new(false);
     let fast_proof = std::thread::scope(|scope| -> Result<Option<StepResult>, Stop> {
         // Packing only consumes the selected configuration. Run it while we
         // prepare the routed netlist, then validate the image before simulation.
@@ -5145,7 +5200,7 @@ fn build_pipeline<R: Fn()>(
         }
         let proof = formal_ready.then(|| scope.spawn(|| {
             let worker = Ctx { tx, repaint: &|| {}, cancel };
-            let limit = formal_limit.min(Duration::from_secs(30));
+            let limit = transition_limit(formal_limit, &post_json_txt);
             let begun = Instant::now();
             let split = (cv.is_some() || gm.is_some())
                 && (cyclonev::ram_proof::needed(&post_json_txt) || cyclonev::pad::needed(&post_json_txt));
@@ -5170,6 +5225,13 @@ fn build_pipeline<R: Fn()>(
                 let _ = fs::remove_file(out_dir.join(file));
             }
             let _ = tx.send(BuildEvent::Progress(BuildProgress::ProofReady));
+            if begun.elapsed() >= limit {
+                proof_expired.store(true, Ordering::Relaxed);
+                // This proof reports a lack of time like a difference between the blocks.
+                if split && matches!(&result, Ok(Some(step)) if step.state == "unproven") {
+                    result = Ok(Some(proof_timed_out(limit.as_secs())));
+                }
+            }
             result
         }));
         // Preserve the named signals for interactive debugging. The automatic
@@ -5454,6 +5516,15 @@ fn build_pipeline<R: Fn()>(
     } else if let Some(proof) = fast_proof {
         rep.formal_state = proof.state.into();
         rep.formal_line = proof.line;
+        notes.extend(proof.note);
+        ctx.log(&rep.formal_line);
+    } else if proof_expired.load(Ordering::Relaxed) && ["FPGAFLOW_GW_SP9", "NX_EBR", "OXIDE_EBR"].iter()
+        .any(|cell| post_json_txt.contains(&format!(r#""type":"{cell}""#))) {
+        // No other proof exists for these memories.
+        let proof = proof_timed_out(transition_limit(formal_limit, &post_json_txt).as_secs());
+        rep.formal_state = proof.state.into();
+        rep.formal_line = proof.line;
+        notes.extend(proof.note);
         ctx.log(&rep.formal_line);
     } else if flow == "gowin" && post_json_txt.contains(r#""type":"FPGAFLOW_GW_SP9""#) {
         rep.formal_state = "unproven".into();
@@ -5485,6 +5556,10 @@ fn build_pipeline<R: Fn()>(
         let o = ctx.run(fc, Some(limit))?;
         let _ = fs::write(out_dir.join("formal.log"), &o.output);
         let mut r = classify_formal(&o.end, &o.output, limit.as_secs());
+        if lacks_memory_model(&o.output) && proof_expired.load(Ordering::Relaxed) {
+            // The first proof knows memories. It did not fail, it had too little time.
+            r = proof_timed_out(transition_limit(formal_limit, &post_json_txt).as_secs());
+        }
         if let Some(pins) = separate.as_ref().filter(|_| r.state == "pass") {
             pins.describe(&mut r.line);
         }
@@ -5926,6 +6001,27 @@ fn bmc_problem(end: &ProcEnd, output: &str, limit_s: u64) -> String {
         error.unwrap_or("Yosys failed").trim_end_matches('.'))
 }
 
+/// The time for the proof over all states. It ends early, because the general proof follows. But that one cannot read
+/// most memories, so a design with memories gets more time here.
+fn transition_limit(formal_limit: Duration, post: &str) -> Duration {
+    formal_limit.min(Duration::from_secs(if hard_blocks::has_memory(post) { 120 } else { 30 }))
+}
+
+fn proof_timed_out(limit_s: u64) -> StepResult {
+    StepResult {
+        state: "not run",
+        line: format!("Formal: timed out after {limit_s} s"),
+        note: Some(format!(
+            "Formal check timed out after {limit_s} s: not proven, not disproven. Close other programs and build again to give the proof more computing time"
+        )),
+    }
+}
+
+/// `equiv_make` stops at memories.
+fn lacks_memory_model(output: &str) -> bool {
+    output.contains("module contains memories or processes")
+}
+
 /// The formal check's verdict from Yosys' exit status and output. Only exit 0 is a pass; unproven
 /// equivalence cells are a failure; anything else means the check could not run.
 pub fn classify_formal(end: &ProcEnd, output: &str, limit_s: u64) -> StepResult {
@@ -5955,7 +6051,7 @@ pub fn classify_formal(end: &ProcEnd, output: &str, limit_s: u64) -> StepResult 
                     .find(|l| l.starts_with("ERROR"))
                     .unwrap_or("Yosys stopped without a verdict")
                     .to_string();
-                if err.contains("module contains memories or processes") {
+                if lacks_memory_model(&err) {
                     return StepResult {
                         state: "not run",
                         line: "Formal: equivalence unverified. Yosys could not compare the remaining memories or processes.".into(),
@@ -5969,14 +6065,7 @@ pub fn classify_formal(end: &ProcEnd, output: &str, limit_s: u64) -> StepResult 
                 }
             }
         }
-        ProcEnd::TimedOut => StepResult {
-            state: "not run",
-            line: format!("Formal: timed out after {} s", limit_s),
-            note: Some(format!(
-                "Formal check timed out after {} s: not proven, not disproven",
-                limit_s
-            )),
-        },
+        ProcEnd::TimedOut => proof_timed_out(limit_s),
         ProcEnd::SpawnFailed(e) => StepResult {
             state: "not run",
             line: format!("Formal: Yosys could not start ({})", e),
@@ -6899,6 +6988,63 @@ mod tests {
         assert_eq!(zero.state, "not run");
         assert_eq!(classify_formal(&ProcEnd::TimedOut, "", 60).state, "not run");
         assert_eq!(classify_formal(&ProcEnd::SpawnFailed("x".into()), "", 60).state, "not run");
+        let late = classify_formal(&ProcEnd::TimedOut, "", 120);
+        assert_eq!((late.state, late.line.as_str()), ("not run", "Formal: timed out after 120 s"));
+        assert!(late.note.unwrap().contains("Close other programs and build again"));
+    }
+
+    /// Only the proof over all states can decide a design with memories.
+    #[test]
+    fn designs_with_memories_get_more_time_for_the_proof() {
+        let hour = Duration::from_secs(3600);
+        let cell = |ty: &str| format!(r#"{{"cells":{{"a":{{"type":"{ty}"}}}}}}"#);
+        for ty in ["ICESTORM_RAM", "DP16KD", "TRELLIS_RAMW", "DP8KC", "NX_EBR", "FPGAFLOW_GW_SP9", "FPGAFLOW_X7_BRAM", "MISTRAL_M10K", "CC_BRAM_20K"] {
+            assert_eq!(transition_limit(hour, &cell(ty)).as_secs(), 120, "{ty}");
+        }
+        for ty in ["ICESTORM_LC", "SB_MAC16", "MULT18X18D", "CC_PLL"] {
+            assert_eq!(transition_limit(hour, &cell(ty)).as_secs(), 30, "{ty}");
+        }
+        assert_eq!(transition_limit(Duration::from_secs(14), &cell("ICESTORM_RAM")).as_secs(), 14);
+    }
+
+    #[test]
+    fn a_trial_build_takes_no_pins_from_the_file_of_another_family() {
+        let dir = new_run_dir("foreign-pins").unwrap();
+        let file = |ext: &str, text: &str| {
+            let path = dir.join(format!("pins.{ext}"));
+            fs::write(&path, text).unwrap();
+            (ext.to_string(), path)
+        };
+        let pcf = file("pcf", "set_io clk 21\nset_io led 95\nset_frequency clk 12\n");
+        let lpf = file("lpf", "LOCATE COMP \"led\" SITE \"A13\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n");
+        let files = [pcf, lpf];
+
+        let trial = read_constraints(&files, "lpf", false, true, "ECP5").unwrap();
+        assert_eq!(trial.merged.pins, BTreeMap::from([("led".to_string(), "A13".to_string())]));
+        assert_eq!(trial.merged.clocks.get("clk"), Some(&12.0));
+        assert_eq!(trial.ignored, ["pins.pcf"]);
+        assert!(trial.native.contains("LOCATE") && !trial.native.contains("set_io"));
+
+        // Without automatic pins the build uses what the project says.
+        let normal = read_constraints(&files, "lpf", false, false, "ECP5").unwrap();
+        assert_eq!(normal.merged.pins.get("clk").map(String::as_str), Some("21"));
+        assert!(normal.ignored.is_empty());
+
+        // These families refuse a foreign file, except in a trial build.
+        assert!(read_constraints(&files, "xdc", true, false, "Artix-7").is_err());
+        let exact = read_constraints(&files, "xdc", true, true, "Artix-7").unwrap();
+        assert!(exact.merged.pins.is_empty());
+        assert_eq!(exact.ignored, ["pins.pcf", "pins.lpf"]);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_trial_build_drops_pins_that_the_package_does_not_have() {
+        let mut pins: BTreeMap<String, String> =
+            [("clk", "35"), ("led", "D10"), ("tx", "b2")].map(|(a, b)| (a.to_string(), b.to_string())).into();
+        let known = ["35", "B2"].map(String::from);
+        assert_eq!(drop_missing_pins(&mut pins, &known), ["led D10"]);
+        assert_eq!(pins.keys().collect::<Vec<_>>(), ["clk", "tx"]);
     }
 
     /// The registers have an asynchronous reset, as in the models of GateMate.
