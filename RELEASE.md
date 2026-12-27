@@ -14,6 +14,7 @@ These protections are new too:
 
 - `design.cfg` is read as plain `KEY=VALUE` lines. Shell code in it is refused, and so are options that run a script or write other files. Unknown keys are ignored with a note.
 - `SRCS` in `design.cfg` accepts only HDL files. The simulators would run or compile some other files, such as `.vpi` and `.cpp`.
+- `fpgaflow formal` takes environment settings and script options of a run from your `PORTFOLIO` setting only, not from a build folder.
 - A project can no longer use links to make a build write or delete files outside of its folder.
 - On Linux and macOS each user has a private folder for temporary builds.
 - Chip databases come only from `https://` addresses, local folders or a server on your own computer.
