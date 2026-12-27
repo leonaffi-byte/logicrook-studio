@@ -18,7 +18,7 @@ on:
       version:
         description: 'Version label for a test build (X.Y.Z or X.Y.Z-pre); nothing is published'
         required: true
-        default: '1.0.0-beta.4'
+        default: '1.0.0-beta.5'
 
 permissions:
   contents: read
@@ -94,15 +94,16 @@ jobs:
           path: |
             dist/linux-x86_64/toolchain
             .cache/backend-linux
-          key: ${{ steps.keys.outputs.backend }}
+          key: ${{ steps.keys.outputs.backend }}-mimalloc
       - name: Build pinned Linux backend
         if: steps.backend-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           bash ./scripts/build_linux_backend.sh --backend-only
+          bash ./scripts/fetch_sources.sh --src "$HOME/fpgaflow-src" mimalloc
           mkdir -p .cache/backend-linux
           rm -f "$RUNNER_TEMP/fpgaflow-core-upstreams.tar.gz"
-          python3 -B scripts/archive_upstreams.py --src "$HOME/fpgaflow-src" --output "$RUNNER_TEMP/fpgaflow-core-upstreams.tar.gz"
+          python3 -B scripts/archive_upstreams.py --src "$HOME/fpgaflow-src" --windows --output "$RUNNER_TEMP/fpgaflow-core-upstreams.tar.gz"
           cp -f "$RUNNER_TEMP/fpgaflow-core-upstreams.tar.gz" .cache/backend-linux/fpgaflow-core-upstreams.tar.gz
           python3 -B scripts/ci_cache_key.py stage-licenses --src "$HOME/fpgaflow-src" --out .cache/backend-linux/upstream-licenses
       - name: Save Linux backend cache
@@ -112,7 +113,7 @@ jobs:
           path: |
             dist/linux-x86_64/toolchain
             .cache/backend-linux
-          key: ${{ steps.keys.outputs.backend }}
+          key: ${{ steps.keys.outputs.backend }}-mimalloc
       - name: Restore Linux Rust cache
         id: rust-cache
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -336,16 +337,40 @@ jobs:
             mingw-w64-x86_64-zlib bison flex
             mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils zip make
       - name: Install the simulators, Boost and Eigen
-        # MSYS2 no longer lists these MINGW64 packages. Install published builds by file.
+        # MSYS2 no longer lists these MINGW64 packages. Download published builds and their
+        # detached .sig files over HTTPS, verify every signature against pacman's trusted
+        # MSYS2 keyring, and install locally.
         # ghdl names gcc-ada as a dependency, which is gone too, but ghdl.exe has the Ada runtime linked in.
         run: |
           set -euo pipefail
-          pacman --noconfirm --assume-installed mingw-w64-x86_64-gcc-ada=16.2.0-7 -U \
-            https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-boost-libs-1.93.0-1-any.pkg.tar.zst \
-            https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-boost-1.93.0-1-any.pkg.tar.zst \
-            https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-eigen3-5.0.1-1-any.pkg.tar.zst \
-            https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-iverilog-1~13.0-2-any.pkg.tar.zst \
-            https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-ghdl-mcode-6.0.0-3-any.pkg.tar.zst
+          PKG_DIR="$(mktemp -d)"
+          trap 'rm -rf "$PKG_DIR"' EXIT
+          BASE_URL="https://repo.msys2.org/mingw/mingw64"
+          PACKAGES=(
+            "mingw-w64-x86_64-boost-libs-1.93.0-1-any.pkg.tar.zst"
+            "mingw-w64-x86_64-boost-1.93.0-1-any.pkg.tar.zst"
+            "mingw-w64-x86_64-eigen3-5.0.1-1-any.pkg.tar.zst"
+            "mingw-w64-x86_64-iverilog-1~13.0-2-any.pkg.tar.zst"
+            "mingw-w64-x86_64-ghdl-mcode-6.0.0-3-any.pkg.tar.zst"
+          )
+          LOCAL_PKGS=()
+          for pkg in "${PACKAGES[@]}"; do
+            curl --proto =https --proto-redir =https -fsSL --retry 3 -o "$PKG_DIR/$pkg" "$BASE_URL/$pkg"
+            curl --proto =https --proto-redir =https -fsSL --retry 3 -o "$PKG_DIR/$pkg.sig" "$BASE_URL/$pkg.sig"
+            STATUS="$(gpg --homedir /etc/pacman.d/gnupg --no-permission-warning --lock-never \
+              --batch --status-fd 1 --verify "$PKG_DIR/$pkg.sig" "$PKG_DIR/$pkg")"
+            if printf '%s\n' "$STATUS" | grep -qE '^\[GNUPG:\] (BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG)\b'; then
+              echo "::error::Rejected MSYS2 signature on $pkg" >&2
+              exit 1
+            fi
+            if ! printf '%s\n' "$STATUS" | grep -qE '^\[GNUPG:\] VALIDSIG\b' || \
+               ! printf '%s\n' "$STATUS" | grep -qE '^\[GNUPG:\] (TRUST_FULLY|TRUST_ULTIMATE)\b'; then
+              echo "::error::Untrusted or invalid MSYS2 signature on $pkg" >&2
+              exit 1
+            fi
+            LOCAL_PKGS+=("$PKG_DIR/$pkg")
+          done
+          pacman --noconfirm --assume-installed mingw-w64-x86_64-gcc-ada=16.2.0-7 -U "${LOCAL_PKGS[@]}"
           iverilog -V | head -1
           ghdl --version | head -1
       - name: Compute Windows cache keys
