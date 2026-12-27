@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Build an unverified Xilinx .bit with a separately installed Vivado. Use trusted inputs only."""
+"""Build an unverified Xilinx .bit with a separately installed Vivado.
+
+Use only HDL and constraints you trust, because Vivado runs the Tcl commands in an XDC file.
+"""
 import argparse
 import csv
 from pathlib import Path
@@ -31,7 +34,8 @@ def target_for(part):
 
 
 # Only generated filenames and validated HDL/part identifiers enter the Tcl.
-# Constraints are trusted Vivado input, staged verbatim without Tcl rewriting.
+# Constraints are trusted Vivado input, staged verbatim without Tcl rewriting. Without -unmanaged,
+# read_xdc itself accepts only the XDC commands and the set, list and expr of Tcl.
 FLOW = r"""
     set parts [get_parts -regexp -nocase -quiet [format {^%s$} $requested]]
     if {[llength $parts] != 1 ||
@@ -160,7 +164,8 @@ def build(args):
         with (out / "vivado.log").open("xb") as log:
             result = subprocess.run([Path(exe).resolve(), "-mode", "batch", "-nojournal",
                                      "-nolog", "-source", "build.tcl"], cwd=work,
-                                    stdout=log, stderr=subprocess.STDOUT)
+                                    stdout=log, stderr=subprocess.STDOUT,
+                                    stdin=subprocess.DEVNULL)
         for name in REPORTS:
             if (work / name).is_file():
                 shutil.copyfile(work / name, out / name)

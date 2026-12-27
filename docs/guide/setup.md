@@ -36,7 +36,7 @@ fpgaflow db install ecp5
 
 The last command is only needed for a missing pack and a configured download source. With a file use `fpgaflow db install --file fpgaflow-db-ecp5-1.0.0.tar.gz` for version 1.0.0. Reopen the list after installation. The family needs part and routing data even when synthesis works. Use **Settings → Toolchain** to recheck tools or run the family test before debugging your project.
 
-`FPGAFLOW_TOOLCHAIN` selects a native toolchain root containing `bin` and `share`. `FPGAFLOW_DB_DIR` overrides the per-user pack directory and `FPGAFLOW_DB_URL` selects the release pack source. Use a trusted source. See [installation details](../install.md) for platform paths, versions and pack checks.
+`FPGAFLOW_TOOLCHAIN` selects a native toolchain root containing `bin` and `share`. `FPGAFLOW_DB_DIR` overrides the per-user pack directory and `FPGAFLOW_DB_URL` selects the release pack source. Use a trusted source. The address can be an `https://` server, a folder such as `file:///D:/packs`, or an `http://` server on this computer (`localhost`, `127.0.0.1` or `[::1]`). Write a space as `%20`. LogicRook refuses other `http://` addresses, because someone on the network could change the files on the way, and never follows a redirect to one. See [installation details](../install.md) for platform paths, versions and pack checks.
 
 ## Choose a supported part
 <!-- topics: devices projects pins boards -->
@@ -157,7 +157,7 @@ try {
 }
 ```
 
-Open `pack.log` in the build directory. Check the two match messages for frames and bitstreams, then check the device ID and image readback. Comparison stops if the native implementation cannot handle an input, the frame words differ, or any image byte outside the timestamp differs. Set `FPGAFLOW_OPENXC7_ASSEMBLER` to `reference` to use the Python converter and external image packer for a separate build. Use `--rebuild` when comparing tools so the build starts from RTL.
+Open `pack.log` in the build directory. Check the two match messages for frames and bitstreams, then check the device ID and image readback. Comparison stops if the native implementation cannot handle an input, the frame words differ, or the images differ in anything except the timestamp and the two CRC packets. The reference packer writes no CRC, so LogicRook checks those two values itself. Set `FPGAFLOW_OPENXC7_ASSEMBLER` to `reference` to use the Python converter and external image packer for a separate build. Use `--rebuild` when comparing tools so the build starts from RTL.
 
 **Check a 7-series ground connection.** Some Zynq-7000 designs route a constant through an `INT_L_X62Y<number>` tile. The native converter checks whether the installed database would add any bits for that connection. If it would, LogicRook uses the reference assembler in automatic mode. A line beginning `Using the reference assembler` in `pack.log` explains the extra build time. [See the SHA-512 assembly comparison](../../results/series7/enables/fast/README.md#zynq-7000-assembly).
 
@@ -174,11 +174,13 @@ create_clock -period 10 [get_ports {clk}]
 
 | Property | Values accepted for single-ended I/O |
 |---|---|
-| `DRIVE` | Output or bidirectional port only. Use 4, 8 or 12 mA for LVCMOS12. LVCMOS15, LVCMOS18, LVCMOS25, LVCMOS33 and LVTTL also accept 16. Only LVCMOS18 and LVTTL also accept 24. |
+| `DRIVE` | Output or bidirectional port only. On high-range pins, use 4, 8 or 12 mA for LVCMOS12. LVCMOS15, LVCMOS18, LVCMOS25, LVCMOS33 and LVTTL also accept 16. Only LVCMOS18 and LVTTL also accept 24. On high-performance pins, use 2, 4, 6 or 8 mA for LVCMOS12. LVCMOS15 and LVCMOS18 also accept 12 and 16. |
 | `SLEW` | `SLOW` or `FAST` on an output or bidirectional port. |
 | `PULLTYPE` | `NONE`, `PULLUP`, `PULLDOWN` or `KEEPER`. The reader translates `PULLUP true`, `PULLDOWN true` and `KEEPER true` to the corresponding `PULLTYPE`. Use `PULLTYPE NONE` to disable a pull. |
 
-For example, `set_property -dict {DRIVE 4 SLEW SLOW} [get_ports {led[0]}]` sets two properties on one output. The number after `DRIVE` is in mA. Use these properties with the LVCMOS and LVTTL standards in the table. Check bank voltages and external loads independently. Converting XDC to a different constraint format omits these settings and issues a warning.
+For example, `set_property -dict {DRIVE 4 SLEW SLOW} [get_ports {led[0]}]` sets two properties on one output. The number after `DRIVE` is in mA. Use these properties with the LVCMOS and LVTTL standards in the table. Check external loads independently. Converting XDC to a different constraint format omits these settings and issues a warning.
+
+**Bank voltages.** All pins of a bank share one supply. LogicRook stops when two ports of a bank need different voltages, and names both. This covers every output, LVCMOS and LVTTL inputs, and inputs with internal termination (DCI). LVDS, LVDS_25 and TMDS_33 inputs and SSTL and HSTL inputs without DCI accept any supply, as in [AMD UG471](https://docs.amd.com/v/u/en-US/ug471_7Series_SelectIO). The SSTL and HSTL inputs of a bank must agree on one reference voltage. LogicRook does not know the supply of your board, so compare it with the schematic. Trial pins get the LVCMOS standard that fits the ports already placed in the bank.
 
 **Large designs.** Rebuild the optional router with patches 0016 and 0017 for timing on more registered multipliers and [size-dependent Fast build placement](build.md#choose-an-artix-7-objective). The CLI and Studio check the router record before sending the new option. Older binaries continue with the generic placement settings. The timing estimate covers selected data paths. Chip speed grades, control signals and hold margins still need independent checks.
 
@@ -227,7 +229,7 @@ $hdl = "designs/counter_artix7/counter.v"
 & $cli build $hdl --device xc7z020clg400-1 --top counter --freq 100 --auto-pins --seeds 1 -o trial-zynq
 ```
 
-Open `flow.json` and compare `part`, `device`, `package`, `check` and `formal` with your selections. Inspect `pins.xdc`, `route.report.json` and `design.bit`. To build with real constraints, replace `--auto-pins` with the path to your reviewed XDC file. Specify the actual I/O standard of every port. The planner rejects 3.3 V assignments on high-performance banks. Zynq builds target the programmable logic only. They cannot configure or boot the processing system.
+Open `flow.json` and compare `part`, `device`, `package`, `check` and `formal` with your selections. Inspect `pins.xdc`, `route.report.json` and `design.bit`. To build with real constraints, replace `--auto-pins` with the path to your reviewed XDC file. Specify the actual I/O standard of every port. LogicRook rejects standards above 1.8 V on high-performance banks. Zynq builds target the programmable logic only. They cannot configure or boot the processing system.
 
 XC7Z012S, XC7Z014S and the additional XC7K325T package and grade combinations require the latest LogicRook router. Use the first command below to build it. Zynq support covers programmable logic. Processing-system boot, MIO and dedicated DDR pins require a separate workflow.
 

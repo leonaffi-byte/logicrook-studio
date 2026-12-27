@@ -6,15 +6,14 @@ set -euo pipefail
 prlimit --core=1 --pid $$	# no crash dumps: ecppack aborts on a broken configuration, and "ulimit -c 0" does not stop the WSL crash handler
 source "$(dirname "$0")/env.sh"
 D="$(cd "$1" && pwd)"; O="$(cd "$2" && pwd)"
-PO_IN="${PNR_OPTS:-}"; PNR_OPTS=""; source "$D/design.cfg"
-[ -z "$PO_IN" ] || PNR_OPTS="${PNR_OPTS:+$PNR_OPTS }$PO_IN"
+read_design_cfg "$D" TOP DEVICE PACKAGE FREQ
 read -r vi entry _ s _ < "$O/best.txt"
 IFS=':' read -r y v se pe n <<< "$entry"
-G=$(cat "$O/$vi/synth.txt"); F="$O/formal"; rm -rf "$F"; mkdir -p "$F"
+G=$(realpath "$(cat "$O/$vi/synth.txt")"); F="$O/formal"; rm -rf "$F"; mkdir -p "$F"
 ROUTED="$O/routed.json"
 if [ ! -s "$ROUTED" ] || [ "${FORMAL_RERUN:-0}" = 1 ]; then
 	LPF=(); [ -f "$D/pins.lpf" ] && LPF=(--lpf "$D/pins.lpf")
-	( IFS=',' read -ra EV <<< "$pe"; PO=()
+	( cd "$F"; IFS=',' read -ra EV <<< "$pe"; PO=()
 	  for e in "${EV[@]}"; do case "$e" in --*) PO+=("$e") ;; *) export "$e" ;; esac; done
 	  pnr_defaults "$NEXTPNR_XO" "$O/$vi/seeds/pnr.defaults"
 	  "$NEXTPNR_XO" --device $DEVICE "${LPF[@]}" "${PNR_DEFAULTS[@]}" --json "$G" --textcfg "$F/s$s.config" --write "$F/s$s.json" \

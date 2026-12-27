@@ -526,6 +526,8 @@ pub struct BuildRequest {
     pub wsl_distro: Option<String>,
     pub design_dir: Option<PathBuf>,
     pub custom_files: Vec<(String, String)>,
+    /// Extra constraint files passed alongside a project directory (`--constraints`).
+    pub extra_constraints: Vec<(String, String)>,
     pub device: String,
     pub package: String,
     pub top: String,
@@ -547,46 +549,60 @@ pub struct BuildRequest {
     pub compiler: Option<PathBuf>,
 }
 
-/// Directories that may hold the project data (lib/devices.tsv): next to the executable and its
-/// parents, then the working directory and its parents.
-fn repo_root_candidates() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
-        let mut cur = exe.parent().map(|p| p.to_path_buf());
-        for _ in 0..5 {
-            if let Some(p) = cur {
-                candidates.push(p.clone());
-                cur = p.parent().map(|x| x.to_path_buf());
-            }
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        let mut cur = Some(cwd);
-        for _ in 0..4 {
-            if let Some(p) = cur {
-                candidates.push(p.clone());
-                cur = p.parent().map(|x| x.to_path_buf());
-            }
-        }
-    }
-    candidates
+/// The nearest folder above `exe` that holds lib/devices.tsv.
+fn data_folder(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors().skip(1).take(6).find(|dir| dir.join("lib").join("devices.tsv").is_file()).map(Path::to_path_buf)
 }
 
-/// The directory holding lib/devices.tsv, if one can be found next to the executable, in one of its
-/// parents, or in the working directory or one of its parents. A full checkout (with bin/fpgaflow) is
-/// preferred over a bare data directory.
+/// The folder with the program's own data and tools (lib/devices.tsv, toolchain): the folder of the
+/// program or one of its parents. Never the working folder. That can be a downloaded project, and
+/// its device table and tools would run.
 pub fn locate_repo_root() -> Option<PathBuf> {
-    let candidates = repo_root_candidates();
-    let has_table = |c: &Path| c.join("lib").join("devices.tsv").is_file();
-    candidates
-        .iter()
-        .find(|c| has_table(c) && c.join("bin").join("fpgaflow").is_file())
-        .or_else(|| candidates.iter().find(|c| has_table(c)))
-        .cloned()
+    let exe = std::env::current_exe().ok()?;
+    let found = data_folder(&exe);
+    // macOS reports the link that started the program, such as ~/.local/bin/fpgaflow.
+    #[cfg(not(windows))]
+    let found = found.or_else(|| data_folder(&fs::canonicalize(&exe).ok()?));
+    // Cargo can build outside of the checkout. A release must not search the computer that compiled it.
+    #[cfg(debug_assertions)]
+    let found = found.or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).parent().map(Path::to_path_buf));
+    found
 }
 
+/// As `locate_repo_root`, or the folder of a program that was installed without its data.
 pub fn find_repo_root() -> PathBuf {
-    locate_repo_root().unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
+    locate_repo_root()
+        .or_else(|| std::env::current_exe().ok()?.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
+/// Replaces a file in one step, so that a full disk or a crash never leaves half of it. The new
+/// file gets a random name: at a fixed one, a project could have a link that sends the text to
+/// another file of the user. A link at `path` itself is replaced, not followed.
+pub fn replace_file(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> {
+    use std::hash::{BuildHasher, Hasher, RandomState};
+    use std::io::Write;
+    let temporary = path.with_file_name(format!(".{:016x}.new", RandomState::new().build_hasher().finish()));
+    let mut file = fs::File::create_new(&temporary)?;
+    let written = file.write_all(data.as_ref());
+    drop(file);
+    written.and_then(|_| fs::rename(&temporary, path)).inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
+}
+
+/// The path to write a file of the project in place. A link to another file of the project is
+/// followed. One that leads out of it is refused: a downloaded project could name any file.
+pub fn project_file(project: &Path, name: &str) -> Result<PathBuf, String> {
+    let path = project.join(name);
+    let is_link = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
+    let inside = || Some(fs::canonicalize(&path).ok()?.starts_with(fs::canonicalize(project).ok()?));
+    if is_link && inside() != Some(true) {
+        return Err(format!(
+            "{name} was not saved. It is a link that leads out of the project. Replace the link with a copy of the file."
+        ));
+    }
+    Ok(path)
 }
 
 pub fn detect_wsl_distro() -> Option<String> {
@@ -633,10 +649,18 @@ pub fn gui_run_root(wsl_distro: Option<&str>) -> PathBuf {
         }
     }
     let _ = wsl_distro;
-    let p = if Path::new("/var/tmp").is_dir() {
-        PathBuf::from("/var/tmp/fpgaflow_gui")
-    } else {
-        std::env::temp_dir().join("fpgaflow_gui")
+    #[cfg(windows)]
+    let p = std::env::temp_dir().join("fpgaflow_gui");
+    // Other users share the temporary folders of Linux and macOS, so there each user has an own one.
+    #[cfg(unix)]
+    let p = {
+        let shared = Path::new("/var/tmp");
+        let base = if shared.is_dir() { shared.to_path_buf() } else { std::env::temp_dir() };
+        let own = base.join(format!("fpgaflow_gui_{}", crate::engine::user_id()));
+        match crate::engine::private_dir(&own) {
+            Ok(()) => own,
+            Err(_) => std::env::var_os("HOME").map(PathBuf::from).unwrap_or(base).join(".fpgaflow_gui"),
+        }
     };
     let _ = fs::create_dir_all(&p);
     p
@@ -674,13 +698,21 @@ pub fn to_tool_path(p: &Path) -> String {
 }
 
 pub fn build_tool_command(wsl_distro: Option<&str>, argv: &[String]) -> Command {
+    build_tool_command_in(wsl_distro, None, argv)
+}
+
+pub fn build_tool_command_in(wsl_distro: Option<&str>, cwd: Option<&Path>, argv: &[String]) -> Command {
     #[cfg(windows)]
     {
         let mut cmd = Command::new("wsl");
         if let Some(d) = wsl_distro {
             cmd.args(["-d", d]);
         }
-        cmd.arg("--").args(argv);
+        if let Some(dir) = cwd {
+            cmd.args(["--cd", &to_tool_path(dir)]);
+        }
+        // `wsl --` gives the line to a shell, which acts on characters such as $ & ( ) in a file name.
+        cmd.arg("--exec").args(argv);
         cmd.creation_flags(CREATE_NO_WINDOW);
         cmd
     }
@@ -689,8 +721,104 @@ pub fn build_tool_command(wsl_distro: Option<&str>, argv: &[String]) -> Command 
         let _ = wsl_distro;
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]);
+        if let Some(dir) = cwd {
+            cmd.current_dir(dir);
+        }
         cmd
     }
+}
+
+/// Validates a VHDL entity/architecture identifier (`^[A-Za-z][A-Za-z0-9_]*$`).
+pub fn valid_vhdl_identifier(s: &str) -> bool {
+    let mut ch = s.chars();
+    match ch.next() {
+        Some(c) if c.is_ascii_alphabetic() => {}
+        _ => return false,
+    }
+    ch.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// Whether GHDL takes this as `--stop-time`: a number and a unit, in upper or lower case.
+pub fn valid_ghdl_stop_time(s: &str) -> bool {
+    let s = s.trim();
+    let digits = s.bytes().take_while(|b| b.is_ascii_digit()).count();
+    let unit = s[digits..].to_ascii_lowercase();
+    (1..=20).contains(&digits) && matches!(unit.as_str(), "fs" | "ps" | "ns" | "us" | "ms" | "sec" | "min" | "hr")
+}
+
+/// Escapes a path string for embedding inside a Verilog `"..."` string literal.
+fn verilog_escape_str(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// Builds direct `argv` invocations for WSL/Linux GHDL VHDL simulation (no generated shell script).
+pub fn plan_wsl_vhdl_steps(
+    sim_dir: &Path,
+    vhdl_files: &[PathBuf],
+    tb_ent: &str,
+    vcd_path: &Path,
+    stop_time: &str,
+) -> Result<Vec<Vec<String>>, String> {
+    if !valid_vhdl_identifier(tb_ent) {
+        return Err(format!("Invalid VHDL entity name '{tb_ent}'."));
+    }
+    let stop = stop_time.trim();
+    if !valid_ghdl_stop_time(stop) {
+        return Err(format!(
+            "Invalid VHDL stop time '{stop}'. Use a whole number and fs, ps, ns, us, ms, sec, min or hr, such as 10us."
+        ));
+    }
+    let sim_tool = to_tool_path(sim_dir);
+    let workdir = format!("--workdir={sim_tool}");
+    let mut steps = Vec::with_capacity(vhdl_files.len() + 2);
+    for fp in vhdl_files {
+        steps.push(vec![
+            "ghdl".into(),
+            "-a".into(),
+            "--std=08".into(),
+            workdir.clone(),
+            to_tool_path(fp),
+        ]);
+    }
+    steps.push(vec![
+        "ghdl".into(),
+        "-e".into(),
+        "--std=08".into(),
+        workdir.clone(),
+        tb_ent.to_string(),
+    ]);
+    steps.push(vec![
+        "ghdl".into(),
+        "-r".into(),
+        "--std=08".into(),
+        workdir,
+        tb_ent.to_string(),
+        format!("--vcd={}", to_tool_path(vcd_path)),
+        format!("--stop-time={stop}"),
+    ]);
+    Ok(steps)
+}
+
+/// Builds direct `argv` invocations for WSL/Linux Icarus Verilog RTL simulation (no generated shell script).
+pub fn plan_wsl_rtl_steps(
+    sim_dir: &Path,
+    root: &Path,
+    v_files: &[PathBuf],
+    exe_path: &Path,
+) -> Vec<Vec<String>> {
+    let mut compile = vec![
+        "iverilog".into(),
+        "-g2012".into(),
+        format!("-I{}", to_tool_path(sim_dir)),
+        format!("-I{}", to_tool_path(&root.join("lib").join("fw"))),
+        "-o".into(),
+        to_tool_path(exe_path),
+    ];
+    for fp in v_files {
+        compile.push(to_tool_path(fp));
+    }
+    let run = vec!["vvp".into(), "-n".into(), to_tool_path(exe_path)];
+    vec![compile, run]
 }
 
 pub fn fpgaflow_argv(root: &Path, args: &[String]) -> Vec<String> {
@@ -735,12 +863,16 @@ pub fn device_table_path(root: &Path) -> PathBuf {
 /// Reads and validates the device table. Errors name the file and line.
 pub fn read_devices_checked(root: &Path) -> Result<Vec<DeviceRow>, String> {
     let p = device_table_path(root);
-    let txt = fs::read_to_string(&p)
-        .map_err(|e| format!("cannot read the device table {}: {}", p.display(), e))?;
+    let own = p == root.join("lib").join("devices.tsv");
+    let txt = match fs::read_to_string(&p) {
+        // A program without its files, such as a macOS app moved to Applications.
+        Err(e) if own && e.kind() == std::io::ErrorKind::NotFound => include_str!("../../lib/devices.tsv").into(),
+        other => other.map_err(|e| format!("cannot read the device table {}: {}", p.display(), e))?,
+    };
     let mut rows = parse_device_table(&txt).map_err(|e| format!("{}: {}", p.display(), e))?;
     // The Linux script has a separate family dispatcher. Do not advertise
     // native-only backends there, or augment an explicit user-supplied table.
-    if p == root.join("lib").join("devices.tsv") {
+    if own {
         rows.extend(parse_device_table(include_str!("../../lib/artix7.tsv"))?);
         rows.extend(parse_device_table(include_str!("../../lib/series7.tsv"))?);
         rows.extend(parse_device_table(include_str!("../../lib/gowin.tsv"))?);
@@ -863,6 +995,13 @@ pub fn parse_device_table(txt: &str) -> Result<Vec<DeviceRow>, String> {
         for (col, v) in [("build", &row.build), ("check", &row.check), ("formal", &row.formal), ("timer", &row.timer)] {
             if !matches!(v.as_str(), "yes" | "same" | "no") {
                 return Err(format!("line {}: {} must be yes, same or no, got '{}'", i + 1, col, v));
+            }
+        }
+        // These end up in Yosys scripts, tool options and file names.
+        let names = [&row.device, &row.flow, &row.nextpnr, &row.yfam, &row.die, &row.speed];
+        for v in names.into_iter().chain(&row.aliases).chain(&row.packages) {
+            if v.starts_with(['-', '.']) || !v.chars().all(|c| c.is_ascii_alphanumeric() || "+-._".contains(c)) {
+                return Err(format!("line {}: '{}' is not a plain name (letters, digits, + - . _)", i + 1, v));
             }
         }
         if row.status == "blocked" && row.blocked_on.is_empty() {
@@ -1332,7 +1471,16 @@ pub fn spawn_build(
             let src_dir = out_dir.join("src");
             let _ = fs::create_dir_all(&src_dir);
             for (name, content) in &req.custom_files {
-                let fp = src_dir.join(name);
+                let Some(rel) = crate::engine::safe_rel_path(name) else {
+                    let _ = tx.send(BuildEvent::Log(format!("Refused unsafe file name: {}", name)));
+                    let _ = tx.send(BuildEvent::Done(EXIT_REFUSED, None));
+                    repaint();
+                    return;
+                };
+                let fp = src_dir.join(&rel);
+                if let Some(parent) = fp.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
                 let _ = fs::write(&fp, content.replace("\r\n", "\n"));
                 let low = name.to_lowercase();
                 let is_tb = low.starts_with("tb_")
@@ -1354,6 +1502,23 @@ pub fn spawn_build(
             }
         } else if let Some(ref d) = req.design_dir {
             args.push(to_tool_path(d));
+        }
+        if !req.extra_constraints.is_empty() {
+            let cons_dir = out_dir.join("extra_cons");
+            let _ = fs::create_dir_all(&cons_dir);
+            for (idx, (name, content)) in req.extra_constraints.iter().enumerate() {
+                let Some(rel) = crate::engine::safe_rel_path(name) else {
+                    let _ = tx.send(BuildEvent::Log(format!("Refused unsafe constraint file name: {}", name)));
+                    let _ = tx.send(BuildEvent::Done(EXIT_REFUSED, None));
+                    repaint();
+                    return;
+                };
+                let base = rel.file_name().unwrap_or_default().to_string_lossy();
+                let fp = cons_dir.join(format!("{idx}_{base}"));
+                let _ = fs::write(&fp, content.replace("\r\n", "\n"));
+                args.push("--constraints".into());
+                args.push(to_tool_path(&fp));
+            }
         }
 
         if !req.device.is_empty() {
@@ -1403,7 +1568,7 @@ pub fn spawn_build(
         let _ = tx.send(BuildEvent::Stage("synth".into()));
         repaint();
 
-        let child = match cmd.spawn() {
+        let child = match crate::engine::spawn_tool(&mut cmd) {
             Ok(c) => c,
             Err(e) => {
                 let _ = tx.send(BuildEvent::Log(format!("Failed to start fpgaflow: {}", e)));
@@ -1573,6 +1738,8 @@ pub fn spawn_smoke(
     family: String,
     tx: Sender<BuildEvent>,
     repaint: impl Fn() + Send + 'static,
+    cancel_flag: Arc<AtomicBool>,
+    child_slot: Arc<Mutex<Option<Child>>>,
 ) {
     std::thread::spawn(move || {
         if let Some(tc) = crate::engine::NativeToolchain::detect(&root) {
@@ -1608,9 +1775,7 @@ pub fn spawn_smoke(
                 scope: None, ..Default::default()
             };
             let devices = read_devices(&root);
-            let cancel = Arc::new(AtomicBool::new(false));
-            let slot = Arc::new(Mutex::new(None));
-            crate::engine::run_native_build(&tc, &devices, req, tx, repaint, cancel, slot);
+            crate::engine::run_native_build(&tc, &devices, req, tx, repaint, cancel_flag, child_slot);
             return;
         }
         let stamp = SystemTime::now()
@@ -1627,7 +1792,7 @@ pub fn spawn_smoke(
         ];
         let mut cmd = build_tool_command(wsl_distro.as_deref(), &argv);
         cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = match cmd.spawn() {
+        let child = match crate::engine::spawn_tool(&mut cmd) {
             Ok(c) => c,
             Err(e) => {
                 let _ = tx.send(BuildEvent::Log(format!("Failed to launch smoke: {}", e)));
@@ -1636,7 +1801,7 @@ pub fn spawn_smoke(
                 return;
             }
         };
-        let end = pump_child(child, None, None, None, |line| {
+        let end = pump_child(child, Some(&child_slot), Some(&cancel_flag), None, |line| {
             let _ = tx.send(BuildEvent::Log(line));
             repaint();
         });
@@ -1780,7 +1945,16 @@ pub fn spawn_lint(
         let mut vhdl_paths = Vec::new();
         let sources: Vec<&str> = files.iter().map(|(_, content)| content.as_str()).collect();
         for (name, content) in vhdl_order(&sources).into_iter().map(|i| &files[i]) {
-            let fp = work.join(name);
+            let Some(rel) = crate::engine::safe_rel_path(name) else {
+                let _ = fs::remove_dir_all(&work);
+                let _ = tx.send(LintReport::incomplete(format!("Refused unsafe file name: {}", name)));
+                repaint();
+                return;
+            };
+            let fp = work.join(&rel);
+            if let Some(parent) = fp.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
             let _ = fs::write(&fp, content.replace("\r\n", "\n"));
             let low = name.to_lowercase();
             if low.ends_with(".v") || low.ends_with(".sv") {
@@ -1966,11 +2140,20 @@ pub fn spawn_sim(
         let vcd_host = sim_dir.join("wave.vcd");
         let vcd_tool = to_tool_path(&vcd_host);
 
-        let argv: Vec<String> = match req.mode {
+        let steps: Vec<Vec<String>> = match req.mode {
             SimMode::Vhdl => {
                 let mut vhdl_files = Vec::new();
                 for (name, content) in &req.files {
-                    let fp = sim_dir.join(name);
+                    let Some(rel) = crate::engine::safe_rel_path(name) else {
+                        let _ = tx.send(SimEvent::Log(format!("Refused unsafe file name: {}", name)));
+                        let _ = tx.send(SimEvent::Done(EXIT_REFUSED, None));
+                        repaint();
+                        return;
+                    };
+                    let fp = sim_dir.join(&rel);
+                    if let Some(parent) = fp.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
                     let _ = fs::write(&fp, content.replace("\r\n", "\n"));
                     let low = name.to_lowercase();
                     if low.ends_with(".vhd") || low.ends_with(".vhdl") {
@@ -1981,7 +2164,7 @@ pub fn spawn_sim(
                     let _ = tx.send(SimEvent::Log(
                         "No .vhd / .vhdl files open. Open or create a VHDL entity + testbench tab first.".into(),
                     ));
-                    let _ = tx.send(SimEvent::Done(2, None));
+                    let _ = tx.send(SimEvent::Done(EXIT_REFUSED, None));
                     repaint();
                     return;
                 }
@@ -2004,35 +2187,36 @@ pub fn spawn_sim(
                         }
                     }
                 }
-                if tb_ent.is_empty() {
-                    let _ = tx.send(SimEvent::Log("Could not detect VHDL entity name for simulation.".into()));
-                    let _ = tx.send(SimEvent::Done(2, None));
+                if !valid_vhdl_identifier(&tb_ent) {
+                    let _ = tx.send(SimEvent::Log(
+                        "Could not detect a valid VHDL entity name for simulation.".into(),
+                    ));
+                    let _ = tx.send(SimEvent::Done(EXIT_REFUSED, None));
                     repaint();
                     return;
                 }
-                // Order non-TB files first, TB files last
-                vhdl_files.sort_by_key(|(n, _)| if n.to_lowercase().contains("tb") { 1 } else { 0 });
-                let mut script = format!("set -e\ncd '{}'\n", to_tool_path(&sim_dir));
-                for (_, fp) in &vhdl_files {
-                    script.push_str(&format!("ghdl -a --std=08 '{}'\n", to_tool_path(fp)));
-                }
-                script.push_str(&format!("ghdl -e --std=08 '{}'\n", tb_ent));
                 let stop = if req.vhdl_stop_time.trim().is_empty() {
                     "10us"
                 } else {
                     req.vhdl_stop_time.trim()
                 };
-                script.push_str(&format!(
-                    "ghdl -r --std=08 '{}' --vcd='{}' --stop-time={}\n",
-                    tb_ent, vcd_tool, stop
-                ));
-                let sh_path = sim_dir.join("run_vhdl.sh");
-                let _ = fs::write(&sh_path, script);
+                // Order non-TB files first, TB files last
+                vhdl_files.sort_by_key(|(n, _)| if n.to_lowercase().contains("tb") { 1 } else { 0 });
+                let paths: Vec<PathBuf> = vhdl_files.into_iter().map(|(_, p)| p).collect();
+                let planned = match plan_wsl_vhdl_steps(&sim_dir, &paths, &tb_ent, &vcd_host, stop) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        let _ = tx.send(SimEvent::Log(e));
+                        let _ = tx.send(SimEvent::Done(EXIT_REFUSED, None));
+                        repaint();
+                        return;
+                    }
+                };
                 let _ = tx.send(SimEvent::Log(format!(
                     "Simulation (GHDL, VHDL-2008): entity {}, stop time {}",
                     tb_ent, stop
                 )));
-                vec!["bash".into(), to_tool_path(&sh_path)]
+                planned
             }
             SimMode::PostPnr | SimMode::Both => {
                 let target_dir = req
@@ -2044,7 +2228,7 @@ pub fn spawn_sim(
                     let _ = tx.send(SimEvent::Log(
                         "Post-PnR simulation requires a built project first. Run Build & Verify, then simulate Post-PnR.".into(),
                     ));
-                    let _ = tx.send(SimEvent::Done(2, None));
+                    let _ = tx.send(SimEvent::Done(EXIT_REFUSED, None));
                     repaint();
                     return;
                 };
@@ -2061,10 +2245,10 @@ pub fn spawn_sim(
                 args.push("--vcd".into());
                 args.push(vcd_tool.clone());
                 let _ = tx.send(SimEvent::Log(format!("Running: fpgaflow {}", args.join(" "))));
-                fpgaflow_argv(&req.root, &args)
+                vec![fpgaflow_argv(&req.root, &args)]
             }
             SimMode::Rtl => {
-                // If user has a TB tab open OR custom mode (no design_dir), run direct iverilog + vvp!
+                // If user has a TB tab open OR custom mode (no design_dir), run direct iverilog + vvp via argv!
                 let has_tb_tab = req.custom_tb.is_some() || req.files.iter().any(|(n, _)| {
                     let l = n.to_lowercase();
                     (l.ends_with(".v") || l.ends_with(".sv")) && crate::engine::is_tb_name(&l)
@@ -2072,19 +2256,28 @@ pub fn spawn_sim(
                 if has_tb_tab || req.design_dir.is_none() {
                     let mut v_files = Vec::new();
                     for (name, content) in &req.files {
-                        let fp = sim_dir.join(name);
+                        let Some(rel) = crate::engine::safe_rel_path(name) else {
+                            let _ = tx.send(SimEvent::Log(format!("Refused unsafe file name: {}", name)));
+                            let _ = tx.send(SimEvent::Done(EXIT_REFUSED, None));
+                            repaint();
+                            return;
+                        };
+                        let fp = sim_dir.join(&rel);
+                        if let Some(parent) = fp.parent() {
+                            let _ = fs::create_dir_all(parent);
+                        }
                         let _ = fs::write(&fp, content.replace("\r\n", "\n"));
                         let l = name.to_lowercase();
                         if l.ends_with(".v") || l.ends_with(".sv") {
-                            v_files.push(to_tool_path(&fp));
+                            v_files.push(fp);
                         }
                     }
                     if let Some(ref tb) = req.custom_tb {
-                        v_files.push(to_tool_path(tb));
+                        v_files.push(tb.clone());
                     }
                     if v_files.is_empty() {
                         let _ = tx.send(SimEvent::Log("No Verilog/SystemVerilog tabs open to simulate.".into()));
-                        let _ = tx.send(SimEvent::Done(2, None));
+                        let _ = tx.send(SimEvent::Done(EXIT_REFUSED, None));
                         repaint();
                         return;
                     }
@@ -2097,27 +2290,14 @@ pub fn spawn_sim(
                             &dumper,
                             format!(
                                 "module __fpgaflow_vcd_dump;\n  initial begin\n    $dumpfile(\"{}\");\n    $dumpvars(0);\n  end\nendmodule\n",
-                                vcd_tool
+                                verilog_escape_str(&vcd_tool)
                             ),
                         );
-                        v_files.push(to_tool_path(&dumper));
+                        v_files.push(dumper);
                     }
-                    let exe_tool = to_tool_path(&sim_dir.join("sim.vvp"));
-                    let mut script = format!(
-                        "set -e\ncd '{}'\niverilog -g2012 -I'{}' -I'{}' -o '{}' ",
-                        to_tool_path(&sim_dir),
-                        to_tool_path(&sim_dir),
-                        to_tool_path(&req.root.join("lib").join("fw")),
-                        exe_tool
-                    );
-                    for f in &v_files {
-                        script.push_str(&format!("'{}' ", f));
-                    }
-                    script.push_str(&format!("\nvvp -n '{}'\n", exe_tool));
-                    let sh_path = sim_dir.join("run_rtl.sh");
-                    let _ = fs::write(&sh_path, script);
+                    let exe_path = sim_dir.join("sim.vvp");
                     let _ = tx.send(SimEvent::Log("Simulation (Icarus Verilog): RTL".into()));
-                    vec!["bash".into(), to_tool_path(&sh_path)]
+                    plan_wsl_rtl_steps(&sim_dir, &req.root, &v_files, &exe_path)
                 } else {
                     // Project directory with design.cfg: use fpgaflow sim (auto-generates stimulus TB + VCD!)
                     let td = req
@@ -2133,7 +2313,7 @@ pub fn spawn_sim(
                     args.push("--vcd".into());
                     args.push(vcd_tool.clone());
                     let _ = tx.send(SimEvent::Log(format!("Running: fpgaflow {}", args.join(" "))));
-                    fpgaflow_argv(&req.root, &args)
+                    vec![fpgaflow_argv(&req.root, &args)]
                 }
             }
         };
@@ -2144,34 +2324,41 @@ pub fn spawn_sim(
                 let l = n.to_lowercase();
                 l.starts_with("tb_") || l.contains("_tb.")
             });
-        let mut cmd = build_tool_command(req.wsl_distro.as_deref(), &argv);
-        cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
-        let child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(e) => {
-                let _ = tx.send(SimEvent::Log(format!("Failed to start simulator: {}", e)));
-                let _ = tx.send(SimEvent::Done(-1, None));
-                repaint();
-                return;
-            }
-        };
         let deadline = (req.max_seconds > 0).then(|| Instant::now() + Duration::from_secs(req.max_seconds));
-        let end = pump_child(child, None, Some(&req.cancel), deadline, |line| {
-            let _ = tx.send(SimEvent::Log(line));
-            repaint();
-        });
-        let rc = if end.cancelled {
-            let _ = tx.send(SimEvent::Log("Simulation cancelled.".into()));
-            EXIT_CANCELLED
-        } else if end.timed_out {
-            let _ = tx.send(SimEvent::Log(format!(
-                "Simulation stopped: no $finish within {} s.",
-                req.max_seconds
-            )));
-            124
-        } else {
-            end.code
-        };
+        let mut rc = 0;
+        for step_argv in &steps {
+            let mut cmd = build_tool_command_in(req.wsl_distro.as_deref(), Some(&sim_dir), step_argv);
+            cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+            let child = match crate::engine::spawn_tool(&mut cmd) {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = tx.send(SimEvent::Log(format!("Failed to start simulator: {}", e)));
+                    let _ = tx.send(SimEvent::SelfCheck(user_tb));
+                    let _ = tx.send(SimEvent::Done(-1, None));
+                    repaint();
+                    return;
+                }
+            };
+            let end = pump_child(child, None, Some(&req.cancel), deadline, |line| {
+                let _ = tx.send(SimEvent::Log(line));
+                repaint();
+            });
+            rc = if end.cancelled {
+                let _ = tx.send(SimEvent::Log("Simulation cancelled.".into()));
+                EXIT_CANCELLED
+            } else if end.timed_out {
+                let _ = tx.send(SimEvent::Log(format!(
+                    "Simulation stopped: no $finish within {} s.",
+                    req.max_seconds
+                )));
+                124
+            } else {
+                end.code
+            };
+            if rc != 0 {
+                break;
+            }
+        }
         let _ = tx.send(SimEvent::SelfCheck(user_tb));
 
         // Locate generated VCD file (wave.vcd or any *.vcd in sim_dir)
@@ -2197,6 +2384,119 @@ pub fn spawn_sim(
         let _ = tx.send(SimEvent::Done(rc, found_vcd));
         repaint();
     });
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn vhdl_identifier_and_stop_time_validation_blocks_injection() {
+        assert!(valid_vhdl_identifier("tb_counter"));
+        assert!(valid_vhdl_identifier("Top1"));
+        for bad in [
+            "",
+            "1bad",
+            "_lead",
+            "x';touch${IFS}/tmp/rce;#",
+            "tb;id",
+            "tb$(whoami)",
+            "tb`id`",
+            "tb name",
+        ] {
+            assert!(!valid_vhdl_identifier(bad), "accepted invalid VHDL identifier: {bad}");
+        }
+
+        for good in ["10us", "500ns", "1ms", "2sec", "100ps", "1fs", "5min", "1hr", "10US", "100NS", " 1Sec "] {
+            assert!(valid_ghdl_stop_time(good), "rejected valid stop time: {good}");
+        }
+        for bad in [
+            "",
+            "10",
+            "us",
+            "10us; calc.exe",
+            "10us --vcd=/tmp/pwn",
+            "10us\nid",
+            "-5ns",
+            "10ks",
+            // GHDL calls it sec.
+            "1s",
+        ] {
+            assert!(!valid_ghdl_stop_time(bad), "accepted invalid stop time: {bad}");
+        }
+    }
+
+    #[test]
+    fn wsl_sim_plans_invoke_tools_directly_without_bash() {
+        let dir = Path::new("C:/O'Brien's_lab/sim_1");
+        let vhd = dir.join("my'design.vhd");
+        let vcd = dir.join("wave.vcd");
+        let steps = plan_wsl_vhdl_steps(dir, &[vhd], "tb_demo", &vcd, "25us").unwrap();
+        assert_eq!(steps.len(), 3);
+        assert!(steps.iter().all(|s| s[0] == "ghdl"));
+        assert!(steps.iter().all(|s| s[0] != "bash"));
+        assert!(steps[2].contains(&"--stop-time=25us".to_string()));
+
+        assert!(plan_wsl_vhdl_steps(dir, &[], "x';touch /tmp/pwn;#", &vcd, "10us").is_err());
+        assert!(plan_wsl_vhdl_steps(dir, &[], "tb_demo", &vcd, "10us; id").is_err());
+
+        let rtl = plan_wsl_rtl_steps(dir, Path::new("C:/O'Brien's_lab"), &[dir.join("a'b.v")], &dir.join("sim.vvp"));
+        assert_eq!(rtl.len(), 2);
+        assert_eq!(rtl[0][0], "iverilog");
+        assert_eq!(rtl[1][0], "vvp");
+        assert_eq!(verilog_escape_str("a\"b\\c"), "a\\\"b\\\\c");
+        // Without --exec a shell reads the names: uart(1).v is a syntax error and $(..) runs.
+        #[cfg(windows)]
+        {
+            let cmd = build_tool_command_in(Some("Ubuntu"), Some(dir), &rtl[1]);
+            let args = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+            assert_eq!(args[..4], ["-d", "Ubuntu", "--cd", "/mnt/c/O'Brien's_lab/sim_1"]);
+            assert_eq!(args[4..], ["--exec", "vvp", "-n", "/mnt/c/O'Brien's_lab/sim_1/sim.vvp"]);
+        }
+    }
+
+    #[test]
+    fn device_table_names_cannot_carry_commands() {
+        let table = include_str!("../../lib/devices.tsv");
+        let header: Vec<&str> = table.lines().find(|l| !l.starts_with('#')).unwrap().split('\t').collect();
+        let row: Vec<&str> = table.lines().find(|l| l.contains("\tLCMXO2-1200\t")).unwrap().split('\t').collect();
+        let parse = |column: &str, value: &str| {
+            let mut row = row.clone();
+            row[header.iter().position(|h| *h == column).unwrap()] = value;
+            parse_device_table(&format!("{}\n{}\n", header.join("\t"), row.join("\t")))
+        };
+        assert_eq!(parse("yfam", "xo2").unwrap()[0].yfam, "xo2");
+        for column in ["device", "aliases", "flow", "nextpnr", "yfam", "die", "packages", "speed"] {
+            for bad in ["xo2; exec -- calc", "--run=x.py", "../../x", "a\"b", "a`b", "x y", "$(id)", "a\\b"] {
+                assert!(parse(column, bad).unwrap_err().contains("plain name"), "{column}: {bad}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_data_folder_belongs_to_the_program() {
+        let base = std::env::temp_dir().join(format!("fpgaflow_data_folder_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let table = |dir: &str| {
+            fs::create_dir_all(base.join(dir).join("lib")).unwrap();
+            fs::write(base.join(dir).join("lib/devices.tsv"), "").unwrap();
+        };
+        let find = |exe: &str| data_folder(&base.join(exe)).map(|p| p.strip_prefix(&base).unwrap().to_string_lossy().replace('\\', "/"));
+        table("repo");
+        table("repo/dist/app");
+        for (exe, folder) in [
+            ("repo/dist/app/fpgaflow", "repo/dist/app"),
+            ("repo/dist/app/toolchain/bin/fpgaflow", "repo/dist/app"),
+            ("repo/gui/target/x86_64-pc-windows-gnu/release/fpgaflow", "repo"),
+            // macOS: the command line program is a link into the app.
+            ("repo/dist/app/LogicRook Studio.app/Contents/Resources/toolchain/bin/fpgaflow", "repo/dist/app"),
+        ] {
+            assert_eq!(find(exe).as_deref(), Some(folder), "{exe}");
+        }
+        assert_eq!(find("bin/fpgaflow"), None);
+        assert!(read_devices_checked(&base.join("bin")).unwrap().iter().any(|d| d.device == "LCMXO2-1200"), "the built-in table");
+        fs::remove_dir_all(&base).unwrap();
+    }
 }
 
 #[cfg(test)]

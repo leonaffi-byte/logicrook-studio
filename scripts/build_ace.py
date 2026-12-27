@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Experimental Speedster22i implementation with Yosys and a separate ACE install."""
+"""Experimental Speedster22i implementation with Yosys and a separate ACE install.
+
+Use only HDL and constraints you trust, because ACE runs the Tcl commands in PDC and SDC files.
+"""
 import argparse
 import json
 import os

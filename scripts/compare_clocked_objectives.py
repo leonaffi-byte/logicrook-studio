@@ -78,7 +78,7 @@ def inspect(folder, case, mode, sample):
         if digest(folder / names[0]) != digest(ROOT / "designs" / DESIGNS[top] / names[0]):
             raise ValueError(f"Wrong input in {folder}")
     rtl = hashlib.sha256("".join(digest(folder / name) for name in names).encode()).hexdigest()
-    [out] = (folder / "fpgaflow_runs").glob("build_*")
+    [out] = folder.glob("fpgaflow_runs*/build_*")
     log = (folder / "build.log").read_text(encoding="utf8")
     flow = json.loads((out / "flow.json").read_bytes())
     gowin = family in TARGETS

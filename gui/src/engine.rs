@@ -511,7 +511,85 @@ impl ProcOutcome {
     }
 }
 
-/// Kills a child process and, on Windows, every process it started (yosys-abc, vvp, ...).
+#[cfg(unix)]
+extern "C" {
+    fn geteuid() -> u32;
+    fn kill(pid: i32, signal: i32) -> i32;
+}
+#[cfg(unix)]
+const SIGKILL: i32 = 9;
+
+/// Starts a tool. On Unix it leads a process group of its own, so that `kill_process_tree` also ends what it started.
+pub fn spawn_tool(cmd: &mut Command) -> std::io::Result<Child> {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(cmd, 0);
+    let child = cmd.spawn()?;
+    #[cfg(unix)]
+    interrupt::pass_on_to(child.id() as i32);
+    Ok(child)
+}
+
+/// Ctrl+C in a terminal and a closed terminal only reach the group of this program. This passes them on to the tools.
+#[cfg(unix)]
+mod interrupt {
+    use super::{kill, SIGKILL};
+    use std::sync::{
+        atomic::{AtomicI32, Ordering::SeqCst},
+        Once,
+    };
+
+    extern "C" {
+        fn raise(signal: i32) -> i32;
+        fn signal(signal: i32, action: usize) -> usize;
+        fn waitpid(pid: i32, status: *mut i32, options: i32) -> i32;
+    }
+    const SIG_DFL: usize = 0;
+    const SIG_IGN: usize = 1;
+    const WNOHANG: i32 = 1;
+    /// SIGHUP, SIGINT, SIGQUIT and SIGTERM.
+    const ENDING: [i32; 4] = [1, 2, 3, 15];
+    static TOOLS: [AtomicI32; 256] = [const { AtomicI32::new(0) }; 256];
+
+    extern "C" fn end(number: i32) {
+        for tool in &TOOLS {
+            let id = tool.load(SeqCst);
+            // SAFETY: a signal handler may call all four functions. An id that is no longer our child is left alone.
+            unsafe {
+                if id > 0 && waitpid(id, std::ptr::null_mut(), WNOHANG) >= 0 {
+                    kill(-id, SIGKILL);
+                }
+            }
+        }
+        // SAFETY: as above. This ends the program as if there were no handler.
+        unsafe {
+            signal(number, SIG_DFL);
+            raise(number);
+        }
+    }
+
+    pub fn pass_on_to(id: i32) {
+        static START: Once = Once::new();
+        START.call_once(|| {
+            for number in ENDING {
+                // SAFETY: `end` has the signature of a handler and lives as long as the program.
+                unsafe {
+                    // Under nohup the signal stays ignored.
+                    if signal(number, end as extern "C" fn(i32) as usize) == SIG_IGN {
+                        signal(number, SIG_IGN);
+                    }
+                }
+            }
+        });
+        // The place of a tool that has ended is free again.
+        let _ = TOOLS.iter().find(|tool| {
+            let old = tool.load(SeqCst);
+            // SAFETY: signal 0 only asks whether the process exists.
+            (old == 0 || unsafe { kill(old, 0) } != 0) && tool.compare_exchange(old, id, SeqCst, SeqCst).is_ok()
+        });
+    }
+}
+
+/// Stops a child process and every process it started (yosys-abc, vvp, ...), on Unix if `spawn_tool` started it.
 pub fn kill_process_tree(child: &mut Child) {
     #[cfg(windows)]
     {
@@ -522,6 +600,13 @@ pub fn kill_process_tree(child: &mut Child) {
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW);
         let _ = tk.status();
+    }
+    // The id of a child that has ended can belong to another program by now. A child without a group of its own is not
+    // the id of any group.
+    #[cfg(unix)]
+    if matches!(child.try_wait(), Ok(None)) {
+        // SAFETY: a plain system call.
+        unsafe { kill(-(child.id() as i32), SIGKILL) };
     }
     let _ = child.kill();
 }
@@ -621,7 +706,7 @@ fn run_proc_inner(
             other
         }
     };
-    let child = match cmd.spawn() {
+    let child = match spawn_tool(&mut cmd) {
         Ok(c) => c,
         Err(e) => {
             return ProcOutcome {
@@ -769,10 +854,45 @@ fn run_quiet(cmd: Command, cancel: Option<&AtomicBool>, timeout: Option<Duration
 // Run directories
 // =========================================================================
 
-pub fn native_run_root() -> PathBuf {
-    let base = std::env::temp_dir().join("fpgaflow_runs");
-    let _ = fs::create_dir_all(&base);
-    base
+#[cfg(unix)]
+pub fn user_id() -> u32 {
+    // SAFETY: a plain system call without arguments.
+    unsafe { geteuid() }
+}
+
+/// The folder that holds all run directories. Other users share the temporary folder of Linux, so there each user has
+/// an own one.
+pub fn native_run_root() -> std::io::Result<PathBuf> {
+    #[cfg(windows)]
+    let name = "fpgaflow_runs".to_string();
+    #[cfg(unix)]
+    let name = format!("fpgaflow_runs_{}", user_id());
+    let base = std::env::temp_dir().join(name);
+    private_dir(&base)?;
+    Ok(base)
+}
+
+/// Creates a folder that only this user can open, or checks that the existing one is such a folder: another user could
+/// have put a folder or a link there first, to change files of a build or to have it write elsewhere.
+pub fn private_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return fs::create_dir_all(path);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        let made = fs::DirBuilder::new().recursive(true).mode(0o700).create(path);
+        let found = fs::symlink_metadata(path).map_err(|e| made.err().unwrap_or(e))?;
+        if !found.is_dir() || found.uid() != user_id() {
+            return Err(std::io::Error::other(format!(
+                "{} is not a folder of this user. Remove it, or set TMPDIR to a folder of your own",
+                path.display()
+            )));
+        }
+        if found.mode() & 0o777 != 0o700 {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
+    }
 }
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -783,7 +903,7 @@ pub const KEEP_RUN_DIRS: usize = 20;
 /// directories of the same kind beyond the newest KEEP_RUN_DIRS are removed, except those of
 /// another build that is still running.
 pub fn new_run_dir(kind: &str) -> std::io::Result<PathBuf> {
-    let base = native_run_root();
+    let base = native_run_root()?;
     let expired = expired_run_dirs(&base, kind);
     remove_expired(&expired);
     create_run_dir(&base, kind)
@@ -792,7 +912,7 @@ pub fn new_run_dir(kind: &str) -> std::io::Result<PathBuf> {
 /// A folder for one test. Unlike a run folder, tests that run at the same time never remove it.
 #[cfg(test)]
 pub(crate) fn test_dir() -> std::io::Result<PathBuf> {
-    create_run_dir(&native_run_root(), "unittest")
+    create_run_dir(&native_run_root()?, "unittest")
 }
 
 fn create_run_dir(base: &Path, kind: &str) -> std::io::Result<PathBuf> {
@@ -889,7 +1009,7 @@ fn prepare_build<T>(base: &Path, stage: impl FnOnce() -> T) -> T {
 pub fn safe_rel_path(name: &str) -> Option<PathBuf> {
     let n = name.trim();
     if n.is_empty()
-        || n.chars().any(|c| matches!(c, '"' | ';' | '\n' | '\r' | '\0' | '*' | '?' | '<' | '>' | '|'))
+        || n.chars().any(|c| c.is_control() || matches!(c, '"' | ';' | '*' | '?' | '<' | '>' | '|'))
     {
         return None;
     }
@@ -910,6 +1030,41 @@ pub fn safe_rel_path(name: &str) -> Option<PathBuf> {
     } else {
         Some(out)
     }
+}
+
+/// Whether a name can stand between quotes in a tool script.
+fn quotable(name: &str) -> bool {
+    !name.contains(|c: char| c == '"' || c.is_control())
+}
+
+/// A file that a project names. It may lie outside of the project, which shared sources do: `..`, an absolute path and a
+/// link all work. Refuses what a tool script cannot quote, another data stream of a file, and a network share, because
+/// just looking for the file there signs in to a server.
+fn project_file(project: &Path, name: &str) -> Result<PathBuf, String> {
+    if !quotable(name) {
+        return Err("A quote or a control character in a file name breaks the tool scripts. Rename the file.".into());
+    }
+    #[cfg(windows)]
+    {
+        use std::path::Prefix;
+        let mut parts = Path::new(name).components().peekable();
+        let local = match parts.next_if(|part| matches!(part, Component::Prefix(_))) {
+            Some(Component::Prefix(p)) => {
+                if matches!(p.kind(), Prefix::Disk(_)) && parts.peek() != Some(&Component::RootDir) {
+                    return Err("Write a path with a drive letter in full, such as D:/lib/uart.v.".into());
+                }
+                matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+            }
+            _ => !name.replace('\\', "/").starts_with("//"),
+        };
+        if !local {
+            return Err("The file is on a network share. Copy it to this computer, or give the share a drive letter.".into());
+        }
+        if parts.any(|part| part.as_os_str().to_string_lossy().contains(':')) {
+            return Err("A colon can only follow a drive letter.".into());
+        }
+    }
+    Ok(project.join(name))
 }
 
 /// Verilog identifier usable as a top-module name in tool scripts.
@@ -983,13 +1138,36 @@ pub fn parse_constraints_text(fmt: &str, text: &str) -> ParsedConstraints {
         if f == "pcf" || line.starts_with("set_io") || line.starts_with("set_frequency") {
             let toks: Vec<&str> = line.split_whitespace().collect();
             if toks.first() == Some(&"set_io") || toks.first() == Some(&"set_io_ff") {
-                let non_flags: Vec<&str> = toks[1..].iter().copied().filter(|t| !t.starts_with('-')).collect();
-                if non_flags.len() >= 2 {
-                    c.pins.insert(non_flags[0].to_string(), non_flags[1].to_string());
+                let mut i = 1;
+                let mut positional = Vec::new();
+                while i < toks.len() {
+                    let t = toks[i];
+                    if t.starts_with('-') {
+                        match t {
+                            "-pullup" | "-pullup_resistor" | "-io_std" | "-io_standard" => {
+                                i += 2;
+                            }
+                            _ => {
+                                i += 1;
+                            }
+                        }
+                    } else {
+                        positional.push(t);
+                        i += 1;
+                    }
+                }
+                if positional.len() >= 2 {
+                    c.pins.insert(positional[0].to_string(), positional[1].to_string());
+                } else {
+                    c.notes.push(format!("Note: incomplete set_io statement: {}", line));
                 }
             } else if toks.first() == Some(&"set_frequency") && toks.len() >= 3 {
                 if let Ok(mhz) = toks[2].parse::<f64>() {
-                    c.clocks.insert(toks[1].to_string(), mhz);
+                    if mhz.is_finite() && mhz > 0.0 {
+                        c.clocks.insert(toks[1].to_string(), mhz);
+                    } else {
+                        c.notes.push(format!("Note: invalid clock frequency: {}", line));
+                    }
                 }
             } else if !toks.is_empty() {
                 c.notes.push(format!("Note: statement not translated: {}", line));
@@ -997,6 +1175,7 @@ pub fn parse_constraints_text(fmt: &str, text: &str) -> ParsedConstraints {
         } else if f == "lpf"
             || starts_with_ci(line, "LOCATE ")
             || starts_with_ci(line, "FREQUENCY ")
+            || starts_with_ci(line, "PERIOD ")
             || starts_with_ci(line, "IOBUF ")
         {
             let clean = line.trim_end_matches(';').trim();
@@ -1017,14 +1196,49 @@ pub fn parse_constraints_text(fmt: &str, text: &str) -> ParsedConstraints {
                         c.io_types.insert(port.clone(), val.to_string());
                     }
                 }
-            } else if starts_with_ci(clean, "FREQUENCY PORT") || starts_with_ci(clean, "FREQUENCY NET") {
+            } else if starts_with_ci(clean, "FREQUENCY PORT")
+                || starts_with_ci(clean, "FREQUENCY NET")
+                || starts_with_ci(clean, "PERIOD PORT")
+                || starts_with_ci(clean, "PERIOD NET")
+            {
+                let is_period = starts_with_ci(clean, "PERIOD ");
                 let quoted = extract_quoted(clean);
                 if let Some(port) = quoted.first() {
-                    for w in clean.split_whitespace() {
-                        if let Ok(mhz) = w.parse::<f64>() {
-                            c.clocks.insert(port.clone(), mhz);
+                    // Locate value + optional unit after the closing quote of the port name.
+                    let after_port = clean
+                        .find('"')
+                        .and_then(|q1| clean[q1 + 1..].find('"').map(|q2| &clean[q1 + 1 + q2 + 1..]))
+                        .unwrap_or(clean);
+                    let mut it = after_port.split_whitespace();
+                    let mut parsed_clock = None;
+                    while let Some(w) = it.next() {
+                        if let Ok(val) = w.parse::<f64>() {
+                            let unit = it.next().map(|u| u.to_ascii_uppercase());
+                            let mhz = if val.is_finite() && val > 0.0 {
+                                match unit.as_deref() {
+                                    Some("MHZ") => Some(val),
+                                    Some("GHZ") => Some(val * 1000.0),
+                                    Some("KHZ") => Some(val * 1e-3),
+                                    Some("HZ") => Some(val * 1e-6),
+                                    Some("NS") => Some(1000.0 / val),
+                                    Some("PS") => Some(1_000_000.0 / val),
+                                    Some("US") => Some(1.0 / val),
+                                    Some("MS") => Some(1e-3 / val),
+                                    Some("S") => Some(1e-6 / val),
+                                    None => Some(if is_period { 1000.0 / val } else { val }),
+                                    Some(_) => None,
+                                }
+                            } else {
+                                None
+                            };
+                            parsed_clock = mhz.filter(|m| m.is_finite() && *m > 0.0);
                             break;
                         }
+                    }
+                    if let Some(mhz) = parsed_clock {
+                        c.clocks.insert(port.clone(), mhz);
+                    } else {
+                        c.notes.push(format!("Note: invalid LPF clock constraint: {}", clean));
                     }
                 }
             } else {
@@ -1050,8 +1264,13 @@ pub fn parse_constraints_text(fmt: &str, text: &str) -> ParsedConstraints {
                 }
             } else if line.starts_with("create_clock") {
                 if let (Some(period), Some(port)) = (extract_number_after(line, "-period"), extract_get_port(line)) {
-                    if period > 0.0 {
-                        c.clocks.insert(port, 1000.0 / period);
+                    if period.is_finite() && period > 0.0 {
+                        let mhz = 1000.0 / period;
+                        if mhz.is_finite() && mhz > 0.0 {
+                            c.clocks.insert(port, mhz);
+                        }
+                    } else {
+                        c.notes.push(format!("Note: invalid clock period: {}", line));
                     }
                 }
             } else {
@@ -1190,11 +1409,41 @@ fn extract_braced_after(s: &str, flag: &str) -> Option<String> {
 fn extract_get_port(s: &str) -> Option<String> {
     let pos = s.find("get_ports")?;
     let rest = s[pos + 9..].trim_start();
-    // {din[0]} is braced: its own ']' must not end the list
+    // Handle both braced `{din[0]}` and unbraced `[get_ports din[0]]` with nested brackets.
     let inner = if let Some(r) = rest.strip_prefix('{') {
-        &r[..r.find('}')?]
+        let mut depth = 1usize;
+        let mut end = None;
+        for (i, ch) in r.char_indices() {
+            match ch {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        &r[..end?]
     } else {
-        &rest[..rest.find(']')?]
+        let mut depth = 1usize;
+        let mut end = None;
+        for (i, ch) in rest.char_indices() {
+            match ch {
+                '[' => depth += 1,
+                ']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        &rest[..end?]
     };
     let inner = inner.trim().trim_matches('"').trim();
     if inner.is_empty() {
@@ -1685,6 +1934,11 @@ pub fn run_native_sim(
             } else {
                 req.vhdl_stop_time.trim().to_string()
             };
+            if !crate::core::valid_ghdl_stop_time(&stop) {
+                log(format!("Invalid VHDL stop time '{}'. Use a whole number and fs, ps, ns, us, ms, sec, min or hr, such as 10us.", stop));
+                finish(true, EXIT_REFUSED, None);
+                return;
+            }
             let vcd_path = sim_dir.join("wave.vcd");
             log(format!("Simulation (GHDL, VHDL-2008): entity {}, stop time {}", tb_ent, stop));
             for (_, fp) in &vhdl_files {
@@ -1826,6 +2080,14 @@ pub fn run_native_sim(
                         final_rc = final_rc.max(EXIT_REFUSED);
                         continue;
                     };
+                    if let Some(wide) = top.ports.iter().find(|p| p.width > MAX_AUTO_TB_PORT_WIDTH) {
+                        log(format!(
+                            "Cannot generate automatic stimulus for port '{}' ({} bits exceeds the {}-bit limit). Provide a testbench instead.",
+                            wide.name, wide.width, MAX_AUTO_TB_PORT_WIDTH
+                        ));
+                        final_rc = final_rc.max(EXIT_REFUSED);
+                        continue;
+                    }
                     let (tb, notes) = generate_quick_rtl_tb(top, &vcd_path, AUTO_TB_CYCLES);
                     let tb_p = work.join("__auto_tb.v");
                     let _ = fs::write(&tb_p, tb);
@@ -2090,6 +2352,11 @@ fn parse_verilog_number(s: &str) -> Option<i64> {
     }
 }
 
+/// Maximum expression nesting depth (parentheses, unary ops, `$clog2`) in `ConstEval`.
+const MAX_CONST_EXPR_DEPTH: usize = 64;
+/// Maximum bus width for automatic stimulus generation in `generate_quick_rtl_tb`.
+pub const MAX_AUTO_TB_PORT_WIDTH: usize = 65_536;
+
 /// Evaluates a constant expression: numbers, parameters, `defines, + - * / % ( ) and $clog2.
 struct ConstEval<'a> {
     params: &'a HashMap<String, Vec<Tok>>,
@@ -2099,52 +2366,64 @@ struct ConstEval<'a> {
 
 impl ConstEval<'_> {
     fn eval(&self, toks: &[Tok]) -> Option<i64> {
-        if self.depth > 16 {
+        self.eval_nested(toks, 0)
+    }
+    fn eval_nested(&self, toks: &[Tok], nest: usize) -> Option<i64> {
+        if self.depth > 16 || nest > MAX_CONST_EXPR_DEPTH {
             return None;
         }
         let mut pos = 0;
-        let v = self.expr(toks, &mut pos)?;
+        let v = self.expr(toks, &mut pos, nest)?;
         (pos == toks.len()).then_some(v)
     }
-    fn expr(&self, t: &[Tok], p: &mut usize) -> Option<i64> {
-        let mut v = self.term(t, p)?;
+    fn expr(&self, t: &[Tok], p: &mut usize, nest: usize) -> Option<i64> {
+        if nest > MAX_CONST_EXPR_DEPTH {
+            return None;
+        }
+        let mut v = self.term(t, p, nest)?;
         while let Some(Tok::Sym(op)) = t.get(*p) {
             match op {
                 '+' => {
                     *p += 1;
-                    v = v.checked_add(self.term(t, p)?)?;
+                    v = v.checked_add(self.term(t, p, nest)?)?;
                 }
                 '-' => {
                     *p += 1;
-                    v = v.checked_sub(self.term(t, p)?)?;
+                    v = v.checked_sub(self.term(t, p, nest)?)?;
                 }
                 _ => break,
             }
         }
         Some(v)
     }
-    fn term(&self, t: &[Tok], p: &mut usize) -> Option<i64> {
-        let mut v = self.factor(t, p)?;
+    fn term(&self, t: &[Tok], p: &mut usize, nest: usize) -> Option<i64> {
+        if nest > MAX_CONST_EXPR_DEPTH {
+            return None;
+        }
+        let mut v = self.factor(t, p, nest)?;
         while let Some(Tok::Sym(op)) = t.get(*p) {
             match op {
                 '*' => {
                     *p += 1;
-                    v = v.checked_mul(self.factor(t, p)?)?;
+                    v = v.checked_mul(self.factor(t, p, nest)?)?;
                 }
                 '/' => {
                     *p += 1;
-                    v = v.checked_div(self.factor(t, p)?)?;
+                    v = v.checked_div(self.factor(t, p, nest)?)?;
                 }
                 '%' => {
                     *p += 1;
-                    v = v.checked_rem(self.factor(t, p)?)?;
+                    v = v.checked_rem(self.factor(t, p, nest)?)?;
                 }
                 _ => break,
             }
         }
         Some(v)
     }
-    fn factor(&self, t: &[Tok], p: &mut usize) -> Option<i64> {
+    fn factor(&self, t: &[Tok], p: &mut usize, nest: usize) -> Option<i64> {
+        if nest > MAX_CONST_EXPR_DEPTH {
+            return None;
+        }
         match t.get(*p)? {
             Tok::Num(n) => {
                 *p += 1;
@@ -2152,7 +2431,7 @@ impl ConstEval<'_> {
             }
             Tok::Sym('(') => {
                 *p += 1;
-                let v = self.expr(t, p)?;
+                let v = self.expr(t, p, nest + 1)?;
                 if t.get(*p) != Some(&Tok::Sym(')')) {
                     return None;
                 }
@@ -2161,11 +2440,11 @@ impl ConstEval<'_> {
             }
             Tok::Sym('-') => {
                 *p += 1;
-                Some(-self.factor(t, p)?)
+                self.factor(t, p, nest + 1)?.checked_neg()
             }
             Tok::Sym('+') => {
                 *p += 1;
-                self.factor(t, p)
+                self.factor(t, p, nest + 1)
             }
             Tok::Id(id) if id == "$clog2" => {
                 *p += 1;
@@ -2173,16 +2452,16 @@ impl ConstEval<'_> {
                     return None;
                 }
                 *p += 1;
-                let v = self.expr(t, p)?;
+                let v = self.expr(t, p, nest + 1)?;
                 if t.get(*p) != Some(&Tok::Sym(')')) {
                     return None;
                 }
                 *p += 1;
-                let mut r = 0i64;
-                while (1i64 << r) < v {
-                    r += 1;
+                if v <= 1 {
+                    Some(0)
+                } else {
+                    Some((64 - ((v as u64) - 1).leading_zeros()) as i64)
                 }
-                Some(r)
             }
             Tok::Id(id) => {
                 *p += 1;
@@ -2193,9 +2472,9 @@ impl ConstEval<'_> {
                 };
                 if let Some(name) = id.strip_prefix('`') {
                     let body = self.defines.get(name)?;
-                    sub.eval(&tokenize_verilog(body))
+                    sub.eval_nested(&tokenize_verilog(body), nest + 1)
                 } else {
-                    sub.eval(self.params.get(id)?)
+                    sub.eval_nested(self.params.get(id)?, nest + 1)
                 }
             }
             _ => None,
@@ -2296,17 +2575,20 @@ fn decl_width(t: &[Tok], ev: &ConstEval) -> (usize, Option<usize>, String) {
                 let parts = split_top(inner, ':');
                 let w = if parts.len() == 2 {
                     match (ev.eval(parts[0]), ev.eval(parts[1])) {
-                        (Some(a), Some(b)) => Some(((a - b).unsigned_abs() + 1) as usize),
+                        (Some(a), Some(b)) => a
+                            .abs_diff(b)
+                            .checked_add(1)
+                            .and_then(|n| usize::try_from(n).ok()),
                         _ => None,
                     }
                 } else if parts.len() == 1 {
                     // [N] (SystemVerilog size)
-                    ev.eval(parts[0]).map(|n| n.max(1) as usize)
+                    ev.eval(parts[0]).and_then(|n| usize::try_from(n.max(1)).ok())
                 } else {
                     None
                 };
                 width = match (if ranged { width } else { Some(1) }, w) {
-                    (Some(a), Some(b)) => Some(a * b),
+                    (Some(a), Some(b)) => a.checked_mul(b),
                     _ => None,
                 };
                 ranged = true;
@@ -2705,6 +2987,14 @@ pub fn generate_quick_rtl_tb(m: &HdlModule, vcd_path: &Path, cycles: u32) -> (St
     }
     for p in m.ports.iter().filter(|p| p.dir == PortDir::Input) {
         if Some(&p.name) == clk.as_ref() || resets.iter().any(|(n, _)| *n == p.name) {
+            continue;
+        }
+        if p.width > MAX_AUTO_TB_PORT_WIDTH {
+            notes.push(format!(
+                "input port {} ({} bits) exceeds the {}-bit automatic stimulus limit; tied to 0",
+                p.name, p.width, MAX_AUTO_TB_PORT_WIDTH
+            ));
+            s.push_str(&format!("      {} = 0;\n", p.name));
             continue;
         }
         let words = p.width.div_ceil(32).max(1);
@@ -3119,6 +3409,15 @@ fn classify_source(rel: &Path, abs: PathBuf, s: &mut Sources) {
 /// Extensions of memory initialisation files ($readmemh/$readmemb, VHDL file reads).
 const DATA_EXTS: &[&str] = &["hex", "mem", "mif", "dat", "init", "coe"];
 
+/// Whether `SRCS` in design.cfg can name this file. Icarus loads a .vpi file as a program, whatever is in it.
+fn is_hdl_name(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "v" | "sv" | "vh" | "svh" | "vp" | "svp" | "vm" | "vo" | "vlg" | "vlog" | "verilog" | "inc" | "vhd" | "vhdl"
+    )
+}
+
 fn is_data_file(name: &str) -> bool {
     let l = name.to_lowercase();
     DATA_EXTS.iter().any(|e| l.ends_with(&format!(".{}", e)))
@@ -3161,6 +3460,34 @@ pub fn copy_data_files(design_dir: &Path, dests: &[&Path]) -> usize {
     found.len()
 }
 
+fn stage_extra_constraints(
+    extra: &[(String, String)],
+    src_dir: &Path,
+    staging: &mut reuse::Staging,
+    s: &mut Sources,
+) -> Result<(), Stop> {
+    for (idx, (name, content)) in extra.iter().enumerate() {
+        let rel = safe_rel_path(name).ok_or_else(|| {
+            Stop::Refused(format!(
+                "constraint file name '{}' is not allowed (absolute paths, '..' and quote characters are refused)",
+                name
+            ))
+        })?;
+        let base = rel.file_name().unwrap_or_default().to_string_lossy();
+        let candidate = src_dir.join(&*base);
+        let fp = if candidate.exists() {
+            src_dir.join(format!("extra_{idx}_{base}"))
+        } else {
+            candidate
+        };
+        staging
+            .write(&fp, content.replace("\r\n", "\n").as_bytes())
+            .map_err(|e| Stop::Refused(format!("cannot write {}: {}", fp.display(), e)))?;
+        classify_source(&rel, fp, s);
+    }
+    Ok(())
+}
+
 fn gather_sources(
     req: &BuildRequest, cfg: &HashMap<String, String>, src_dir: &Path, staging: &mut reuse::Staging,
 ) -> Result<Sources, Stop> {
@@ -3185,6 +3512,7 @@ fn gather_sources(
                 .map_err(|e| Stop::Refused(format!("cannot write {}: {}", fp.display(), e)))?;
             classify_source(&rel, fp, &mut s);
         }
+        stage_extra_constraints(&req.extra_constraints, src_dir, staging, &mut s)?;
         return Ok(s);
     }
     let Some(ddir) = req.design_dir.as_ref() else {
@@ -3194,7 +3522,11 @@ fn gather_sources(
         return Err(Stop::Refused(format!("{} is not a directory", ddir.display())));
     }
     let mut copy_in = |orig: &Path| -> Result<PathBuf, Stop> {
-        let dst = src_dir.join(orig.file_name().unwrap_or_default());
+        let name = orig.file_name().unwrap_or_default();
+        if !quotable(&name.to_string_lossy()) {
+            return Err(Stop::Refused(format!("Rename {name:?}: a quote or a control character in a file name breaks the tool scripts")));
+        }
+        let dst = src_dir.join(name);
         staging.copy(orig, &dst).map_err(|e| Stop::Refused(format!("cannot copy {}: {}", orig.display(), e)))?;
         Ok(dst)
     };
@@ -3218,7 +3550,12 @@ fn gather_sources(
         }
     } else {
         for src in &srcs {
-            let orig = ddir.join(src);
+            let orig = project_file(ddir, src).map_err(|why| Stop::Refused(format!("design.cfg lists {src:?}. {why}")))?;
+            if !is_hdl_name(src) {
+                return Err(Stop::Refused(format!(
+                    "design.cfg lists {src:?}, which is not an HDL file. The name must end in .v, .sv, .vh, .vhd or similar"
+                )));
+            }
             if !orig.is_file() {
                 return Err(Stop::Refused(format!(
                     "design.cfg lists {} but {} does not exist",
@@ -3251,6 +3588,7 @@ fn gather_sources(
             }
         }
     }
+    stage_extra_constraints(&req.extra_constraints, src_dir, staging, &mut s)?;
     Ok(s)
 }
 
@@ -3548,7 +3886,7 @@ fn build_pipeline<R: Fn()>(
         _ => None,
     };
     // ---- 2. build directory and sources
-    let base = native_run_root();
+    let base = native_run_root().map_err(|e| Stop::Refused(format!("Cannot create a build directory: {e}")))?;
     let (out_dir, src_dir, srcs, key, staging) = prepare_build(&base, || {
         let out_dir = create_run_dir(&base, "build").map_err(|e| Stop::Refused(format!("cannot create a build directory: {}", e)))?;
         let src_dir = out_dir.join("src");
@@ -4202,6 +4540,7 @@ fn build_pipeline<R: Fn()>(
 
     // ---- 6. place & route, seeds in parallel
     ctx.stage("pnr");
+    let notes_before_routing = notes.len();
     // A source edit can disappear in synthesis but still change the RTL
     // that Icarus sees. Only the circuit and its proof can be carried over.
     let implementation = key.as_ref()
@@ -4235,7 +4574,8 @@ fn build_pipeline<R: Fn()>(
         let result = run_compiled_check(tc, ctx, vvp, &out_dir, program, reset_cycles)?;
         hit.check_state = result.state.into();
         hit.check_line = result.line;
-        notes.extend(result.note);
+        let route_notes = std::mem::take(&mut hit.notes);
+        notes.extend(route_notes.iter().cloned().chain(result.note));
         hit.notes = notes;
         ctx.log(format!("  {} ({:.1} s)", hit.check_line, started.elapsed().as_secs_f64()));
         let _ = ctx.tx.send(BuildEvent::Progress(BuildProgress::Simulation {
@@ -4244,7 +4584,8 @@ fn build_pipeline<R: Fn()>(
         if ctx.cancelled() { return Err(Stop::Cancelled); }
         ctx.stage("formal");
         ctx.log(format!("Restored proof. {}", hit.formal_line));
-        if let (Some(keys), Some(winner)) = (key, hit.selected_seed) {
+        if let (Some(mut keys), Some(winner)) = (key, hit.selected_seed) {
+            keys.route_notes = route_notes;
             let _ = reuse::remember(keys, &hit, winner, routing_resources);
         }
         return Ok(finish_report(ctx, hit, t_start));
@@ -4736,6 +5077,7 @@ fn build_pipeline<R: Fn()>(
     let mut sim_model_read = String::new();
     let mut formal_lib = String::new();
     let mut separate = None;
+    let mut route_notes = Vec::new();
     let fast_proof = std::thread::scope(|scope| -> Result<Option<StepResult>, Stop> {
         // Packing only consumes the selected configuration. Run it while we
         // prepare the routed netlist, then validate the image before simulation.
@@ -5033,6 +5375,8 @@ fn build_pipeline<R: Fn()>(
             state: rep.timing_state.clone(), mhz: rep.fmax, target: rep.target_mhz,
         }));
 
+        route_notes = notes[notes_before_routing..].to_vec();
+
         // ---- 9. collect the compiled checker after packing and timing
         let compiled = match netlist {
             Some(task) => task.join().unwrap_or(Ok(None))?,
@@ -5218,7 +5562,8 @@ fn build_pipeline<R: Fn()>(
     rep.prog_sram = prog_sram;
     rep.prog_flash = prog_flash;
     rep.notes = notes;
-    if let Some(key) = key {
+    if let Some(mut key) = key {
+        key.route_notes = route_notes;
         let timers_ok = timer.is_none() || results.iter().all(|seed| seed.timer.is_some());
         if timers_ok && ok_seeds.len() + rep.reused_seeds.len() == n_seeds as usize {
             let _ = reuse::remember(key, &rep, best.seed, routing_resources);
@@ -7476,5 +7821,234 @@ endmodule
     #[test]
     fn icetime_figure() {
         assert_eq!(parse_icetime_mhz("Total path delay: 5.39 ns (185.59 MHz)\n"), Some(185.59));
+    }
+
+    #[test]
+    fn constraint_parser_handles_pcf_flags_lpf_units_nonfinite_and_nested_brackets() {
+        // B-2: PCF flags with values must not shift port/pin names.
+        let pcf = "set_io -pullup yes led 39\n\
+                   set_io -nowarn -pullup_resistor 10K -io_std SB_LVCMOS btn[0] 40\n\
+                   set_frequency clk NaN\n\
+                   set_frequency clk2 inf\n\
+                   set_frequency clk3 -50\n\
+                   set_frequency ok_clk 48.0\n";
+        let c = parse_constraints_text("pcf", pcf);
+        assert_eq!(c.pins.get("led").map(String::as_str), Some("39"));
+        assert_eq!(c.pins.get("btn[0]").map(String::as_str), Some("40"));
+        assert!(!c.pins.contains_key("yes"));
+        assert!(!c.clocks.contains_key("clk"));
+        assert!(!c.clocks.contains_key("clk2"));
+        assert!(!c.clocks.contains_key("clk3"));
+        assert_eq!(c.clocks.get("ok_clk"), Some(&48.0));
+
+        // B-2: LPF units (NS/PS/US/KHZ/HZ/GHZ/MHZ) and non-finite rejection.
+        let lpf = "FREQUENCY PORT \"c_ns\" 20.0 NS;\n\
+                   FREQUENCY PORT \"c_khz\" 50000 KHZ;\n\
+                   FREQUENCY PORT \"c_hz\" 25000000 HZ;\n\
+                   FREQUENCY PORT \"c_ghz\" 0.1 GHZ;\n\
+                   PERIOD PORT \"c_per\" 25.0 NS;\n\
+                   FREQUENCY PORT \"c_nan\" NaN MHZ;\n\
+                   FREQUENCY PORT \"c_neg\" -10 MHZ;\n";
+        let l = parse_constraints_text("lpf", lpf);
+        assert!((l.clocks["c_ns"] - 50.0).abs() < 1e-6, "{:?}", l.clocks);
+        assert!((l.clocks["c_khz"] - 50.0).abs() < 1e-6, "{:?}", l.clocks);
+        assert!((l.clocks["c_hz"] - 25.0).abs() < 1e-6, "{:?}", l.clocks);
+        assert!((l.clocks["c_ghz"] - 100.0).abs() < 1e-6, "{:?}", l.clocks);
+        assert!((l.clocks["c_per"] - 40.0).abs() < 1e-6, "{:?}", l.clocks);
+        assert!(!l.clocks.contains_key("c_nan"));
+        assert!(!l.clocks.contains_key("c_neg"));
+
+        // B-2: Unbraced nested brackets in [get_ports din[0]] and non-finite period.
+        let pdc = "ldc_set_location -site {A1} [get_ports din[0]]\n\
+                   create_clock -period inf [get_ports bad_clk]\n\
+                   create_clock -period 10 [get_ports bus_clk[1]]\n";
+        let p = parse_constraints_text("pdc", pdc);
+        assert_eq!(p.pins.get("din[0]").map(String::as_str), Some("A1"));
+        assert!(!p.clocks.contains_key("bad_clk"));
+        assert!((p.clocks["bus_clk[1]"] - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn const_eval_and_auto_tb_resist_dos_and_overflow() {
+        // V-SEC-07: $clog2 must not hang or overflow for huge values > 2^62.
+        let src_clog2 = "module t #(parameter A = $clog2(5000000000000000000), parameter B = $clog2(9223372036854775807), parameter C = $clog2(1), parameter D = $clog2(8)) (input [A-1:0] a, input [B-1:0] b, input [C:0] c, input [D-1:0] d); endmodule";
+        let mods = parse_verilog_modules(src_clog2);
+        assert_eq!(mods.len(), 1);
+        assert_eq!(mods[0].ports[0].width, 63);
+        assert_eq!(mods[0].ports[1].width, 63);
+        assert_eq!(mods[0].ports[2].width, 1);
+        assert_eq!(mods[0].ports[3].width, 3);
+
+        // V-SEC-07: Deep paren & unary nesting must not stack overflow.
+        let deep_parens = format!("module p #(parameter W = {}1{}) (input [W:0] x); endmodule", "(".repeat(2000), ")".repeat(2000));
+        let _ = parse_verilog_modules(&deep_parens);
+        let deep_unary = format!("module u #(parameter W = {}1) (input [W:0] x); endmodule", "-".repeat(2000));
+        let _ = parse_verilog_modules(&deep_unary);
+
+        // V-SEC-07: Range overflow and wide port must not panic or OOM in generate_quick_rtl_tb.
+        let huge = "module h(input clk, input [1000000000:0] huge_bus, output y); endmodule";
+        let mods = parse_verilog_modules(huge);
+        let (tb, notes) = generate_quick_rtl_tb(&mods[0], Path::new("wave.vcd"), 10);
+        assert!(tb.len() < 4096, "auto TB allocated too much: {} bytes", tb.len());
+        assert!(tb.contains("huge_bus = 0;"));
+        assert!(notes.iter().any(|n| n.contains("exceeds")));
+    }
+
+    /// A link to a folder. Windows lets every user create a junction.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        assert!(Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(target).stdout(Stdio::null()).status().unwrap().success());
+    }
+
+    #[test]
+    fn a_project_uses_shared_sources_links_and_unusual_names() {
+        let dir = new_run_dir("gather_shared").unwrap();
+        let (proj, common, src_dir) = (dir.join("proj"), dir.join("common"), dir.join("out"));
+        for folder in [&proj, &common, &src_dir] {
+            fs::create_dir(folder).unwrap();
+        }
+        fs::write(common.join("acc.v"), "module acc; endmodule\n").unwrap();
+        fs::write(common.join("rom.hex"), "00\n").unwrap();
+        fs::write(proj.join("notes;old.v"), "module old; endmodule\n").unwrap();
+        link_folder(&common, &proj.join("rtl"));
+        let req = BuildRequest { design_dir: Some(proj.clone()), ..Default::default() };
+        let names = |listed: &str| {
+            let cfg = HashMap::from([("SRCS".to_string(), listed.to_string())]);
+            let mut staging = reuse::Staging::default();
+            let found = gather_sources(&req, &cfg, &src_dir, &mut staging);
+            staging.finish(|| ());
+            match found {
+                Ok(s) => s.hdl_v.iter().map(|p| p.file_name().unwrap().to_string_lossy().to_string()).collect::<Vec<_>>().join(" "),
+                Err(Stop::Refused(why)) => why,
+                Err(_) => unreachable!(),
+            }
+        };
+        let full = common.join("acc.v");
+        if !full.to_string_lossy().contains(char::is_whitespace) {
+            assert_eq!(names(&full.to_string_lossy()), "acc.v");
+        }
+        assert_eq!(names("../common/acc.v"), "acc.v");
+        assert_eq!(names("rtl/acc.v"), "acc.v");
+        assert_eq!(names(""), "notes;old.v");
+        assert_eq!(copy_data_files(&proj, &[&src_dir]), 1);
+        assert!(src_dir.join("rtl/rom.hex").is_file());
+        assert!(names("a\"b.v").contains("quote"));
+        for program in ["evil.vpi", "evil.cpp", "evil.V.vpi", "evil"] {
+            fs::write(proj.join(program), "module acc; endmodule\n").unwrap();
+            assert!(names(&format!("rtl/acc.v {program}")).contains("not an HDL file"), "{program}");
+        }
+        fs::write(proj.join("DEFS.VH"), "\n").unwrap();
+        assert_eq!(names("DEFS.VH rtl/acc.v"), "DEFS.VH acc.v");
+        #[cfg(windows)]
+        {
+            for remote in ["//server/share/acc.v", r"\\server\share\acc.v", r"\\?\UNC\server\share\acc.v", r"\/server/share/acc.v", r"\\.\pipe\acc.v"] {
+                assert!(names(remote).contains("network share"), "{remote}");
+            }
+            assert!(names("rtl/acc.v:hidden").contains("colon"));
+            assert!(names("C:acc.v").contains("in full"));
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn extra_constraints_join_the_files_of_a_project() {
+        let dir = new_run_dir("gather_extra").unwrap();
+        let (proj, src_dir) = (dir.join("proj"), dir.join("src"));
+        fs::create_dir_all(&proj).unwrap();
+        fs::create_dir_all(&src_dir).unwrap();
+        fs::write(proj.join("top.v"), "module top(input clk, output y); endmodule\n").unwrap();
+        fs::write(proj.join("defs.vh"), "`define X 1\n").unwrap();
+        fs::write(proj.join("pins.pcf"), "set_io clk 1\n").unwrap();
+        let req = BuildRequest {
+            design_dir: Some(proj),
+            extra_constraints: vec![("pins.pcf".into(), "set_io y 2\n".into())],
+            ..Default::default()
+        };
+        let mut staging = reuse::Staging::default();
+        let gathered = gather_sources(&req, &HashMap::new(), &src_dir, &mut staging).ok().unwrap();
+        staging.finish(|| ());
+        assert_eq!(gathered.hdl_v.len(), 1);
+        assert_eq!(gathered.cons.len(), 2);
+        for file in ["defs.vh", "pins.pcf", "extra_0_pins.pcf"] {
+            assert!(src_dir.join(file).is_file(), "{file}");
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_folder_belongs_to_this_user_alone() {
+        use std::os::unix::fs::{chown, PermissionsExt};
+        let dir = create_run_dir(&std::env::temp_dir(), "private_dir").unwrap();
+        let path = dir.join("runs");
+        private_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o777)).unwrap();
+        private_dir(&path).unwrap();
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o700);
+        // A link that somebody else prepared, also to a folder of this user.
+        let link = dir.join("link");
+        link_folder(&path, &link);
+        assert!(private_dir(&link).unwrap_err().to_string().contains("TMPDIR"));
+        fs::write(dir.join("file"), "").unwrap();
+        assert!(private_dir(&dir.join("file")).is_err());
+        // Only root can give a folder away.
+        if chown(&path, Some(54321), None).is_ok() {
+            assert!(private_dir(&path).unwrap_err().to_string().contains("not a folder of this user"));
+        }
+        assert!(native_run_root().unwrap().to_string_lossy().contains("fpgaflow_runs_"));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Starts a program that writes the file `late` in `dir` after one second, from a process below the tool.
+    #[cfg(unix)]
+    fn late_writer(dir: &Path) -> Command {
+        let mut cmd = Command::new("sh");
+        cmd.current_dir(dir).args(["-c", "(sleep 1; echo > late) & echo started; wait"]);
+        cmd
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn stopping_a_tool_ends_what_it_started_and_nothing_else() {
+        let dir = create_run_dir(&std::env::temp_dir(), "stop_group").unwrap();
+        fs::create_dir(dir.join("other")).unwrap();
+        let mut other = late_writer(&dir.join("other")).stdout(Stdio::null()).spawn().unwrap();
+        let result = run_quiet(late_writer(&dir), None, Some(Duration::from_millis(300)));
+        assert_eq!(result.end, ProcEnd::TimedOut);
+        assert!(other.wait().unwrap().success());
+        std::thread::sleep(Duration::from_millis(1000));
+        assert!(!dir.join("late").exists());
+        assert!(dir.join("other/late").exists());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// The program that the next test starts and interrupts.
+    #[cfg(unix)]
+    #[test]
+    fn interrupted_program() {
+        if let Some(dir) = std::env::var_os("INTERRUPTED") {
+            run_proc(late_writer(Path::new(&dir)), None, None, &mut |line| eprintln!("{line}"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_also_ends_the_running_tools() {
+        use std::os::unix::process::ExitStatusExt;
+        let dir = create_run_dir(&std::env::temp_dir(), "ctrl_c").unwrap();
+        let mut program = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "engine::tests::interrupted_program", "--nocapture"])
+            .env("INTERRUPTED", &dir).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap();
+        let mut started = String::new();
+        BufReader::new(program.stderr.take().unwrap()).read_line(&mut started).unwrap();
+        assert_eq!(started, "started\n");
+        // SAFETY: a plain system call. SIGINT is 2.
+        assert_eq!(unsafe { kill(program.id() as i32, 2) }, 0);
+        assert_eq!(program.wait().unwrap().signal(), Some(2));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!dir.join("late").exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

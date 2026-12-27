@@ -9,8 +9,8 @@ set -euo pipefail
 prlimit --core=1 --pid $$	# no crash dumps: ecppack aborts on a broken configuration, and "ulimit -c 0" does not stop the WSL crash handler
 source "$(dirname "$0")/env.sh"
 D="$(cd "$1" && pwd)"; G="$(realpath "$2")"; J="$(realpath "$3")"; A="$(realpath "$4")"
-W="$(realpath -m "${5:-$(dirname "$A")/equiv}")"
-CHECK_IGNORE=""; source "$D/design.cfg"
+W="$(realpath -ms "${5:-$(dirname "$4")/equiv}")"
+CHECK_IGNORE=""; read_design_cfg "$D" TOP DEVICE PACKAGE
 rm -rf "$W"; mkdir -p "$W"; cd "$W"
 CFG="${A%.bit}.config"; "$ECPPACK" "$CFG" repack.bit
 cmp -s repack.bit "$A" || { echo "EQUIV FAIL: $CFG does not pack to $A"; exit 0; }

@@ -8,7 +8,7 @@
 //! verdict did not run; 4 the build or requested export failed.
 
 use fpgaflow_studio::core::{
-    self, BuildEvent, BuildReport, BuildRequest, DeviceRow, SimEvent, SimMode, SimRequest, Verdict,
+    self, find_repo_root as repo_root, BuildEvent, BuildReport, BuildRequest, DeviceRow, SimEvent, SimMode, SimRequest, Verdict,
     EXIT_FAILED, EXIT_OK, EXIT_REFUSED,
 };
 use fpgaflow_studio::engine::{self, NativeToolchain};
@@ -291,17 +291,6 @@ fn usage_error(cmd: &str, msg: &str) -> ! {
 
 fn wants_help(rest: &[String]) -> bool {
     rest.iter().any(|a| a == "-h" || a == "--help")
-}
-
-fn repo_root() -> PathBuf {
-    match core::locate_repo_root() {
-        Some(r) => r,
-        None => die(
-            EXIT_REFUSED,
-            "cannot find the project data (lib/devices.tsv) next to the executable, in its parent directories, \
-             or in the working directory and its parents. Run fpgaflow from the installation or the repository.",
-        ),
-    }
 }
 
 fn devices(root: &Path) -> Vec<DeviceRow> {
@@ -809,7 +798,7 @@ fn cmd_build(rest: &[String]) -> i32 {
     let mut top = a.value("--top").unwrap_or("").to_string();
     let mut target = freq;
     let extra_cons = a.all("--constraints");
-    let (design_dir, mut custom_files) = if a.positional.len() == 1 && Path::new(&a.positional[0]).is_dir() {
+    let (design_dir, custom_files) = if a.positional.len() == 1 && Path::new(&a.positional[0]).is_dir() {
         let ddir = PathBuf::from(&a.positional[0]);
         let cfg_p = ddir.join("design.cfg");
         if !cfg_p.is_file() {
@@ -833,11 +822,20 @@ fn cmd_build(rest: &[String]) -> i32 {
             top = cfg.get("TOP").cloned().unwrap_or_default();
         }
         if target.is_none() {
-            target = cfg.get("FREQ").and_then(|v| v.parse::<f64>().ok());
+            if let Some(raw) = cfg.get("FREQ").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                match raw.parse::<f64>() {
+                    Ok(f) if f.is_finite() && f > 0.0 && f < 10_000.0 => target = Some(f),
+                    _ => die(
+                        EXIT_REFUSED,
+                        &format!("design.cfg FREQ '{}' must be a positive frequency in MHz", raw),
+                    ),
+                }
+            }
         }
         (Some(ddir), Vec::new())
     } else {
         let mut cf = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for p in &a.positional {
             let pb = PathBuf::from(p);
             if pb.is_dir() {
@@ -850,35 +848,35 @@ fn cmd_build(rest: &[String]) -> i32 {
                     &format!("{}: expected a Verilog/VHDL source, header or constraint file (.pcf .lpf .pdc .sdc .xdc .cst .ccf .qsf)", p),
                 );
             }
-            cf.push(read_named(&pb));
+            let named = read_named(&pb);
+            if !seen.insert(named.0.to_ascii_lowercase()) {
+                die(
+                    EXIT_REFUSED,
+                    &format!("duplicate input file name '{}': each file must have a unique basename", named.0),
+                );
+            }
+            cf.push(named);
         }
         if device.is_empty() {
             usage_error("build", "--device is required with files (`fpgaflow devices` lists them)");
         }
         (None, cf)
     };
-    if !extra_cons.is_empty() {
-        if design_dir.is_some() {
-            // a design directory plus extra constraint files: build from copies of its sources
-            let ddir = design_dir.clone().unwrap_or_default();
-            let cfg = core::parse_cfg(&ddir.join("design.cfg"));
-            for s in cfg.get("SRCS").map(|v| v.split_whitespace().map(String::from).collect::<Vec<_>>()).unwrap_or_default() {
-                custom_files.push(read_named(&ddir.join(&s)));
-            }
-            for f in ["pins.pcf", "pins.lpf", "pins.pdc", "pins.xdc", "pins.cst", "pins.ccf", "pins.qsf"] {
-                if ddir.join(f).is_file() {
-                    custom_files.push(read_named(&ddir.join(f)));
-                }
-            }
+    let mut extra_constraints = Vec::new();
+    for c in &extra_cons {
+        let pb = Path::new(c);
+        let ext = pb.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if !matches!(ext.as_str(), "pcf" | "lpf" | "pdc" | "sdc" | "xdc" | "cst" | "ccf" | "qsf") {
+            die(
+                EXIT_REFUSED,
+                &format!("{}: expected a constraint file (.pcf .lpf .pdc .sdc .xdc .cst .ccf .qsf)", c),
+            );
         }
-        for c in &extra_cons {
-            custom_files.push(read_named(Path::new(c)));
-        }
+        extra_constraints.push(read_named(pb));
     }
-    let design_dir = if custom_files.is_empty() { design_dir } else { None };
     let scope = a.flag("--scope").then(|| match &design_dir {
-        Some(dir) => Settings::load(dir).unwrap_or_else(|e| die(EXIT_REFUSED, &e)),
-        None => usage_error("build", "--scope needs a project directory, without --constraints"),
+        Some(dir) if extra_constraints.is_empty() => Settings::load(dir).unwrap_or_else(|e| die(EXIT_REFUSED, &e)),
+        _ => usage_error("build", "--scope needs a project directory, without --constraints"),
     });
     let req = BuildRequest {
         force_rebuild: a.flag("--rebuild"),
@@ -886,6 +884,7 @@ fn cmd_build(rest: &[String]) -> i32 {
         wsl_distro: None,
         design_dir,
         custom_files,
+        extra_constraints,
         device,
         package,
         top,
@@ -1110,7 +1109,9 @@ fn cmd_sim(rest: &[String]) -> i32 {
     )
     .unwrap_or_else(|e| usage_error("sim", &e));
     let timeout: u64 = parse_num(&a, "--timeout").unwrap_or_else(|e| usage_error("sim", &e)).unwrap_or(600);
-    let post = a.value("--post").map(PathBuf::from);
+    // The simulator runs in a folder of its own.
+    let full = |name: &str| a.value(name).map(|p| std::path::absolute(p).unwrap_or_else(|_| p.into()));
+    let post = full("--post");
     if a.positional.is_empty() && post.is_none() {
         usage_error("sim", "give a design directory or source files");
     }
@@ -1151,7 +1152,7 @@ fn cmd_sim(rest: &[String]) -> i32 {
             die(EXIT_REFUSED, &format!("no such file or directory: {}", p));
         }
     }
-    let custom_tb = a.value("--tb").map(PathBuf::from);
+    let custom_tb = full("--tb");
     if let Some(ref tb) = custom_tb {
         if !tb.is_file() {
             die(EXIT_REFUSED, &format!("no testbench {}", tb.display()));
@@ -1505,7 +1506,7 @@ fn cmd_db(rest: &[String]) -> i32 {
     let a = parse_args(rest, &["--file"], &[], &[]).unwrap_or_else(|e| usage_error("db", &e));
     let sub = a.positional.first().map(|s| s.as_str()).unwrap_or("list");
     let names = &a.positional[a.positional.len().min(1)..];
-    let bundled = core::locate_repo_root().and_then(|r| NativeToolchain::detect(&r)).map(|tc| tc.share_dir);
+    let bundled = NativeToolchain::detect(&repo_root()).map(|tc| tc.share_dir);
     let dest = chipdb::packs_dir();
     let families = |names: &[String]| -> Vec<Family> {
         if names.is_empty() {
@@ -1609,11 +1610,7 @@ fn cmd_doctor(rest: &[String]) -> i32 {
     if !a.positional.is_empty() {
         usage_error("doctor", "takes no arguments");
     }
-    let Some(root) = core::locate_repo_root() else {
-        println!("fpgaflow doctor");
-        println!("  {:<22} {:<8} lib/devices.tsv not found near the executable or the working directory", "device table", "MISSING");
-        return EXIT_FAILED;
-    };
+    let root = repo_root();
     println!("fpgaflow doctor: {}", root.display());
     for (name, tool) in [("Vendor Python", engine::vendor::python()), ("Quartus", engine::vendor::quartus())] {
         if let Some(path) = tool.filter(|p| p.is_file()) {
@@ -1624,7 +1621,11 @@ fn cmd_doctor(rest: &[String]) -> i32 {
     }
     let mut ok = true;
     match core::read_devices_checked(&root) {
-        Ok(rows) => println!("  {:<22} {:<8} {} devices ({})", "device table", "OK", rows.len(), core::device_table_path(&root).display()),
+        Ok(rows) => {
+            let table = core::device_table_path(&root);
+            let from = if table.is_file() { table.display().to_string() } else { "built in".into() };
+            println!("  {:<22} {:<8} {} devices ({from})", "device table", "OK", rows.len());
+        }
         Err(e) => {
             ok = false;
             println!("  {:<22} {:<8} {}", "device table", "MISSING", e);

@@ -763,7 +763,10 @@ class Fit:
         pool = collections.defaultdict(list)
         for key, node in self.nodes.items():
             cell = cells[key]
-            if len(node.terms) < len(node.slots()):
+            # Donate PT0 only when PT0 is not among the slots assigned to node.terms
+            # (under --atf1508 tri-state, slots() places PT4 last, so PT0 can be used
+            # even while len(node.terms) < len(node.slots())).
+            if 0 not in node.slots()[:len(node.terms)]:
                 pool[layout.lab(cell)].append(cell)
         for cell, _ in pending:
             pool[layout.lab(cell)].append(cell)

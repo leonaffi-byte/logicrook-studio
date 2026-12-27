@@ -29,7 +29,7 @@ def full_build(args, family, mode, hashes):
     grid = enables.locations(args.openxc7 / "share/nextpnr/external/prjxray-db" / family
                              / enables.DIES[family] / "tilegrid.json")
     row, _ = enables.inspect(folder, family, mode, grid, fast=True)
-    [out] = (folder / "fpgaflow_runs").glob("build_*")
+    [out] = folder.glob("fpgaflow_runs*/build_*")
     log = (out / "s1.log").read_text(encoding="utf8")
     if (row["cli"] != placement.sha(args.cli)
             or (folder / "router.sha256").read_text(encoding="ascii").strip() != hashes[mode]

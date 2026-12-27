@@ -404,6 +404,8 @@ struct StudioApp {
     smoke_family: &'static str,
     smoke_running: bool,
     smoke_rx: Option<Receiver<BuildEvent>>,
+    smoke_cancel: Arc<AtomicBool>,
+    smoke_child: Arc<Mutex<Option<Child>>>,
     smoke_log: LogBuf,
     smoke_result: Option<bool>,
 
@@ -560,6 +562,8 @@ impl StudioApp {
             smoke_family: "ice40",
             smoke_running: false,
             smoke_rx: None,
+            smoke_cancel: Arc::new(AtomicBool::new(false)),
+            smoke_child: Arc::new(Mutex::new(None)),
             smoke_log: LogBuf::new(5_000),
             smoke_result: None,
             chip_planner: ChipPlanner::new(),
@@ -1179,10 +1183,19 @@ impl StudioApp {
         self.smoke_running = true;
         self.smoke_result = None;
         self.smoke_log.clear();
+        self.smoke_cancel.store(false, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         self.smoke_rx = Some(rx);
         let c = ctx.clone();
-        core::spawn_smoke(self.root.clone(), self.wsl_distro.clone(), self.smoke_family.to_string(), tx, move || c.request_repaint());
+        core::spawn_smoke(
+            self.root.clone(),
+            self.wsl_distro.clone(),
+            self.smoke_family.to_string(),
+            tx,
+            move || c.request_repaint(),
+            Arc::clone(&self.smoke_cancel),
+            Arc::clone(&self.smoke_child),
+        );
     }
 
     fn start_detect(&mut self, ctx: &egui::Context) {
@@ -1458,12 +1471,18 @@ impl StudioApp {
         self.active_stage.clear();
     }
 
+    /// Stops everything but a programmer, which may be writing flash.
     fn kill_everything(&mut self) {
         self.cancel_flag.store(true, Ordering::Relaxed);
         self.sim_cancel.store(true, Ordering::Relaxed);
-        if let Ok(mut g) = self.child_slot.lock() {
-            if let Some(c) = g.as_mut() {
-                let _ = c.kill();
+        self.smoke_cancel.store(true, Ordering::Relaxed);
+        self.db.cancel_all();
+        self.virtual_fpga.shutdown();
+        for slot in [&self.child_slot, &self.smoke_child] {
+            if let Ok(mut g) = slot.lock() {
+                if let Some(c) = g.as_mut() {
+                    engine::kill_process_tree(c);
+                }
             }
         }
     }
@@ -1519,7 +1538,13 @@ impl StudioApp {
                 self.toasts.error(format!("Invalid file name: {}", f.name));
                 continue;
             };
-            let path = dir.join(&name);
+            let path = match core::project_file(&dir, &name) {
+                Ok(path) => path,
+                Err(e) => {
+                    self.toasts.error(e);
+                    continue;
+                }
+            };
             if f.append {
                 let mut old = fs::read_to_string(&path).unwrap_or_default();
                 if !old.is_empty() && !old.ends_with('\n') {
@@ -1655,6 +1680,12 @@ impl eframe::App for StudioApp {
         self.kill_everything();
         self.settings.editor_font_size = self.editor.font_size;
         self.settings.save();
+    }
+}
+
+impl Drop for StudioApp {
+    fn drop(&mut self) {
+        self.kill_everything();
     }
 }
 
@@ -3359,7 +3390,12 @@ impl StudioApp {
                             let r = ui.add_enabled_ui(can, |ui| theme::primary_button(ui, icon::LIGHTNING, label)).inner;
                             if r.on_disabled_hover_text("Build for the current target first").clicked() {
                                 if let Some(b) = &bit {
-                                    self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, &self.programmer.extra_args);
+                                    let extra = if self.prog_tool == "openFPGALoader" {
+                                        self.programmer.extra_args.as_str()
+                                    } else {
+                                        ""
+                                    };
+                                    self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, extra);
                                     self.programmer.pending_bitstream = b.to_string_lossy().to_string();
                                     self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
                                     self.programmer.confirm_open = true;
@@ -3438,7 +3474,8 @@ impl StudioApp {
         let name = self.project_name();
         let dir = self.project_dir();
         match workspace::export_project_zip_dialog(&name, dir.as_deref(), self.last_report.as_ref(), &self.analysis) {
-            Ok(Some(p)) => self.toasts.success(format!("Saved {}", p.display())),
+            Ok(Some((p, None))) => self.toasts.success(format!("Saved {}", p.display())),
+            Ok(Some((p, Some(note)))) => self.toasts.push(Status::Warn, format!("Saved {}. {note}", p.display())),
             Ok(None) => {}
             Err(e) => self.toasts.error(e),
         }
@@ -4133,7 +4170,7 @@ impl StudioApp {
                         } else {
                             String::new()
                         };
-                        match fs::write(&path, content) {
+                        match core::project_file(&dir, &name).and_then(|path| fs::write(path, content).map_err(|e| e.to_string())) {
                             Ok(_) => {
                                 self.rescan_files();
                                 self.editor.open_file(&path);
@@ -4394,4 +4431,39 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native("LogicRook Studio", options, Box::new(|cc| Ok(Box::new(StudioApp::new(cc)))))
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn closing_studio_lets_a_programmer_finish() {
+        let dir = std::env::temp_dir().join(format!("studio close {}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let (script, text) = if cfg!(windows) {
+            ("flash.cmd", "@ping -n 3 127.0.0.1 >nul\r\n@echo ok> \"%~dp0done\"\r\n")
+        } else {
+            ("flash.sh", "sleep 2\necho ok > \"$(dirname \"$0\")/done\"\n")
+        };
+        fs::write(dir.join(script), text).unwrap();
+        let ctx = egui::Context::default();
+        let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+        app.programmer.pending_cmd = vec![dir.join(script).to_string_lossy().into_owned()];
+        if cfg!(unix) {
+            app.programmer.pending_cmd.insert(0, "sh".into());
+        }
+        app.start_program(&ctx);
+        std::thread::sleep(Duration::from_millis(700));
+        assert!(app.programmer.busy && !dir.join("done").exists());
+        drop(app);
+        let end = Instant::now() + Duration::from_secs(15);
+        while !dir.join("done").exists() {
+            assert!(Instant::now() < end, "the programmer was stopped");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

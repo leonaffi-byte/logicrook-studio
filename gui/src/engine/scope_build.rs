@@ -73,8 +73,9 @@ pub fn module_ports(
         let synth_exe = tc.synth.as_ref().ok_or_else(|| refused("Yosys (fpgaflow-synth) is not installed in the toolchain".into()))?;
         let src_dir = dir.join("src");
         fs::create_dir_all(&src_dir).map_err(|e| refused(format!("Cannot create {}: {e}", src_dir.display())))?;
-        let source = src_dir.join(file);
-        fs::copy(project.join(file), &source).map_err(|e| refused(format!("Cannot read {file}: {e}")))?;
+        let given = project_file(project, file).map_err(|why| refused(format!("{file:?}: {why}")))?;
+        let source = src_dir.join(given.file_name().unwrap_or_default());
+        fs::copy(&given, &source).map_err(|e| refused(format!("Cannot read {file}: {e}")))?;
         for entry in fs::read_dir(project).into_iter().flatten().flatten() {
             let name = entry.file_name().to_string_lossy().to_lowercase();
             if [".vh", ".svh", ".inc"].iter().any(|ext| name.ends_with(ext)) {

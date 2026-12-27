@@ -35,7 +35,8 @@ as `fpgaflow-db-{ice40,ecp5,machxo,nexus}-<version>.tar.gz`, the same for every 
 SHA-256 in `fpgaflow-db.json`. The app installs a pack into a per-user folder (`fpgaflow db path`:
 `%LOCALAPPDATA%\FPGAFlow Studio\databases\<version>` on Windows, `~/Library/Application Support/FPGAFlow Studio/...` on
 macOS, `~/.local/share/fpgaflow-studio/...` on Linux; `FPGAFLOW_DB_DIR` overrides it), from the release it was built for
-(`FPGAFLOW_DB_URL`, set by the release workflow; at run time it overrides the built-in address) or from a file:
+(`FPGAFLOW_DB_URL`, set by the release workflow; at run time it overrides the built-in address and can be `https://`,
+`file://` or `http://` on this computer) or from a file, `.tar.gz` or unpacked `.tar`:
 
     fpgaflow db                                        # which families are bundled, installed or missing
     fpgaflow db install ice40 nexus                    # download, check the SHA-256, install

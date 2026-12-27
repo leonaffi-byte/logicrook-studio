@@ -11,7 +11,7 @@ O=/root/par/machxo-nexus/run/$TAG; mkdir -p "$O"
 R="$ROOT/results/$TAG.txt"
 for d in "$@"; do
 	D="$ROOT/designs/$d"; W="$O/$d"; rm -rf "$W"; mkdir -p "$W"
-	( FAMILY=ice40; source "$D/design.cfg"; export FAMILY
+	( FAMILY=ice40; read_design_cfg "$D" DEVICE || exit 2; export FAMILY
 	  /usr/bin/time -f "%e s %M kB" bash "$ROOT/scripts/build.sh" "$D" "$W" > "$W/build.txt" 2>&1; rc=$?
 	  use=$(grep -E "^Info:\s+(TRELLIS_COMB|OXIDE_COMB|DP8KC|OXIDE_EBR|DP16K_MODE|MULT18_CORE|PREADD9_CORE):" "$W/best.log" 2>/dev/null | head -4 | sed -E 's/Info:\s+//; s/:\s+/:/; s/\/\s+/\//; s/\s+([0-9]+%)/,\1/' | tr '\n' ' ')
 	  fm=$(cat "$W/summary.txt" 2>/dev/null)

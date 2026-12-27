@@ -75,7 +75,7 @@ impl Settings {
 
     pub fn save(&self, project: &Path) -> Result<(), String> {
         self.validate()?;
-        let path = project.join(SETTINGS_FILE);
+        let path = crate::core::project_file(project, SETTINGS_FILE)?;
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())? + "\n";
         fs::write(&path, text).map_err(|e| format!("Cannot write {}: {e}", path.display()))
     }
@@ -221,7 +221,7 @@ impl ScopeMap {
         let path = Self::path(project, &self.hash());
         let write = || {
             fs::create_dir_all(project.join(MAP_DIR))?;
-            fs::write(&path, serde_json::to_vec_pretty(self)?)
+            crate::core::replace_file(&path, serde_json::to_vec_pretty(self)?)
         };
         write().map_err(|e: std::io::Error| format!("Cannot save the probe map {}: {e}", path.display()))?;
         Ok(path)

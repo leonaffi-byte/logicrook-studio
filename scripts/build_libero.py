@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Build an unverified fabric DAT with installed Libero SoC. Only use trusted HDL, PDC and SDC files."""
+"""Build an unverified fabric DAT with installed Libero SoC.
+
+Use only HDL and constraints you trust, because Libero runs the Tcl commands in PDC and SDC files.
+"""
 import argparse
 import csv
 from pathlib import Path

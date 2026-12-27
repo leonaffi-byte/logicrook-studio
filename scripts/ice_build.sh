@@ -5,7 +5,8 @@
 # Output in <design dir>/ice/: bitmap.bin, times.txt (seconds per step), build_log.txt
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-D="$(cd "$1" && pwd)"; source "$D/design.cfg"; export ICE_MAX_GB
+source "$ROOT/scripts/env.sh"
+D="$(cd "$1" && pwd)"; read_design_cfg "$D" TOP CLK FREQ SRCS; export ICE_MAX_GB
 ICE="C:/lscc/iCEcube2.2020.12"; OPT="$ICE/sbt_backend/bin/win32/opt"; ICEW='C:\lscc\iCEcube2.2020.12'
 DEVDIR="$ICEW\sbt_backend\devices"; DEV="$DEVDIR\\$ICE_DEV"; LIB="$DEVDIR\\$ICE_LIB"
 TRANSLATOR="$ICEW\sbt_backend\bin\sdc_translator.tcl"
@@ -18,7 +19,7 @@ P="$(cygpath -m "$B")"; SBT="$P/impl/sbt"; NETLIST="$SBT/netlist/oadb-$TOP"; OUT
 mkdir -p impl/sbt/{constraint,netlist,Temp,outputs/{placer,packer,router,netlister,simulation_netlist,timer,bitmap}}
 echo "create_clock -period $(awk -v f=$FREQ 'BEGIN{printf "%.3f", 1000/f}') -name {$CLK} [get_ports {$CLK}]" > impl/sbt/constraint/clk.sdc
 if [ -f "$D/pins.pcf" ]; then sed 's/$/ -io_std SB_LVCMOS -pullup no/' "$D/pins.pcf" > impl/sbt/constraint/pins.pcf; else : > impl/sbt/constraint/pins.pcf; fi
-{ for f in $SRCS; do echo "add_file -verilog -lib work \"$f\""; done
+{ for f in $SRCS; do case "$f" in *[][{}]*) echo "$f: rename the file, Tcl cannot take [ ] { } in its name" >&2; exit 2 ;; esac; echo "add_file -verilog -lib work {$f}"; done
   # Synplify promotes too many nets to global buffers for some designs (iCEcube2 then fails in IO placement)
   [ -n "${ICE_MAX_GB:-}" ] && { echo "define_global_attribute syn_global_buffers $ICE_MAX_GB" > syn.fdc; echo 'add_file -fpga_constraint "syn.fdc"'; }
   cat <<P

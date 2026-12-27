@@ -13,11 +13,11 @@
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
 D="$(cd "$1" && pwd)"; O="${2:-$D/build}"; mkdir -p "$O"
-source "$D/design.cfg"
+read_design_cfg "$D" TOP DEVICE PACKAGE SRCS
 part_tools
 # Yosys 0.70 synthesises large designs 2-2.5x faster (results/ab_yosys070.txt), but with CMP_TREE the CPUs lose 5-10 %
 # fmax against 0.33 (final3 vs ab_cmptree32): opt-in, LARGE_SRC=<bytes> uses it when the sources exceed that size.
-src=0; for f in $SRCS; do [ -f "$D/$f" ] && src=$((src + $(stat -c %s "$D/$f"))); done
+src=0; for f in "${SRC_PATHS[@]}"; do [ -f "$f" ] && src=$((src + $(stat -c %s "$f"))); done
 YD=yosys; [ -n "${LARGE_SRC:-}" ] && [ "$src" -gt "$LARGE_SRC" ] && [ -x "${YOSYS_LARGE:-/opt/yosys-new/bin/yosys}" ] && YD="${YOSYS_LARGE:-/opt/yosys-new/bin/yosys}"
 DEFAULT_PF="$YD:abc9:ADDSUB1=1,CMP_TREE=4,SHIFTNEG=1:--lut-cascade,--lut-cascade-crit=0.6,--router1-visit-factor=1.2,--router1-ripup-penalty=4,--carry-absorb-multi,--lut-ff-copy:${SEEDN:-8}"
 # ECP5: upstream synth_ecp5, 4 seeds - abc9, CMP_TREE, ADDSUB1 and a 2+2 portfolio are all within seed noise there
@@ -30,8 +30,9 @@ if [ -z "$P" ]; then S=(${SEEDS:-1 2 3 4}); P="$YOSYS:${SYNTH:-yosys}:::${#S[@]}
 IFS=';' read -ra ENTRIES <<< "$P"
 T0=$(now)
 declare -A SYN_OF   # synthesis key -> directory
-# a netlist left from an earlier build must never be routed if this synthesis fails
-rm -rf "$O"/syn[0-9]*
+# a netlist left from an earlier build must never be routed if this synthesis fails. nextpnr runs in v*, and can take a word of PNR_OPTS as the name of a script
+# there, so nothing that came with a project may stay in it
+rm -rf "$O"/syn[0-9] "$O"/syn[0-9][0-9] "$O"/v[0-9] "$O"/v[0-9][0-9]
 SYN_PIDS=()
 k=0
 for i in "${!ENTRIES[@]}"; do
@@ -50,7 +51,7 @@ for i in "${!ENTRIES[@]}"; do
 				env | grep -E '^(ALU_LUT|ADDSUB1|CMP2LOGIC|FFCONST|CMP_TREE|SHIFTNEG|SYNTH_EXTRA|SERIES|XO_LATCH)=' | sort || true
 				# Match output directories relative to this project. An absolute
 				# */build/* exclusion loses every source of build/design.
-				( cd "$D" && sha256sum -- design.cfg $SRCS && find . \( -path './build' -o -path './.fpgaflow' \) -prune -o \
+				( cd "$D" && sha256sum -- design.cfg "${SRC_FILES[@]}" && find . \( -path './build' -o -path './.fpgaflow' \) -prune -o \
 					-type f ! -name '*.pcf' ! -name '*.lpf' ! -name '*.pdc' -print0 | sort -z | xargs -0 -r sha256sum ) || exit 1
 				sha256sum "$ROOT/scripts/synth.sh" "$ROOT"/lib/yosys/* "$ROOT"/lib/fw/* "$ROOT"/lib/ecp5/* "$ROOT"/lib/machxo/* "$ROOT"/lib/nexus/* 2>/dev/null; } | sha256sum | cut -c1-32)
 		  fi
@@ -83,7 +84,8 @@ for i in "${!ENTRIES[@]}"; do
 	mkdir -p "$O/v$i"; echo "${SYN_OF[$y:$v:$se]}/design.json" > "$O/v$i/synth.txt"
 	( IFS=',' read -ra EV <<< "$pe"; PO=()
 	  for e in "${EV[@]}"; do case "$e" in --*) PO+=("$e") ;; *) export "$e" ;; esac; done
-	  bash "$ROOT/scripts/pnr.sh" "$D" "${SYN_OF[$y:$v:$se]}/design.json" "$O/v$i/seeds" "${seeds# }" -- ${PNR_OPTS:-} \
+	  CFG_PO=(); [ -n "${PNR_OPTS:-}" ] && read -ra CFG_PO <<< "$PNR_OPTS"
+	  bash "$ROOT/scripts/pnr.sh" "$D" "${SYN_OF[$y:$v:$se]}/design.json" "$O/v$i/seeds" "${seeds# }" -- "${CFG_PO[@]}" \
 		"${PO[@]}" > "$O/v$i/seeds.txt" ) &
 done
 wait

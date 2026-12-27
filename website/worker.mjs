@@ -1,7 +1,25 @@
 // Keep the handbook's path, query and browser fragment on the canonical domain.
 const origin = 'https://logicrook.dev';
+// The hashes belong to the inline scripts of the pages. test.mjs compares them.
+// Cloudflare adds its visitor statistics to the pages: a script of its own that reports to /cdn-cgi/ on this site.
+const csp = [
+  "default-src 'none'",
+  "script-src 'self' 'sha256-DXm7kK0gBHzbvDvy8y1voYpjDpEoC8O4g96ThRbsBL4=' 'sha256-3zVuAKX83C8TCCoI47UbDC6wFPJ8QuJrOWG+YYTxyx8=' https://static.cloudflareinsights.com",
+  "connect-src 'self'",
+  "script-src-attr 'unsafe-hashes' 'sha256-Ul1RMxNBbPGH9E+ofhdT7m0RVSwiCXU33cMrTtNPpo8='",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "media-src 'self'",
+  "font-src 'self'",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+  "frame-ancestors 'none'",
+  'upgrade-insecure-requests'
+].join('; ');
 const security = {
   'Strict-Transport-Security': 'max-age=31536000',
+  'Content-Security-Policy': csp,
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
