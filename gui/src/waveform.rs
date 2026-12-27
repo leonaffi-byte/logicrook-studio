@@ -208,6 +208,8 @@ pub struct VcdData {
     pub waves: Vec<Wave>,
     /// Scope paths in declaration (depth-first) order.
     pub scopes: Vec<String>,
+    /// Which signals of the file are missing here, for the user.
+    pub left_out: Option<String>,
 }
 
 impl VcdData {
@@ -293,6 +295,14 @@ fn scalar_cow(c: char) -> Cow<'static, str> {
     })
 }
 
+/// Wider signals are left out. Every change of a signal is stored with all its bits, so a few bytes
+/// of a broken file could fill the memory. A frame buffer of 1024 x 1024 bits still opens.
+const MAX_SIGNAL_WIDTH: u64 = 1 << 20;
+/// Signals after these are left out. One takes about 0.5 KB, so this many need 2.5 GB.
+const MAX_SIGNALS: usize = 5_000_000;
+/// Wider values show as hex: the time for decimal grows with the square of the width and would stop the view.
+const MAX_DECIMAL_WIDTH: usize = 1 << 16;
+
 /// Normalise a binary vector to exactly `width` chars, applying VCD left-extension rules.
 fn normalize_bits(raw: &str, width: usize) -> String {
     let width = width.max(1);
@@ -325,7 +335,15 @@ fn normalize_bits(raw: &str, width: usize) -> String {
 }
 
 /// Parse VCD text. Returns `Err` for input that is not a VCD or declares no signals.
+/// Memory for the stored values. Each change of a signal is stored with all its bits, so a small file with a wide
+/// signal could ask for more than the computer has.
+const MAX_VALUE_BYTES: usize = 2 << 30;
+
 pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, String> {
+    parse_vcd_within(text, path, MAX_VALUE_BYTES)
+}
+
+fn parse_vcd_within(text: &str, path: Option<PathBuf>, max_value_bytes: usize) -> Result<VcdData, String> {
     let mut data = VcdData {
         path,
         timescale: "1ns".into(),
@@ -337,6 +355,8 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
     let mut seen_scopes: HashSet<String> = HashSet::new();
     let mut id_to_wave: HashMap<&str, usize> = HashMap::new();
     let mut saw_keyword = false;
+    let mut too_wide = Vec::new();
+    let mut too_many = 0;
 
     // ---- header
     while let Some(tok) = toks.next() {
@@ -378,7 +398,8 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
             "$var" => {
                 saw_keyword = true;
                 let var_type = toks.next().unwrap_or("wire").to_string();
-                let width: usize = toks.next().and_then(|w| w.parse().ok()).unwrap_or(1);
+                let width = toks.next().unwrap_or("1");
+                let width = width.parse::<u64>().unwrap_or(if width.bytes().all(|b| b.is_ascii_digit()) { u64::MAX } else { 1 });
                 let id = toks.next().unwrap_or("");
                 let mut parts = Vec::new();
                 for t in toks.by_ref() {
@@ -391,6 +412,15 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
                 if id.is_empty() || id == "$end" || short_name.is_empty() {
                     continue;
                 }
+                if width > MAX_SIGNAL_WIDTH {
+                    too_wide.push(short_name);
+                    continue;
+                }
+                if data.signals.len() >= MAX_SIGNALS {
+                    too_many += 1;
+                    continue;
+                }
+                let width = width as usize;
                 let kind = match var_type.as_str() {
                     "real" | "realtime" | "shortreal" => SignalKind::Real,
                     "event" => SignalKind::Event,
@@ -436,8 +466,19 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
             }
         }
     }
+    let mut left_out = Vec::new();
+    if !too_wide.is_empty() {
+        let names = too_wide.iter().take(3).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let more = if too_wide.len() > 3 { format!(" and {} more", too_wide.len() - 3) } else { String::new() };
+        left_out.push(format!("Left out, wider than {MAX_SIGNAL_WIDTH} bits: {names}{more}."));
+    }
+    if too_many > 0 {
+        left_out.push(format!("Only the first {MAX_SIGNALS} signals are shown, {too_many} are left out."));
+    }
     if data.signals.is_empty() {
-        return Err(if saw_keyword {
+        return Err(if !left_out.is_empty() {
+            left_out.join(" ")
+        } else if saw_keyword {
             "The VCD file declares no signals.".into()
         } else {
             "This file is not a VCD waveform.".into()
@@ -459,7 +500,12 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
 
     // ---- value changes (token based: several changes may share one line)
     let mut cur_time: u64 = 0;
+    let mut stored = 0;
     while let Some(tok) = toks.next() {
+        if stored > max_value_bytes {
+            left_out.push(format!("The file has more values than fit in {} GB: it is shown up to time {cur_time}.", MAX_VALUE_BYTES >> 30));
+            break;
+        }
         let b = tok.as_bytes()[0];
         match b {
             b'#' => {
@@ -482,6 +528,7 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
                         } else {
                             Cow::Owned(normalize_bits(val, wave.width))
                         };
+                        stored += v.len();
                         wave.push(cur_time, v);
                     }
                 }
@@ -494,6 +541,7 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
                             Ok(f) => Cow::Owned(f.to_string()),
                             Err(_) => Cow::Borrowed("x"),
                         };
+                        stored += v.len();
                         data.waves[w].push(cur_time, v);
                     }
                 }
@@ -502,6 +550,7 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
                 let val = tok[1..].to_string();
                 if let Some(id) = toks.next() {
                     if let Some(w) = lookup(id) {
+                        stored += val.len();
                         data.waves[w].push(cur_time, Cow::Owned(val));
                     }
                 }
@@ -518,12 +567,14 @@ pub fn parse_vcd_str(text: &str, path: Option<PathBuf>) -> Result<VcdData, Strin
                     } else {
                         scalar_cow(b as char)
                     };
+                    stored += v.len();
                     wave.push(cur_time, v);
                 }
             }
             _ => {}
         }
     }
+    data.left_out = (!left_out.is_empty()).then(|| left_out.join(" "));
     Ok(data)
 }
 
@@ -568,10 +619,10 @@ fn to_dec(bits: &[u8]) -> String {
     }
     // Little-endian base-1e9 limbs.
     let mut limbs: Vec<u32> = vec![0];
-    for &b in bits {
-        let mut carry = u64::from(b == b'1');
+    for part in bits.chunks(29) {
+        let mut carry = part.iter().fold(0, |a, &b| (a << 1) | u64::from(b == b'1'));
         for l in limbs.iter_mut() {
-            let v = u64::from(*l) * 2 + carry;
+            let v = (u64::from(*l) << part.len()) + carry;
             *l = (v % 1_000_000_000) as u32;
             carry = v / 1_000_000_000;
         }
@@ -620,7 +671,7 @@ fn trim_num(s: String) -> String {
 /// Format a raw stored value for display.
 ///
 /// Bit vectors of any width are supported; nibbles containing x/z show as `x`/`z` digits in hex.
-/// Decimal and ASCII fall back to hex when the value contains x or z.
+/// Decimal and ASCII fall back to hex when the value contains x or z, decimal also when it is very wide.
 pub fn format_value(raw: &str, width: usize, kind: SignalKind, radix: Radix) -> String {
     match kind {
         SignalKind::Real => match raw.parse::<f64>() {
@@ -643,6 +694,7 @@ pub fn format_value(raw: &str, width: usize, kind: SignalKind, radix: Radix) -> 
                 return to_hex(bits);
             }
             match radix {
+                Radix::Unsigned | Radix::Signed if bits.len() > MAX_DECIMAL_WIDTH => to_hex(bits),
                 Radix::Binary => norm,
                 Radix::Hex => to_hex(bits),
                 Radix::Unsigned => to_dec(bits),
@@ -1732,7 +1784,11 @@ impl WaveformViewer {
                 self.auto_pick();
             }
         }
-        self.set_status(msg, false);
+        let left_out = self.data.as_ref().and_then(|d| d.left_out.as_ref());
+        if let Some(left_out) = left_out {
+            msg += &format!(". {left_out}");
+        }
+        self.set_status(msg, left_out.is_some());
     }
 
     fn auto_pick(&mut self) {
@@ -3150,6 +3206,13 @@ $comment ignored 1! $end
             "5444517870735015415413993718908291383295"
         );
         assert_eq!(format_value(&ones, 132, SignalKind::Bus, Radix::Signed), "-1");
+        let power = format!("1{}", "0".repeat(200));
+        assert_eq!(
+            format_value(&power, 201, SignalKind::Bus, Radix::Unsigned),
+            "1606938044258990275541962092341162602522202993782792835301376"
+        );
+        let wide = "1".repeat(MAX_DECIMAL_WIDTH + 4);
+        assert!(format_value(&wide, wide.len(), SignalKind::Bus, Radix::Unsigned).starts_with("FFFF"));
         let mut v = "0".repeat(199);
         v.push('1');
         assert_eq!(format_value(&v, 200, SignalKind::Bus, Radix::Hex), format!("{}1", "0".repeat(49)));
@@ -3293,5 +3356,38 @@ $comment ignored 1! $end
         assert_eq!(v.visible_indices, vec![cyc]);
         assert_eq!(v.style(cyc).radix, Some(Radix::Unsigned));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_small_file_cannot_ask_for_all_memory() {
+        let changes: String = (1..=100).map(|t| format!("#{t}\nb{} w\n", t % 2)).collect();
+        let text = format!("$timescale 1ns $end\n$var wire 1000 w bus $end\n$enddefinitions $end\n{changes}");
+        let all = parse_vcd_str(&text, None).unwrap();
+        assert_eq!((all.wave_of(0).len(), all.left_out), (100, None));
+        let part = parse_vcd_within(&text, None, 10_000).unwrap();
+        assert_eq!(part.wave_of(0).len(), 11);
+        assert!(part.left_out.unwrap().ends_with("it is shown up to time 11."));
+    }
+
+    #[test]
+    fn a_signal_that_is_too_wide_is_left_out_and_the_rest_opens() {
+        let frame = 320 * 240;
+        let text = format!(
+            "$timescale 1ns $end\n$scope module tb $end\n$var reg 8 ! count [7:0] $end\n$var reg {frame} \" frame [{}:0] $end\n\
+             $var reg 4294967295 # huge $end\n$var reg 99999999999999999999999999 $ endless $end\n$upscope $end\n\
+             $enddefinitions $end\n#0\nb1 !\nb1 \"\nb1 #\nb1 $\n#10\nb11 !\n",
+            frame - 1
+        );
+        let d = parse_vcd_str(&text, None).unwrap();
+        assert_eq!(d.signals.iter().map(|s| s.full_name.as_str()).collect::<Vec<_>>(), ["tb.count", "tb.frame"]);
+        assert_eq!((d.value_at(0, 10), d.value_at(1, 0).len()), ("00000011", frame));
+
+        let mut viewer = WaveformViewer::default();
+        viewer.install(d, Source::File);
+        assert!(viewer.status.contains("Left out, wider than 1048576 bits: huge, endless."), "{}", viewer.status);
+        assert!(viewer.status_error);
+
+        let only = "$var wire 4294967295 ! big $end\n$enddefinitions $end\n#0\nb1 !\n";
+        assert!(parse_vcd_str(only, None).unwrap_err().ends_with("bits: big."));
     }
 }

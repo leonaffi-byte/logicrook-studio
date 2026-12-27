@@ -15,6 +15,9 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1]
 FUSES = {"240z": 53248, "570z": 110592, "1270z": 208896, "2210z": 348160}
+MAX_POF_BYTES = 2 * 1024 * 1024
+MAX_POF_PACKETS = 1024
+MAX_MUX_DEPTH = 64
 # LUT input muxes: position is 3 * mux6 + mux3. L is a local line, the output
 # of a cell in the same LAB. LAB control lines 0, 2, 4 use c and 1, 3, 5 use d.
 PORTS = {
@@ -113,18 +116,29 @@ def write_pof(die, part, zeros):
 
 def read_pof(image):
     """Return the part code and the set of fuses stored as 0."""
-    if image[:4] != b"POF\0" or len(image) < 14:
+    if len(image) < 14 or len(image) > MAX_POF_BYTES or image[:4] != b"POF\0":
         raise ImageError("Not a POF file")
     if checksum(image[:-2]) != struct.unpack("<H", image[-2:])[0]:
         raise ImageError("Bad POF checksum")
     count, at, packets = struct.unpack_from("<I", image, 8)[0], 12, {}
+    if count == 0 or count > MAX_POF_PACKETS:
+        raise ImageError("Bad POF packet count")
     for _ in range(count):
+        if at + 6 > len(image):
+            raise ImageError("Truncated POF packet header")
         tag, size = struct.unpack_from("<HI", image, at)
+        if size > len(image) - (at + 6):
+            raise ImageError("Truncated POF packet payload")
         packets[tag] = image[at + 6:at + 6 + size]
         at += 6 + size
     if at != len(image) or not {2, 17} <= packets.keys():
         raise ImageError("Bad POF packets")
-    part = packets[2].rstrip(b"\0").decode("ascii")
+    try:
+        part = packets[2].rstrip(b"\0").decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ImageError("Invalid POF part name") from exc
+    if len(packets[17]) < 12:
+        raise ImageError("Truncated POF fuse packet")
     size, data = FUSES[package(part)["die"]], packets[17][12:]
     if packets[17][:12] != struct.pack("<IHIH", 0, 0, size, 1) \
             or len(data) * 8 != size:
@@ -179,7 +193,7 @@ class Decoder:
             raise ImageError(f"{block} {prefix} is half selected")
         return picks[0] + picks[1]
 
-    def wire(self, node):
+    def wire(self, node, seen=()):
         """Name the net on a routing node."""
         kind, place = node[0], node[1:]
         if kind == "p":
@@ -197,12 +211,17 @@ class Decoder:
             lut = self.has("lc " + cell, f"output_{side}.lut")
             return self.cell(cell, "c" if lut else "r")
         x, y, index = place.split(".")
-        return self.mux(f"{kind}4 {x}.{y}", int(index))
+        return self.mux(f"{kind}4 {x}.{y}", int(index), seen)
 
     def mux(self, block, index, seen=()):
+        key = (block, index)
+        if key in seen:
+            raise ImageError(f"Routing cycle at {block} mux {index}")
+        if len(seen) >= MAX_MUX_DEPTH:
+            raise ImageError(f"Routing depth limit exceeded at {block} mux {index}")
         prefix = f"i{index}."
-        single = [key for key in self.active.get(block, ())
-                  if key.startswith(prefix) and key[len(prefix)] in "di"]
+        single = [k for k in self.active.get(block, ())
+                  if k.startswith(prefix) and len(k) > len(prefix) and k[len(prefix)] in "di"]
         pick = self.choice(block, prefix, "43")
         if len(single) + (pick is not None) != 1:
             raise ImageError(f"{block} mux {index} has "
@@ -211,7 +230,7 @@ class Decoder:
         start = self.die.muxes.get((block, index), {}).get(name)
         if start is None:
             raise ImageError(f"{block} mux {index} input {name} is unknown")
-        return self.wire(start)
+        return self.wire(start, (*seen, key))
 
     def clock(self, index, column):
         block = f"global {index}"
@@ -223,7 +242,10 @@ class Decoder:
         return self.wire("p" + self.place(self.clocks[index]))
 
     def place(self, pin):
-        return next(place for place, name in self.pin.items() if name == pin)
+        found = next((place for place, name in self.pin.items() if name == pin), None)
+        if found is None:
+            raise ImageError(f"Unknown pin {pin}")
+        return found
 
     def local(self, x, y, block, prefix, port):
         """Net on a LUT input or a LAB control line."""
@@ -250,6 +272,8 @@ class Decoder:
     def lut(self, place, split=False):
         x, y, n = place.split(".")
         block = "lc " + place
+        if block not in self.die.fuse:
+            raise ImageError(f"Unknown logic cell {place}")
         table = sum(1 << i for i in range(16) if not self.has(block, f"lut.{i}"))
         nets = [self.local(x, y, block, port, port) for port in "abcd"]
         if self.has(block, "carry_in"):
@@ -264,6 +288,8 @@ class Decoder:
         if self.has(block, "feedback"):
             nets[2] = "~" + self.cell(place, "r")
         if not self.has(block, "lut_chain.off"):
+            if n == "0":
+                raise ImageError(f"{block} has no preceding LUT in its LAB")
             nets[3] = "~" + self.cell(f"{x}.{y}.{int(n) - 1}", "c")
         for at, net in enumerate(nets):
             if net is None and any((table >> i ^ table >> (i | 1 << at)) & 1
@@ -380,10 +406,18 @@ class Decoder:
 
     def fast(self, place):
         x, y, n = map(int, place.split("."))
-        if "output6.0" in self.die.fuse["ioc " + place]:
-            side, x = ("left", x + 1) if x < 2 else ("right", x - 1)
+        if f"lab {x + 1}.{y}" in self.die.fuse:
+            side, x = "left", x + 1
+        elif f"lab {x - 1}.{y}" in self.die.fuse:
+            side, x = "right", x - 1
+        elif f"lab {x}.{y - 1}" in self.die.fuse:
+            side, y = "top", y - 1
+        elif f"lab {x}.{y + 1}" in self.die.fuse:
+            side, y = "bottom", y + 1
         else:
-            side, y = ("top", y - 1) if y > 3 else ("bottom", y + 1)
+            raise ImageError(f"ioc {place} has no adjacent LAB for fast output")
+        if not 0 <= n < len(FAST[side]):
+            raise ImageError(f"ioc {place} fast output is not supported")
         return self.wire(f"b{x}.{y}.{FAST[side][n]}")
 
     def verilog(self, module="lr_image", split=False):

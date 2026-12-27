@@ -49,6 +49,8 @@ struct Session {
 }
 impl Drop for Session {
     fn drop(&mut self) {
+        // The window waits here, and stopping a whole process tree takes Windows 0.4 s. The simulator starts no
+        // programs. One behind a launcher ends by itself when its input closes.
         self.child.stdin.take();
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -60,7 +62,18 @@ impl Session {
         Self::compile(root, source, bench, &Adapter::default())
     }
 
+    #[cfg(test)]
     fn compile(root: &Path, source: &str, bench: &str, adapter: &Adapter) -> Result<Self, String> {
+        Self::compile_with_cancel(root, source, bench, adapter, &AtomicBool::new(false))
+    }
+
+    fn compile_with_cancel(
+        root: &Path,
+        source: &str,
+        bench: &str,
+        adapter: &Adapter,
+        cancel: &AtomicBool,
+    ) -> Result<Self, String> {
         let tc = engine::NativeToolchain::detect(root);
         let simulator = |name| engine::panel_simulator(tc.as_ref(), name);
         let (Some(mut compile), Some(mut runtime)) = (simulator("iverilog"), simulator("vvp")) else {
@@ -91,7 +104,10 @@ impl Session {
                 .args(vhdl)
                 .args(["source.vhd", "-e", &adapter.top]);
             let file = fs::File::create(dir.0.join("source.sv")).map_err(|e| e.to_string())?;
-            let result = engine::run_proc_stdout_to(cmd, file, None, Some(Duration::from_secs(30)));
+            let result = engine::run_proc_stdout_to(cmd, file, Some(cancel), Some(Duration::from_secs(30)));
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Cancelled.".into());
+            }
             if !result.success() {
                 return Err(format!(
                     "GHDL could not synthesize {}. Check the entity and dependency order.\n{}",
@@ -139,12 +155,15 @@ impl Session {
         }
         compile.args(system.iter().map(|name| format!("src/{name}")));
         let mut log = String::new();
-        let outcome = engine::run_proc(compile, None, Some(Duration::from_secs(15)), &mut |s| {
+        let outcome = engine::run_proc(compile, Some(cancel), Some(Duration::from_secs(15)), &mut |s| {
             if log.len() < 3000 {
                 log.push_str(s);
                 log.push('\n');
             }
         });
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Cancelled.".into());
+        }
         if !outcome.success() {
             return Err(format!(
                 "Cannot compile this panel. Check its ports and syntax.\n{log}"
@@ -260,6 +279,7 @@ pub(super) struct VirtualFpga {
     pub open: bool,
     source: String,
     starting: Option<Receiver<Result<Session, String>>>,
+    compile_cancel: Arc<AtomicBool>,
     session: Option<Session>,
     /// Start, clocks and number of the steps that have not been answered.
     pending: Option<(Instant, u32, usize)>,
@@ -305,6 +325,7 @@ impl Default for VirtualFpga {
             edits: Default::default(),
             pressed: 0,
             starting: None,
+            compile_cancel: Arc::new(AtomicBool::new(false)),
             session: None,
             pending: None,
             next: Instant::now(),
@@ -327,7 +348,20 @@ impl Default for VirtualFpga {
         }
     }
 }
+impl Drop for VirtualFpga {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
 impl VirtualFpga {
+    /// Cancels any background compile and terminates the live simulator process tree.
+    pub(super) fn shutdown(&mut self) {
+        self.compile_cancel.store(true, Ordering::Relaxed);
+        self.starting = None;
+        self.session = None;
+    }
+
     pub(super) fn select(&mut self, board: Option<workspace::BoardPreset>) {
         let next = Panel::new(board);
         if self.layout.id() == next.id() {
@@ -354,6 +388,8 @@ impl VirtualFpga {
 
     fn reset(&mut self) {
         self.scope = None;
+        self.compile_cancel.store(true, Ordering::Relaxed);
+        self.compile_cancel = Arc::new(AtomicBool::new(false));
         self.starting = None;
         self.session = None;
         self.serial_text.clear();
@@ -406,6 +442,9 @@ impl VirtualFpga {
             };
             let (tx, rx) = mpsc::channel();
             self.starting = Some(rx);
+            self.compile_cancel.store(true, Ordering::Relaxed);
+            self.compile_cancel = Arc::new(AtomicBool::new(false));
+            let cancel = Arc::clone(&self.compile_cancel);
             let (source, adapter) = match &self.scope {
                 Some(scope) => (scope.source.clone(), scope.adapter.clone()),
                 None => (self.source.clone(), self.adapter.clone()),
@@ -418,7 +457,7 @@ impl VirtualFpga {
             };
             let root = root.to_owned();
             std::thread::spawn(move || {
-                let _ = tx.send(Session::compile(&root, &source, &bench, &adapter));
+                let _ = tx.send(Session::compile_with_cancel(&root, &source, &bench, &adapter, &cancel));
             });
         }
         let now = Instant::now();
@@ -451,8 +490,12 @@ impl VirtualFpga {
                 rgb.extend([scale(pixel >> 5), scale((pixel >> 2) & 7), (pixel & 3) * 85]);
             }
             let image = egui::ColorImage::from_rgb([64, 48], &rgb);
-            self.video =
-                Some(ctx.load_texture("virtual_video", image, egui::TextureOptions::NEAREST));
+            if let Some(tex) = &mut self.video {
+                tex.set(image, egui::TextureOptions::NEAREST);
+            } else {
+                self.video =
+                    Some(ctx.load_texture("virtual_video", image, egui::TextureOptions::NEAREST));
+            }
         }
         if let Some(scope) = &self.scope {
             scope.receive(session.serial.try_iter());
@@ -1084,6 +1127,30 @@ impl VirtualFpga {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn closing_a_simulator_does_not_hold_up_the_window() {
+        let close = || {
+            // A program that would go on for ten seconds.
+            let (program, args): (_, &[&str]) =
+                if cfg!(windows) { ("ping", &["-n", "10", "127.0.0.1"]) } else { ("sleep", &["10"]) };
+            let child = std::process::Command::new(program).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+            let session = Session {
+                child,
+                replies: mpsc::channel().1,
+                serial: mpsc::channel().1,
+                bus: mpsc::channel().1,
+                video: mpsc::channel().1,
+                _dir: Scratch(engine::new_run_dir("virtual_close").unwrap()),
+            };
+            let start = Instant::now();
+            drop(session);
+            start.elapsed()
+        };
+        // The fastest of three, because other tests run at the same time.
+        let fastest = (0..3).map(|_| close()).min().unwrap();
+        assert!(fastest < Duration::from_millis(150), "{fastest:?}");
+    }
+
     #[test]
     fn starts_with_an_unclocked_demo() {
         let demo = VirtualFpga::default();

@@ -8,7 +8,7 @@
 # (the bitstream exists but is not checked); 4 the build failed.
 #
 # FPGAFLOW_GATE: a program called with a size in MB before each step that needs much memory (it may wait for free memory).
-import argparse, hashlib, json, os, re, shlex, shutil, signal, subprocess, sys, time
+import argparse, glob, hashlib, json, math, os, re, shlex, shutil, signal, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "lib", "fpgaflow"))
@@ -156,11 +156,15 @@ def gate(mb):
 		subprocess.run(["bash", g, str(mb)])
 
 
+RUNNING = set()	# the programs run_script has started, each in a process group of its own
+
+
 def run_script(argv, log=None, timeout=None, extra_env=None):
 	# (exit status or None for a timeout, stdout + stderr text)
 	env = dict(os.environ)
 	env.update(extra_env or {})
 	p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True)
+	RUNNING.add(p)
 	try:
 		out, _ = p.communicate(timeout=timeout)
 		rc = p.returncode
@@ -168,26 +172,165 @@ def run_script(argv, log=None, timeout=None, extra_env=None):
 		os.killpg(p.pid, signal.SIGKILL)
 		out, _ = p.communicate()
 		rc = None
+	finally:
+		RUNNING.discard(p)
 	if log:
 		with open(log, "w") as f:
 			f.write(out)
 	return rc, out
 
 
-# ---- design directories: the format the scripts read, design.cfg + pins.pcf / .lpf / .pdc
+def stop(sig, frame):
+	# Ctrl+C, kill, a closed terminal: the scripts do not get the signal themselves and would go on with the build. TERM first: they remove their temporary folders
+	for s in STOP_SIGNALS:
+		signal.signal(s, signal.SIG_IGN)
+	left = list(RUNNING)
+	for kill, seconds in ((signal.SIGTERM, 5), (signal.SIGKILL, 1)):
+		until = time.time() + seconds
+		for p in left:
+			group_alive(p, kill)
+		while left and time.time() < until:
+			time.sleep(0.02)
+			left = [p for p in left if group_alive(p)]
+	print("fpgaflow: stopped. What was running has been stopped too, an unfinished build starts again next time", file=sys.stderr, flush=True)
+	sys.exit(128 + sig)
+
+
+def group_alive(p, sig=0):
+	p.poll()
+	try:
+		os.killpg(p.pid, sig)
+		return True
+	except OSError:
+		return False
+
+
+STOP_SIGNALS = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n)]
+
+
+# ---- design directories: design.cfg + pins.pcf / .lpf / .pdc
+IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
+# a source name goes into a Yosys script: nothing that ends it there, starts a comment or an option
+SRC_RE = re.compile(r"""[^-#"`;$\\\x00-\x20\x7f][^"`;$\\\x00-\x20\x7f]*""")
+# what SRCS can name. Icarus loads a .vpi file as a program, and Verilator compiles a .cpp file
+HDL_RE = re.compile(r".*\.(s?v[hp]?|v[mo]|vlo?g|verilog|inc|vhdl?)", re.I | re.S)
+NUMBER = r"([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?"
+WORD, INTEGER = (r"[A-Za-z0-9_.+][A-Za-z0-9_.+-]*", False, "a valid value"), (r"[0-9]+", False, "a whole number")
+# the keys of design.cfg: the form of the value, or of each word in it, and what to say when it is another. The same table as in scripts/env.sh, read_design_cfg
+CFG_FORMS = {
+	**dict.fromkeys(("TOP", "CLK"), (IDENT_RE.pattern, False, "a valid value")),
+	**dict.fromkeys(("DEVICE", "PACKAGE", "FAMILY", "YFAM", "SPEED", "FLOW_PART", "DIA_PART", "ICE_PART", "ICE_DEV", "ICE_LIB", "ICE_PKG", "ICE_TECH", "CHECK"), WORD),
+	"FREQ": (NUMBER, False, "a number in MHz"),
+	**dict.fromkeys(("FLOW_TARGET", "XO_LATCH", "CHECK_RST", "CHECK_RST_EVERY", "CHECK_PULSE_PERIOD", "CHECK_CYCLES", "ICE_MAX_GB"), INTEGER),
+	"TB": (r".+", False, ""),
+	"SRCS": (SRC_RE.pattern, True, 'a file name without " ` ; $ \\ that does not start with - or #: rename the file'),
+	"CHECK_IGNORE": (r"[A-Za-z_][A-Za-z0-9_$]*(\[[0-9]+\])?", True, "the name of an output"),
+	"FLOW_CLOCKS": (r"""[^"'`;=\\(){}]+=""" + NUMBER, True, "<clock>=<MHz>"),
+	"PNR_OPTS": (r"[A-Za-z0-9_.=+-]+", True, "a nextpnr option without a path"),
+	"SYNTH_EXTRA": (r"[A-Za-z0-9_.:=+-]+", True, "a synthesis option without a path"),
+	"YOSYS_PRE": (r"""\"[^"`\\]*\"|[^"#`\\][^"`\\]*""", True, "a word Yosys can take here (no spaces inside quotes, no comment)"),
+}
+YOSYS_PRE_CMDS = {"read_verilog", "delete", "setattr", "chparam", "blackbox", "opt_clean", "rename", "hierarchy", "flatten", "proc", "opt"}
+FILE_OPTS = {"SYNTH_EXTRA": r"-(blif|edif|json|vlog|exe|script|[ofa])", "PNR_OPTS": r"--(ru|pre|pos|on-f).*"}
+# nextpnr's options with a value. It runs any other word that is not an option as a Python script
+PNR_VALUES = r"-l|--(log|asc|basecfg|override-basecfg|device|package|speed|top|json|write|read|pcf|lpf|pdc|sdc|sdf|fasm|textcfg|report|placed-svg|routed-svg|seed|freq|threads|placer|router|starttemp|cstrweight|slack_redist_iter|carry-lutff-ratio|estimate-delay-mult|lut-cascade-crit|lut-ff-copy-crit|xo2-iol-q|placer-refine-temp|placer-heap-(alpha|beta|critexp|timingweight|cell-placement-timeout)|router1-(crit-decay|crit-rounds|crit-thresh|ripup-penalty|visit-factor)|router2-heatmap)"
+
+
+def validate_ident(name, label="identifier"):
+	if not isinstance(name, str) or not IDENT_RE.fullmatch(name):
+		raise ValueError("invalid %s %r: a name of letters, digits, _ and $ is needed" % (label, name))
+	return name
+
+
+def words(value):
+	# the entries of a list in design.cfg, split as the scripts do it: other white space can be part of a file name
+	return re.findall(r"[^ \t]+", value)
+
+
+def parse_cfg_text(text, path="design.cfg"):
+	# the KEY=VALUE lines of a design.cfg, by the rules of read_design_cfg in scripts/env.sh, whose comments give the reasons. ValueError for what is refused
+	cfg, unused = {}, []
+	for n, line in enumerate(text.split("\n"), 1):
+		line = line[:-1] if line.endswith("\r") else line
+		line = (line[1:] if n == 1 and line.startswith("\ufeff") else line).lstrip(" \t")
+		if not line or line.startswith("#"):
+			continue
+		where = "%s:%d: " % (path, n)
+		m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)=(.*)", line, re.S)
+		if not m:
+			raise ValueError(where + "not a KEY=VALUE line. The file is read as plain KEY=VALUE lines, shell commands in it are not run")
+		key, val = m.groups()
+		if key not in CFG_FORMS:
+			unused.append(key)
+			continue
+		where += key + ": "
+		quote = val[0] if val.startswith(('"', "'")) else ""
+		if quote:
+			val, closed, rest = val[1:].partition(quote)
+			if not closed:
+				raise ValueError(where + "the closing %s is missing (a value is on one line)" % quote)
+		else:
+			val, rest = re.fullmatch(r"([^ \t]*)(.*)", val, re.S).groups()
+		if not re.fullmatch(r"([ \t]+(#.*)?)?", rest, re.S):
+			raise ValueError(where + "text after the value. A value with spaces needs quotes around all of it, a comment a space before the #")
+		env = ""
+		if key == "PNR_OPTS" and quote == '"' and (val + " ").startswith("${PNR_OPTS:-} "):	# fpgaflow new writes it: the options of the environment stay
+			env, val = cfg.get(key, os.environ.get(key, "")), val[len("${PNR_OPTS:-}"):]
+		if quote != "'":
+			if re.search(r"[`\\]", val):
+				raise ValueError(where + "` and \\ are shell code, which is not run. Single quotes around the value keep them as they are")
+			if "$" in val and key not in ("TOP", "CLK", "CHECK_IGNORE", "FLOW_CLOCKS"):
+				raise ValueError(where + "$ is shell code, which is not run. Single quotes around the value keep it as it is")
+			if not quote and re.search(r"""[;&|<>()"']|(^|:)~""", val):
+				raise ValueError(where + "put quotes around the value")
+		if re.search(r"[\x00-\x08\x0a-\x1f\x7f]", val):
+			raise ValueError(where + "a control character in the value")
+		form, is_list, hint = CFG_FORMS[key]
+		command, before = True, ""	# YOSYS_PRE: the word starts a command. PNR_OPTS: the word before
+		for w in words(val) if is_list else [val]:
+			if key == "YOSYS_PRE":
+				w, ends = w.rstrip(";"), w.endswith(";")
+				if command and w and w not in YOSYS_PRE_CMDS:
+					raise ValueError(where + "the Yosys command %s is not allowed here" % w)
+				command = ends or command and not w
+			if w and not re.fullmatch(form, w, re.S):
+				raise ValueError(where + "'%s' is not %s" % (w, hint))
+			if key in FILE_OPTS and re.fullmatch(FILE_OPTS[key], w):
+				raise ValueError(where + "%s is not allowed here: it writes files or runs a script" % w)
+			if key == "PNR_OPTS":
+				if w in ("-", "--"):	# after -- each word is a script
+					raise ValueError(where + "%s is not an option" % w)
+				if w.startswith("-"):
+					if re.fullmatch(PNR_VALUES, before):	# as a value, it would leave the next word alone
+						break
+				elif not re.fullmatch(PNR_VALUES, before):
+					raise ValueError(where + "'%s' does not belong to an option. Write a value as --option=value" % w)
+				before = w if w.startswith("-") else ""
+		if key == "PNR_OPTS" and re.fullmatch(PNR_VALUES, before):
+			raise ValueError(where + "%s needs a value" % before)
+		cfg[key] = env + val
+	if unused:
+		print("note: %s: not used by this flow and ignored: %s" % (path, " ".join(unused)), file=sys.stderr, flush=True)
+	return cfg
+
+
 def read_cfg(dirname):
 	path = os.path.join(dirname, "design.cfg")
 	if not os.path.isfile(path):
 		die(REFUSED, "%s has no design.cfg: make one with `fpgaflow new`, or give Verilog and constraint files" % dirname)
-	r = subprocess.run(["bash", "-c", 'set -a; source "$1"; set +a; env -0', "bash", path], capture_output=True)
-	if r.returncode != 0:
-		die(REFUSED, "%s: %s" % (path, r.stderr.decode(errors="replace").strip()))
-	base = dict(os.environ)
-	env = dict(x.split("=", 1) for x in r.stdout.decode(errors="replace").split("\0") if "=" in x)
-	cfg = {k: v for k, v in env.items() if k in ("TOP", "DEVICE", "PACKAGE", "FREQ", "SRCS", "CLK", "FAMILY", "YFAM", "SPEED", "TB", "ICE_PART", "FLOW_PART", "FLOW_TARGET", "FLOW_CLOCKS") or k not in base}
-	for k in ("TOP", "DEVICE", "PACKAGE", "SRCS"):
-		if not cfg.get(k):
-			die(REFUSED, "%s: %s is not set" % (path, k))
+	try:
+		with open(path, encoding="utf-8", errors="surrogateescape", newline="") as f:
+			cfg = parse_cfg_text(f.read(), path)
+		for k in ("TOP", "DEVICE", "PACKAGE", "SRCS"):
+			if not cfg.get(k, "").strip(" \t"):
+				raise ValueError("%s: %s is not set" % (path, k))
+		for w in words(cfg["SRCS"]):
+			for f in sorted(glob.glob(os.path.join(glob.escape(dirname), w))) or [w]:
+				if not HDL_RE.fullmatch(f):
+					f = f.replace(os.sep, "/")
+					raise ValueError("%s: SRCS: '%s' is not an HDL file. The name must end in .v, .sv, .vh, .vhd or similar" % (path, f.removeprefix(dirname.replace(os.sep, "/") + "/")))
+	except (OSError, ValueError) as e:
+		die(REFUSED, str(e))
 	return cfg
 
 
@@ -296,24 +439,35 @@ def yosys_for(flow):
 
 def read_ports(flow, srcdir, srcs, top, work):
 	# the design's ports, from Yosys. Returns (top, ports). A source error stops here, before any long step
+	try:
+		if top:
+			validate_ident(top, "--top")
+	except ValueError as e:
+		die(REFUSED, str(e))
+	for s in srcs:
+		if not SRC_RE.fullmatch(s):
+			die(REFUSED, "source %r: not %s" % (s, CFG_FORMS["SRCS"][2]))
 	os.makedirs(work, exist_ok=True)
 	js = os.path.join(work, "ports.json")
-	js_arg = os.path.relpath(js, srcdir)
-	if " " in js_arg:
-		js_arg = '"' + js.replace('"', '\\"') + '"'
 	h = "hierarchy -top %s" % top if top else "hierarchy -auto-top"
-	inc = "-I" + shlex.quote(os.path.relpath(os.path.join(ROOT, "lib", "fw"), srcdir)) if " " not in os.path.relpath(os.path.join(ROOT, "lib", "fw"), srcdir) else ""
 	sv = "-sv " if any(s.lower().endswith(".sv") for s in srcs) else ""
-	script = "read_verilog %s-defer %s %s; %s; proc; write_json %s" % (sv, inc, " ".join(shlex.quote(s) for s in srcs), h, js_arg)
-	r = subprocess.run([yosys_for(flow), "-q", "-p", script], cwd=srcdir, capture_output=True, text=True, errors="replace")
-	if r.returncode != 0:
-		msg = [l for l in (r.stdout + r.stderr).splitlines() if "rror" in l] or (r.stdout + r.stderr).splitlines()[-3:]
-		die(REFUSED, "the Verilog does not read: %s" % " / ".join(msg[:3]))
+	with tempfile.TemporaryDirectory() as tmp:	# a Yosys script takes a space or ";" in a folder name for the end of the name: it gets these names only
+		os.symlink(os.path.join(ROOT, "lib", "fw"), os.path.join(tmp, "fw"))
+		script = "read_verilog %s-defer -I%s/fw %s; %s; proc; write_json %s/ports.json" % (sv, tmp, " ".join(srcs), h, tmp)
+		r = subprocess.run([yosys_for(flow), "-q", "-p", script], cwd=srcdir, capture_output=True, text=True, errors="replace")
+		if r.returncode != 0:
+			msg = [l for l in (r.stdout + r.stderr).splitlines() if "rror" in l] or (r.stdout + r.stderr).splitlines()[-3:]
+			die(REFUSED, "the Verilog does not read: %s" % " / ".join(msg[:3]))
+		shutil.copyfile(os.path.join(tmp, "ports.json"), js)
 	j = json.load(open(js))
 	tops = [n for n, m in j["modules"].items() if m.get("attributes", {}).get("top")]
 	t = top or (tops[0] if tops else None)
 	if t not in j["modules"]:
 		die(REFUSED, "top module %r not found; modules: %s" % (t, ", ".join(j["modules"])))
+	try:
+		validate_ident(t, "top module")
+	except ValueError as e:
+		die(REFUSED, str(e))
 	return t, j["modules"][t]["ports"]
 
 
@@ -387,19 +541,22 @@ def make_design(dirname, sources, cfiles, d, rest, given, a, srcdir_design=None,
 		if not os.path.isfile(s):
 			die(REFUSED, "no such source file: %s" % s)
 		b = os.path.basename(s)
-		if not re.fullmatch(r"[A-Za-z0-9_.+-]+", b):
-			die(REFUSED, "%s: file names with spaces or shell characters are not supported" % s)
+		if not SRC_RE.fullmatch(b):
+			die(REFUSED, '%s: file names with spaces, " ` ; $ \\, or a - or # in front are not supported: rename the file' % s)
 		if b in names:
 			die(REFUSED, "two sources are named %s: the design directory is flat" % b)
 		names.append(b)
 		if os.path.realpath(s) != os.path.realpath(os.path.join(dirname, b)):
 			shutil.copyfile(s, os.path.join(dirname, b))
 		for inc in includes_of(s):
-			src = os.path.join(os.path.dirname(os.path.abspath(s)), inc)
-			dst = os.path.join(dirname, inc)
-			if os.path.isfile(src) and os.path.realpath(src) != os.path.realpath(dst) and not os.path.isabs(inc) and ".." not in inc:
-				os.makedirs(os.path.dirname(dst), exist_ok=True)
-				shutil.copyfile(src, dst)
+			src, dst = os.path.join(os.path.dirname(os.path.abspath(s)), inc), os.path.join(dirname, inc)
+			if os.path.isabs(inc) or not os.path.isfile(src) or os.path.realpath(src) == os.path.realpath(dst):
+				continue
+			if ".." in inc.split("/"):
+				say("note: %s reads %s, which is outside its folder and is not copied to %s: Yosys will not find it there" % (s, inc, dirname))
+				continue
+			os.makedirs(os.path.dirname(dst), exist_ok=True)
+			shutil.copyfile(src, dst)
 	vhdl_files = [n for n in names if n.lower().endswith((".vhd", ".vhdl"))]
 	if vhdl_files:
 		if not shutil.which("ghdl"):
@@ -413,6 +570,10 @@ def make_design(dirname, sources, cfiles, d, rest, given, a, srcdir_design=None,
 					vtop = ents[-1]
 		if not vtop:
 			die(REFUSED, "VHDL: could not detect top entity name; pass --top NAME")
+		try:
+			validate_ident(vtop, "--top")
+		except ValueError as e:
+			die(REFUSED, str(e))
 		gv = os.path.join(dirname, "ghdl_synth.v")
 		cmd = ["ghdl", "--synth", "--std=08", "--out=verilog"] + [os.path.join(dirname, f) for f in vhdl_files] + ["-e", vtop]
 		r = subprocess.run(cmd, cwd=dirname, capture_output=True, text=True, errors="replace")
@@ -426,6 +587,11 @@ def make_design(dirname, sources, cfiles, d, rest, given, a, srcdir_design=None,
 	c = cons.Constraints()
 	for f in cfiles:
 		cons.read(f, c)
+	for cname, (cmhz, _) in c.clocks.items():
+		if len(c.clocks) > 1 and re.search(r"""[\s"'`;=\\(){}]""", cname):	# FLOW_CLOCKS in design.cfg names them all
+			c.err(c.where.get(("clk", cname), "constraints"), "clock name %r: names with spaces, quotes or any of ` ; = \\ ( ) { } cannot be used together with other clocks" % cname)
+		elif not (math.isfinite(cmhz) and 0 < cmhz < 1e6):
+			c.err(c.where.get(("clk", cname), "constraints"), "invalid clock frequency %r" % cmhz)
 	fmt = cons.FLOW_FORMAT[flow]
 	native = os.path.join(dirname, "pins." + fmt)
 	auto = getattr(a, "auto_pins", False)
@@ -449,8 +615,11 @@ def make_design(dirname, sources, cfiles, d, rest, given, a, srcdir_design=None,
 	if clk and clk not in ports:
 		die(REFUSED, "--clock %s is not a port of %s" % (clk, top))
 	freq = a.freq or (c.clocks[clk][0] if clk in c.clocks else (max(v[0] for v in c.clocks.values()) if c.clocks else None))
+	eff_freq = freq or (float(base_cfg["FREQ"]) if base_cfg and base_cfg.get("FREQ") else 100)
+	if not (math.isfinite(eff_freq) and 0 < eff_freq < 1e6):
+		die(REFUSED, "invalid clock frequency %r" % eff_freq)
 	target = 1 if freq or (base_cfg and base_cfg.get("FREQ") and base_cfg.get("FLOW_TARGET", "1") != "0") else 0
-	lines = ['TOP=%s' % top, 'SRCS="%s"' % " ".join(names), 'FREQ=%s' % cons._g(freq or (float(base_cfg["FREQ"]) if base_cfg and base_cfg.get("FREQ") else 100)), 'CLK=%s' % clk]
+	lines = ['TOP=%s' % top, 'SRCS="%s"' % " ".join(names), 'FREQ=%s' % cons._g(eff_freq), 'CLK=%s' % clk]
 	if flow != "ice40":
 		lines.append("FAMILY=%s" % flow)
 	if d.yfam:
@@ -466,9 +635,15 @@ def make_design(dirname, sources, cfiles, d, rest, given, a, srcdir_design=None,
 		lines.append('FLOW_CLOCKS="%s"' % " ".join("%s=%s" % (n, cons._g(v[0])) for n, v in c.clocks.items()))
 	for k, v in (base_cfg or {}).items():
 		if k in ("CHECK_RST", "CHECK_IGNORE", "YOSYS_PRE", "TB", "SYNTH_EXTRA"):
-			lines.append("%s=%s" % (k, shlex.quote(v)))
-	with open(os.path.join(dirname, "design.cfg"), "w", newline="\n") as f:
-		f.write("\n".join(lines) + "\n")
+			q = "'" if '"' in v or "$" in v else '"'
+			lines.append(k + "=" + q + v + q)
+	text = "\n".join(lines) + "\n"
+	try:
+		parse_cfg_text(text)
+	except ValueError as e:
+		die(REFUSED, str(e))
+	with open(os.path.join(dirname, "design.cfg"), "w", encoding="utf-8", errors="surrogateescape", newline="\n") as f:
+		f.write(text)
 	print_notes(c)
 	with open(os.path.join(dirname, ".fpgaflow", "constraints.json"), "w") as f:
 		json.dump({"notes": [str(n) for n in c.notes], "dropped": len(c.dropped()), "clocks": {n: v[0] for n, v in c.clocks.items()}, "net_clocks": [n for n, v in c.clocks.items() if v[1] == "net"]}, f)
@@ -557,9 +732,18 @@ def load_state(o):
 		return {}
 
 
+def clear(path):
+	# of a link only the link: a project can bring one that leads to a folder of the user. The scripts do the same with rm -rf and a path that is not resolved
+	if os.path.islink(path) or os.path.isfile(path):
+		os.remove(path)
+	else:
+		shutil.rmtree(path, ignore_errors=True)
+
+
 def save_state(o, st):
 	tmp = os.path.join(o, "flow.json.tmp")
-	with open(tmp, "w") as f:
+	clear(tmp)
+	with open(tmp, "x") as f:
 		json.dump(st, f, indent=1)
 	os.replace(tmp, os.path.join(o, "flow.json"))
 
@@ -658,7 +842,7 @@ def do_timing(d, D, O, cfg, st):
 	r["state"] = "no target"
 	if cfg.get("FLOW_TARGET", "1") == "0":
 		return r
-	targets = dict(x.split("=") for x in cfg.get("FLOW_CLOCKS", "").split()) if cfg.get("FLOW_CLOCKS") else {}
+	targets = dict(x.split("=") for x in words(cfg.get("FLOW_CLOCKS", "")))
 	if targets:
 		r["targets"], miss = {k: float(v) for k, v in targets.items()}, []
 		for k, v in r["targets"].items():
@@ -965,6 +1149,51 @@ def verify_build(a, d, D, O, cfg, st, parallel):
 			do_formal(d, D, O, cfg, st)
 
 
+MARK = ".fpgaflow-build"
+RESULTS = ("design.bin", "design.asc", "design.bit", "design.jed", "design.config", "design.fasm", "routed.json", "best.txt", "best.log", "summary.txt", "timing.txt", "timing.json", "timer.txt", "timer.err", "flow.json",
+	"seeds.txt", "times.txt", "jed.bit", "jed.err", "build.log", "check.log", "formal.log")
+
+
+def refuse_links(o):
+	# check, formal, timing and sim write into the folder of an earlier build, and a project can come with one. Builds leave no links there: one would lead a
+	# result into another file of the user. check and formal delete their own folders first, sim does not
+	names = [n for n in (sorted(os.listdir(o)) if os.path.isdir(o) else []) if n in (MARK, *RESULTS, "design", "check", "check_file", "formal", "sim") or re.fullmatch(r"(syn|v)[0-9]+", n)]
+	paths = [os.path.join(o, n) for n in names] + [os.path.join(d, n) for d, folders, files in os.walk(os.path.join(o, "sim")) for n in folders + files]
+	for p in paths:
+		if os.path.islink(p):
+			die(REFUSED, "%s is a link, which a build never leaves there. Delete it, or build again" % p)
+
+
+def mark_output(o):
+	try:
+		os.makedirs(o, exist_ok=True)
+		mark = os.path.join(o, MARK)
+		if os.path.lexists(mark):	# a project can come with a link of this name, which would lead the text into another file
+			os.remove(mark)
+		with open(mark, "x") as f:
+			f.write("This folder belongs to fpgaflow build: each build deletes what the last one left here (design, check, formal, sim, syn0 and others).\n")
+	except OSError as e:
+		die(REFUSED, "cannot use the output folder %s: %s. Nothing was built." % (o, e.strerror))
+
+
+def claim_output(o, default, inputs, deleted):
+	# a build deletes the folders and files of the last one in its output folder. The user's own can have the same names (--out . in a project with a sim folder),
+	# so a folder with such names, or with the sources, is only taken if an earlier build made it
+	holds = [n for n in (sorted(os.listdir(o)) if os.path.isdir(o) else []) if n in (*deleted, *RESULTS) or re.fullmatch(r"(syn|v)[0-9]+", n)]
+	for i, full in [(i, full) for i in inputs for full in (os.path.abspath, os.path.realpath)]:
+		inside = os.path.relpath(full(i), full(o)).split(os.sep)[0]
+		if inside in deleted or re.fullmatch(r"(syn|v)[0-9]+", inside):
+			die(REFUSED, "%s is in %s, a folder that the build deletes first. Move it, or give another output folder with --out. Nothing was built." % (i, os.path.join(o, inside)))
+		if inside != os.pardir:
+			holds.append("the sources")
+	# what builds of earlier versions leave: the record, or after a stop the log of the synthesis. In the default folder also the start of a build and a simulation
+	made = ["syn0/design.json.log", "syn0/cached"] + (["design/.fpgaflow/ports.json", "sim/*/iverilog.log"] if default else [])
+	if not (os.path.isfile(os.path.join(o, MARK)) or "design" in load_state(o) or any(glob.glob(os.path.join(glob.escape(o), m)) for m in made)):
+		if holds:
+			die(REFUSED, "the output folder %s holds no earlier build, but %s. A build deletes old results there, which could be files of yours: give another folder with --out. Nothing was built." % (o, ", ".join(dict.fromkeys(holds))))
+	mark_output(o)
+
+
 def cmd_build(a, rows):
 	# what to build: a design directory, or files
 	inputs = a.target
@@ -991,41 +1220,40 @@ def cmd_build(a, rows):
 	derived = D0 is None or a.device or a.package or cfs or a.top or a.clock or a.freq or a.auto_pins
 	if D0 is None and not cfs and not a.auto_pins:
 		die(REFUSED, "build: no pin file given (or --auto-pins for a trial build)")
+	O = os.path.abspath(a.out or (os.path.join(D0, "build") if D0 else "build"))
+	sources = [os.path.join(D0, s) for s in words(base_cfg["SRCS"])] if D0 else srcs
+	old = ("check", "check_file", "formal", "sim")
 	if not derived:
-		D, O = D0, os.path.abspath(a.out or os.path.join(D0, "build"))
-		os.makedirs(O, exist_ok=True)
+		D = D0
+		claim_output(O, not a.out, [D0] + sources, old)
 		cn = {}
 		note = os.path.join(D, ".fpgaflow", "constraints.json")
 		if os.path.isfile(note):
 			cn = json.load(open(note))
 	else:
-		O = os.path.abspath(a.out or (os.path.join(D0, "build") if D0 else "build"))
 		D = os.path.join(O, "design")
-		if os.path.isdir(D):
-			shutil.rmtree(D)
-		os.makedirs(D)
 		if D0:
-			sources = [os.path.join(D0, s) for s in base_cfg["SRCS"].split()]
 			if not cfs and not a.auto_pins:
 				for ext in ("pcf", "lpf", "pdc"):
 					p = os.path.join(D0, "pins." + ext)
 					if os.path.isfile(p):
 						cfs.append(p)
-			if os.path.realpath(D0).startswith(os.path.realpath(os.path.join(ROOT, "designs"))):
-				for vh in os.listdir(os.path.join(ROOT, "lib", "fw")):
-					if vh.endswith(".vh"):
-						shutil.copyfile(os.path.join(ROOT, "lib", "fw", vh), os.path.join(D, vh))
 			if not given:
 				given = base_cfg["DEVICE"]	# the full part on MachXO2/3 and Nexus: the same part again
 				a.package = a.package or base_cfg["PACKAGE"]
 				a.speed = a.speed or base_cfg.get("SPEED")
-		else:
-			sources = srcs
 		if not cfs and not a.auto_pins:
 			die(REFUSED, "build: %s has no pin file (or --auto-pins for a trial build)" % D0)
+		claim_output(O, not a.out, sources + cfs + ([D0] if D0 else []), ("design",) + old)
+		clear(D)
+		os.makedirs(D)
+		if D0 and os.path.realpath(D0).startswith(os.path.realpath(os.path.join(ROOT, "designs"))):
+			for vh in os.listdir(os.path.join(ROOT, "lib", "fw")):
+				if vh.endswith(".vh"):
+					shutil.copyfile(os.path.join(ROOT, "lib", "fw", vh), os.path.join(D, vh))
 		make_design(D, sources, cfs, d, rest, given, a, base_cfg=base_cfg, need_sim=not a.no_check)
 		cn = json.load(open(os.path.join(D, ".fpgaflow", "constraints.json")))
-	cfg = read_cfg(D)
+	cfg = read_cfg(D) if derived else base_cfg
 	say("device: %s (%s), %s; status in the table: %s" % (d.device, d.family, cfg["PACKAGE"], d.status))
 	if d.status == "untried":
 		say("note: nothing has been run on this device here; the flow's scripts are those of a sibling device")
@@ -1068,11 +1296,8 @@ def cmd_build(a, rows):
 			say("result: " + sentence)
 			return code
 	# On a miss nothing of an earlier build may stand in for this one.
-	for f in ("design.bin", "design.asc", "design.bit", "design.jed", "design.config", "design.fasm", "routed.json", "best.txt", "best.log", "summary.txt", "timing.txt", "timing.json", "timer.txt", "timer.err", "flow.json"):
-		if os.path.exists(os.path.join(O, f)):
-			os.remove(os.path.join(O, f))
-	for f in ("check", "check_file", "formal", "sim"):
-		shutil.rmtree(os.path.join(O, f), ignore_errors=True)
+	for f in (*RESULTS, *old):
+		clear(os.path.join(O, f))
 	gate((500 + 100 * (seeds or 8)) if d.flow == "ice40" else (1500 + 300 * (seeds or 4)))
 	t0 = time.time()
 	say("building ...")
@@ -1149,6 +1374,7 @@ def exit_of(step):
 
 def cmd_check(a, rows):
 	d, D, O, cfg, st = state_of(a, rows)
+	refuse_links(O)
 	r = do_check(d, D, O, cfg, st, a.bitstream, sim=getattr(a, "sim", None))
 	show_check(r, d)
 	if os.path.isdir(O) and not a.bitstream:
@@ -1160,6 +1386,7 @@ def cmd_check(a, rows):
 
 def cmd_formal(a, rows):
 	d, D, O, cfg, st = state_of(a, rows)
+	refuse_links(O)
 	r = do_formal(d, D, O, cfg, st)
 	show_formal(r)
 	if os.path.isdir(O):
@@ -1169,6 +1396,7 @@ def cmd_formal(a, rows):
 
 def cmd_timing(a, rows):
 	d, D, O, cfg, st = state_of(a, rows)
+	refuse_links(O)
 	r = do_timing(d, D, O, cfg, st)
 	show_timing(r)
 	if os.path.isfile(os.path.join(O, "timing.txt")):
@@ -1219,7 +1447,10 @@ def gate_files(d, O):
 
 def cmd_sim(a, rows):
 	d, D, O, cfg, st = state_of(a, rows)
+	refuse_links(O)
 	W = os.path.join(O, "sim")
+	if not os.path.isdir(O) or not os.listdir(O):
+		mark_output(O)	# before the first build: the folder is still the build's
 	os.makedirs(W, exist_ok=True)
 	if not shutil.which("iverilog") or not shutil.which("vvp"):
 		die(REFUSED, "sim: iverilog and vvp are needed")
@@ -1231,7 +1462,7 @@ def cmd_sim(a, rows):
 		if not cfg.get("CLK"):
 			say("sim: no testbench given and no clock port for a generated one: NOT RUN")
 			return NOT_RUN
-		_, ports = read_ports(d.flow, D, cfg["SRCS"].split(), cfg["TOP"], W)
+		_, ports = read_ports(d.flow, D, words(cfg["SRCS"]), cfg["TOP"], W)
 		tb = os.path.join(W, "tb_generated.v")
 		with open(tb, "w") as f:
 			r = subprocess.run(["python3", os.path.join(ROOT, "scripts", "gen_tb.py"), os.path.join(W, "ports.json"), cfg["TOP"], cfg["CLK"]], stdout=f, env=dict(os.environ, CHECK_RST=cfg.get("CHECK_RST", ""), CHECK_IGNORE=cfg.get("CHECK_IGNORE", "")))
@@ -1245,7 +1476,7 @@ def cmd_sim(a, rows):
 		work = os.path.join(W, k)
 		os.makedirs(work, exist_ok=True)
 		if k == "rtl":
-			files = [os.path.join(D, s) for s in cfg["SRCS"].split()]
+			files = [os.path.join(D, s) for s in words(cfg["SRCS"])]
 		else:
 			gf = gate_files(d, O)
 			if gf is None:
@@ -1449,7 +1680,8 @@ def cmd_constraints(a, rows):
 	if a.design:
 		cfg = read_cfg(a.design)
 		dd = d or device_of_cfg(rows, cfg)
-		_, ports = read_ports(dd.flow, os.path.abspath(a.design), cfg["SRCS"].split(), cfg["TOP"], os.path.join(os.path.abspath(a.design), ".fpgaflow"))
+		with tempfile.TemporaryDirectory() as tmp:
+			_, ports = read_ports(dd.flow, os.path.abspath(a.design), words(cfg["SRCS"]), cfg["TOP"], tmp)
 	cons.validate(c, ports, pinset, pk, allow_unconstrained=ports is None)
 	fmt = a.to or (cons.FLOW_FORMAT[d.flow] if d and d.flow in cons.FLOW_FORMAT else None)
 	text = None
@@ -1546,7 +1778,7 @@ def main(argv=None):
 	p.add_argument("--sim", choices=["auto", "verilator", "iverilog"], help="functional check simulator (auto uses compiled replay for eligible synchronous logic, Verilator on large supported netlists)")
 	p.add_argument("--allow-overcap", action="store_true", help="warn instead of failing if an aliased smaller part exceeds its LUT limit")
 	p.add_argument("--rebuild", action="store_true", help="rerun all requested stages, including synthesis")
-	p.add_argument("--out", "-o", help="build directory (default: <design>/build, or ./build for files)")
+	p.add_argument("--out", "-o", help="build directory (default: <design>/build, or ./build for files): a new or empty one, or that of an earlier build, which is replaced")
 	p.add_argument("--no-check", action="store_true", help="skip check and formal check: says so and exits 3"); p.add_argument("--no-formal", action="store_true", help="skip the formal check: says so and exits 3")
 	p.set_defaults(fn=cmd_build)
 
@@ -1573,4 +1805,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+	for _s in STOP_SIGNALS:
+		if signal.getsignal(_s) != signal.SIG_IGN:	# nohup, a job in the background
+			signal.signal(_s, stop)
 	sys.exit(main())

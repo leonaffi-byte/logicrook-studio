@@ -157,11 +157,6 @@ fn find_share_dir() -> Option<PathBuf> {
             cands.push(anc.join("Resources").join("toolchain").join("share"));
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        for anc in cwd.ancestors().take(5) {
-            cands.push(anc.join("toolchain").join("share"));
-        }
-    }
     // A portable release must never search the machine that compiled it.
     #[cfg(debug_assertions)]
     cands.push(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("toolchain").join("share"));

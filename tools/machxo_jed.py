@@ -51,72 +51,101 @@ CMD_LEN = {0x3B: 4, 0xE2: 8, 0x22: 8, 0x23: 8, 0x02: 12, 0x46: 4, 0x79: 4, 0xCE:
 
 def frames_end(s, p, bits_per_frame):
 	"""s[p] is the frame write command (0x82 plain, 0xB8 compressed): the offset after the last frame's data"""
+	if p + 4 > len(s):
+		raise ValueError("truncated frame write command")
 	cmd, meta, count = s[p], s[p + 1], s[p + 2] << 8 | s[p + 3]
-	assert meta & 0x80 and meta & 0x40 and not meta & 0x0F, f"frame options 0x{meta:02x}: CRC once at the end, no dummy bytes expected"
+	if not (meta & 0x80 and meta & 0x40 and not meta & 0x0F):
+		raise ValueError(f"frame options 0x{meta:02x}: CRC once at the end, no dummy bytes expected")
 	nbytes = bits_per_frame // 8
 	p += 4
 	if cmd == 0x82:
-		return p + count * nbytes
-	assert cmd == 0xB8, hex(cmd)
+		end = p + count * nbytes
+		if end > len(s):
+			raise ValueError("truncated uncompressed frame data")
+		return end
+	if cmd != 0xB8:
+		raise ValueError(f"unexpected frame command {hex(cmd)}")
 	nbytes += 7 - (nbytes - 1) % 8	# compressed frames: padded to 64 bits
 	for _ in range(count):	# prefix code: 0 (zero byte), 100xxx (one bit set), 101xxx (dictionary), 11xxxxxxxx (literal); a frame is whole bytes
 		bit = 0
 		for _ in range(nbytes):
-			b = s[p + (bit >> 3)] >> (7 - (bit & 7)) & 1
+			b_idx = p + (bit >> 3)
+			if b_idx >= len(s):
+				raise ValueError("truncated compressed frame data")
+			b = s[b_idx] >> (7 - (bit & 7)) & 1
 			if not b:
 				bit += 1
 				continue
-			b2 = s[p + ((bit + 1) >> 3)] >> (7 - ((bit + 1) & 7)) & 1
+			b2_idx = p + ((bit + 1) >> 3)
+			if b2_idx >= len(s):
+				raise ValueError("truncated compressed frame data")
+			b2 = s[b2_idx] >> (7 - ((bit + 1) & 7)) & 1
 			bit += 10 if b2 else 6
 		p += (bit + 7) >> 3
+		if p > len(s):
+			raise ValueError("truncated compressed frame data")
 	return p
 
 
 def flash_stream(bit):
 	"""a .bit file -> (the command stream the configuration flash holds, usercode, die)"""
 	i = bit.find(b"\xff\xff\xbd\xb3")
-	assert i >= 0, "no bitstream preamble"
+	if i < 0:
+		raise ValueError("no bitstream preamble")
 	s = bit[i:]
 	p = 4
-	while s[p] == 0xFF:
+	while p < len(s) and s[p] == 0xFF:
 		p += 1
-	assert s[p] == 0x3B, f"expected LSC_RESET_CRC, found 0x{s[p]:02x}"
+	if p + 4 > len(s) or s[p] != 0x3B:
+		found = f"0x{s[p]:02x}" if p < len(s) else "EOF"
+		raise ValueError(f"expected LSC_RESET_CRC, found {found}")
 	out = bytearray(s[:p + 4])
 	p += 4
 	idc = s.find(bytes([0xE2, 0, 0, 0]), p)
-	if idc >= 0 and s[idc + 5:idc + 6] == bytes([0x2E]):
+	if idc >= 0 and idc + 8 <= len(s) and s[idc + 5:idc + 6] == bytes([0x2E]):
 		raise SystemExit("machxo_jed.py: a MachXO3D bitstream: its flash file (two configuration images, no feature row) is not written yet")
 	cmds, init = bytearray(), None
-	while s[p] not in (0x82, 0xB8):	# up to the frames
+	while p < len(s) and s[p] not in (0x82, 0xB8):	# up to the frames
 		c = s[p]
 		if c == 0xFF:
 			p += 1
 			continue
 		n = CMD_LEN.get(c)
-		assert n, f"unexpected command 0x{c:02x} before the frames"
+		if not n:
+			raise ValueError(f"unexpected command 0x{c:02x} before the frames")
+		if p + n > len(s):
+			raise ValueError(f"truncated command 0x{c:02x} before the frames")
 		if c == 0x46:
 			init = s[p:p + n]
 		elif c not in (0xE2, 0x22, 0xCE):	# the device check, control register 0 and the security command (the flash file's
 			# security fuse, G1, instead) are not in the flash copy
 			cmds += s[p:p + n]
 		p += n
-	assert init, "no LSC_INIT_ADDRESS"
+	if p + 4 > len(s):
+		raise ValueError("truncated bitstream before frame write command")
+	if not init:
+		raise ValueError("no LSC_INIT_ADDRESS")
 	# the flash copy has the compression dictionary before LSC_INIT_ADDRESS, as the vendor flow writes it (ecppack writes it after)
 	out += cmds + init
 	crc_part = bytearray(cmds + init)	# what the frame CRC covers in the flash copy (dummy 0xFF opcodes are not part of it)
 	count = s[p + 2] << 8 | s[p + 3]
-	assert count in DIES, f"no flash layout for a die with {count} frames"
+	if count not in DIES:
+		raise ValueError(f"no flash layout for a die with {count} frames")
 	die = DIES[count]
 	e = frames_end(s, p, die[1])
+	if e + 2 > len(s):
+		raise ValueError("truncated frame CRC")
 	vcrc = crc_fin(crc16(s[p:e], crc16(nodummy(s[i0(s):p]))))	# the bitstream's own CRC, as a check of the frame walk
-	assert vcrc == (s[e] << 8 | s[e + 1]), "frame CRC mismatch: frame walk or stream not understood"
+	if vcrc != (s[e] << 8 | s[e + 1]):
+		raise ValueError("frame CRC mismatch: frame walk or stream not understood")
 	out += s[p:e]
 	crc_part += s[p:e]
 	c = crc_fin(crc16(crc_part))
 	out += bytes([c >> 8, c & 0xFF])
 	rest = s[e + 2:]
 	d = rest.rfind(b"\x5e\x00\x00\x00")
-	assert d >= 0, "no PROGRAM DONE"
+	if d < 0:
+		raise ValueError("no PROGRAM DONE")
 	# after the frames: dummies and EFB register writes, the usercode (+ CRC), block RAM writes (address, data, a CRC when the write's
 	# options ask for one), control register 0 (and 1 on MachXO3D); the vendor flow writes the block RAM before the usercode, ecppack after
 	pre, ucmd, ebr, final = bytearray(), b"", bytearray(), bytearray()
@@ -127,19 +156,33 @@ def flash_stream(bit):
 			(ebr if ebr else pre).append(0xFF)
 			i += 1
 		elif c == 0x72:
+			if i + 4 > d:
+				raise ValueError("truncated 0x72 command after the frames")
 			n = 4 + rest[i + 3]
+			if i + n > d:
+				raise ValueError("truncated 0x72 payload after the frames")
 			pre += rest[i:i + n]; i += n
 		elif c == 0xC2:
+			if i + 10 > d:
+				raise ValueError("truncated usercode command after the frames")
 			ucmd = rest[i:i + 10]; i += 10
 		elif c == 0xF6:
+			if i + 8 > d:
+				raise ValueError("truncated 0xF6 command after the frames")
 			ebr += rest[i:i + 8]; i += 8
 		elif c == 0xB2:
+			if i + 4 > d:
+				raise ValueError("truncated 0xB2 command after the frames")
 			n = 4 + (rest[i + 2] << 8 | rest[i + 3]) * 9 + (2 if rest[i + 1] & 0x80 else 0)
+			if i + n > d:
+				raise ValueError("truncated 0xB2 payload after the frames")
 			ebr += rest[i:i + n]; i += n
 		elif c in (0x22, 0x23):
+			if i + 8 > d:
+				raise ValueError(f"truncated control command 0x{c:02x} after the frames")
 			final += rest[i:i + 8]; i += 8
 		else:
-			raise AssertionError(f"unexpected command 0x{c:02x} after the frames")
+			raise ValueError(f"unexpected command 0x{c:02x} after the frames")
 	usercode = ucmd[4:8].hex().upper() if ucmd else "00000000"
 	if ebr:
 		# block RAM contents: a flash section of their own (EBR_INIT DATA). The configuration part ends with the usercode and control
@@ -171,8 +214,10 @@ def flash_stream(bit):
 def i0(s):
 	"""offset after LSC_RESET_CRC"""
 	p = 4
-	while s[p] == 0xFF:
+	while p < len(s) and s[p] == 0xFF:
 		p += 1
+	if p + 4 > len(s):
+		raise ValueError("truncated bitstream before LSC_RESET_CRC")
 	return p + 4
 
 
@@ -183,17 +228,35 @@ def nodummy(cmds):
 		if c == 0xFF:
 			i += 1
 			continue
-		n = CMD_LEN[c]
+		n = CMD_LEN.get(c)
+		if not n or i + n > len(cmds):
+			raise ValueError(f"unexpected or truncated command 0x{c:02x}")
 		out += cmds[i:i + n]
 		i += n
 	return bytes(out)
 
 
 def idcode_of(bit):
-	"""the IDCODE a .bit checks (VERIFY_ID), or None"""
+	"""the IDCODE a .bit checks (VERIFY_ID) in its preamble header, or None"""
 	i = bit.find(b"\xff\xff\xbd\xb3")
-	j = bit.find(bytes([0xE2, 0, 0, 0]), i)
-	return int.from_bytes(bit[j + 4:j + 8], "big") if i >= 0 and j >= 0 else None
+	if i < 0:
+		return None
+	s = bit[i:]
+	p = 4
+	while p < len(s) and s[p] == 0xFF:
+		p += 1
+	while p < len(s) and s[p] not in (0x82, 0xB8):
+		c = s[p]
+		if c == 0xFF:
+			p += 1
+			continue
+		if c == 0xE2 and p + 8 <= len(s) and s[p + 1:p + 4] == b"\x00\x00\x00":
+			return int.from_bytes(s[p + 4:p + 8], "big")
+		n = CMD_LEN.get(c)
+		if not n or p + n > len(s):
+			break
+		p += n
+	return None
 
 
 def feature_row(sysconfig, idcode=None):
@@ -249,7 +312,8 @@ def jed_text(stream, usercode, die, feature, package="", name="", ufm=None, ebr=
 	ebr: the block RAM section of flash_stream(), after the configuration (the vendor flow's default) or, ebr_in_ufm (SYSCONFIG
 	CONFIGURATION=CFG_EBRUFM), at the start of the user flash with the rest of the configuration flash 0xFF"""
 	diename, _, total, ufm_pages = die
-	assert total and ufm_pages is not None, f"{diename}: flash layout not measured yet"
+	if not (total and ufm_pages is not None):
+		raise ValueError(f"{diename}: flash layout not measured yet")
 	cfg_area = total - ufm_pages
 	page = lambda b: [b[k:k + 16] for k in range(0, len(b), 16)]
 	rows = page(stream)
@@ -310,7 +374,11 @@ def jed_text(stream, usercode, die, feature, package="", name="", ufm=None, ebr=
 
 
 # MachXO3D, by IDCODE (low 28 bits): configuration flash pages (16 bytes; both configuration images' sectors), user flash pages (UFM0)
-XO3D = {0x12E2043: ("LCMXO3D-4300", 5759, 767), 0x12E3043: ("LCMXO3D-9400", 12542, 3582)}
+XO3D = {
+	0x12E1043: ("LCMXO3D-9400", 12542, 3582),	# LCMXO3D-9400HE / LAMXO3D-9400HE
+	0x12E2043: ("LCMXO3D-4300", 5759, 767),
+	0x12E3043: ("LCMXO3D-9400", 12542, 3582),
+}
 
 
 def xo3d_die(bit):
@@ -323,9 +391,13 @@ def xo3d_jed(bit, package="", name="", usercode_text=None, secure=False):
 	2026-11-16): the configuration pages are the bitstream itself from its preamble (six 0xFF, then 0xBDB3) to the end, padded with 0xFF
 	to a whole page, the rest of the configuration flash 0; the user flash (UFM0) its first page all ones, the rest 0; no feature row (the
 	MachXO3D keeps its port settings in the bitstream); security fuse G1 with CONFIG_SECURE=ON; checksums as on the MachXO2."""
-	diename, cfg_area, ufm_pages = xo3d_die(bit)
+	die = xo3d_die(bit)
+	if die is None:
+		raise ValueError("not a supported MachXO3D bitstream")
+	diename, cfg_area, ufm_pages = die
 	i = bit.find(b"\xff\xff\xbd\xb3")
-	assert i >= 0, "no bitstream preamble"
+	if i < 0:
+		raise ValueError("no bitstream preamble")
 	img = b"\xff" * 4 + bit[i:]
 	img += b"\xff" * ((16 - len(img) % 16) % 16)
 	rows = [img[k:k + 16] for k in range(0, len(img), 16)]
@@ -372,7 +444,7 @@ def check(dirs):
 			try:
 				ua = re.search(r"\nUA(.*)\*\n", want)
 				got = xo3d_jed(bit, usercode_text=ua and ua.group(1), secure=has_secure(bit)).replace("\r\n", "\n")
-			except (AssertionError, SystemExit) as e:
+			except (ValueError, AssertionError, SystemExit) as e:
 				bad += 1; print("FAIL", d, e); continue
 			strip = lambda t: re.sub(r"\x02.*?\nQF", "QF", re.sub(r"\x03.*", "", t), flags=re.S)
 			if strip(got) == strip(want):
@@ -394,7 +466,7 @@ def check(dirs):
 			ua = re.search(r"\nUA(.*)\*\n", want)
 			got = jed_text(stream, uc, die, FEATURE_DEFAULT, ufm=ufm, ebr=ebr, ebr_in_ufm=in_ufm, usercode_text=ua and ua.group(1),
 				my_assp="NOTE my_ASSP Enabled" in want, secure=has_secure(open(b, "rb").read())).replace("\r\n", "\n")
-		except (AssertionError, SystemExit) as e:
+		except (ValueError, AssertionError, SystemExit) as e:
 			bad += 1; print("FAIL", d, e); continue
 		strip = lambda t: re.sub(r"\x02.*?\nQF", "QF", re.sub(r"\nE[01]+\n[01]+\*", "", re.sub(r"\x03.*", "", t)), flags=re.S)
 		if strip(got) == strip(want):
@@ -429,19 +501,32 @@ def secure_bit(bit):
 	"""SYSCONFIG CONFIG_SECURE=ON on a bitstream: the command 0xCE in place of the four dummy bytes before LSC_INIT_ADDRESS, as the vendor
 	flow writes it (no readback after configuration), the frame CRC taken again"""
 	i = bit.find(b"\xff\xff\xbd\xb3")
-	assert i >= 0, "no bitstream preamble"
+	if i < 0:
+		raise ValueError("no bitstream preamble")
 	s = bytearray(bit[i:])
 	p = s.find(b"\x46\x00\x00\x00", i0(s))
-	if s[p - 4:p] == bytes([0xCE, 0, 0, 0]):
+	if p >= 4 and s[p - 4:p] == bytes([0xCE, 0, 0, 0]):
 		return bytes(bit)
-	assert p >= 4 and s[p - 4:p] == b"\xff" * 4, "no dummy bytes before LSC_INIT_ADDRESS"
+	if p < 4 or s[p - 4:p] != b"\xff" * 4:
+		raise ValueError("no dummy bytes before LSC_INIT_ADDRESS")
 	s[p - 4:p] = bytes([0xCE, 0, 0, 0])
 	q = p
-	while s[q] not in (0x82, 0xB8):
-		q += 1 if s[q] == 0xFF else CMD_LEN[s[q]]
+	while q < len(s) and s[q] not in (0x82, 0xB8):
+		if s[q] == 0xFF:
+			q += 1
+		else:
+			n = CMD_LEN.get(s[q])
+			if not n or q + n > len(s):
+				raise ValueError(f"unexpected or truncated command 0x{s[q]:02x}")
+			q += n
+	if q + 4 > len(s):
+		raise ValueError("truncated bitstream before frame write command")
 	count = s[q + 2] << 8 | s[q + 3]
-	assert count in DIES, f"no layout for a die with {count} frames"
+	if count not in DIES:
+		raise ValueError(f"no layout for a die with {count} frames")
 	e = frames_end(bytes(s), q, DIES[count][1])
+	if e + 2 > len(s):
+		raise ValueError("truncated frame CRC")
 	c = crc_fin(crc16(bytes(s[q:e]), crc16(nodummy(bytes(s[i0(s):q])))))
 	s[e:e + 2] = bytes([c >> 8, c & 0xFF])
 	return bytes(bit[:i]) + bytes(s)
@@ -449,14 +534,16 @@ def secure_bit(bit):
 
 def main(argv):
 	if argv and argv[0] == "--secure":	# --secure <design.bit>: in place
-		b = open(argv[1], "rb").read()
-		open(argv[1], "wb").write(secure_bit(b))
+		# the result first: opening the file for writing empties it, and secure_bit can refuse the bitstream
+		b = secure_bit(open(argv[1], "rb").read())
+		open(argv[1], "wb").write(b)
 		return
 	if argv and argv[0] == "--check":
 		import glob
 		sys.exit(0 if check([d for a in argv[1:] for d in glob.glob(a)]) else 1)
 	if argv and argv[0] == "--to-bit":	# --to-bit <design.jed> <idcode hex> <out.bit>
-		open(argv[3], "wb").write(bit_from_jed(argv[1], int(argv[2], 16)))
+		b = bit_from_jed(argv[1], int(argv[2], 16))
+		open(argv[3], "wb").write(b)
 		return
 	opts = {}
 	for k in ("--config", "--package", "--name"):
@@ -468,14 +555,14 @@ def main(argv):
 	sc = read_sysconfig(opts["--config"]) if "--config" in opts else {}
 	if xo3d_die(bit):
 		text = xo3d_jed(bit, opts.get("--package", ""), opts.get("--name", ""), usercode_text=sc.get("USERCODE_ASCII"),
-			secure=has_secure(bit) or sc.get("CONFIG_SECURE", "").upper() == "ON")
-		open(argv[1], "wb").write(text.encode("ascii"))
+			secure=has_secure(bit) or sc.get("CONFIG_SECURE", "").upper() == "ON").encode("ascii")
+		open(argv[1], "wb").write(text)
 		return
 	stream, uc, die, ebr = flash_stream(bit)
 	text = jed_text(stream, uc, die, feature_row(sc, idcode_of(bit)), opts.get("--package", ""), opts.get("--name", ""), ebr=ebr,
 		ebr_in_ufm=sc.get("CONFIGURATION") == "CFG_EBRUFM", usercode_text=sc.get("USERCODE_ASCII"),
-		my_assp=sc.get("MY_ASSP", "").upper() == "ON", secure=has_secure(bit) or sc.get("CONFIG_SECURE", "").upper() == "ON")
-	open(argv[1], "wb").write(text.encode("ascii"))
+		my_assp=sc.get("MY_ASSP", "").upper() == "ON", secure=has_secure(bit) or sc.get("CONFIG_SECURE", "").upper() == "ON").encode("ascii")
+	open(argv[1], "wb").write(text)
 
 
 if __name__ == "__main__":

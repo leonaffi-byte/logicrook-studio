@@ -12,7 +12,7 @@ source "$H/../../scripts/env.sh"
 export SYN_CACHE=""
 d="$1"; D="$ROOT/designs/$d"; W="${2:-/root/par/ice40-hardip/run}/$d"
 rm -rf "$W"; mkdir -p "$W"
-TB=""; source "$D/design.cfg"
+TB=""; read_design_cfg "$D" DEVICE PACKAGE FREQ || exit 2
 loglines() { grep '^HIP' "$1" 2> /dev/null | sort; }
 open=FAIL; ofm=-; ofn=-; ochk=-; oform=-; icm=-; ichk=-; cmpr=-; logs=-
 if SEEDN="${SEEDN:-8}" bash "$ROOT/scripts/build.sh" "$D" "$W/open" > "$W/build.txt" 2>&1; then

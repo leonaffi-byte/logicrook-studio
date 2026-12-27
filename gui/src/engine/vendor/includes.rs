@@ -148,4 +148,32 @@ mod tests {
         }
         let _ = fs::remove_dir_all(dir);
     }
+
+    /// Every open driver first asks open_tristate.py whether a source can hold a z. Without one in the files below, the
+    /// answer is False only if it could read them all.
+    #[test]
+    fn a_driver_reads_files_beside_and_outside_the_source_folder() {
+        let Some(python) = crate::engine::vendor::python() else { return };
+        let dir = crate::engine::create_run_dir(&std::env::temp_dir(), "vendor_driver").unwrap();
+        for folder in ["rtl", "inc", "data", "out"] {
+            fs::create_dir(dir.join(folder)).unwrap();
+        }
+        for file in ["rtl/beside.vh", "inc/defs.vh", "inc/full.vh", "data/small.hex"] {
+            fs::write(dir.join(file), "\n").unwrap();
+        }
+        let top = dir.join("rtl/top.v");
+        fs::write(&top, format!(
+            "`include \"beside.vh\"\n`include \"../inc/defs.vh\"\n`include \"{}/inc/full.vh\"\ninitial $readmemh(\"../data/small.hex\", m);\n",
+            dir.to_string_lossy().replace('\\', "/"),
+        )).unwrap();
+        let copies = resolve(&[top], &dir.join("out")).unwrap();
+        assert!(fs::read_to_string(&copies[0]).unwrap().contains("rtl/../data/small.hex"));
+        let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts");
+        let run = std::process::Command::new(python)
+            .args(["-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import open_tristate as t; print(t.floats(sys.argv[2], sys.argv[3:]))"])
+            .arg(scripts).arg(&dir).arg(format!("read_verilog -sv \"{}\"", copies[0].display()))
+            .output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&run.stdout).trim(), "False", "{}", String::from_utf8_lossy(&run.stderr));
+        let _ = fs::remove_dir_all(dir);
+    }
 }

@@ -101,6 +101,8 @@ pub(super) struct SystemPage {
     cache: Cache,
     look: Option<Receiver<Facts>>,
     looked: Option<Instant>,
+    /// Cheap metadata fingerprint of `dir` and `dir/firmware` to avoid spawning idle threads.
+    last_fingerprint: Option<u64>,
     stale: bool,
     job: Option<Job>,
     cancel: Arc<AtomicBool>,
@@ -119,10 +121,30 @@ impl Default for SystemPage {
     fn default() -> Self {
         Self {
             dir: PathBuf::new(), draft: None, saved: None, refused: None, facts: Facts::default(), cache: Cache::default(), look: None,
-            looked: None, stale: false, job: None, cancel: Default::default(), after: None, ask: None, message: None, compiler: None,
+            looked: None, last_fingerprint: None, stale: false, job: None, cancel: Default::default(), after: None, ask: None, message: None, compiler: None,
             selected: 1, adding: None, typed: String::new(), unsaved: vec![],
         }
     }
+}
+
+/// Cheap metadata-only fingerprint of project and firmware files (no file reads or codegen).
+fn dir_fingerprint(dir: &Path) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut entries: Vec<(u8, std::ffi::OsString, u64, Option<std::time::SystemTime>)> = Vec::new();
+    for (bucket, sub) in [(0u8, dir.to_path_buf()), (1u8, dir.join("firmware"))] {
+        let Ok(rd) = fs::read_dir(&sub) else { continue };
+        for e in rd.flatten() {
+            // Follows a link to a shared source, as the compiler does.
+            let Ok(meta) = fs::metadata(e.path()) else { continue };
+            if meta.is_file() {
+                entries.push((bucket, e.file_name(), meta.len(), meta.modified().ok()));
+            }
+        }
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    let mut h = std::hash::DefaultHasher::new();
+    entries.hash(&mut h);
+    h.finish()
 }
 
 impl Drop for SystemPage {
@@ -256,7 +278,7 @@ fn copy_aside(path: &Path, ending: &str) -> Result<(), String> {
         name.push(if number == 1 { format!(".{ending}") } else { format!(".{ending}{number}") });
         PathBuf::from(name)
     };
-    let copy = (1..).map(name).find(|copy| !copy.exists()).expect("there is a free name");
+    let copy = (1..).map(name).find(|copy| fs::symlink_metadata(copy).is_err()).expect("there is a free name");
     fs::copy(path, &copy).map(|_| ()).map_err(|e| format!("Cannot copy {}: {e}", path.display()))
 }
 
@@ -372,10 +394,17 @@ impl SystemPage {
             self.save(draft, Edited::Ask, root, ctx);
             return;
         }
-        self.stale |= self.looked.is_some_and(|at| at.elapsed() >= LOOK_EVERY);
+        if !self.stale && self.look.is_none() && self.looked.is_some_and(|at| at.elapsed() >= LOOK_EVERY) {
+            self.looked = Some(Instant::now());
+            let fp = dir_fingerprint(&self.dir);
+            if self.last_fingerprint != Some(fp) || self.compiler.is_none() {
+                self.stale = true;
+            }
+        }
         if self.stale && self.look.is_none() {
             self.stale = false;
             self.looked = Some(Instant::now());
+            self.last_fingerprint = Some(dir_fingerprint(&self.dir));
             let (tx, rx) = mpsc::channel();
             self.look = Some(rx);
             let compiler = self.compiler.is_none().then(|| chosen.clone());
@@ -773,5 +802,48 @@ impl StudioApp {
 
     pub(super) fn system_dialog_open(&self) -> bool {
         self.system.ask.is_some() || self.system.adding.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dir_fingerprint_is_stable_when_idle_and_detects_edits() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_sys_fp_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("firmware")).unwrap();
+        fs::write(dir.join("system.json"), "{}").unwrap();
+        fs::write(dir.join("firmware/main.c"), "int main(void) { return 0; }\n").unwrap();
+        let fp1 = dir_fingerprint(&dir);
+        let fp2 = dir_fingerprint(&dir);
+        assert_eq!(fp1, fp2);
+        // Editing a firmware file changes the fingerprint without spawning threads while idle.
+        fs::write(dir.join("firmware/main.c"), "int main(void) { return 42; } // edited\n").unwrap();
+        let fp3 = dir_fingerprint(&dir);
+        assert_ne!(fp1, fp3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_to_shared_sources_are_watched_and_copies_do_not_go_through_links() {
+        use std::os::unix::fs::symlink;
+        let base = std::env::temp_dir().join(format!("fpgaflow_sys_links_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let project = base.join("project");
+        fs::create_dir_all(project.join("firmware")).unwrap();
+        fs::write(base.join("main.c"), "int main(void) { return 0; }\n").unwrap();
+        symlink(base.join("main.c"), project.join("firmware/main.c")).unwrap();
+        let before = dir_fingerprint(&project);
+        fs::write(base.join("main.c"), "int main(void) { return 42; } // edited\n").unwrap();
+        assert_ne!(before, dir_fingerprint(&project));
+
+        fs::write(project.join("demo.v"), "module demo; endmodule\n").unwrap();
+        symlink(base.join("new"), project.join("demo.v.edited")).unwrap();
+        copy_aside(&project.join("demo.v"), "edited").unwrap();
+        assert!(!base.join("new").exists() && project.join("demo.v.edited2").is_file());
+        fs::remove_dir_all(&base).unwrap();
     }
 }

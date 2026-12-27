@@ -140,17 +140,18 @@ def read_frames(grid, packets):
         frames[at] = value
     for name, data in packets:
         if name == "CMD":
-            need(len(data) == 1 and data[0] in COMMANDS, f"unknown command {data[0]}")
+            need(len(data) == 1 and data[0] in COMMANDS, f"unknown command {data}")
             command = COMMANDS[data[0]]
             order.append(command)
         elif name == "FAR":
+            need(len(data) == (2 if grid.new else 1), f"unexpected FAR length {len(data)}")
             address = data[0] << 16 | data[1] if grid.new else data[0]
             need(address in where, f"unknown frame address {address:08X}")
             far, waiting = where[address], None
         elif name == "FLR":
             need(data == [size - 1], "the frame length is for another device")
         elif name == "FDRI":
-            need(command == "WCFG" and len(data) % size == 0, "frame data outside a write")
+            need(command == "WCFG" and data and len(data) % size == 0, "frame data outside a write")
             raw = b"".join(w.to_bytes(unit // 8, "big") for w in data)
             step = size * unit // 8
             pieces = [int.from_bytes(raw[i:i + step], "big") for i in range(0, len(raw), step)]
@@ -164,12 +165,16 @@ def read_frames(grid, packets):
             store(far, held)
             compressed = True
         elif name == "LOUT":  # a debug image names the address of every frame
-            need(not order or far < grid.frames and data == [grid.far[far]], f"frame {far} is called {data[0]:08X}")
+            need(len(data) == 1 and (not order or far < grid.frames and data == [grid.far[far]]),
+                 f"frame {far} is called {data[0]:08X}" if data else f"empty LOUT at frame {far}")
             registers["debug"] = 1
         elif name not in ("CRC", "NOP"):
+            need(len(data) in (1, 2), f"unexpected {name} length {len(data)}")
             registers.setdefault(name, data[0] if len(data) == 1 else data[0] << 16 | data[1])
-    need(order[0] == "RCRC" and order[-3:] == (["DGHIGH", "START", "DESYNCH"]) or
-         order[-4:] == ["DGHIGH", "GRESTORE", "START", "DESYNCH"], f"the start-up sequence is wrong: {order}")
+    need(bool(order) and order[0] == "RCRC" and (
+         order[-3:] == ["DGHIGH", "START", "DESYNCH"] or
+         order[-4:] == ["DGHIGH", "GRESTORE", "START", "DESYNCH"]),
+         f"the start-up sequence is wrong: {order}")
     missing = sum(f is None for f in frames)
     need(not missing, f"{missing} frames are missing")
     need(compressed or not held, "the padding frame is not empty")
@@ -190,10 +195,12 @@ def part_of(text, db):
 def load(raw, db=None):
     """(grid, frames, registers, header, packets) of a .bit file, or of plain configuration
     data, whose device follows from its identification code."""
+    need(len(raw) <= 32 * 1024 * 1024, "bitstream exceeds 32 MiB limit")
     db = db or database()
     fields, body = read_header(raw) if raw[:2] == b"\0\x09" else ({}, raw)
     _, packets = read_packets(body)
-    code = next(data for name, data in packets if name == "IDCODE")
+    code = next((data for name, data in packets if name == "IDCODE"), None)
+    need(code is not None and len(code) in (1, 2), "missing or malformed IDCODE")
     code = f"0b{code[0] << 16 | code[1] if len(code) == 2 else code[0]:032b}"
     if fields:
         device = part_of(fields["b"], db)[0]

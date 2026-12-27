@@ -14,7 +14,7 @@ one() {
 	local d="$1" D="$ROOT/designs/$1" W="$O/$1"
 	rm -rf "$W"; mkdir -p "$W"
 	[ -z "${MEMGATE:-}" ] || bash "$MEMGATE" "$MB" > /dev/null
-	( FAMILY=ice40; source "$D/design.cfg"; export FAMILY
+	( FAMILY=ice40; read_design_cfg "$D" DEVICE || exit 2; export FAMILY
 	  bash "$ROOT/scripts/build.sh" "$D" "$W" > "$W/build.txt" 2>&1; rc=$?
 	  if [ $rc != 0 ]; then echo "$d $DEVICE BUILD FAILED: $(grep -hE 'ERROR|error:' "$W"/syn*/*.log "$W"/v0/seeds/*.log "$W/build.txt" 2> /dev/null | head -1 | cut -c1-200)"; exit; fi
 	  ck="not run"

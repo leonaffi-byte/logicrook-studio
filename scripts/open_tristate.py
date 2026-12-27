@@ -155,7 +155,7 @@ def tristate(module):
             return b if select == "1" else a
         return add("$mux", A=a, B=b, S=select, Y=fresh + 1)
 
-    known = {}
+    known, active = {}, set()
 
     def resolve(bit):
         """(value, enable) of a net. The value is None where it never matters."""
@@ -164,7 +164,12 @@ def tristate(module):
         if bit not in loose:
             return bit, "1"
         if bit not in known:
-            known[bit] = twins(bit) if bit in held else merge(bit)
+            require(bit not in active, "combinational tri-state loop")
+            active.add(bit)
+            try:
+                known[bit] = twins(bit) if bit in held else merge(bit)
+            finally:
+                active.discard(bit)
         return known[bit]
 
     def combine(found, select):
@@ -340,6 +345,7 @@ def floats(folder, reads):
     """Whether a source can hold a z at all. Most cannot, and then nothing else here has to run."""
     lines = [line for line in reads if not re.search(r"\s-lib\s", line)]
     names = [re.search(r'(?:"([^"]+)"|(\S+))$', line) for line in lines]
+    require(all(m is not None for m in names), "malformed read_verilog command")
     waiting = [Path(folder) / (m[1] or m[2]) for m in names]
     places = [Path(folder), *(Path(folder) / p.strip('"') for line in lines for p in re.findall(r'\s-I\s*("[^"]+"|\S+)', line))]
     seen, found = set(), False
@@ -349,7 +355,12 @@ def floats(folder, reads):
             continue
         seen.add(path)
         text = path.read_text(encoding="utf-8", errors="replace")
-        code = re.sub(r"//[^\n]*|/\*.*?\*/", " ", text, flags=re.S)
+        code = re.sub(
+            r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/',
+            lambda m: m[0] if m[0].startswith('"') else " ",
+            text,
+            flags=re.S,
+        )
         for name in re.findall(r'`include\s*"([^"]+)"', code):
             files = [place / name for place in (path.parent, *places) if (place / name).is_file()]
             waiting += files[:1]
@@ -376,6 +387,7 @@ def resolve(yosys, folder, reads, top, verilog=False, outputs=True, bidirectiona
     With `bidirectional` its only tri-state pad is an inout, so an output that can float becomes one.
     """
     folder = Path(folder)
+    require(bool(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", top)), f"invalid top module name: {top!r}")
     if not floats(folder, reads):
         return reads
 

@@ -18,7 +18,7 @@ OPTS="--lut-cascade --lut-cascade-crit 0.6 --router1-visit-factor 1.2 --router1-
 ENV="NPNR_CASCADE=2 NPNR_CASCADE_CRIT=0.6 NPNR_R1_VISIT=1.2 NPNR_R1_PEN=4"
 one() {
 	local d=$1 D="$ROOT/designs/$1" T="$W/$1"; mkdir -p "$T"
-	( PNR_OPTS=""; YOSYS_PRE=""; source "$D/design.cfg"
+	( PNR_OPTS=""; YOSYS_PRE=""; read_design_cfg "$D" DEVICE PACKAGE FREQ || exit 2
 	  ADDSUB1=1 bash "$ROOT/scripts/synth.sh" "$D" "$T/synth.json" abc9 > "$T/synth.log" 2>&1 || { echo "FAIL $d: synthesis"; exit; }
 	  pnr() { local b=$1 n=$2; shift 2
 		"$b" --$DEVICE --package $PACKAGE --pcf "$D/pins.pcf" --json "$T/synth.json" --asc "$T/$n.asc" --write "$T/$n.json" \

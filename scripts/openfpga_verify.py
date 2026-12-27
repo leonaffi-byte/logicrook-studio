@@ -13,6 +13,11 @@ import sys
 import tempfile
 
 
+MAX_JEDEC_BYTES = 8 * 1024 * 1024
+MAX_JEDEC_FUSES = 524_288
+MAX_GREENPAK_BYTES = 1024 * 1024
+
+
 class Unsupported(Exception):
     """The image uses a function this decoder does not model."""
 
@@ -85,10 +90,16 @@ def section(db, header):
 
 class CoolRunner:
     def __init__(self, db, part, raw):
-        model, _, package = part.lower().split("-")
+        require(len(raw) <= MAX_JEDEC_BYTES, "JEDEC image exceeds maximum size")
+        parts = part.lower().split("-")
+        require(len(parts) == 3, f"invalid CoolRunner-II part {part!r}")
+        model, _, package = parts
         device = section(db, f"device {model}")
-        chip = section(db, "chip " + re.search(r"chip (\w+);", device)[1])
-        bond = section(db, "bond " + re.search(rf"bond {package} = (\w+);", device)[1])
+        chip_m = re.search(r"chip (\w+);", device)
+        bond_m = re.search(rf"bond {re.escape(package)} = (\w+);", device)
+        require(chip_m is not None and bond_m is not None, f"unknown CoolRunner-II part {part!r}")
+        chip = section(db, "chip " + chip_m[1])
+        bond = section(db, "bond " + bond_m[1])
         self.pads = {p: (int(b), int(m)) for p, b, m in
                      re.findall(r"pin (\w+) = IOB_C0B(\d+)MC(\d+);", bond)}
         self.pads.update({p: "IPAD0" for p in re.findall(r"pin (\w+) = IPAD0;", bond)})
@@ -103,15 +114,37 @@ class CoolRunner:
                 self.muxes[name] = inv, dict(re.findall(r"([01]+): (\w+)", values))
 
         def order(text, name):
-            return re.findall(r"(\w+)\[(\d+)\]", re.search(rf"jedtile {name} \{{(.*?)\}}", text, re.S)[1])
+            found = re.search(rf"jedtile {name} \{{(.*?)\}}", text, re.S)
+            require(found is not None, f"missing jedtile {name}")
+            return re.findall(r"(\w+)\[(\d+)\]", found[1])
+
+        width = int(re.search(r"imux_width (\d+);", chip)[1])
+        blocks = 1 + max(b for b, _ in iobs)
+        small = blocks <= 4
+        mc_orders = {
+            name: order(db, name)
+            for name in ("MC_BITS_SMALL", "MC_BITS_LARGE_IOB", "MC_BITS_LARGE_BURIED")
+            if re.search(rf"jedtile {name} \{{", db)
+        }
+        global_order = order(chip, "GLOBAL_BITS")
+        expected_count = len(global_order)
+        for b in range(blocks):
+            expected_count += 40 * width + 56 * 80 + 56 * 16
+            for m in range(16):
+                tname = "MC_BITS_SMALL" if small else ("MC_BITS_LARGE_IOB" if (b, m) in iobs else "MC_BITS_LARGE_BURIED")
+                expected_count += len(mc_orders[tname])
 
         text = raw.decode("latin-1")
         require(f"N DEVICE {part.upper()}*" in text.splitlines(), "wrong JEDEC device")
-        count = int(re.search(r"QF(\d+)\*", text)[1])
+        qf = re.search(r"QF(\d+)\*", text)
+        require(qf is not None, "missing JEDEC QF fuse count")
+        require(len(qf[1]) <= 7, "JEDEC fuse count exceeds limit")
+        count = int(qf[1])
+        require(0 < count <= MAX_JEDEC_FUSES and count == expected_count, "JEDEC fuse count out of range or wrong size")
         fuses = ["0"] * count
         seen = 0
         for start, bits in re.findall(r"(?m)^L(\d+) ([01]+)\*", text):
-            require(int(start) == seen, "missing or overlapping JEDEC fuses")
+            require(len(start) <= 7 and int(start) == seen and seen + len(bits) <= count, "missing or overlapping JEDEC fuses")
             fuses[seen:seen + len(bits)] = bits
             seen += len(bits)
         require(seen == count == len(fuses), "incomplete JEDEC image")
@@ -129,19 +162,16 @@ class CoolRunner:
             return {n: self.value(n, "".join(b[i] for i in sorted(b, reverse=True)))
                     for n, b in config.items()}
 
-        width = int(re.search(r"imux_width (\d+);", chip)[1])
-        blocks = 1 + max(b for b, _ in iobs)
-        small = blocks <= 4
         self.fbs = []
         for b in range(blocks):
             # The JEDEC file lists multiplexer bit 0 first. The database prints it last.
             imux = [self.value(f"IM[{i}].MUX", take(width)[::-1]) for i in range(40)]
             ands = [take(80) for _ in range(56)]
             ors = [take(16) for _ in range(56)]
-            mcs = [tile(order(db, "MC_BITS_SMALL" if small else "MC_BITS_LARGE_IOB"
-                              if (b, m) in iobs else "MC_BITS_LARGE_BURIED")) for m in range(16)]
+            mcs = [tile(mc_orders["MC_BITS_SMALL" if small else "MC_BITS_LARGE_IOB"
+                                  if (b, m) in iobs else "MC_BITS_LARGE_BURIED"]) for m in range(16)]
             self.fbs.append((imux, ands, ors, mcs))
-        self.config = tile(order(chip, "GLOBAL_BITS"))
+        self.config = tile(global_order)
         require(at == count, "database and JEDEC sizes differ")
         self.net = Netlist()
 
@@ -305,7 +335,16 @@ def green_map(part):
 
 class GreenPak:
     def __init__(self, part, raw):
-        self.bits = [int(line.split()[1]) for line in raw.decode("ascii").splitlines()[1:]]
+        require(len(raw) <= MAX_GREENPAK_BYTES, "GreenPAK image exceeds maximum size")
+        try:
+            lines = raw.decode("ascii").splitlines()[1:]
+        except UnicodeDecodeError as exc:
+            raise ValueError("non-ASCII GreenPAK image") from exc
+        self.bits = []
+        for line in lines:
+            parts = line.split()
+            require(len(parts) >= 2 and parts[1] in ("0", "1"), "malformed GreenPAK fuse line")
+            self.bits.append(int(parts[1]))
         require(len(self.bits) == (1024 if part == "SLG46140V" else 2048), "wrong image size")
         self.base, self.luts, self.ffs, self.pins, self.links, self.pipes, fixed = green_map(part)
         for i, value in fixed.items():

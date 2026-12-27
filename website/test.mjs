@@ -1,5 +1,6 @@
 import handler from './worker.mjs';
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 const {routes, assets} = JSON.parse(readFileSync(new URL('./wrangler.jsonc', import.meta.url)));
 assert.equal(routes.length, 4);
@@ -8,6 +9,31 @@ const env = { ASSETS: {fetch: x => new Response(x.url, {
   status: x.url.endsWith('/missing') ? 404 : 200,
   headers: {'Cache-Control': 'public, max-age=0, must-revalidate', ETag: '"a"'}
 })} };
+function assertSecurityHeaders(res) {
+  assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(res.headers.get('X-Frame-Options'), 'DENY');
+  assert.match(res.headers.get('Strict-Transport-Security'), /^max-age=\d+$/);
+  const csp = res.headers.get('Content-Security-Policy');
+  assert.ok(csp, 'Missing Content-Security-Policy header');
+  const directives = Object.fromEntries(
+    csp.split(';').map(part => part.trim()).filter(Boolean).map(part => {
+      const [name, ...rest] = part.split(/\s+/);
+      return [name, rest.join(' ')];
+    })
+  );
+  assert.equal(directives['default-src'], "'none'");
+  assert.equal(directives['object-src'], "'none'");
+  assert.equal(directives['base-uri'], "'none'");
+  assert.equal(directives['form-action'], "'none'");
+  assert.equal(directives['frame-ancestors'], "'none'");
+  assert.equal(directives['img-src'], "'self' data:");
+  assert.equal(directives['font-src'], "'self'");
+  assert.ok('upgrade-insecure-requests' in directives);
+  assert.ok(directives['script-src']?.includes("'self'"));
+  assert.ok(!directives['script-src'].includes("'unsafe-inline'"));
+  assert.ok(!directives['script-src'].includes("'unsafe-eval'"));
+}
+
 let cases = 0;
 for (const {pattern} of routes) {
   for (const scheme of ['http', 'https']) {
@@ -22,8 +48,7 @@ for (const {pattern} of routes) {
         assert.equal(res.status, 308);
         assert.equal(res.headers.get('Location'), expected);
       }
-      assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
-      assert.match(res.headers.get('Strict-Transport-Security'), /^max-age=\d+$/);
+      assertSecurityHeaders(res);
       ++cases;
     }
   }
@@ -41,7 +66,8 @@ assert.equal(await cache('/labs/basys-3/'), 'public, max-age=0, must-revalidate'
 assert.equal(await cache('/assets/missing'), 'public, max-age=0, must-revalidate');
 const missing = await handler.fetch(new Request('https://logicrook.dev/assets/missing'), env);
 assert.equal(missing.status, 404);
-console.log('Cache and missing-page cases passed');
+assertSecurityHeaders(missing);
+console.log('Cache, security headers and missing-page cases passed');
 
 // Browsers seek in a video with byte ranges. The body of each test response is its own URL.
 const video = 'https://logicrook.dev/videos/1.mp4';
@@ -78,9 +104,15 @@ if (existsSync(dist)) {
   assert.ok(pages.includes('/labs/basys-3/'));
   assert.ok(pages.includes('/videos/'));
   let links = 0;
+  const policy = (await handler.fetch(new Request('https://logicrook.dev/'), env)).headers.get('Content-Security-Policy');
+  const allowed = code => policy.includes("'sha256-" + createHash('sha256').update(code).digest('base64') + "'");
   for (const page of [...pages, '/404.html']) {
     assert.ok(existsSync(file(page)), 'Missing page ' + page);
     const html = readFileSync(file(page), 'utf8');
+    for (const [, attributes, code] of html.matchAll(/<script([^>]*)>([^]*?)<\/script>/g)) {
+      if (code && !attributes.includes('ld+json')) assert.ok(allowed(code), 'worker.mjs lacks the hash of an inline script on ' + page);
+    }
+    for (const [, code] of html.matchAll(/ on[a-z]+="([^"]*)"/g)) assert.ok(allowed(code), 'worker.mjs lacks the hash of ' + code + ' on ' + page);
     assert.ok(!/<!--\/?(symbols|demo)-->/.test(html) || page === '/', 'Unfilled block on ' + page);
     for (const [, ref] of html.matchAll(/(?:href|src|poster)="([^"#:]+)(?:#[^"]*)?"/g)) {
       const target = new URL(ref, 'https://logicrook.dev' + page).pathname;

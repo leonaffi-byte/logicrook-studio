@@ -33,6 +33,7 @@ PTS = 56
 SHARED = {"CLK": 4, "RST": 5, "SET": 6, "OE": 7}
 OWN = {"CLK": 10, "RST": 8, "SET": 8, "OE": 9}
 VOLTAGE = {"LVCMOS15": "LOW", "LVCMOS18": "LOW", "LVCMOS25": "HIGH", "LVCMOS33": "HIGH", "LVTTL": "HIGH"}
+VCCO = {"LVCMOS15": "1.5V", "LVCMOS18": "1.8V", "LVCMOS25": "2.5V", "LVCMOS33": "3.3V", "LVTTL": "3.3V"}
 OPTIONS = {"io_std": tuple(VOLTAGE), "pullup": ("yes", "no"), "keeper": ("yes", "no"), "schmitt": ("yes", "no"),
            "slew": ("fast", "slow")}
 
@@ -500,9 +501,19 @@ def pad_settings(dev, net, pads, ports, pins, options):
         if pad not in inputs:
             require(o.get("schmitt") != "yes", "schmitt is a setting of an input")
         bank = dev.banks[pad[0] if pad[0] == "IPAD0" else "%d_%d" % pad]
+        explicit = "io_std" in o
         standard = o.get("io_std", "LVCMOS18")
-        level = levels.setdefault(bank, (VOLTAGE[standard], standard))
-        require(level[0] == VOLTAGE[standard], f"bank {bank} mixes {level[1]} and {standard}")
+        volt, rail = VOLTAGE[standard], (VCCO[standard] if explicit else None)
+        if bank not in levels:
+            levels[bank] = (volt, rail, standard)
+        else:
+            bvolt, brail, bstd = levels[bank]
+            require(bvolt == volt, f"bank {bank} mixes {bstd} and {standard}")
+            if rail is not None:
+                if brail is not None:
+                    require(brail == rail, f"bank {bank} mixes {bstd} and {standard}")
+                else:
+                    levels[bank] = (bvolt, rail, standard)
     names = {name for name, _ in dev.global_order}
     for bank in set(dev.banks.values()):
         for way in ("IBUF", "OBUF"):
@@ -510,7 +521,7 @@ def pad_settings(dev, net, pads, ports, pins, options):
                 config["global", f"BANK{bank}_{way}_VOLT"] = levels.get(bank, ("LOW",))[0]
     if "IBUF_VOLT" in names:
         # One setting for the whole chip on the first parts. On the A parts ISE still writes it beside the banks.
-        whole = "HIGH" if levels and all(v == "HIGH" for v, _ in levels.values()) else "LOW"
+        whole = "HIGH" if levels and all(v == "HIGH" for v, *_ in levels.values()) else "LOW"
         config["global", "IBUF_VOLT"] = config["global", "OBUF_VOLT"] = whole
     for (kind, pad, inverted), name in global_nets(dev, net, pads, ports).items():
         if kind == "FSR":

@@ -322,36 +322,60 @@ fn pack_ice40_rams(module: &mut Value) -> Option<()> {
     Some(())
 }
 
+// Precompute every net ID consumed by any module port or non-output cell pin in O(C),
+// replacing repeated O(B * P * C) scans in `hard_blocks::pair`.
+fn used_nets(m: &Value) -> Option<HashSet<u64>> {
+    let mut used = HashSet::new();
+    for port in m["ports"].as_object()?.values() {
+        for bit in port["bits"].as_array()? {
+            if let Some(id) = bit.as_u64() {
+                used.insert(id);
+            }
+        }
+    }
+    for cell in m["cells"].as_object()?.values() {
+        for (name, bits) in cell["connections"].as_object()? {
+            if cell["port_directions"][name] != "output" {
+                for bit in bits.as_array()? {
+                    if let Some(id) = bit.as_u64() {
+                        used.insert(id);
+                    }
+                }
+            }
+        }
+    }
+    Some(used)
+}
+
+fn mark_used(used: &mut HashSet<u64>, bits: &Value) {
+    if let Some(arr) = bits.as_array() {
+        for bit in arr {
+            if let Some(id) = bit.as_u64() {
+                used.insert(id);
+            }
+        }
+    }
+}
+
 // In 9-bit mode bit 8 cannot affect the other eight lanes. Permit an
 // unspecified parity data pin only when neither parity output has any fanout.
-fn unused_parity(m: &Value, block: &Value) -> Option<bool> {
-    unused_lane(m, block, "8")
+fn unused_parity(used: &HashSet<u64>, block: &Value) -> Option<bool> {
+    unused_lane(used, block, "8")
 }
 
-fn unused_lane(m: &Value, block: &Value, bit: &str) -> Option<bool> {
-    Some(unused_output(m, block, &format!("DOA{bit}"))? && unused_output(m, block, &format!("DOB{bit}"))?)
+fn unused_lane(used: &HashSet<u64>, block: &Value, bit: &str) -> Option<bool> {
+    Some(unused_output(used, block, &format!("DOA{bit}"))? && unused_output(used, block, &format!("DOB{bit}"))?)
 }
 
-fn unused_output(m: &Value, block: &Value, pin: &str) -> Option<bool> {
+fn unused_output(used: &HashSet<u64>, block: &Value, pin: &str) -> Option<bool> {
     let bits = block["connections"][pin].as_array()?;
     if bits.is_empty() {
         return None;
     }
     for wire in bits {
         let bit = wire.as_u64()?;
-        for port in m["ports"].as_object()?.values() {
-            if port["bits"].as_array()?.contains(&json!(bit)) {
-                return Some(false);
-            }
-        }
-        for cell in m["cells"].as_object()?.values() {
-            for (name, bits) in cell["connections"].as_object()? {
-                if cell["port_directions"][name] != "output"
-                    && bits.as_array()?.contains(&json!(bit))
-                {
-                    return Some(false);
-                }
-            }
+        if used.contains(&bit) {
+            return Some(false);
         }
     }
     Some(true)
@@ -540,6 +564,8 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
     if names.is_empty() || names != blocks(gate)? {
         return None;
     }
+    let mut gold_used = used_nets(gold)?;
+    let mut gate_used = used_nets(gate)?;
     for (i, name) in names.iter().enumerate() {
         let mut a = gold["cells"][name].clone();
         let mut b = gate["cells"][name].clone();
@@ -635,8 +661,8 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
                     && b["connections"]["WEB"] == json!(["0"]))
                     || (pin.starts_with("ADB") && inactive_b)
                     || (pin.starts_with("DIA")
-                        && unused_lane(gold, &a, &pin[3..])?
-                        && unused_lane(gate, &b, &pin[3..])?))
+                        && unused_lane(&gold_used, &a, &pin[3..])?
+                        && unused_lane(&gate_used, &b, &pin[3..])?))
             {
                 continue;
             }
@@ -647,7 +673,7 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
                 && rhs == &json!(["0"])
             {
                 let output = pin.replace("DI", "DO");
-                if unused_output(gold, &a, &output)? && unused_output(gate, &b, &output)? {
+                if unused_output(&gold_used, &a, &output)? && unused_output(&gate_used, &b, &output)? {
                     continue;
                 }
             }
@@ -655,8 +681,8 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
                 if unused_ram_input(pin, width, &a)
                     || (width == 9
                         && pin == "DIA8"
-                        && unused_parity(gold, &a)?
-                        && unused_parity(gate, &b)?)
+                        && unused_parity(&gold_used, &a)?
+                        && unused_parity(&gate_used, &b)?)
                 {
                     continue;
                 }
@@ -686,8 +712,8 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
                             // Only padding lanes may have unconnected data.
                             // The corresponding read wires must have no consumers.
                             let output = pin.replace("DI", "DO");
-                            if !unused_output(gold, &a, &output)?
-                                || !unused_output(gate, &b, &output)?
+                            if !unused_output(&gold_used, &a, &output)?
+                                || !unused_output(&gate_used, &b, &output)?
                             {
                                 return None;
                             }
@@ -782,6 +808,8 @@ pub(super) fn pair(gold: &mut Value, gate: &mut Value) -> Option<usize> {
             let port = format!("__fpga_block_{i}_{pin}");
             expose(gold, &port, direction, lhs)?;
             expose(gate, &port, direction, rhs)?;
+            mark_used(&mut gold_used, lhs);
+            mark_used(&mut gate_used, rhs);
         }
         gold["cells"].as_object_mut()?.remove(name)?;
         gate["cells"].as_object_mut()?.remove(name)?;
@@ -1317,5 +1345,34 @@ mod tests {
         }
         routed["cells"]["m"]["parameters"]["REG_INPUTA_CLK"] = json!("CLK0");
         assert_eq!(pair(&mut mult.clone(), &mut routed), None);
+    }
+
+    #[test]
+    fn used_nets_hashset_detects_port_and_cell_consumers_in_o1() {
+        let m = json!({
+            "ports": {
+                "out_port": {"direction": "output", "bits": [10]}
+            },
+            "cells": {
+                "ram": {
+                    "type": "DP8KC",
+                    "port_directions": {"DOA0": "output", "DOA1": "output", "DOA8": "output", "DOB8": "output"},
+                    "connections": {"DOA0": [10], "DOA1": [11], "DOA8": [12], "DOB8": [13]}
+                },
+                "sink": {
+                    "type": "LUT4",
+                    "port_directions": {"A": "input", "Z": "output"},
+                    "connections": {"A": [11], "Z": [12]}
+                }
+            }
+        });
+        let used = used_nets(&m).unwrap();
+        let ram_cell = &m["cells"]["ram"];
+        // Bit 10 feeds a top-level port -> used.
+        assert_eq!(unused_output(&used, ram_cell, "DOA0"), Some(false));
+        // Bit 11 feeds sink.A (input) -> used.
+        assert_eq!(unused_output(&used, ram_cell, "DOA1"), Some(false));
+        // Bits 12 and 13 appear only on output pins -> unused parity lane.
+        assert_eq!(unused_parity(&used, ram_cell), Some(true));
     }
 }

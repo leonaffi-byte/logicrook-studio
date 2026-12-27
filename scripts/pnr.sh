@@ -11,7 +11,7 @@ A1="${1:-}"; A2="${2:-}"; D="$(cd "$1" && pwd)"; J="$(realpath "$2")"; O="${3:-}
 # no set -e here on purpose (a failed seed is recorded, not fatal), so the setup steps are checked one by one
 [ -n "$D" ] && [ -f "$D/design.cfg" ] || { echo "pnr.sh: no design.cfg in $A1" >&2; exit 2; }
 [ -n "$J" ] && [ -f "$J" ] || { echo "pnr.sh: no netlist $A2" >&2; exit 2; }
-source "$D/design.cfg"
+read_design_cfg "$D" DEVICE PACKAGE FREQ || exit 2
 part_tools
 [ -n "$O" ] && mkdir -p "$O" && cd "$O" || { echo "pnr.sh: cannot work in $O" >&2; exit 2; }
 
@@ -46,22 +46,22 @@ wait_slot() {
 BASE_ARGS=()
 if [ "${FAMILY:-ice40}" = ecp5 ]; then
 	NP="$NEXTPNR_ECP5"
-	BASE_ARGS=(--$DEVICE --package $PACKAGE --speed ${SPEED:-6})
+	BASE_ARGS=("--$DEVICE" --package "$PACKAGE" --speed "${SPEED:-6}")
 	[ -f "$D/pins.lpf" ] && BASE_ARGS+=(--lpf "$D/pins.lpf")
 	OUT_FLAG=--textcfg; OUT_EXT=config
 elif [ "${FAMILY:-ice40}" = machxo2 ]; then
 	NP="$NEXTPNR_XO"
-	BASE_ARGS=(--device $DEVICE)
+	BASE_ARGS=(--device "$DEVICE")
 	[ -f "$D/pins.lpf" ] && BASE_ARGS+=(--lpf "$D/pins.lpf")
 	OUT_FLAG=--textcfg; OUT_EXT=config
 elif [ "${FAMILY:-ice40}" = nexus ]; then
 	NP="$NEXTPNR_NEXUS"
-	BASE_ARGS=(--device $DEVICE)
+	BASE_ARGS=(--device "$DEVICE")
 	[ -f "$D/pins.pdc" ] && BASE_ARGS+=(--pdc "$D/pins.pdc")
 	OUT_FLAG=--fasm; OUT_EXT=fasm
 else
 	NP="$NEXTPNR"
-	BASE_ARGS=(--$DEVICE --package $PACKAGE --pcf "$D/pins.pcf")
+	BASE_ARGS=("--$DEVICE" --package "$PACKAGE" --pcf "$D/pins.pcf")
 	OUT_FLAG=--asc; OUT_EXT=asc
 fi
 

@@ -249,10 +249,7 @@ impl System {
     pub fn save(&self, project: &Path) -> Result<(), String> {
         let text = self.text()?;
         let path = project.join(FILE);
-        let temporary = project.join(format!("{FILE}.new"));
-        fs::write(&temporary, text)
-            .and_then(|_| fs::rename(&temporary, &path))
-            .map_err(|e| format!("Cannot write {}: {e}", path.display()))
+        crate::core::replace_file(&path, text).map_err(|e| format!("Cannot write {}: {e}", path.display()))
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -426,6 +423,20 @@ mod tests {
             Kind::Custom { registers, .. } => registers,
             _ => unreachable!(),
         }
+    }
+
+    #[test]
+    fn saving_does_not_write_through_a_file_with_the_name_of_a_temporary_one() {
+        let root = crate::engine::test_dir().unwrap();
+        fs::write(root.join("mine"), "important").unwrap();
+        // A hard link needs no rights on Windows. A symbolic link does the same.
+        fs::hard_link(root.join("mine"), root.join(format!("{FILE}.new"))).unwrap();
+        let s = system();
+        s.save(&root).unwrap();
+        assert_eq!(fs::read_to_string(root.join("mine")).unwrap(), "important");
+        assert_eq!(System::load(&root).unwrap(), s);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 3, "no temporary file is left");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

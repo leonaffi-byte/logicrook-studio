@@ -11,7 +11,7 @@ source "$H/../../scripts/env.sh"
 export SYN_CACHE=""
 d="$1"; D="$ROOT/designs/$d"; W="${2:-/root/par/ice40-parts/run}/$d"
 rm -rf "$W"; mkdir -p "$W"
-source "$D/design.cfg"
+read_design_cfg "$D" DEVICE PACKAGE || exit 2
 pins=$(wc -l < "$D/pins.pcf")
 # a pass that compared almost nothing is no pass (open-drain outputs are 0 or z: about half of their bits count)
 short() { case "$1" in *"CHECK PASS"*) k=$(echo "$1" | grep -oE '[0-9.]+ % of output' | cut -d' ' -f1); if awk -v k="${k:-0}" 'BEGIN{exit !(k < 60)}'; then echo "WEAK ${1:0:150}"; else echo pass; fi ;; *PASS*) echo pass ;; "") echo none ;; *) echo "FAIL ${1:0:150}" ;; esac; }

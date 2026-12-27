@@ -10,7 +10,7 @@ source "$(dirname "$0")/env.sh"
 OUT="$1"; d="$2"; SEEDS="${3:-1 2 3 4 5 6 7 8}"
 SYN="${SYN:-y033=yosys:yosys:1;y033abc9=yosys:abc9:1;y033dff=yosys:dff:1;y070dff=/opt/yosys-new/bin/yosys:dff:1}"
 PNR="${PNR:-nc=;c6=--lut-cascade,--lut-cascade-crit=0.6}"
-D="$ROOT/designs/$d"; CHECK=""; source "$D/design.cfg"
+D="$ROOT/designs/$d"; CHECK=""; read_design_cfg "$D" || exit 2
 W="$OUT/$d"; mkdir -p "$W"
 IFS=';' read -ra SS <<< "$SYN"; IFS=';' read -ra PP <<< "$PNR"
 for s in "${SS[@]}"; do

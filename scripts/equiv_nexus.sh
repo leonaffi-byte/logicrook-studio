@@ -9,9 +9,9 @@ set -euo pipefail
 prlimit --core=1 --pid $$
 source "$(dirname "$0")/env.sh"
 D="$(cd "$1" && pwd)"; O="$(realpath "$2")"; A="$(realpath "${3:-$O/design.bit}")"
-W="$(realpath -m "${4:-$(dirname "$A")/equiv}")"
-PO_IN="${PNR_OPTS:-}"; CHECK_IGNORE=""; source "$D/design.cfg"
-[ -z "$PO_IN" ] || PNR_OPTS="$PO_IN"	# formal_nexus.sh passes the design's options plus the kept variant's
+W="$(realpath -ms "${4:-$(dirname "${3:-$2/design.bit}")/equiv}")"
+CHECK_IGNORE=""; read_design_cfg "$D" TOP DEVICE PACKAGE FREQ
+PNR_OPTS="${PNR_OPTS:-} ${PNR_KEPT:-}"	# PNR_KEPT: formal_nexus.sh passes the kept variant's
 OXDB="${OXIDE_DB:-$OXIDE/database/LIFCL}"
 export NEXUS_CACHE="${NEXUS_CACHE:-${XDG_CACHE_HOME:-${HOME:-/root}/.cache}/ice40opt/nexus}"
 rm -rf "$W"; mkdir -p "$W/gate"; cd "$W"

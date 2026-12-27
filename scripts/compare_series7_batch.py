@@ -76,7 +76,7 @@ def build(folder, case, mode, args):
 def inspect(folder, case, mode, index):
     family, seeds, _, extras = CASES[case]
     inputs(folder, case)
-    [out] = (folder / "fpgaflow_runs").glob("build_*")
+    [out] = folder.glob("fpgaflow_runs*/build_*")
     flow = validate(out, PARTS[family], fast=False)
     opt = flow["optimization"]
     check = (out / "check.log").read_text(encoding="utf8")

@@ -23,7 +23,7 @@ R="$ROOT/results/scoreboard_$TAG.md"
 for d in "$@"; do
 	[ -n "${SUITE_GATE:-}" ] && bash "$SUITE_GATE" "${SUITE_GATE_MB:-3000}"	# wait for free memory before each design
 	D="$ROOT/designs/$d"; W="$O/$d"; rm -rf "$W"; mkdir -p "$W"
-	( CHECK=""; source "$D/design.cfg"
+	( CHECK=""; read_design_cfg "$D" DEVICE || exit 2
 	  # optional local reference build: fmax of its bitstream (cached), time from its build
 	  if [ ! -s "$D/ice/icetime.txt" ] && [ -s "$D/ice/bitmap.bin" ]; then
 		"$ICEPACK" -u "$D/ice/bitmap.bin" "$W/ice.asc" && it_mhz $DEVICE "$W/ice.asc" > "$D/ice/icetime.txt"

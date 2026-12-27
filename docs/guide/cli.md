@@ -67,7 +67,7 @@ File names in `` `include ``, `$readmemh` and `$readmemb` count from the folder 
 
 Use `--extra FILE` for an EOS-S3 memory file or local include. If a design initializes block RAM, the build also writes `<top>_ram.mem`. The image does not contain that data, so your Cortex-M4 firmware has to load it.
 
-Only build sources you trust. Most builds simulate your HDL as a check, and HDL can write files anywhere you can, for example with `$fopen`.
+Only build sources you trust. Most builds simulate your HDL as a check, and HDL can write files anywhere you can, for example with `$fopen`. In the Linux flow a check can use Verilator, and there `$c` in the HDL can also run programs.
 
 The example uses arbitrary pins for a software test. Do not load it on a board. A successful export returns code 3 and labels the image **Unverified**. Use the ordinary build command for standard project targets including GateMate A2 and Gowin.
 

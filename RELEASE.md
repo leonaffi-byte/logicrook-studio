@@ -1,21 +1,37 @@
-# LogicRook Studio 1.0.0-beta.4
+# LogicRook Studio 1.0.0-beta.5
 
 This is a software-tested beta for designing and simulating FPGA projects. The desktop app and native CLI share the build engine. No physical FPGA was used for these results. Treat timing as an estimate and check the exact board revision, oscillator, bank voltages and constraints before using a generated image.
 
-## Fixed since 1.0.0-beta.3
+## Security: update from 1.0.0-beta.4 and earlier
 
-- **F12** opens the definition of a module. It could stop at a place that only uses the module when that file was open in an earlier tab.
-- **Ctrl+G** no longer adds an empty line to the source when you confirm the line number with Enter.
-- **F7** accepts cells of the device, such as the ECP5 PLL that the clocking wizard writes. It checks the names of their ports and parameters.
-- **VHDL files can have any order.** F7, simulation and builds read each file after the packages and entities it uses. Before, F7 reported a missing unit in a new VHDL project.
-- **Search in lists.** The board list in Virtual FPGA and the device list in New project closed when you clicked their search field. They now stay open, and you can type as soon as a list opens.
-- **Memory page.** Copy Verilog stays visible when the file already exists.
-- **Pin planner.** A pin that the package does not have no longer counts as assigned. The status shows how many there are, and a red frame marks each one.
-- **Command line.** `fpgaflow boards | head` and similar commands end without an error message.
+**A downloaded folder could run programs.** The `fpgaflow` command also looked for its device table and tools in the folder where you started it, and in the folders above. A folder prepared by an attacker could use this to run any program as you when you ran a command such as `fpgaflow build .` inside it. Studio had the same fault only when it was started from such a folder. This version uses only the data and tools of its own installation.
 
-1.0.0-beta.3 fixed the source editor and the custom port fields in Virtual FPGA, which lost the keyboard after the first character.
+If you stay on an earlier version, do not run `fpgaflow` or start Studio from a terminal inside a folder that you downloaded.
 
-Each version keeps its own chip databases, so the first build for a device family offers to download them again. The full archives include them.
+**The Python command in the source tree could delete your folders.** On Linux and macOS, `bin/fpgaflow build ... --out .` deleted folders named `sim`, `design`, `check` and `formal` in the output folder, even if they were yours. It now stops when the output folder holds files of another kind or the sources of the build. The platform archives do not contain this command.
+
+These protections are new too:
+
+- `design.cfg` is read as plain `KEY=VALUE` lines. Shell code in it is refused, and so are options that run a script or write other files. Unknown keys are ignored with a note.
+- `SRCS` in `design.cfg` accepts only HDL files. The simulators would run or compile some other files, such as `.vpi` and `.cpp`.
+- A project can no longer use links to make a build write or delete files outside of its folder.
+- On Linux and macOS each user has a private folder for temporary builds.
+- Chip databases come only from `https://` addresses, local folders or a server on your own computer.
+
+Still build only projects you trust. The checks simulate the HDL, and HDL can write files.
+
+## Changed since 1.0.0-beta.4
+
+- **Bank voltages.** Native 7-series builds stop when two ports of a bank need different voltages, following AMD UG471. CoolRunner-II builds do the same.
+- **Block RAM on iCE40HX4K.** A design that needs more than the 20 block RAMs of this part is refused. The message names a part that fits.
+- **Stopping a build.** Ctrl+C in the terminal also stops the synthesis, routing and simulation programs.
+- **Project folders** may have spaces, `;` or `#` in their names. Copy a project from a network share first, or give the share a drive letter.
+- **Paths.** `--tb` and `--post` accept relative paths.
+- **Waveforms.** Studio opens files with up to 5 million signals. It leaves out signals wider than 1,048,576 bits and says so.
+- **Export.** Studio lists the files from outside the project that it adds and the files that it leaves out.
+- **Virtual FPGA** shows the result of the first **Step +1** at once.
+
+The first build of each project after the update starts from the beginning. Each version keeps its own chip databases, so the first build for a device family offers to download them again. The full archives include them.
 
 ## Rebuild designs with pins that float
 
@@ -55,7 +71,7 @@ Studio and its command line now use [MPL-2.0](LICENSE). The IP library and expor
 
 A verified build passed the implementation checks for its modeled logic. It does not establish electrical compatibility, physical operation or a measured clock speed. An unsupported check can produce a bitstream with exit code 3. Inspect the report. Cyclone V routing requires the pin-state exporter for complete checks and its timing model omits speed grades.
 
-Only build projects you trust. The checks simulate the HDL, and HDL can write files anywhere you can, for example with `$fopen`.
+Only build projects you trust. The checks simulate the HDL, and HDL can write files anywhere you can, for example with `$fopen`. In the source tree's `bin/fpgaflow` a check can use Verilator, and there `$c` in the HDL can also run programs.
 
 Use a fresh installation folder. Keep existing projects and previous releases until you have verified the new version. Database packs are version-specific. Use `fpgaflow db install --file <pack>` for a local file, including on builds without a configured download URL.
 

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::Sender;
+use std::sync::{mpsc::Sender, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
@@ -334,7 +334,7 @@ pub fn format_utc_compact(unix_secs: u64) -> String {
 
 /// Update or add KEY=VALUE lines in `design.cfg`, preserving comments and other keys.
 pub fn write_project_cfg(dir: &Path, updates: &[(&str, String)]) -> Result<(), String> {
-    let path = dir.join("design.cfg");
+    let path = crate::core::project_file(dir, "design.cfg")?;
     let old = fs::read_to_string(&path).unwrap_or_default();
     let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
     for (key, val) in updates {
@@ -1717,10 +1717,17 @@ pub fn write_store_zip(out_path: &Path, entries: &[(String, Vec<u8>)]) -> Result
     let mut out = Vec::new();
     let mut central = Vec::new();
     for (name, data) in entries {
-        if data.len() as u64 >= u32::MAX as u64 || out.len() as u64 >= u32::MAX as u64 {
+        let name_b = name.as_bytes();
+        if name_b.len() > u16::MAX as usize {
+            return Err("Archive entry file name is too long.".into());
+        }
+        let next_end = (out.len() as u64)
+            .checked_add(30)
+            .and_then(|n| n.checked_add(name_b.len() as u64))
+            .and_then(|n| n.checked_add(data.len() as u64));
+        if data.len() as u64 >= u32::MAX as u64 || next_end.is_none_or(|n| n >= u32::MAX as u64) {
             return Err("Archive too large (over 4 GB).".into());
         }
-        let name_b = name.as_bytes();
         let crc = crc32_ieee(data);
         let size = data.len() as u32;
         let offset = out.len() as u32;
@@ -1754,6 +1761,14 @@ pub fn write_store_zip(out_path: &Path, entries: &[(String, Vec<u8>)]) -> Result
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(name_b);
     }
+    if central.len() as u64 >= u32::MAX as u64
+        || (out.len() as u64)
+            .checked_add(central.len() as u64)
+            .and_then(|n| n.checked_add(22))
+            .is_none_or(|n| n >= u32::MAX as u64)
+    {
+        return Err("Archive too large (over 4 GB).".into());
+    }
     let cd_offset = out.len() as u32;
     let cd_size = central.len() as u32;
     let count = entries.len() as u16;
@@ -1765,29 +1780,36 @@ pub fn write_store_zip(out_path: &Path, entries: &[(String, Vec<u8>)]) -> Result
     out.extend_from_slice(&cd_size.to_le_bytes());
     out.extend_from_slice(&cd_offset.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes());
-    let tmp = out_path.with_extension("zip.tmp");
-    fs::write(&tmp, out).map_err(|e| format!("Cannot write the archive: {e}"))?;
-    fs::rename(&tmp, out_path).map_err(|e| format!("Cannot write the archive: {e}"))
+    crate::core::replace_file(out_path, out).map_err(|e| format!("Cannot write the archive: {e}"))
 }
 
 fn crc32_ieee(data: &[u8]) -> u32 {
+    static TABLE: OnceLock<[u32; 256]> = OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut t = [0u32; 256];
+        for i in 0..256 {
+            let mut c = i as u32;
+            for _ in 0..8 {
+                c = if c & 1 != 0 { (c >> 1) ^ 0xEDB8_8320 } else { c >> 1 };
+            }
+            t[i] = c;
+        }
+        t
+    });
     let mut crc = 0xFFFF_FFFFu32;
     for &b in data {
-        crc ^= b as u32;
-        for _ in 0..8 {
-            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
-        }
+        crc = (crc >> 8) ^ table[((crc ^ b as u32) & 0xFF) as usize];
     }
     !crc
 }
 
-/// Collect project sources (recursively, skipping build output), the report and the bitstream.
+/// Asks for a file name and exports the project. Returns the file, and what the user should know about it.
 pub fn export_project_zip_dialog(
     project: &str,
     project_dir: Option<&Path>,
     report: Option<&BuildReport>,
     analysis: &AnalysisView,
-) -> Result<Option<PathBuf>, String> {
+) -> Result<Option<(PathBuf, Option<String>)>, String> {
     let Some(dst) = rfd::FileDialog::new()
         .set_file_name(format!("{}.zip", sanitize_ident(project)))
         .add_filter("ZIP archive", &["zip"])
@@ -1795,46 +1817,101 @@ pub fn export_project_zip_dialog(
     else {
         return Ok(None);
     };
-    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
-    if let Some(dir) = project_dir {
-        collect_files(dir, dir, &mut entries, 0)?;
-    }
-    if let Some(rep) = report {
-        entries.push(("report/build_report.md".into(), build_markdown_report(project, rep, analysis).into_bytes()));
-        entries.push(("report/build_report.html".into(), build_html_report(project, rep, analysis).into_bytes()));
-        if let Some(bit) = find_primary_bitstream(rep) {
-            if let Ok(bytes) = fs::read(&bit) {
-                let bn = bit.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "design.bin".into());
-                entries.push((format!("bitstream/{bn}"), bytes));
-            }
-        }
-    }
-    write_store_zip(&dst, &entries)?;
-    Ok(Some(dst))
+    let note = export_project_zip(&dst, project, project_dir, report, analysis)?;
+    Ok(Some((dst, note)))
 }
 
-fn collect_files(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>)>, depth: usize) -> Result<(), String> {
-    if depth > 6 || out.len() > 5000 {
-        return Ok(());
+/// Collect project sources (recursively, skipping build output), the report and the bitstream.
+fn export_project_zip(
+    dst: &Path,
+    project: &str,
+    project_dir: Option<&Path>,
+    report: Option<&BuildReport>,
+    analysis: &AnalysisView,
+) -> Result<Option<String>, String> {
+    let mut zip = Export::default();
+    if let Some(dir) = project_dir {
+        zip.add_folder(dir, "", 0, &fs::canonicalize(dir).map_err(|e| e.to_string())?)?;
     }
-    let mut items: Vec<_> = fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().collect();
-    items.sort_by_key(|e| e.file_name());
-    for e in items {
-        let p = e.path();
-        let name = e.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || ["build", "target", "__pycache__"].contains(&name.as_str()) {
-            continue;
-        }
-        if p.is_dir() {
-            collect_files(root, &p, out, depth + 1)?;
-        } else if let Ok(bytes) = fs::read(&p) {
-            if bytes.len() <= 64 * 1024 * 1024 {
-                let rel = p.strip_prefix(root).unwrap_or(&p).to_string_lossy().replace('\\', "/");
-                out.push((format!("src/{rel}"), bytes));
+    if let Some(rep) = report {
+        zip.entries.push(("report/build_report.md".into(), build_markdown_report(project, rep, analysis).into_bytes()));
+        zip.entries.push(("report/build_report.html".into(), build_html_report(project, rep, analysis).into_bytes()));
+        if let Some(bit) = find_primary_bitstream(rep) {
+            let bn = bit.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "design.bin".into());
+            match fs::read(&bit) {
+                Ok(bytes) => zip.entries.push((format!("bitstream/{bn}"), bytes)),
+                Err(e) => zip.left_out.push(format!("{bn} ({e})")),
             }
         }
     }
-    Ok(())
+    write_store_zip(dst, &zip.entries)?;
+    let list = |names: &[String]| match names.len() {
+        n @ 0..=5 => (n > 0).then(|| names.join(", ")),
+        n => Some(format!("{} and {} more", names[..5].join(", "), n - 5)),
+    };
+    let notes = [
+        list(&zip.outside).map(|names| format!("It has files from outside of the project, through these links: {names}. Check them before you share it.")),
+        list(&zip.left_out).map(|names| format!("Left out: {names}.")),
+    ];
+    let notes = notes.into_iter().flatten().collect::<Vec<_>>().join(" ");
+    Ok((!notes.is_empty()).then_some(notes))
+}
+
+#[derive(Default)]
+struct Export {
+    entries: Vec<(String, Vec<u8>)>,
+    bytes: u64,
+    /// Links of the project to other places. Their files are in the archive.
+    outside: Vec<String>,
+    left_out: Vec<String>,
+}
+
+impl Export {
+    /// `within` is the name of `dir` in the project, with a slash, and `project` the real path of the project.
+    fn add_folder(&mut self, dir: &Path, within: &str, depth: usize, project: &Path) -> Result<(), String> {
+        const MAX_BYTES: u64 = 64 * 1024 * 1024;
+        // The archive is put together in memory.
+        const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
+        let mut items: Vec<_> = fs::read_dir(dir).map_err(|e| e.to_string())?.flatten().collect();
+        items.sort_by_key(|e| e.file_name());
+        for e in items {
+            let name = e.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') || ["build", "target", "__pycache__"].contains(&name.as_str()) {
+                continue;
+            }
+            let (path, rel) = (e.path(), format!("{within}{name}"));
+            if depth > 6 || self.entries.len() > 5000 {
+                let why = if depth > 6 { "too many folders deep" } else { "more than 5000 files" };
+                self.left_out.push(format!("{rel} ({why})"));
+                continue;
+            }
+            // Of a link, this is the file or folder that it leads to.
+            let meta = match fs::metadata(&path) {
+                Ok(meta) => meta,
+                Err(e) => {
+                    self.left_out.push(format!("{rel} ({e})"));
+                    continue;
+                }
+            };
+            if e.file_type().is_ok_and(|t| t.is_symlink()) && !fs::canonicalize(&path).is_ok_and(|to| to.starts_with(project)) {
+                self.outside.push(rel.clone());
+            }
+            if meta.is_dir() {
+                self.add_folder(&path, &format!("{rel}/"), depth + 1, project)?;
+            } else if meta.len() > MAX_BYTES {
+                self.left_out.push(format!("{rel} (over 64 MB)"));
+            } else if meta.is_file() && self.bytes + meta.len() > MAX_TOTAL {
+                self.left_out.push(format!("{rel} (the archive would be over 1 GB)"));
+            } else if meta.is_file() {
+                self.bytes += meta.len();
+                match fs::read(&path) {
+                    Ok(bytes) => self.entries.push((format!("src/{rel}"), bytes)),
+                    Err(e) => self.left_out.push(format!("{rel} ({e})")),
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 // =========================================================================
@@ -1938,6 +2015,66 @@ pub fn flash_supported(flow: &str) -> Result<(), &'static str> {
     }
 }
 
+/// Tokenizes shell-style arguments, preserving single- and double-quoted strings with spaces.
+/// Inside double quotes `\"` and `\\` unescape; other backslashes stay literal (preserving Windows paths).
+pub fn split_shell_words(input: &str) -> Result<Vec<String>, String> {
+    let mut words = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut quote: Option<char> = None;
+    let mut chars = input.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some('\'') => {
+                if ch == '\'' {
+                    quote = None;
+                } else {
+                    cur.push(ch);
+                }
+            }
+            Some('"') => {
+                if ch == '"' {
+                    quote = None;
+                } else if ch == '\\' {
+                    if let Some(&next) = chars.peek() {
+                        if next == '"' || next == '\\' {
+                            cur.push(chars.next().unwrap());
+                        } else {
+                            cur.push('\\');
+                        }
+                    } else {
+                        cur.push('\\');
+                    }
+                } else {
+                    cur.push(ch);
+                }
+            }
+            None => {
+                if ch.is_whitespace() {
+                    if in_token {
+                        words.push(std::mem::take(&mut cur));
+                        in_token = false;
+                    }
+                } else if ch == '\'' || ch == '"' {
+                    quote = Some(ch);
+                    in_token = true;
+                } else {
+                    cur.push(ch);
+                    in_token = true;
+                }
+            }
+            Some(_) => unreachable!(),
+        }
+    }
+    if quote.is_some() {
+        return Err("Unclosed quote in programmer options.".into());
+    }
+    if in_token {
+        words.push(cur);
+    }
+    Ok(words)
+}
+
 pub fn build_prog_command(
     root: &Path,
     tool: &str,
@@ -1954,9 +2091,13 @@ pub fn build_prog_command(
             if !flash {
                 v.push("-S".into());
             }
+            // Extra options are strictly scoped to openFPGALoader; never forward them
+            // to iceprog/ecpprog (e.g. `iceprog -b` bulk-erases the SPI flash chip!).
         }
-        _ => {
-            if flow == "ice40" && extra_args.trim().is_empty() {
+        "openFPGALoader" => {
+            let extra = split_shell_words(extra_args)
+                .unwrap_or_else(|_| extra_args.split_whitespace().map(str::to_string).collect());
+            if flow == "ice40" && extra.is_empty() {
                 v.push("-b".into());
                 v.push("ice40_generic".into());
             }
@@ -1965,14 +2106,37 @@ pub fn build_prog_command(
             } else {
                 v.push("-m".into());
             }
+            v.extend(extra);
+        }
+        _ => {
+            if flash {
+                v.push("-f".into());
+            } else {
+                v.push("-m".into());
+            }
         }
     }
-    v.extend(extra_args.split_whitespace().map(str::to_string));
     v.push(bit);
     v
 }
 
-pub fn spawn_program_hardware(cmd_args: Vec<String>, tx: Sender<ProgEvent>, wake: impl Fn() + Send + 'static) {
+fn programmer(args: &[String]) -> Command {
+    // On Linux and macOS its next message after Studio was closed would end it (SIGPIPE).
+    #[cfg(unix)]
+    let mut cmd = Command::new("sh");
+    #[cfg(unix)]
+    cmd.args(["-c", "trap '' PIPE; exec \"$0\" \"$@\""]).args(args);
+    #[cfg(not(unix))]
+    let mut cmd = Command::new(&args[0]);
+    #[cfg(not(unix))]
+    cmd.args(&args[1..]);
+    hidden(&mut cmd).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd
+}
+
+/// Starts a programmer and sends its output. Nothing stops it, not even closing Studio: a half
+/// written flash can leave the board without a design.
+pub fn spawn_program_hardware(cmd_args: Vec<String>, tx: Sender<ProgEvent>, wake: impl Fn() + Send + Sync + 'static) {
     std::thread::spawn(move || {
         if cmd_args.is_empty() {
             let _ = tx.send(ProgEvent::Done(1));
@@ -1992,36 +2156,32 @@ pub fn spawn_program_hardware(cmd_args: Vec<String>, tx: Sender<ProgEvent>, wake
                 }
             })
             .collect();
-        let _ = tx.send(ProgEvent::Log(format!("> {}", shown.join(" "))));
-        let mut cmd = Command::new(&cmd_args[0]);
-        cmd.args(&cmd_args[1..]).stdout(Stdio::piped()).stderr(Stdio::piped());
-        match hidden(&mut cmd).spawn() {
+        let log = |line: String| {
+            let _ = tx.send(ProgEvent::Log(line));
+            wake();
+        };
+        log(format!("> {}", shown.join(" ")));
+        let rc = match programmer(&cmd_args).spawn() {
             Ok(mut child) => {
-                let err = child.stderr.take();
-                let tx2 = tx.clone();
-                let h = std::thread::spawn(move || {
-                    if let Some(e) = err {
-                        use std::io::BufRead;
-                        for l in std::io::BufReader::new(e).lines().map_while(Result::ok) {
-                            let _ = tx2.send(ProgEvent::Log(l));
-                        }
-                    }
-                });
-                if let Some(o) = child.stdout.take() {
+                fn forward(pipe: Option<impl std::io::Read>, log: impl Fn(String)) {
                     use std::io::BufRead;
-                    for l in std::io::BufReader::new(o).lines().map_while(Result::ok) {
-                        let _ = tx.send(ProgEvent::Log(l));
+                    if let Some(pipe) = pipe {
+                        std::io::BufReader::new(pipe).lines().map_while(Result::ok).for_each(log);
                     }
                 }
-                let _ = h.join();
-                let rc = child.wait().ok().and_then(|s| s.code()).unwrap_or(-1);
-                let _ = tx.send(ProgEvent::Done(rc));
+                let (out, err) = (child.stdout.take(), child.stderr.take());
+                std::thread::scope(|s| {
+                    s.spawn(|| forward(err, log));
+                    forward(out, log);
+                });
+                child.wait().ok().and_then(|s| s.code()).unwrap_or(-1)
             }
             Err(e) => {
-                let _ = tx.send(ProgEvent::Log(format!("Could not start {}: {e}", shown[0])));
-                let _ = tx.send(ProgEvent::Done(127));
+                log(format!("Could not start {}: {e}", shown[0]));
+                127
             }
-        }
+        };
+        let _ = tx.send(ProgEvent::Done(rc));
         wake();
     });
 }
@@ -2157,6 +2317,127 @@ mod tests {
         assert_eq!(c, vec!["openFPGALoader", "-f", "-c", "ft2232", "d.bit"]);
         assert!(flash_supported("machxo2").is_err());
         assert_eq!(tools_for_flow("nexus"), &["openFPGALoader"]);
+    }
+
+    #[test]
+    fn extra_args_never_carry_over_to_iceprog_or_ecpprog_and_respect_quotes() {
+        let root = Path::new("/nonexistent");
+        // BUG-01: `-b ulx3s` from openFPGALoader MUST NOT forward `-b` (bulk-erase!) to iceprog or ecpprog.
+        for flash in [false, true] {
+            let ice = build_prog_command(root, "iceprog", "ice40", Path::new("d.bin"), flash, "-b ulx3s -c ft2232");
+            assert!(!ice.iter().any(|a| a == "-b" || a == "ulx3s" || a == "-c"), "{ice:?}");
+            let ecp = build_prog_command(root, "ecpprog", "ecp5", Path::new("d.bit"), flash, "-b ulx3s");
+            assert!(!ecp.iter().any(|a| a == "-b" || a == "ulx3s"), "{ecp:?}");
+        }
+        // Quoted arguments with spaces stay intact for openFPGALoader.
+        let ofl = build_prog_command(
+            root,
+            "openFPGALoader",
+            "ecp5",
+            Path::new("d.bit"),
+            false,
+            r#"-c "ft2232 cable" --file-type 'raw bin' -b "C:\My Boards\cfg""#,
+        );
+        assert_eq!(
+            ofl,
+            vec![
+                "openFPGALoader",
+                "-m",
+                "-c",
+                "ft2232 cable",
+                "--file-type",
+                "raw bin",
+                "-b",
+                r"C:\My Boards\cfg",
+                "d.bit",
+            ]
+        );
+        assert!(split_shell_words("-c \"unterminated").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_programmer_survives_the_end_of_studio() {
+        let args = ["sh", "-c", "sleep 0.3; echo 50%; echo 99% >&2; exit 7"].map(String::from);
+        let mut child = programmer(&args).spawn().unwrap();
+        // As when Studio ends: nobody reads its messages any more.
+        drop((child.stdout.take(), child.stderr.take()));
+        assert_eq!(child.wait().unwrap().code(), Some(7));
+    }
+
+    /// A link to a folder: a junction on Windows, which needs no special rights.
+    fn link_folder(to: &Path, link: &Path) {
+        #[cfg(windows)]
+        assert!(hidden(Command::new("cmd").args(["/c", "mklink", "/J"]).arg(link).arg(to)).output().unwrap().status.success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, link).unwrap();
+    }
+
+    /// A link to a file. False if Windows does not allow it (it needs developer mode).
+    fn link_file(to: &Path, link: &Path) -> bool {
+        #[cfg(windows)]
+        return std::os::windows::fs::symlink_file(to, link).is_ok();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, link).is_ok()
+    }
+
+    #[test]
+    fn export_follows_links_and_says_what_is_foreign_or_missing() {
+        let base = std::env::temp_dir().join(format!("fpgaflow_export_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let project = base.join("project");
+        fs::create_dir_all(base.join("common")).unwrap();
+        fs::create_dir_all(project.join("rom_v2")).unwrap();
+        fs::write(base.join("common/uart.v"), "module uart; endmodule\n").unwrap();
+        fs::write(project.join("top.v"), "module top; endmodule\n").unwrap();
+        fs::write(project.join("rom_v2/a.hex"), "00\n").unwrap();
+        let export = || {
+            let zip = base.join("out.zip");
+            let note = export_project_zip(&zip, "demo", Some(&project), None, &AnalysisView::default()).unwrap();
+            (String::from_utf8_lossy(&fs::read(&zip).unwrap()).into_owned(), note)
+        };
+        assert_eq!(export().1, None);
+
+        link_folder(&project.join("rom_v2"), &project.join("rom"));
+        assert_eq!(export().1, None, "a link inside the project is nothing special");
+        link_folder(&base.join("common"), &project.join("rtl"));
+        let (zip, note) = export();
+        for name in ["src/top.v", "src/rom/a.hex", "src/rom_v2/a.hex", "src/rtl/uart.v"] {
+            assert!(zip.contains(name), "{name}");
+        }
+        assert!(note.unwrap().contains("through these links: rtl."));
+
+        fs::File::create(project.join("capture.bin")).unwrap().set_len(64 * 1024 * 1024 + 1).unwrap();
+        let (zip, note) = export();
+        assert!(zip.contains("src/top.v") && !zip.contains("capture.bin"));
+        assert!(note.unwrap().ends_with("Left out: capture.bin (over 64 MB)."));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn settings_are_not_saved_through_a_link_out_of_the_project() {
+        let base = std::env::temp_dir().join(format!("fpgaflow_cfg_link_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let project = base.join("project");
+        fs::create_dir_all(project.join("shared")).unwrap();
+        fs::write(base.join("mine"), "important\n").unwrap();
+        fs::write(project.join("shared/base.cfg"), "TOP=top\n").unwrap();
+        let cfg = project.join("design.cfg");
+        let save = || write_project_cfg(&project, &[("DEVICE", "iCE40UP5K".into())]);
+        if link_file(&base.join("mine"), &cfg) {
+            assert!(save().unwrap_err().contains("design.cfg was not saved. It is a link that leads out of the project."));
+            assert_eq!(fs::read_to_string(base.join("mine")).unwrap(), "important\n");
+            fs::remove_file(&cfg).unwrap();
+            // A link to a file that does not exist yet would create it.
+            assert!(link_file(&base.join("new"), &cfg) && save().is_err() && !base.join("new").exists());
+            fs::remove_file(&cfg).unwrap();
+            // A link to another file of the project keeps working.
+            assert!(link_file(&project.join("shared/base.cfg"), &cfg));
+            save().unwrap();
+            assert_eq!(fs::read_to_string(project.join("shared/base.cfg")).unwrap(), "TOP=top\nDEVICE=iCE40UP5K\n");
+            assert!(fs::symlink_metadata(&cfg).unwrap().file_type().is_symlink());
+        }
+        fs::remove_dir_all(&base).unwrap();
     }
 
     /// Generate every template for every board and language; lint/simulate them with the
