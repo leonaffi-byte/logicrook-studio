@@ -84,7 +84,7 @@ OBJECTIVE=balanced
 | `SRCS` | Space-separated design sources. When absent or empty, the native directory build scans top-level HDL files and excludes recognized testbench names. Keep explicit lists current when adding IP. |
 | `CLK`, `FREQ` | Clock signal and target in MHz. Check any clock statements in your constraints for consistency. |
 | `DEVICE`, `PACKAGE` | Device name or recognized alias and package. Studio may save the canonical device name. |
-| `FAMILY`, `SPEED`, `DIA_PART` | Family, speed and full-part metadata found in repository examples. Check the actual resolved part in Reports. Avoid carrying old part metadata into a retargeted project. |
+| `FAMILY`, `SPEED`, `DIA_PART` | Family, speed and full-part metadata found in repository examples. Check the actual resolved part in Reports. Choosing another device or package in Studio removes the old part number and a speed grade that does not fit. Do the same when you edit the file yourself. |
 | `OBJECTIVE` | Native optimization setting for [ECP5](build.md#choose-an-ecp5-objective), [Xilinx 7-series](build.md#choose-an-artix-7-objective) or [Gowin](build.md#choose-a-gowin-objective). |
 
 Save edits to `design.cfg` before using the device picker or editing the clock, top or objective. Studio writes these fields back to the file. A dirty configuration can prevent a settings update. Changing a target also means checking pin assignments, I/O standards, clocks and family-specific IP.
@@ -134,6 +134,6 @@ endmodule
 1. In **Simulation**, select **RTL** and `counter_tb.v` or leave **Automatic** with this single testbench. Press **F5**. Look for `PASS` in the Simulation log.
 2. Display `clk`, `rst` and `count` in decimal. Expect 0 after reset and then 1, 2, 3, 0 at the next four falling edges. The last check exercises wraparound.
 3. In the working copy only, replace `1'b1` with `1'b0` in the design. Save and run again. The test should stop at `FAIL step 1`. Restore the increment, save and rerun until you see `PASS`.
-4. For a trial implementation select **Auto-assign pins (trial build)** and press **Ctrl+B**. Stop at the report. Arbitrary pin assignments are unsuitable for a board.
+4. For a trial implementation select **Auto-assign pins (trial build)** and press **Ctrl+B**. A trial build does not use a pin file for another device family. On iCE40, ECP5, MachXO and Nexus it also replaces pins that the package does not have. The build notes name them. Stop at the report. Arbitrary pin assignments are unsuitable for a board.
 
 From the parent directory, `fpgaflow sim counter --vcd count.vcd` runs the same test. Use `fpgaflow build counter --auto-pins -o trial` for the optional build. A failing test tells you something different from an equivalence failure. Even a broken counter can be faithfully implemented.

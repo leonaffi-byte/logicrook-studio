@@ -216,7 +216,8 @@ fn messages(output: &str) -> Vec<Message> {
         let Some((at, mark)) = [": error: ", ": fatal error: ", ": Error: ", ": warning: ", ": Warning: "].into_iter()
             .filter_map(|mark| line.find(mark).map(|at| (at, mark))).min() else { continue };
         let text = line[at + mark.len()..].to_string();
-        if text.contains("linker command failed") || text.contains("ld returned") || text.contains("LOAD segment with RWX") {
+        // The linker's own errors are in the list already.
+        if ["linker command failed", "ld.lld command failed", "ld returned", "LOAD segment with RWX"].iter().any(|s| text.contains(s)) {
             continue;
         }
         let mut place = &line[..at];
@@ -610,7 +611,10 @@ mod tests {
             D:/My Tools/bin/ld.exe: c.c:(.text.startup+0x18): undefined reference to `__addsf3'\n\
             D:/My Tools/bin/ld.exe: warning: firmware/x.elf has a LOAD segment with RWX permissions\n\
             collect2.exe: error: ld returned 1 exit status\n";
-        for text in [lld, gnu] {
+        // Clang 18 names the linker itself in its last line.
+        let lld_18 = lld.replace("linker command failed with exit code 1", "ld.lld command failed with exit code 1 (use -v to see invocation)");
+        assert_ne!(lld_18, lld);
+        for text in [lld, &lld_18, gnu] {
             let got = messages(text);
             assert_eq!(got.len(), 2, "{got:?}");
             assert_eq!(got[0], message("firmware/c.c", 0, 0, true, "undefined_one is used but not defined"));

@@ -29,7 +29,7 @@ Exported subsets can differ from the working directory. Treat build directories 
 
 *The FIR exercise ends on this screen. Compare the image and target with the saved report. No cable detection or write was used to capture it.*
 
-A hash helps identify the exact file. It cannot establish electrical compatibility. If you changed the device or package, rebuild. If you changed HDL, pin assignments or constraints after the build, the previous image is stale even when its target still matches.
+The **Bitstream** card shows the result of the build. **Not fully verified** comes with the reasons, such as a skipped check. A hash helps identify the exact file. It cannot establish electrical compatibility. If you changed the device or package, rebuild. If you changed HDL, pin assignments or constraints after the build, the previous image is stale even when its target still matches.
 
 ## Hardware workflow and limits
 <!-- topics: program pins devices -->

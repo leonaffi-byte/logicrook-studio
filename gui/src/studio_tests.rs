@@ -805,6 +805,125 @@ fn tabs_accept_clicks_on_the_padded_edge_of_the_label() {
     assert!(tab == ConsoleTab::Problems);
 }
 
+/// A slow frame can hold the whole key stroke. Ctrl is up again at its end, so only the key event knows it was down.
+#[test]
+fn a_short_ctrl_stroke_within_one_frame_counts() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.project = Some(Project {
+        dir: PathBuf::new(), name: "demo".into(), explorer: explorer::FileList::new(&[]), files: Vec::new(),
+    });
+    app.page = Page::Editor;
+    let ctrl = egui::Modifiers { ctrl: true, command: true, ..Default::default() };
+    let stroke = |app: &mut StudioApp, key, modifiers| {
+        let event = |pressed| egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers };
+        let input = egui::RawInput { events: vec![event(true), event(false)], ..Default::default() };
+        let _ = ctx.run(input, |ctx| app.handle_shortcuts(ctx));
+    };
+    let before = app.console_visible();
+    stroke(&mut app, egui::Key::J, ctrl);
+    assert_ne!(app.console_visible(), before);
+    stroke(&mut app, egui::Key::J, egui::Modifiers::NONE);
+    assert_ne!(app.console_visible(), before, "the plain letter is not a shortcut");
+    stroke(&mut app, egui::Key::Comma, ctrl);
+    assert!(app.show_settings);
+    stroke(&mut app, egui::Key::F, egui::Modifiers { shift: true, ..ctrl });
+    assert!(!app.search.open, "the editor handles this one");
+    app.page = Page::Reports;
+    stroke(&mut app, egui::Key::F, ctrl);
+    assert!(!app.search.open);
+    stroke(&mut app, egui::Key::F, egui::Modifiers { shift: true, ..ctrl });
+    assert!(app.search.open);
+    stroke(&mut app, egui::Key::K, ctrl);
+    assert!(app.commands.open);
+}
+
+#[test]
+fn another_chip_does_not_keep_the_part_number_of_the_old_one() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let scratch = Scratch::new();
+    let old = "# filter\nTOP=fir\nFREQ=40\nCLK=clk\nFAMILY=ecp5\nDEVICE=25k\nPACKAGE=CABGA256\nSPEED=6\n\
+        FLOW_PART=LFE5U-25F\nDIA_PART=LFE5U-25F-6BG256C\n";
+    let cfg = scratch.0.join("design.cfg");
+    fs::write(&cfg, old).unwrap();
+    app.project = Some(Project {
+        name: "fir".into(), dir: scratch.0.clone(), explorer: explorer::FileList::new(&[]), files: Vec::new(),
+    });
+    app.load_target(&scratch.0);
+    let keys = || core::parse_cfg(&cfg);
+    // Another clock, or the full name of the same chip, is no new target.
+    app.freq_mhz = 50.0;
+    assert!(app.save_project_cfg());
+    assert_eq!(keys()["DEVICE"], "LFE5U-25F");
+    assert_eq!(keys()["DIA_PART"], "LFE5U-25F-6BG256C");
+    assert_eq!(keys()["SPEED"], "6");
+    app.set_device("LFE5U-45F", "CABGA256");
+    let text = fs::read_to_string(&cfg).unwrap();
+    assert!(!text.contains("LFE5U-25F") && !text.contains("_PART"), "{text}");
+    assert_eq!((keys()["FAMILY"].as_str(), keys()["SPEED"].as_str()), ("ecp5", "6"));
+    assert!(text.contains("# filter") && text.contains("CLK=clk"));
+    // The command line refuses a FAMILY that does not fit the DEVICE.
+    app.set_device("LIFCL-40", "CABGA400");
+    assert_eq!(keys()["FAMILY"], "nexus");
+    assert!(!keys().contains_key("SPEED"), "a grade of the ECP5");
+    app.set_device("iCE40HX8K", "ct256");
+    assert_eq!(keys()["FAMILY"], "ice40");
+}
+
+#[test]
+fn a_new_target_replaces_the_synthesis_family_and_the_icecube_part() {
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let scratch = Scratch::new();
+    let cfg = scratch.0.join("design.cfg");
+    app.project = Some(Project {
+        name: "t".into(), dir: scratch.0.clone(), explorer: explorer::FileList::new(&[]), files: Vec::new(),
+    });
+    fs::write(&cfg, "TOP=t\nFREQ=12\nFAMILY=machxo2\nYFAM=xo2\nDEVICE=LCMXO2-1200\nPACKAGE=TQFP144\n").unwrap();
+    app.load_target(&scratch.0);
+    app.set_device("LCMXO3LF-6900C", "CABGA256");
+    assert_eq!(core::parse_cfg(&cfg)["YFAM"], "xo3");
+    app.set_device("iCE40UP5K", "sg48");
+    assert!(!core::parse_cfg(&cfg).contains_key("YFAM"));
+    fs::write(&cfg, "TOP=t\nFREQ=12\nDEVICE=up5k\nPACKAGE=sg48\nICE_PART=iCE40UP5K\nICE_DEV=5K\n").unwrap();
+    app.load_target(&scratch.0);
+    app.set_device("iCE40HX1K", "tq144");
+    assert!(!fs::read_to_string(&cfg).unwrap().contains("ICE_"));
+}
+
+#[test]
+fn the_program_page_says_whether_the_bitstream_is_verified() {
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    let scratch = Scratch::new();
+    let report = BuildReport {
+        out_dir: scratch.0.clone(), build_ok: true, bitstream: Some(scratch.file("design.bin")),
+        timing_state: "met".into(), check_state: "pass".into(), formal_state: "pass".into(), ..Default::default()
+    };
+    let mut labels = |report: Option<BuildReport>| {
+        app.last_report = report;
+        let mut draw = || ctx.run(egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1200.0, 900.0))), ..Default::default()
+        }, |ctx| { egui::CentralPanel::default().show(ctx, |ui| app.page_program(ui, ctx)); });
+        draw();
+        draw().shapes.into_iter().filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        }).collect::<Vec<_>>()
+    };
+    let has = |labels: &[String], text: &str| labels.iter().any(|t| t == text);
+    assert!(has(&labels(Some(report.clone())), "Verified"));
+    let unchecked = BuildReport { formal_state: "not run".into(), ..report.clone() };
+    let shown = labels(Some(unchecked));
+    assert!(has(&shown, "Not fully verified") && !has(&shown, "Verified"), "{shown:?}");
+    assert!(shown.iter().any(|t| t.contains("formal check not run")), "{shown:?}");
+    assert!(has(&labels(Some(BuildReport { timing_state: "missed".into(), ..report })), "Timing missed"));
+    let empty = labels(None);
+    assert!(!has(&empty, "Verified") && !has(&empty, "Not fully verified"));
+}
+
 #[test]
 fn focus_hides_output_and_restores_it_without_losing_build_messages() {
     let ctx = egui::Context::default();

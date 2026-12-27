@@ -332,12 +332,20 @@ pub fn format_utc_compact(unix_secs: u64) -> String {
 // Project configuration (design.cfg)
 // =========================================================================
 
-/// Update or add KEY=VALUE lines in `design.cfg`, preserving comments and other keys.
+/// Update or add KEY=VALUE lines in `design.cfg`, preserving comments and other keys. An empty value removes the
+/// line, because the scripts refuse a key without a value.
 pub fn write_project_cfg(dir: &Path, updates: &[(&str, String)]) -> Result<(), String> {
     let path = crate::core::project_file(dir, "design.cfg")?;
     let old = fs::read_to_string(&path).unwrap_or_default();
     let mut lines: Vec<String> = old.lines().map(str::to_string).collect();
     for (key, val) in updates {
+        if val.is_empty() {
+            lines.retain(|l| {
+                let t = l.trim_start();
+                t.starts_with('#') || t.split_once('=').is_none_or(|(k, _)| !k.trim().eq_ignore_ascii_case(key))
+            });
+            continue;
+        }
         let mut found = false;
         for l in lines.iter_mut() {
             let t = l.trim_start();
@@ -351,7 +359,7 @@ pub fn write_project_cfg(dir: &Path, updates: &[(&str, String)]) -> Result<(), S
                 }
             }
         }
-        if !found && !val.is_empty() {
+        if !found {
             lines.push(format!("{}={}", key, val));
         }
     }
@@ -2295,6 +2303,9 @@ mod tests {
         assert!(s.contains("DEVICE=iCE40UP5K"));
         assert!(s.contains("PACKAGE=sg48"));
         assert!(s.contains("FREQ=12"));
+        write_project_cfg(&dir, &[("FREQ", String::new()), ("SPEED", String::new())]).unwrap();
+        let s = fs::read_to_string(dir.join("design.cfg")).unwrap();
+        assert_eq!(s, "# keep me\nDEVICE=iCE40UP5K\nPACKAGE=sg48\n");
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -15,7 +15,7 @@ Start at **Reports → Summary**. Confirm project, device, package and age. A re
 | Unverified | An image was built, but a required result is missing, skipped or inconclusive. | Enable checks, inspect logs, confirm model support and rerun. |
 | Failed | Implementation failed, timing missed or a check found a failure. | Follow the failing stage. A generated file alone cannot clear a failure. |
 
-**Post-route simulation** compares the source RTL and a routed model over finite stimuli. Look for mismatches and unknown samples. **Formal equivalence** compares circuit representations under the supported assumptions. Matched hard-block inputs may be compared without proving a model of the hard block's internals. A counterexample is a failure. An inconclusive proof remains unverified. Neither technique tests the board or guarantees that the original HDL met its specification.
+**Post-route simulation** compares the source RTL and a routed model over finite stimuli. Look for mismatches and unknown samples. **Formal equivalence** compares circuit representations under the supported assumptions. Matched hard-block inputs may be compared without proving a model of the hard block's internals. A counterexample is a failure. An inconclusive proof remains unverified. If the check timed out, close other programs and build again. Neither technique tests the board or guarantees that the original HDL met its specification.
 
 When offered, open **View verification logs** and choose **Copy excerpt** for the last part of each relevant log. Open **Build folder** for full evidence. The [verification reference](../checks.md) also covers the Linux/WSL flow. Its bitstream-decoding checks and the native post-route netlist checks have different scope.
 

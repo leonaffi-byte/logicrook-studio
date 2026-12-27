@@ -5,7 +5,43 @@
 use crate::core::{BuildProgress, BuildReport, SeedRow, UtilItem};
 use crate::theme::{self, icon, pal, Status};
 use eframe::egui;
-use egui::{Align2, FontId, Pos2, Rect, RichText, Rounding, Sense, Ui, Vec2};
+use egui::{Align2, Event, FontId, InputState, Key, Modifiers, Pos2, Rect, RichText, Rounding, Sense, Ui, Vec2};
+
+// -------------------------------------------------------------------------------------------
+// Input
+// -------------------------------------------------------------------------------------------
+
+/// Whether `key` was pressed in this frame while `held` was true for the modifiers. A slow frame can hold a whole
+/// key stroke. `InputState::modifiers` is the state at its end, when Ctrl is already up, so ask the key event.
+pub fn pressed_with(i: &InputState, key: Key, held: impl Fn(Modifiers) -> bool) -> bool {
+    i.events.iter().any(|e| {
+        matches!(e, Event::Key { key: k, pressed: true, modifiers, .. } if *k == key && held(*modifiers))
+    })
+}
+
+/// Separates a mouse press from the movement before it. egui adds up the movement of a frame, so a press at the end
+/// of a slow frame would drag the pane behind the button by the way the mouse came.
+#[derive(Default)]
+pub struct PressQueue(Vec<Event>);
+
+impl PressQueue {
+    /// Call with the events of every frame. True if some of them wait for the next frame.
+    pub fn feed(&mut self, events: &mut Vec<Event>) -> bool {
+        if !self.0.is_empty() {
+            let new = std::mem::replace(events, std::mem::take(&mut self.0));
+            events.extend(new);
+        }
+        let mut moved = false;
+        let press = events.iter().position(|e| {
+            moved |= matches!(e, Event::PointerMoved(_));
+            moved && matches!(e, Event::PointerButton { pressed: true, .. })
+        });
+        if let Some(at) = press {
+            self.0 = events.split_off(at);
+        }
+        !self.0.is_empty()
+    }
+}
 
 // -------------------------------------------------------------------------------------------
 // Build flow

@@ -7,6 +7,7 @@
 //! (`theme::pal()`), so dark and light modes are both readable.
 
 use crate::theme::{self, icon, pal};
+use crate::widgets::pressed_with;
 use eframe::egui;
 use egui::{
     text::{CCursor, CCursorRange, LayoutJob, LayoutSection},
@@ -1630,11 +1631,17 @@ impl CodeEditor {
             self.ac_open = false;
             self.ac_items.clear();
         } else {
+            // More of the same word keeps the entry the user moved to. Every other list starts at its first entry.
+            let start = |caret: usize, word: &str| caret.saturating_sub(word.chars().count());
+            let same_word = self.ac_open
+                && start(self.ac_anchor, &self.ac_prefix) == start(self.cursor_char_idx, &prefix);
+            self.ac_selected = self.ac_items.get(self.ac_selected)
+                .filter(|_| same_word && self.ac_selected > 0)
+                .and_then(|old| items.iter().position(|it| it.label == old.label && it.kind == old.kind))
+                .unwrap_or(0);
+            self.ac_scroll_to_sel = true;
             self.ac_prefix = prefix;
             self.ac_items = items;
-            if self.ac_selected >= self.ac_items.len() {
-                self.ac_selected = 0;
-            }
             self.ac_open = true;
             self.ac_anchor = self.cursor_char_idx;
         }
@@ -2135,18 +2142,15 @@ impl CodeEditor {
 
     fn handle_shortcuts(&mut self, ui: &mut egui::Ui) {
         use egui::Key;
-        if self.pending_close.is_none() && ui.input_mut(|i| i.consume_key(egui::Modifiers::ALT, Key::Z)) {
+        if self.pending_close.is_none() && ui.input_mut(|i| take_alt_z(&mut i.events)) {
             self.wrap_lines = !self.wrap_lines;
         }
         if self.tabs.len() > 1 && self.pending_close.is_none() {
             let cycle = ui.input_mut(|i| {
-                let backwards = i.modifiers.shift;
-                let modifiers = if backwards {
-                    egui::Modifiers::COMMAND | egui::Modifiers::SHIFT
-                } else {
-                    egui::Modifiers::COMMAND
-                };
-                i.consume_key(modifiers, Key::Tab).then_some(backwards)
+                let ctrl = egui::Modifiers::COMMAND;
+                // The plain combination also accepts Shift, so it comes last.
+                i.consume_key(ctrl | egui::Modifiers::SHIFT, Key::Tab).then_some(true)
+                    .or_else(|| i.consume_key(ctrl, Key::Tab).then_some(false))
             });
             if let Some(backwards) = cycle {
                 let n = self.tabs.len();
@@ -2156,22 +2160,22 @@ impl CodeEditor {
             }
         }
         let (save_all, save, find_proj, find, replace, f12, goto, comment, dup, ac, esc, f3, sf3) = ui.input(|i| {
-            let c = i.modifiers.command;
-            let s = i.modifiers.shift;
+            let ctrl = |key| pressed_with(i, key, |m| m.command);
+            let ctrl_shift = |key, shift| pressed_with(i, key, |m| m.command && m.shift == shift);
             (
-                c && s && i.key_pressed(Key::S),
-                c && !s && i.key_pressed(Key::S),
-                c && s && i.key_pressed(Key::F),
-                c && !s && i.key_pressed(Key::F),
-                c && i.key_pressed(Key::H),
+                ctrl_shift(Key::S, true),
+                ctrl_shift(Key::S, false),
+                ctrl_shift(Key::F, true),
+                ctrl_shift(Key::F, false),
+                ctrl(Key::H),
                 i.key_pressed(Key::F12),
-                c && i.key_pressed(Key::G),
-                c && i.key_pressed(Key::Slash),
-                c && i.key_pressed(Key::D),
-                c && i.key_pressed(Key::Space),
+                ctrl(Key::G),
+                ctrl(Key::Slash),
+                ctrl(Key::D),
+                ctrl(Key::Space),
                 i.key_pressed(Key::Escape),
-                !s && i.key_pressed(Key::F3),
-                s && i.key_pressed(Key::F3),
+                pressed_with(i, Key::F3, |m| !m.shift),
+                pressed_with(i, Key::F3, |m| m.shift),
             )
         });
         if save_all {
@@ -2692,7 +2696,7 @@ impl CodeEditor {
                     query_changed = true;
                 }
                 if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    if ui.input(|i| i.modifiers.shift) {
+                    if ui.input(|i| pressed_with(i, egui::Key::Enter, |m| m.shift)) {
                         go_prev = true;
                     } else {
                         go_next = true;
@@ -3366,6 +3370,20 @@ pub fn is_supported_filename(name: &str) -> bool {
         ]
         .iter()
         .any(|e| s.ends_with(e))
+}
+
+/// Removes Alt+Z from the events. Linux also sends the letter as text right after the key, which would go into the file.
+fn take_alt_z(events: &mut Vec<egui::Event>) -> bool {
+    let (mut found, mut after_key) = (false, false);
+    events.retain(|e| {
+        let key = matches!(e, egui::Event::Key { key: egui::Key::Z, pressed: true, modifiers, .. }
+            if modifiers.matches_logically(egui::Modifiers::ALT));
+        let letter = after_key && matches!(e, egui::Event::Text(_));
+        after_key = key;
+        found |= key;
+        !key && !letter
+    });
+    found
 }
 
 fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
@@ -5696,18 +5714,23 @@ mod tests {
         run_frame(&ctx, &mut ed);
         assert_eq!(builds, ed.hl.builds);
         let modifiers = egui::Modifiers::ALT;
+        // Linux sends the letter as text after the key, and the file has the keyboard.
+        let id = egui::Id::new(("fpgaflow_editor_text", ed.tabs[ed.active].id));
+        ctx.memory_mut(|m| m.request_focus(id));
+        run_frame(&ctx, &mut ed);
         let input = egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0))),
             modifiers,
             events: vec![egui::Event::Key {
                 key: egui::Key::Z, physical_key: None, pressed: true, repeat: false, modifiers,
-            }],
+            }, egui::Event::Text("z".into())],
             ..Default::default()
         };
         let _ = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| ed.ui(ui));
         });
         run_frame(&ctx, &mut ed);
+        assert!(ctx.memory(|m| m.has_focus(id)));
         assert!(!ed.wrap_lines);
         assert!(ed.hl.wrapped_rows.is_empty());
         assert_eq!(ed.hl.galley.as_ref().unwrap().rows.len(), starts.len());
@@ -5900,6 +5923,52 @@ mod tests {
         ed.accept_completion(0);
         assert!(ed.tabs[0].content.starts_with("always"));
         assert!(ed.tabs[0].content.ends_with("keep_me\n"));
+    }
+
+    #[test]
+    fn another_completion_list_starts_at_its_first_entry() {
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.new_tab("t.v", "al\nas\n", Lang::Verilog);
+        ed.cursor_char_idx = 2;
+        ed.refresh_autocomplete(false);
+        assert!(ed.ac_items.len() > 1, "{:?}", ed.ac_items);
+        ed.ac_selected = 1;
+        let chosen = ed.ac_items[1].label.clone();
+        // The same word, asked for again: the entry stays marked.
+        ed.refresh_autocomplete(true);
+        assert_eq!(ed.ac_items[ed.ac_selected].label, chosen);
+        // Another word, first with the list still open, then after it was closed.
+        for open in [true, false] {
+            ed.ac_selected = 1;
+            ed.ac_open = open;
+            ed.cursor_char_idx = if open { 5 } else { 2 };
+            ed.refresh_autocomplete(false);
+            assert!(ed.ac_open && ed.ac_items.len() > 1);
+            assert_eq!(ed.ac_selected, 0);
+            assert!(ed.ac_scroll_to_sel, "the list can still be scrolled to the old entry");
+        }
+    }
+
+    #[test]
+    fn typing_more_of_a_word_keeps_the_marked_completion() {
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.new_tab("t.v", "wire lane_a, lane_b, lane_c;\nlan", Lang::Verilog);
+        ed.refresh_doc();
+        ed.cursor_char_idx = ed.tabs[0].content.len();
+        ed.refresh_autocomplete(false);
+        let at = ed.ac_items.iter().position(|it| it.label == "lane_c").unwrap();
+        ed.ac_selected = at;
+        ed.tabs[0].content.push('e');
+        ed.cursor_char_idx += 1;
+        ed.refresh_autocomplete(false);
+        assert_eq!(ed.ac_items[ed.ac_selected].label, "lane_c");
+        // It is gone from the next list.
+        ed.tabs[0].content.push_str("_b");
+        ed.cursor_char_idx += 2;
+        ed.refresh_autocomplete(false);
+        assert!(!ed.ac_open || ed.ac_selected == 0);
     }
 
     #[test]
