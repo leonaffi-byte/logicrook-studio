@@ -33,7 +33,7 @@ source "$ROOT/scripts/fetch_sources.sh"
 run mkdir -p "$SRC" "$PREFIX"
 
 if want apt; then
-	run sudo apt-get install -y build-essential clang bison flex cmake git pkg-config python3 python3-dev libboost-filesystem-dev libboost-thread-dev libboost-program-options-dev libboost-iostreams-dev libboost-system-dev libeigen3-dev libftdi-dev libreadline-dev tcl-dev libffi-dev zlib1g-dev iverilog verilator ghdl-mcode
+	run sudo apt-get install -y build-essential clang bison flex gawk cmake git pkg-config python3 python3-dev libboost-filesystem-dev libboost-thread-dev libboost-program-options-dev libboost-iostreams-dev libboost-system-dev libeigen3-dev libftdi-dev libreadline-dev tcl-dev libffi-dev zlib1g-dev iverilog verilator ghdl-mcode
 	echo "# rustc and cargo (for Project Oxide and LogicRook Studio GUI): https://rustup.rs if not installed"
 fi
 if want yosys033; then

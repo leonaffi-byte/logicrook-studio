@@ -66,6 +66,7 @@ mkdir -p "$SRC_DIR" "$TC/bin" "$TC/lib/yosys" "$TC/share" "$OUT_DIR/lib"
 rm -f "$TC/lib/yosys"/*.so
 
 if [ "$SKIP_BACKEND" = 0 ]; then
+    command -v strip >/dev/null 2>&1 || { echo "$(basename "$0"): strip is not on PATH" >&2; exit 1; }
     echo "==> Fetching the pinned sources into $SRC_DIR and applying patches/"
     bash "$ROOT/scripts/fetch_sources.sh" --src "$SRC_DIR" yosys-nexus icestorm prjtrellis prjoxide nextpnr-ice40 nextpnr-ecp5 nextpnr-machxo2 nextpnr-nexus
     for d in yosys-nexus icestorm prjtrellis prjoxide nextpnr-ice40 nextpnr-ecp5 nextpnr-machxo2 nextpnr-nexus; do
@@ -83,15 +84,15 @@ if [ "$SKIP_BACKEND" = 0 ]; then
         -DYOSYS_ENABLE_UNIT_TESTS=OFF -DBUILD_SHARED_LIBS=OFF -DYOSYS_WITHOUT_SLANG=ON
     cmake --build "$SRC_DIR/yosys-nexus/build" -j"$JOBS"
     cmake --install "$SRC_DIR/yosys-nexus/build"
-    cp -f "$SRC_DIR/stage-yosys/bin/yosys" "$TC/bin/fpgaflow-synth"
-    cp -f "$SRC_DIR/stage-yosys/bin/yosys-abc" "$TC/bin/yosys-abc"
+    strip --strip-unneeded -o "$TC/bin/fpgaflow-synth" "$SRC_DIR/stage-yosys/bin/yosys"
+    strip --strip-unneeded -o "$TC/bin/yosys-abc" "$SRC_DIR/stage-yosys/bin/yosys-abc"
     rm -rf "$TC/share/yosys" && cp -r "$SRC_DIR/stage-yosys/share/yosys" "$TC/share/yosys"
 
     echo "==> [2/8] Building Project IceStorm -> fpgaflow-pack-ice40, fpgaflow-time-ice40"
     make -C "$SRC_DIR/icestorm" -j"$JOBS" ICEPROG=0 PREFIX="$SRC_DIR/stage-icestorm"
     make -C "$SRC_DIR/icestorm" install ICEPROG=0 PREFIX="$SRC_DIR/stage-icestorm"
-    cp -f "$SRC_DIR/stage-icestorm/bin/icepack" "$TC/bin/fpgaflow-pack-ice40"
-    cp -f "$SRC_DIR/stage-icestorm/bin/icetime" "$TC/bin/fpgaflow-time-ice40"
+    strip --strip-unneeded -o "$TC/bin/fpgaflow-pack-ice40" "$SRC_DIR/stage-icestorm/bin/icepack"
+    strip --strip-unneeded -o "$TC/bin/fpgaflow-time-ice40" "$SRC_DIR/stage-icestorm/bin/icetime"
     rm -rf "$TC/share/icebox" && cp -r "$SRC_DIR/stage-icestorm/share/icebox" "$TC/share/icebox"
 
     echo "==> [3/8] Building Project Trellis -> fpgaflow-pack-ecp5"
@@ -104,9 +105,9 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     # with BUILD_SHARED=OFF Trellis installs no library, but nextpnr-ecp5/-machxo2 look for pytrellis in <prefix>/lib/trellis
     mkdir -p "$SRC_DIR/stage-trellis/lib/trellis"
     cp -f "$SRC_DIR/prjtrellis/libtrellis/build"/pytrellis*.so "$SRC_DIR/stage-trellis/lib/trellis/"
-    cp -f "$SRC_DIR/stage-trellis/bin/ecppack" "$TC/bin/fpgaflow-pack-ecp5"
-    cp -f "$SRC_DIR/stage-trellis/bin/ecpunpack" "$TC/bin/fpgaflow-unpack-ecp5"
-    cp -f "$SRC_DIR/stage-trellis/bin/ecppll" "$TC/bin/fpgaflow-pll-ecp5"
+    strip --strip-unneeded -o "$TC/bin/fpgaflow-pack-ecp5" "$SRC_DIR/stage-trellis/bin/ecppack"
+    strip --strip-unneeded -o "$TC/bin/fpgaflow-unpack-ecp5" "$SRC_DIR/stage-trellis/bin/ecpunpack"
+    strip --strip-unneeded -o "$TC/bin/fpgaflow-pll-ecp5" "$SRC_DIR/stage-trellis/bin/ecppll"
     mkdir -p "$TC/share/trellis"
     rm -rf "$TC/share/trellis/database" && cp -r "$SRC_DIR/stage-trellis/share/trellis/database" "$TC/share/trellis/database"
 
@@ -117,7 +118,7 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     # nextpnr-nexus runs $OXIDE_INSTALL_PREFIX/bin/prjoxide to make its chip database
     mkdir -p "$SRC_DIR/stage-oxide/bin"
     cp -f "$SRC_DIR/prjoxide/libprjoxide/target/release/prjoxide" "$SRC_DIR/stage-oxide/bin/prjoxide"
-    cp -f "$SRC_DIR/prjoxide/libprjoxide/target/release/prjoxide" "$TC/bin/fpgaflow-pack-nexus"
+    strip --strip-unneeded -o "$TC/bin/fpgaflow-pack-nexus" "$SRC_DIR/prjoxide/libprjoxide/target/release/prjoxide"
     mkdir -p "$TC/share/oxide"
     rm -rf "$TC/share/oxide/database" && cp -r "$SRC_DIR/prjoxide/database" "$TC/share/oxide/database"
 
@@ -130,7 +131,7 @@ if [ "$SKIP_BACKEND" = 0 ]; then
         local np_jobs="$JOBS"
         [ "$arch" = "machxo2" ] && [ "$np_jobs" -gt 2 ] && np_jobs=2
         cmake --build "$SRC_DIR/$dir/build" -j"$np_jobs"
-        cp -f "$SRC_DIR/$dir/build/nextpnr-$arch" "$TC/bin/fpgaflow-pnr-$arch"
+        strip --strip-unneeded -o "$TC/bin/fpgaflow-pnr-$arch" "$SRC_DIR/$dir/build/nextpnr-$arch"
         # chip databases are files next to the program (share/nextpnr/<arch>), not built into it: they go in
         # the per-family database packs, and nextpnr finds them there (patches/nextpnr-common)
         rm -rf "$TC/share/nextpnr/$arch" && mkdir -p "$TC/share/nextpnr/$arch"

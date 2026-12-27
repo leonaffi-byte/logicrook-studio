@@ -140,7 +140,7 @@ if [ "$USE_MI" = 1 ]; then check_win64_allocator "$BUILD_TMP/stage_yosys/bin/yos
 # Yosys starts separately for synthesis, gate simulation and proof jobs.
 # Keep the staged build intact and omit unneeded COFF symbols in the bundle.
 strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-synth.exe" "$BUILD_TMP/stage_yosys/bin/yosys.exe"
-cp -f "$BUILD_TMP/stage_yosys/bin/yosys-abc.exe" "$OUT_DIR/bin/yosys-abc.exe"
+strip --strip-unneeded -o "$OUT_DIR/bin/yosys-abc.exe" "$BUILD_TMP/stage_yosys/bin/yosys-abc.exe"
 cp -f "$S/abc/copyright.txt" "$OUT_DIR/abc-copyright.txt"
 rm -rf "$OUT_DIR/share/yosys" && cp -r "$BUILD_TMP/stage_yosys/share/yosys" "$OUT_DIR/share/yosys"
 rm -rf "$S" "$BUILD_TMP/stage_yosys"
@@ -152,8 +152,8 @@ copy_tree "$SRC_DIR/icestorm" "$S" --exclude='*.o'
 make -C "$S/icebox" -j"$JOBS" PYTHON3=python3	# chipdb-*.txt (nextpnr-ice40 and icetime read them)
 make -C "$S/icepack" -j"$JOBS" CXX=g++
 make -C "$S/icetime" -j"$JOBS" CXX=g++
-cp -f "$S/icepack/icepack.exe" "$OUT_DIR/bin/fpgaflow-pack-ice40.exe"
-cp -f "$S/icetime/icetime.exe" "$OUT_DIR/bin/fpgaflow-time-ice40.exe"
+strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-pack-ice40.exe" "$S/icepack/icepack.exe"
+strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-time-ice40.exe" "$S/icetime/icetime.exe"
 rm -rf "$OUT_DIR/share/icebox" && mkdir -p "$OUT_DIR/share/icebox"
 cp -f "$S/icebox"/chipdb-*.txt "$OUT_DIR/share/icebox/"
 cp -f "$S/icebox/icebox.py" "$S/icebox/icebox_vlog.py" "$S/icebox/iceboxdb.py" "$OUT_DIR/share/icebox/"
@@ -182,9 +182,9 @@ cmake --install "$S/libtrellis/build"
 # with BUILD_SHARED=OFF Trellis installs no library, but nextpnr-ecp5/-machxo2 look for pytrellis in <prefix>/lib/trellis
 mkdir -p "$TRELLIS_STAGE/lib/trellis"
 cp -f "$S/libtrellis/build"/pytrellis*.pyd "$TRELLIS_STAGE/lib/trellis/"
-cp -f "$S/libtrellis/build/ecppack.exe" "$OUT_DIR/bin/fpgaflow-pack-ecp5.exe"
-cp -f "$S/libtrellis/build/ecpunpack.exe" "$OUT_DIR/bin/fpgaflow-unpack-ecp5.exe"
-cp -f "$S/libtrellis/build/ecppll.exe" "$OUT_DIR/bin/fpgaflow-pll-ecp5.exe"
+strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-pack-ecp5.exe" "$S/libtrellis/build/ecppack.exe"
+strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-unpack-ecp5.exe" "$S/libtrellis/build/ecpunpack.exe"
+strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-pll-ecp5.exe" "$S/libtrellis/build/ecppll.exe"
 rm -rf "$OUT_DIR/share/trellis/database" && mkdir -p "$OUT_DIR/share/trellis"
 cp -r "$S/database" "$OUT_DIR/share/trellis/database"
 rm -rf "$S"
@@ -236,7 +236,7 @@ build_nextpnr() {
     if [ "$USE_MI" = 1 ]; then check_win64_allocator "$S/build/nextpnr-$arch.exe"; fi
     # Keep debug data in the build tree. Even release builds can inherit
     # large debug sections from libraries linked into every architecture.
-    strip --strip-debug -o "$OUT_DIR/bin/fpgaflow-pnr-$arch.exe" "$S/build/nextpnr-$arch.exe"
+    strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-pnr-$arch.exe" "$S/build/nextpnr-$arch.exe"
     rm -rf "$OUT_DIR/share/nextpnr/$arch" && mkdir -p "$OUT_DIR/share/nextpnr/$arch"
     cp -f "$S/build/$arch"/chipdb-*.bin "$OUT_DIR/share/nextpnr/$arch/"
     if [ "$arch" = machxo2 ]; then
@@ -261,7 +261,8 @@ for dll in \
     if [ -f "/mingw64/bin/$dll" ]; then cp -f "/mingw64/bin/$dll" "$OUT_DIR/bin/$dll"; fi
 done
 
-# Simulators from MSYS2 (mingw-w64-x86_64-iverilog, mingw-w64-x86_64-ghdl-mcode), when installed
+# Simulators from MSYS2 (mingw-w64-x86_64-iverilog, mingw-w64-x86_64-ghdl-mcode), when installed. Copied as they
+# are: scripts/windows_notices.py checks that they are the files of the package whose source is in the release
 for exe in iverilog vvp ghdl; do
     if [ -f "/mingw64/bin/$exe.exe" ]; then cp -f "/mingw64/bin/$exe.exe" "$OUT_DIR/bin/"; fi
 done
