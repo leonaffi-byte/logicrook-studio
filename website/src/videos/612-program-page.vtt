@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.694 line:80%
+Before a file goes into a chip, I take a minute for the Program page.
+
+00:00:06.724 --> 00:00:09.132 line:80%
+Here's the name of the file and its size.
+
+00:00:09.162 --> 00:00:11.154 line:80%
+And it says what it was built for.
+
+00:00:11.184 --> 00:00:13.890 line:80%
+That should be exactly the chip on your board.
+
+00:00:14.370 --> 00:00:16.932 line:80%
+This long number is the fingerprint of the file.
+
+00:00:16.962 --> 00:00:21.360 line:80%
+The same number is in the report, so you can tell whether the two belong together.
+
+00:00:21.840 --> 00:00:25.121 line:80%
+The report also has something this page doesn't show.
+
+00:00:25.151 --> 00:00:27.494 line:80%
+The three checks, and they all passed.
+
+00:00:27.524 --> 00:00:29.306 line:80%
+Here's the fingerprint again.
+
+00:00:29.336 --> 00:00:30.430 line:80%
+It's the same one.
+
+00:00:30.910 --> 00:00:33.765 line:80%
+What would it look like if a check was missing?
+
+00:00:33.795 --> 00:00:34.378 line:80%
+Let's try.
+
+00:00:34.408 --> 00:00:37.740 line:80%
+In the editor, I switch off the formal check.
+
+00:00:40.064 --> 00:00:41.242 line:80%
+Then I build again.
+
+00:00:41.272 --> 00:00:46.014 line:80%
+Everything else is still checked, so it takes a few seconds.
+
+00:00:46.044 --> 00:00:48.239 line:80%
+And now it says Not fully verified.
+
+00:00:48.269 --> 00:00:51.800 line:80%
+The file is there, but one of the checks was never done.
+
+00:00:52.280 --> 00:00:55.684 line:80%
+Back on the Program page, everything looks the same at first.
+
+00:00:55.714 --> 00:00:59.343 line:80%
+But there's a warning in the menu, and another one at the bottom.
+
+00:00:59.373 --> 00:01:00.300 line:80%
+Don't miss those.
+
+00:01:00.780 --> 00:01:04.852 line:80%
+I'll stop here, before the programmer, because I have no board connected.
+
+00:01:04.882 --> 00:01:06.819 line:80%
+The software can't see your wiring.
+
+00:01:06.849 --> 00:01:10.190 line:80%
+So check the voltage and the pins yourself before you go on.

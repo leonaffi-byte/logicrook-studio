@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.575 line:80%
+I've typed the same always block more often than I'd like to admit.
+
+00:00:06.605 --> 00:00:10.084 line:80%
+This counter already has its ports, but nothing inside yet.
+
+00:00:10.114 --> 00:00:14.010 line:80%
+We'll add the logic here and let the editor do most of the typing.
+
+00:00:14.490 --> 00:00:17.534 line:80%
+Four spaces, then the first letters of always.
+
+00:00:17.564 --> 00:00:19.072 line:80%
+A list opens by itself.
+
+00:00:19.102 --> 00:00:22.013 line:80%
+If it ever doesn't, Ctrl+Space brings it up.
+
+00:00:22.043 --> 00:00:24.753 line:80%
+Choose the clocked version and press Tab.
+
+00:00:24.783 --> 00:00:27.560 line:80%
+The whole block arrives, already indented.
+
+00:00:28.040 --> 00:00:29.515 line:80%
+Names work like that too.
+
+00:00:29.545 --> 00:00:33.128 line:80%
+In the reset branch I type three letters of the output port.
+
+00:00:33.158 --> 00:00:35.717 line:80%
+The list offers the rest, and Tab takes it.
+
+00:00:35.747 --> 00:00:39.510 line:80%
+The enable input and the counter line below go in the same way.
+
+00:00:40.440 --> 00:00:44.712 line:80%
+The second output looks almost like this one, so I won't type it again.
+
+00:00:44.742 --> 00:00:47.135 line:80%
+Ctrl+D puts a copy right below the line.
+
+00:00:47.165 --> 00:00:51.740 line:80%
+Double-click the old name, complete the new one, and change the bit to zero.
+
+00:00:52.220 --> 00:00:56.361 line:80%
+Sometimes a few lines have to step aside while you test something.
+
+00:00:56.391 --> 00:00:58.193 line:80%
+Select them and press Ctrl+/.
+
+00:00:58.223 --> 00:00:59.710 line:80%
+Both turn into comments.
+
+00:00:59.740 --> 00:01:02.680 line:80%
+Select them again, same keys, and they're back.
+
+00:01:03.160 --> 00:01:05.927 line:80%
+Ctrl+S saves the file, and F7 checks it.
+
+00:01:05.957 --> 00:01:07.535 line:80%
+No errors, no warnings.
+
+00:01:07.565 --> 00:01:12.570 line:80%
+The counter is complete, and we typed only a small part of it ourselves.

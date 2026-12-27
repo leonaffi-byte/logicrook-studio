@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.043 line:80%
+This design stops at 113 MHz.
+
+00:00:05.073 --> 00:00:08.512 line:80%
+The Timing page shows what holds it back.
+
+00:00:08.542 --> 00:00:15.195 line:80%
+We asked for 100 MHz, so each clock has 10 nanoseconds, and 1.21 are left over.
+
+00:00:15.225 --> 00:00:18.410 line:80%
+The slowest path takes the other 8.79.
+
+00:00:18.890 --> 00:00:21.790 line:80%
+Further down is that path, step by step.
+
+00:00:21.820 --> 00:00:24.501 line:80%
+It runs from one register to another.
+
+00:00:24.531 --> 00:00:26.113 line:80%
+This one starts at ra.
+
+00:00:26.143 --> 00:00:32.120 line:80%
+Clock to Q is the time the register needs to show its new value, 0.54 nanoseconds.
+
+00:00:32.600 --> 00:00:35.939 line:80%
+From there it's wire, cell, wire, cell.
+
+00:00:35.969 --> 00:00:37.666 line:80%
+Routing is the wire.
+
+00:00:37.696 --> 00:00:40.948 line:80%
+This first one costs 1.27 nanoseconds.
+
+00:00:40.978 --> 00:00:43.971 line:80%
+Logic is a lookup table, only 0.45.
+
+00:00:44.001 --> 00:00:47.340 line:80%
+The column called Total adds it all up.
+
+00:00:47.820 --> 00:00:49.562 line:80%
+Scroll down to the end.
+
+00:00:49.592 --> 00:00:53.259 line:80%
+Here's a long wire, 1.49 nanoseconds in one hop.
+
+00:00:53.289 --> 00:00:56.340 line:80%
+Setup is the last line, at register acc.
+
+00:00:56.370 --> 00:00:57.726 line:80%
+The total is 8.66.
+
+00:00:57.756 --> 00:01:02.810 line:80%
+That's a second estimate, so it's a little off the one at the top.
+
+00:01:03.290 --> 00:01:07.149 line:80%
+These names are hard to read, so use the Source column.
+
+00:01:07.179 --> 00:01:08.775 line:80%
+It says mac8.v, line 8.
+
+00:01:08.805 --> 00:01:14.360 line:80%
+Or click the code icon in the first row, and the editor opens at that register.
+
+00:01:15.323 --> 00:01:18.134 line:80%
+Here's ra, and line 18 is where the time goes,
+
+00:01:18.164 --> 00:01:20.975 line:80%
+a multiplication and an addition in one clock.
+
+00:01:21.005 --> 00:01:22.642 line:80%
+Now you know where to help.
+
+00:01:22.672 --> 00:01:25.853 line:80%
+A register in the middle would cut that path in two.

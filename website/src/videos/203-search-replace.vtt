@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.113 line:80%
+This signal, step_tick, needs a better name.
+
+00:00:06.143 --> 00:00:07.394 line:80%
+But who uses it?
+
+00:00:07.424 --> 00:00:11.318 line:80%
+Put the caret on the name and press Ctrl+Shift+F.
+
+00:00:11.348 --> 00:00:13.400 line:80%
+Seven lines, in two files.
+
+00:00:13.880 --> 00:00:15.430 line:80%
+Have a look at them first.
+
+00:00:15.460 --> 00:00:19.320 line:80%
+Three are in the top module, and the other four are in tick_gen.
+
+00:00:19.350 --> 00:00:20.900 line:80%
+Enter opens the first one.
+
+00:00:21.430 --> 00:00:26.305 line:80%
+Ctrl+H opens find and replace, with the old name already filled in.
+
+00:00:26.335 --> 00:00:27.477 line:80%
+I type clk_tick.
+
+00:00:27.507 --> 00:00:31.577 line:80%
+It finds four here, because one line has the name twice.
+
+00:00:31.607 --> 00:00:35.970 line:80%
+Replace all changes them together, and Ctrl+Z would undo it.
+
+00:00:36.450 --> 00:00:37.814 line:80%
+Escape closes the bar.
+
+00:00:37.844 --> 00:00:40.349 line:80%
+Then I run the project search once more.
+
+00:00:40.379 --> 00:00:45.419 line:80%
+It also reads tabs that aren't saved yet, so only the four in tick_gen are left.
+
+00:00:45.449 --> 00:00:46.750 line:80%
+Enter takes us there.
+
+00:00:47.673 --> 00:00:48.487 line:80%
+Ctrl+H again.
+
+00:00:48.517 --> 00:00:52.444 line:80%
+Both names are still in there, and all four matches light up.
+
+00:00:52.474 --> 00:00:55.493 line:80%
+One more Replace all, and the old name is gone.
+
+00:00:55.973 --> 00:00:59.521 line:80%
+Ctrl+Shift+S saves both files, and F7 checks them.
+
+00:00:59.551 --> 00:01:03.313 line:80%
+No errors, no warnings, so everything still connects.
+
+00:01:03.343 --> 00:01:05.388 line:80%
+I do this after every rename.
+
+00:01:05.418 --> 00:01:07.463 line:80%
+It finds the wire you forgot.

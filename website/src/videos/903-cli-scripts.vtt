@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.480 line:80%
+If a script starts your builds, it needs to know how they ended.
+
+00:00:06.510 --> 00:00:09.033 line:80%
+You don't have to search the log for that.
+
+00:00:09.063 --> 00:00:12.073 line:80%
+This one runs a build and remembers the exit code.
+
+00:00:12.103 --> 00:00:14.200 line:80%
+If it isn't zero, the script stops.
+
+00:00:14.680 --> 00:00:16.712 line:80%
+First, a project that works.
+
+00:00:16.742 --> 00:00:20.219 line:80%
+All the checks passed, and the code is zero.
+
+00:00:20.249 --> 00:00:22.428 line:80%
+So zero really means verified.
+
+00:00:22.458 --> 00:00:24.048 line:80%
+Finished isn't enough.
+
+00:00:24.528 --> 00:00:26.307 line:80%
+What if I leave out a check?
+
+00:00:26.337 --> 00:00:28.440 line:80%
+This time, I skip the formal one.
+
+00:00:28.470 --> 00:00:32.317 line:80%
+There is a bitstream, but it's marked as not fully verified.
+
+00:00:32.347 --> 00:00:33.739 line:80%
+And the code is three.
+
+00:00:33.769 --> 00:00:37.228 line:80%
+Your script can treat that as a warning, or as a stop.
+
+00:00:37.708 --> 00:00:41.870 line:80%
+Now something that can't work, 500 MHz on this small chip.
+
+00:00:41.900 --> 00:00:42.954 line:80%
+Not even close.
+
+00:00:42.984 --> 00:00:46.898 line:80%
+The code is one, and our script stops right there.
+
+00:00:47.378 --> 00:00:49.933 line:80%
+With a hundred megahertz, it should be fine.
+
+00:00:49.963 --> 00:00:52.107 line:80%
+There are two more codes, by the way.
+
+00:00:52.137 --> 00:00:55.984 line:80%
+Two means a wrong input, and four means that a tool had a problem.
+
+00:00:56.014 --> 00:00:58.628 line:80%
+The speed is reached, and we're back at zero.

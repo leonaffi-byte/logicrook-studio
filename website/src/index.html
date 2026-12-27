@@ -123,20 +123,15 @@
   <section class="wrap section" id="tools">
     <p class="eyebrow" id="videos">Inside Studio</p>
     <h2>From a blinking LED to a routed design.</h2>
-    <p class="desc">Watch each step in about a minute. The text on screen explains what happens, so you need no sound.</p>
+    <p class="desc">Watch it done, one task at a time. A narrator explains each step while it is marked on the screen. Captions are there if you keep the sound off.</p>
     <div class="watch">
-      <video id="player" controls playsinline preload="none" width="1920" height="1080" src="videos/1-virtual-board.mp4" poster="videos/1-virtual-board.webp" aria-label="Try a virtual board"></video>
+      <video id="player" controls playsinline preload="none" width="1920" height="1080" src="videos/{{first}}.mp4" poster="videos/{{first}}.webp" aria-label="{{first-title}}"><track kind="captions" srclang="en" label="English" src="videos/{{first}}.vtt"></video>
       <ol aria-label="Videos">
-        <li><a href="videos/1-virtual-board.mp4" data-video="1-virtual-board" aria-current="true"><b>Try a virtual board</b><span>0:56</span><small>Flip switches and edit the Verilog.</small></a></li>
-        <li><a href="videos/2-simulate.mp4" data-video="2-simulate"><b>Simulate and read waveforms</b><span>0:40</span><small>Zoom in, measure time and find a signal.</small></a></li>
-        <li><a href="videos/3-build.mp4" data-video="3-build"><b>Build and check a bitstream</b><span>0:55</span><small>Read the report, timing and chip view.</small></a></li>
-        <li><a href="videos/4-pins-and-ip.mp4" data-video="4-pins-and-ip"><b>Assign pins and add IP</b><span>0:50</span><small>Place ports and connect blocks.</small></a></li>
-        <li><a href="videos/5-system-builder.mp4" data-video="5-system-builder"><b>Build a small computer</b><span>1:03</span><small>Run C on RISC-V, then change it.</small></a></li>
-        <li><a href="videos/6-logic-analyzer.mp4" data-video="6-logic-analyzer"><b>Look inside a running design</b><span>0:52</span><small>Set a trigger and capture internal signals.</small></a></li>
+{{featured}}
       </ol>
     </div>
-    <p class="footnote">Recorded in 1.0.0-beta.2 on Linux. Long waits are shortened and marked with their speed.</p>
-    <div class="actions more"><a class="btn alt" href="videos/">See all 38 videos</a></div>
+    <p class="footnote">Recorded in {{recorded}} on Linux. Long waits are shortened and marked with their speed.</p>
+    <div class="actions more"><a class="btn alt" href="videos/">See all {{count}} lessons</a></div>
     <div class="topics">
       <article><h3>Start with a board</h3><p>Try 87 named virtual panels or a generic FPGA. Map switches and displays to your own signals.</p><a href="https://github.com/leonaffi-byte/logicrook-studio/blob/v1.0.0-beta.5/results/boards/README.md">Browse board support</a></article>
       <article><h3>Write HDL or wire blocks</h3><p>Edit Verilog, SystemVerilog or VHDL. Connect reusable blocks and export single-clock Verilog.</p><a href="guide/#design">Explore the design tools</a></article>

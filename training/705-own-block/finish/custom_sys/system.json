@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "board": "ice40hx8k",
+  "clock_hz": 12000000,
+  "memory_kb": 8,
+  "cpu": {
+    "mul_div": false,
+    "fast_shift": false
+  },
+  "peripherals": [
+    {
+      "slot": 1,
+      "name": "adder",
+      "type": "custom",
+      "file": "adder.v",
+      "module": "adder",
+      "registers": [
+        {
+          "name": "value",
+          "offset": 0,
+          "access": "read_write"
+        },
+        {
+          "name": "limit",
+          "offset": 4,
+          "access": "read_write"
+        },
+        {
+          "name": "count",
+          "offset": 8,
+          "access": "read"
+        },
+        {
+          "name": "control",
+          "offset": 12,
+          "access": "read_write"
+        },
+        {
+          "name": "sum",
+          "offset": 16,
+          "access": "read_write"
+        }
+      ]
+    }
+  ]
+}

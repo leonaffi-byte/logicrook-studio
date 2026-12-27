@@ -1,0 +1,5 @@
+set_io clk     21
+set_io rst     20
+set_io rx_in   9
+set_io tx_out  8
+set_io busy    99

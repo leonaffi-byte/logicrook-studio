@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:08.061 line:80%
+This design has a few eight-bit buses, and all of them are shown in hex.
+
+00:00:08.091 --> 00:00:11.556 line:80%
+That's short, but what does 53 or 97 tell you?
+
+00:00:11.586 --> 00:00:12.240 line:80%
+Not much.
+
+00:00:12.720 --> 00:00:15.539 line:80%
+These buttons change all of them together.
+
+00:00:15.569 --> 00:00:17.168 line:80%
+Dec shows plain numbers.
+
+00:00:17.198 --> 00:00:18.525 line:80%
+Bin shows every bit.
+
+00:00:18.555 --> 00:00:23.425 line:80%
+I go back to hex, because each signal can also have its own format.
+
+00:00:23.905 --> 00:00:25.817 line:80%
+Take the first one, tag.
+
+00:00:25.847 --> 00:00:29.902 line:80%
+Right-click it, and choose ASCII.
+
+00:00:29.932 --> 00:00:31.602 line:80%
+It spells S, I, N, E.
+
+00:00:31.632 --> 00:00:34.030 line:80%
+The other signals stay in hex.
+
+00:00:34.510 --> 00:00:39.379 line:80%
+The next one, sine, can be negative, and hex hides that.
+
+00:00:39.409 --> 00:00:42.595 line:80%
+Right-click it, and choose Signed.
+
+00:00:42.625 --> 00:00:45.666 line:80%
+What looked like 97 is really minus 105.
+
+00:00:46.146 --> 00:00:49.625 line:80%
+Still, a row of numbers doesn't look like a sine.
+
+00:00:49.655 --> 00:00:53.520 line:80%
+Right-click it again, and turn on Analog plot.
+
+00:00:53.550 --> 00:00:56.456 line:80%
+There's the curve, from minus 120 to 120.
+
+00:00:56.936 --> 00:00:59.267 line:80%
+With more than one curve, colours help.
+
+00:00:59.297 --> 00:01:01.870 line:80%
+Right-click the sine and pick one of these.
+
+00:01:01.900 --> 00:01:02.838 line:80%
+I'll take amber.
+
+00:01:02.868 --> 00:01:07.076 line:80%
+Now the ramp gets a curve too, in purple, and you can tell them apart.
+
+00:01:07.598 --> 00:01:11.082 line:80%
+It's the same data as before, but now you can read it.
+
+00:01:11.112 --> 00:01:13.294 line:80%
+There's a word, a sine and a ramp.
+
+00:01:13.324 --> 00:01:16.288 line:80%
+The values at the cursor use the same formats.

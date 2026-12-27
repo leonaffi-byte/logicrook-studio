@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.307 line:80%
+How much can you record?
+
+00:00:04.337 --> 00:00:06.669 line:80%
+There's a limit, 32 bits at once.
+
+00:00:06.699 --> 00:00:12.582 line:80%
+Tick and count already take 25 of them, so only seven bits of frame still fit.
+
+00:00:13.062 --> 00:00:14.887 line:80%
+The other question is how long.
+
+00:00:14.917 --> 00:00:16.981 line:80%
+The depth is the number of samples.
+
+00:00:17.011 --> 00:00:19.554 line:80%
+I choose the largest one, on a small board.
+
+00:00:19.584 --> 00:00:22.367 line:80%
+All of it has to go into the chip's own memory.
+
+00:00:22.397 --> 00:00:24.401 line:80%
+Debug build shows whether it fits.
+
+00:00:24.431 --> 00:00:27.692 line:80%
+That takes a few seconds, so let's wait for the answer.
+
+00:00:30.128 --> 00:00:30.946 line:80%
+It doesn't.
+
+00:00:30.976 --> 00:00:34.725 line:80%
+We'd need 32 memory blocks, and this chip has 16.
+
+00:00:34.755 --> 00:00:36.036 line:80%
+So I record less.
+
+00:00:36.066 --> 00:00:40.278 line:80%
+Eight bits of count are enough, and so are 256 samples.
+
+00:00:40.758 --> 00:00:44.175 line:80%
+Then there's the question of what came before the trigger.
+
+00:00:44.205 --> 00:00:45.720 line:80%
+I want 64 samples of that.
+
+00:00:45.750 --> 00:00:47.146 line:80%
+The rest comes after it.
+
+00:00:47.176 --> 00:00:51.068 line:80%
+Now I connect the virtual board, and when it's ready, I press Arm.
+
+00:00:53.060 --> 00:00:55.245 line:80%
+There it is, the trigger at sample 64.
+
+00:00:55.275 --> 00:00:58.160 line:80%
+In the picture, that's about a quarter of the way.
+
+00:00:58.190 --> 00:01:00.783 line:80%
+The red line is still from our first attempt.
+
+00:01:01.263 --> 00:01:05.587 line:80%
+When you're looking for a cause, the time before matters more.
+
+00:01:05.617 --> 00:01:10.120 line:80%
+So back to Setup, I type 192, and we're still connected.
+
+00:01:10.150 --> 00:01:11.946 line:80%
+So I only press Arm again.
+
+00:01:13.231 --> 00:01:17.502 line:80%
+Now the trigger is far to the right, and we see a lot more of what led to it.
+
+00:01:17.532 --> 00:01:20.741 line:80%
+Here, for example, frame changes a while before the pulse.
+
+00:01:21.221 --> 00:01:23.863 line:80%
+One more thing.
+
+00:01:23.893 --> 00:01:29.396 line:80%
+I try Debug build again, with the smaller settings.
+
+00:01:29.426 --> 00:01:31.655 line:80%
+Now it fits, in a single memory block.
+
+00:01:31.685 --> 00:01:34.391 line:80%
+So start small, and add more when you need it.

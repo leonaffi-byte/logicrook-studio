@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.866 line:80%
+The build folder is only temporary.
+
+00:00:04.896 --> 00:00:07.207 line:80%
+So if a result is good, keep a copy.
+
+00:00:07.237 --> 00:00:11.044 line:80%
+First I check that it's the right chip and the right clock.
+
+00:00:11.074 --> 00:00:13.450 line:80%
+And all three checks should be green.
+
+00:00:13.930 --> 00:00:17.323 line:80%
+Export is up here on the right.
+
+00:00:17.353 --> 00:00:20.830 line:80%
+You can save a report for the browser, one as plain text,
+
+00:00:20.860 --> 00:00:22.675 line:80%
+or the whole project as a zip.
+
+00:00:23.155 --> 00:00:24.497 line:80%
+I take the text version.
+
+00:00:24.527 --> 00:00:28.613 line:80%
+It fits nicely next to the code, and you can see later what has changed.
+
+00:00:28.643 --> 00:00:30.385 line:80%
+Give it a name, and it's saved.
+
+00:00:32.587 --> 00:00:35.544 line:80%
+Now the whole project, for a colleague, say.
+
+00:00:35.574 --> 00:00:39.267 line:80%
+Open Export again, and choose Project archive.
+
+00:00:39.297 --> 00:00:43.137 line:80%
+It gets a name, too, and a moment later the zip is ready.
+
+00:00:43.667 --> 00:00:44.461 line:80%
+What's in it?
+
+00:00:44.491 --> 00:00:49.148 line:80%
+Your code, the pins, the settings, the reports and the finished bitstream.
+
+00:00:49.178 --> 00:00:51.239 line:80%
+The large working files stay out.
+
+00:00:51.269 --> 00:00:53.646 line:80%
+And this number is like a fingerprint.
+
+00:00:53.676 --> 00:00:56.497 line:80%
+If it matches later, it's the same bitstream.
+
+00:00:56.977 --> 00:01:02.741 line:80%
+If you only need the file for the chip, use Save bitstream.
+
+00:01:02.771 --> 00:01:06.962 line:80%
+And if you're curious, Build folder shows all the files from this build.

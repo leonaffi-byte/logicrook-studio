@@ -1,0 +1,9 @@
+# Pins of the Lattice HX8K Breakout
+set_io clk J3
+set_io uart_rx B10
+set_io uart_tx B12
+set_frequency clk 12
+set_io pwm_pins[0] C3
+set_io pwm_pins[1] B3
+set_io pwm_pins[2] C4
+set_io pwm_pins[3] C5

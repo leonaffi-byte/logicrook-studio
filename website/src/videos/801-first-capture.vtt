@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.249 line:80%
+Sometimes you'd like to look inside a design while it runs.
+
+00:00:06.279 --> 00:00:09.722 line:80%
+These registers here, for example, never leave the chip.
+
+00:00:09.752 --> 00:00:12.203 line:80%
+The usual trick is to wire them to pins.
+
+00:00:12.233 --> 00:00:14.250 line:80%
+The analyzer saves you that work.
+
+00:00:14.780 --> 00:00:17.779 line:80%
+It has already found the signals in the code.
+
+00:00:17.809 --> 00:00:21.011 line:80%
+I tick the three I want, pulse, count and burst.
+
+00:00:21.041 --> 00:00:24.040 line:80%
+Together they take 10 of the 32 bits we have.
+
+00:00:24.520 --> 00:00:26.576 line:80%
+When should it record?
+
+00:00:26.606 --> 00:00:30.642 line:80%
+At the moment pulse goes high, so I choose Rising edge.
+
+00:00:30.672 --> 00:00:32.191 line:80%
+Then the board.
+
+00:00:32.221 --> 00:00:35.961 line:80%
+I take the HX8K, and the clock is filled in for me.
+
+00:00:37.641 --> 00:00:39.656 line:80%
+We'll do this on the virtual board.
+
+00:00:39.686 --> 00:00:43.628 line:80%
+Connect takes a copy of the design, adds the recorder and starts it.
+
+00:00:43.658 --> 00:00:45.381 line:80%
+When it's green, we can begin.
+
+00:00:47.061 --> 00:00:49.844 line:80%
+Arm means get ready and wait for the trigger.
+
+00:00:49.874 --> 00:00:51.594 line:80%
+That doesn't take long here.
+
+00:00:51.624 --> 00:00:55.281 line:80%
+And we have a recording, a bit more than a thousand clocks.
+
+00:00:55.761 --> 00:01:00.350 line:80%
+The trigger is at sample 256, so we also see what came before it.
+
+00:01:00.380 --> 00:01:01.984 line:80%
+I click it and zoom in.
+
+00:01:02.014 --> 00:01:07.079 line:80%
+Pulse goes high at count 40, and burst follows one clock later.
+
+00:01:07.559 --> 00:01:09.073 line:80%
+And what about the code?
+
+00:01:09.103 --> 00:01:10.295 line:80%
+Back to the editor.
+
+00:01:10.325 --> 00:01:11.582 line:80%
+Nothing has changed.
+
+00:01:11.612 --> 00:01:13.769 line:80%
+The recorder was only in the copy.

@@ -1,0 +1,88 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.865 line:80%
+Here's a design with a problem.
+
+00:00:04.895 --> 00:00:06.700 line:80%
+It should run at 100 MHz.
+
+00:00:06.730 --> 00:00:10.590 line:80%
+But look at this, six additions, one after the other,
+
+00:00:10.620 --> 00:00:13.526 line:80%
+and all of them in a single clock cycle.
+
+00:00:13.556 --> 00:00:14.480 line:80%
+That's a lot.
+
+00:00:14.960 --> 00:00:16.207 line:80%
+So let's build it.
+
+00:00:16.237 --> 00:00:21.276 line:80%
+It's a small one, so this doesn't take long.
+
+00:00:21.306 --> 00:00:23.901 line:80%
+The logic is right, both checks pass.
+
+00:00:23.931 --> 00:00:25.036 line:80%
+The speed isn't.
+
+00:00:25.066 --> 00:00:28.087 line:80%
+We get about 60 MHz, and we need a hundred.
+
+00:00:28.567 --> 00:00:30.354 line:80%
+Now, where does the time go?
+
+00:00:30.384 --> 00:00:33.529 line:80%
+Inspect timing takes us there.
+
+00:00:33.559 --> 00:00:35.866 line:80%
+We're almost seven nanoseconds late.
+
+00:00:35.896 --> 00:00:40.734 line:80%
+And the signal has to pass 26 levels of logic before it reaches a register.
+
+00:00:41.214 --> 00:00:44.321 line:80%
+Further down is the slow path, step by step.
+
+00:00:44.351 --> 00:00:47.815 line:80%
+This part comes from line 11, our first addition.
+
+00:00:47.845 --> 00:00:49.954 line:80%
+The small icon opens the code.
+
+00:00:50.484 --> 00:00:53.386 line:80%
+The usual cure is a register in the middle.
+
+00:00:53.416 --> 00:00:56.454 line:80%
+Each half then gets a clock cycle of its own.
+
+00:00:56.484 --> 00:00:59.318 line:80%
+This one already stores s3 on every clock.
+
+00:00:59.348 --> 00:01:02.864 line:80%
+So on line 14, I use the stored value instead of s3.
+
+00:01:03.394 --> 00:01:10.072 line:80%
+Build again, with the same settings and the same checks.
+
+00:01:10.102 --> 00:01:12.474 line:80%
+This time, everything is green.
+
+00:01:12.504 --> 00:01:16.503 line:80%
+Almost 107 MHz, and all it cost us is 16 flip-flops.
+
+00:01:16.983 --> 00:01:20.268 line:80%
+Back to Timing for one last look.
+
+00:01:20.298 --> 00:01:22.180 line:80%
+The minus has turned into a plus.
+
+00:01:22.210 --> 00:01:23.628 line:80%
+There is a price, though.
+
+00:01:23.658 --> 00:01:25.772 line:80%
+The result now comes one clock later,
+
+00:01:25.802 --> 00:01:29.075 line:80%
+so check that the rest of your design can live with that.

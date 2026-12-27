@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.626 --> 00:00:07.457 line:80%
+For every chip family, the program needs a file that describes the chip.
+
+00:00:07.487 --> 00:00:09.685 line:80%
+The one for Nexus isn't here yet.
+
+00:00:09.715 --> 00:00:10.765 line:80%
+It says Install.
+
+00:00:10.795 --> 00:00:12.926 line:80%
+Manage databases opens the list.
+
+00:00:13.481 --> 00:00:18.306 line:80%
+This file knows the wires in the chip, how fast they are, and where the pins sit.
+
+00:00:18.336 --> 00:00:21.722 line:80%
+That's a lot of data, so you only download what you need.
+
+00:00:21.752 --> 00:00:23.461 line:80%
+After that, it works offline.
+
+00:00:23.941 --> 00:00:26.032 line:80%
+Let's get the one for Nexus.
+
+00:00:26.062 --> 00:00:27.093 line:80%
+Click Install.
+
+00:00:27.123 --> 00:00:30.881 line:80%
+It's a download of 5.4 MB, so this takes a moment.
+
+00:00:31.411 --> 00:00:31.737 line:80%
+Done.
+
+00:00:31.767 --> 00:00:34.444 line:80%
+Nexus says Installed, like the others.
+
+00:00:34.474 --> 00:00:38.717 line:80%
+If you need the space back one day, Remove deletes the file.
+
+00:00:38.747 --> 00:00:40.071 line:80%
+Your projects stay.
+
+00:00:40.551 --> 00:00:43.335 line:80%
+What about a computer that never goes online?
+
+00:00:43.365 --> 00:00:46.837 line:80%
+Bring the file on a USB stick and use Install from file.
+
+00:00:46.867 --> 00:00:49.651 line:80%
+Open folder shows where these files are kept.
+
+00:00:50.131 --> 00:00:52.303 line:80%
+Back on the Start page, Nexus is ready.
+
+00:00:52.333 --> 00:00:56.264 line:80%
+You can build for it from now on, with or without a connection.

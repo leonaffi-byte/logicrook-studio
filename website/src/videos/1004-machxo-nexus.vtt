@@ -1,0 +1,85 @@
+WEBVTT
+
+00:00:02.631 --> 00:00:06.097 line:80%
+MachXO2 and Nexus are two more families from Lattice.
+
+00:00:06.127 --> 00:00:10.517 line:80%
+I'll build the same counter for both, first for this small MachXO2.
+
+00:00:10.547 --> 00:00:14.211 line:80%
+It's only a trial, so I let the program choose the pins.
+
+00:00:14.691 --> 00:00:15.934 line:80%
+Then I press Build.
+
+00:00:15.964 --> 00:00:21.426 line:80%
+It goes from synthesis to the finished bitstream and checks the result on the way.
+
+00:00:21.456 --> 00:00:22.900 line:80%
+Six stages, all green.
+
+00:00:22.930 --> 00:00:24.641 line:80%
+This one took six seconds.
+
+00:00:25.121 --> 00:00:28.105 line:80%
+Now I close the console and open the report.
+
+00:00:28.135 --> 00:00:32.645 line:80%
+It's verified, with plenty of speed to spare, and the counter takes 14 LUTs.
+
+00:00:32.675 --> 00:00:34.617 line:80%
+There are two files for the chip.
+
+00:00:34.647 --> 00:00:39.217 line:80%
+One is the bitstream, the other holds the same settings as text you can read.
+
+00:00:39.697 --> 00:00:41.137 line:80%
+And now the other chip.
+
+00:00:41.167 --> 00:00:44.653 line:80%
+I click the name up here and search for a CrossLink-NX.
+
+00:00:44.683 --> 00:00:47.093 line:80%
+That's one of the Nexus chips.
+
+00:00:47.123 --> 00:00:50.289 line:80%
+The package is fine for me, so I click Use device.
+
+00:00:50.819 --> 00:00:52.908 line:80%
+I don't touch the Verilog at all.
+
+00:00:52.938 --> 00:00:53.678 line:80%
+Build again.
+
+00:00:53.708 --> 00:00:58.688 line:80%
+It's the same six stages, only with the tools for this family.
+
+00:00:58.718 --> 00:01:02.797 line:80%
+It's a much bigger chip, and this time it took eighteen seconds.
+
+00:01:03.277 --> 00:01:07.180 line:80%
+And what does this report say?
+
+00:01:07.210 --> 00:01:08.255 line:80%
+Verified again.
+
+00:01:08.285 --> 00:01:12.053 line:80%
+753 MHz sounds like a lot, but that's a tiny counter.
+
+00:01:12.083 --> 00:01:14.346 line:80%
+A real design won't get near it.
+
+00:01:14.376 --> 00:01:20.080 line:80%
+The bitstream has grown to almost 800 KB, and the text file uses another format.
+
+00:01:20.560 --> 00:01:21.814 line:80%
+One warning, though.
+
+00:01:21.844 --> 00:01:26.243 line:80%
+The program chose these pins, so don't load either file onto a board.
+
+00:01:26.273 --> 00:01:29.453 line:80%
+In History you see both builds next to each other.
+
+00:01:29.483 --> 00:01:30.930 line:80%
+One counter, two chips.

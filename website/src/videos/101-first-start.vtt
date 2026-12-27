@@ -1,0 +1,79 @@
+WEBVTT
+
+00:00:02.623 --> 00:00:06.171 line:80%
+Before you write any code, let's see if the tools are ready.
+
+00:00:06.201 --> 00:00:07.543 line:80%
+This is the Start page.
+
+00:00:07.573 --> 00:00:09.809 line:80%
+Projects and examples are on the left.
+
+00:00:09.839 --> 00:00:12.493 line:80%
+The card on the right shows what's installed.
+
+00:00:12.973 --> 00:00:15.433 line:80%
+The short answer is down in the corner.
+
+00:00:15.463 --> 00:00:17.539 line:80%
+A green dot, and Toolchain ready.
+
+00:00:17.569 --> 00:00:19.455 line:80%
+All the main tools were found.
+
+00:00:19.485 --> 00:00:20.923 line:80%
+The card says the same.
+
+00:00:21.403 --> 00:00:24.205 line:80%
+For the long answer, open Toolchain details.
+
+00:00:24.235 --> 00:00:27.873 line:80%
+That's a page in Settings, and its first line sums it up.
+
+00:00:28.353 --> 00:00:30.519 line:80%
+Every chip family needs three tools.
+
+00:00:30.549 --> 00:00:33.020 line:80%
+The first one turns your code into logic.
+
+00:00:33.050 --> 00:00:36.497 line:80%
+The second places that logic on the chip and connects it.
+
+00:00:36.527 --> 00:00:39.303 line:80%
+And the third writes the file a chip can load.
+
+00:00:39.783 --> 00:00:44.326 line:80%
+Then there are two simulators, Icarus for Verilog, and GHDL for VHDL.
+
+00:00:44.356 --> 00:00:49.363 line:80%
+With those you can try a circuit on your computer, long before you build it.
+
+00:00:49.843 --> 00:00:52.236 line:80%
+Scroll down, and you'll see some red crosses.
+
+00:00:52.266 --> 00:00:53.474 line:80%
+Don't worry about them.
+
+00:00:53.504 --> 00:00:57.082 line:80%
+These are extra tools for chips like the Cyclone V or the GateMate.
+
+00:00:57.112 --> 00:00:59.343 line:80%
+If you don't use one, you don't need them.
+
+00:00:59.823 --> 00:01:01.777 line:80%
+Finding the tools is one thing.
+
+00:01:01.807 --> 00:01:03.185 line:80%
+Do they work together?
+
+00:01:03.215 --> 00:01:06.193 line:80%
+Under Self-test, choose a family and click Run.
+
+00:01:06.223 --> 00:01:09.137 line:80%
+It builds a tiny design and checks the result.
+
+00:01:09.167 --> 00:01:09.585 line:80%
+Passed.
+
+00:01:09.615 --> 00:01:13.683 line:80%
+So the setup is fine, and you can start on a real design.

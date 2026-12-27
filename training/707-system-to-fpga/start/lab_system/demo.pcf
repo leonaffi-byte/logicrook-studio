@@ -1,0 +1,13 @@
+# Pins of the Lattice HX8K Breakout
+set_io clk J3
+set_io uart_rx B10
+set_io uart_tx B12
+set_io fade_leds[0] C3
+set_io fade_leds[1] B3
+set_io fade_leds[2] C4
+set_io fade_leds[3] C5
+set_io fade_leds[4] A1
+set_io fade_leds[5] A2
+set_io fade_leds[6] B4
+set_io fade_leds[7] B5
+set_frequency clk 12

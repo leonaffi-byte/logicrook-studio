@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.928 line:80%
+Before anything else, let's check the code.
+
+00:00:05.958 --> 00:00:09.654 line:80%
+The command is fpgaflow lint, and then the file.
+
+00:00:09.684 --> 00:00:11.440 line:80%
+No errors, no warnings.
+
+00:00:11.920 --> 00:00:13.091 line:80%
+Next, simulate it.
+
+00:00:13.121 --> 00:00:17.361 line:80%
+I also want to keep the waveform, so I add a file name for that.
+
+00:00:17.391 --> 00:00:20.630 line:80%
+It found the testbench in the folder and used it.
+
+00:00:20.660 --> 00:00:24.100 line:80%
+All 32 counter values were right, so it prints PASS.
+
+00:00:24.580 --> 00:00:26.700 line:80%
+And here's that file, demo.vcd.
+
+00:00:26.730 --> 00:00:29.337 line:80%
+When a test passes, you won't need it.
+
+00:00:29.367 --> 00:00:33.360 line:80%
+When one fails, open it in Studio and look at the signals.
+
+00:00:33.840 --> 00:00:37.798 line:80%
+Now the build, with four seeds and a folder for the results.
+
+00:00:37.828 --> 00:00:40.722 line:80%
+You get the speed, the size and both checks.
+
+00:00:40.752 --> 00:00:43.580 line:80%
+And the last line is the verdict, Verified.
+
+00:00:44.060 --> 00:00:47.792 line:80%
+In that folder, design.bin is the file for the chip,
+
+00:00:47.822 --> 00:00:49.859 line:80%
+and flow.json has all the numbers.
+
+00:00:49.889 --> 00:00:53.385 line:80%
+The rest is logs and netlists, if you want to look closer.
+
+00:00:53.415 --> 00:00:56.790 line:80%
+Next time, you can put these three commands in a script.

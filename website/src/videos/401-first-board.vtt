@@ -1,0 +1,82 @@
+WEBVTT
+
+00:00:02.621 --> 00:00:04.122 line:80%
+No board on your desk?
+
+00:00:04.152 --> 00:00:05.653 line:80%
+You can still try one.
+
+00:00:05.683 --> 00:00:08.228 line:80%
+Click Virtual FPGA on the Start page.
+
+00:00:08.258 --> 00:00:11.081 line:80%
+It doesn't need a cable, or even a build.
+
+00:00:11.561 --> 00:00:13.554 line:80%
+It starts with a simple board.
+
+00:00:13.584 --> 00:00:17.466 line:80%
+I'll take the Basys 3 instead, which has sixteen switches,
+
+00:00:17.496 --> 00:00:19.691 line:80%
+sixteen LEDs and a small display.
+
+00:00:19.721 --> 00:00:21.242 line:80%
+This line is important.
+
+00:00:21.272 --> 00:00:25.221 line:80%
+What you see is a simulation of the code, not a real board.
+
+00:00:25.701 --> 00:00:27.594 line:80%
+Step moves the clock by one.
+
+00:00:27.624 --> 00:00:30.960 line:80%
+The demo is a counter, so I click it three times.
+
+00:00:30.990 --> 00:00:34.601 line:80%
+Two LEDs show a binary three, and the display agrees.
+
+00:00:35.081 --> 00:00:37.276 line:80%
+Every switch flips the LED above it.
+
+00:00:37.306 --> 00:00:42.036 line:80%
+I move switch 15, and its LED lights up, even though the clock isn't running.
+
+00:00:42.066 --> 00:00:45.621 line:80%
+With a second switch, the value down here changes as well.
+
+00:00:46.101 --> 00:00:48.310 line:80%
+Clear switches puts them all back.
+
+00:00:48.340 --> 00:00:49.232 line:80%
+Now press Run.
+
+00:00:49.262 --> 00:00:52.590 line:80%
+The LEDs count in binary, at ten clocks per second,
+
+00:00:52.620 --> 00:00:54.961 line:80%
+so you can follow it with your eyes.
+
+00:00:55.441 --> 00:00:57.024 line:80%
+The buttons work, too.
+
+00:00:57.054 --> 00:00:59.516 line:80%
+While I hold U, the counter stops.
+
+00:00:59.546 --> 00:01:01.642 line:80%
+When I let go, it carries on.
+
+00:01:01.672 --> 00:01:03.621 line:80%
+And C sets it back to zero.
+
+00:01:04.151 --> 00:01:07.071 line:80%
+Pause stops the clock, and everything stays as it is.
+
+00:01:07.101 --> 00:01:09.130 line:80%
+Reset would start from the beginning.
+
+00:01:09.160 --> 00:01:11.467 line:80%
+And further down is the code of this demo.
+
+00:01:11.497 --> 00:01:13.081 line:80%
+You can change it right here.

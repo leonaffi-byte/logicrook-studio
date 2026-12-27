@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.544 line:80%
+Here's a small counter that goes from zero to three and starts over.
+
+00:00:06.574 --> 00:00:11.255 line:80%
+You could look at the waveform after every change, but sooner or later you won't.
+
+00:00:11.285 --> 00:00:13.290 line:80%
+This test does the looking for you.
+
+00:00:13.770 --> 00:00:15.465 line:80%
+Let's open it.
+
+00:00:15.495 --> 00:00:17.287 line:80%
+At the top are the signals.
+
+00:00:17.317 --> 00:00:18.502 line:80%
+Reset starts high.
+
+00:00:18.532 --> 00:00:23.700 line:80%
+Here the counter is connected, and this line makes a clock of 10 nanoseconds.
+
+00:00:24.180 --> 00:00:25.330 line:80%
+Now the first check.
+
+00:00:25.360 --> 00:00:30.285 line:80%
+It waits for the falling edge of the clock, because by then the counter has settled.
+
+00:00:30.315 --> 00:00:34.650 line:80%
+If the value isn't zero, fatal stops the test right there, with a message.
+
+00:00:35.130 --> 00:00:40.011 line:80%
+Then reset goes low, and the loop checks four steps: one, two, three,
+
+00:00:40.041 --> 00:00:41.221 line:80%
+and back to zero.
+
+00:00:41.251 --> 00:00:46.560 line:80%
+The test only gets to this line, and prints PASS, if all of that was right.
+
+00:00:47.040 --> 00:00:47.725 line:80%
+Press F5.
+
+00:00:47.755 --> 00:00:50.349 line:80%
+It finds the testbench by itself.
+
+00:00:50.379 --> 00:00:52.415 line:80%
+Green, Testbench finished.
+
+00:00:52.445 --> 00:00:56.390 line:80%
+And in the log there's PASS, with all five checks.
+
+00:00:56.870 --> 00:01:02.448 line:80%
+If you still like to see it, here's the waveform, in decimal.
+
+00:01:02.478 --> 00:01:05.519 line:80%
+Zero during reset, then one, two, three, zero.
+
+00:01:05.549 --> 00:01:09.657 line:80%
+But from now on, one key tells you if the counter still works.

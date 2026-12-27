@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.229 line:80%
+This design has been built once already, and I haven't changed anything.
+
+00:00:07.259 --> 00:00:09.226 line:80%
+So what does a second build do?
+
+00:00:09.256 --> 00:00:11.224 line:80%
+It's done before you can blink.
+
+00:00:11.254 --> 00:00:12.770 line:80%
+Verified build restored.
+
+00:00:13.250 --> 00:00:14.628 line:80%
+The console says why.
+
+00:00:14.658 --> 00:00:18.449 line:80%
+Same inputs, same checksums, so it took the saved result.
+
+00:00:18.479 --> 00:00:21.667 line:80%
+In Reports, the restore took a few milliseconds.
+
+00:00:21.697 --> 00:00:24.080 line:80%
+The first build needed nine seconds.
+
+00:00:24.560 --> 00:00:27.156 line:80%
+What if only the clock target changes?
+
+00:00:27.186 --> 00:00:29.160 line:80%
+I set it to 90 MHz and build.
+
+00:00:29.190 --> 00:00:32.961 line:80%
+The Verilog is still the same, so synthesis is skipped.
+
+00:00:32.991 --> 00:00:35.310 line:80%
+Only the part after it runs again.
+
+00:00:35.790 --> 00:00:36.996 line:80%
+Now a real change.
+
+00:00:37.026 --> 00:00:40.293 line:80%
+Line 18 adds, and I turn that plus into a minus.
+
+00:00:40.323 --> 00:00:45.100 line:80%
+That makes it a different circuit, so the saved one is no use anymore.
+
+00:00:46.063 --> 00:00:50.127 line:80%
+Build saves the file and starts from the top.
+
+00:00:50.157 --> 00:00:52.030 line:80%
+This time nothing was reused.
+
+00:00:52.060 --> 00:00:55.838 line:80%
+Synthesis, all eight placements and both checks ran again,
+
+00:00:55.868 --> 00:00:57.873 line:80%
+and it still took only seconds.
+
+00:00:58.353 --> 00:01:02.063 line:80%
+The new circuit reaches 116 MHz with 201 logic cells.
+
+00:01:02.093 --> 00:01:05.098 line:80%
+And if you ever distrust the saved results,
+
+00:01:05.128 --> 00:01:08.203 line:80%
+Ctrl+Shift+B builds everything from scratch.

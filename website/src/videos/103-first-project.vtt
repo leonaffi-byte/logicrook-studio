@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.454 line:80%
+Starting with a new board often means digging through its documents for the chip,
+
+00:00:07.484 --> 00:00:08.835 line:80%
+the clock and the pins.
+
+00:00:08.865 --> 00:00:10.937 line:80%
+Click New project, or press Ctrl+N.
+
+00:00:10.967 --> 00:00:14.360 line:80%
+If your board is in this list, that part is already done.
+
+00:00:14.840 --> 00:00:15.750 line:80%
+First a name.
+
+00:00:15.780 --> 00:00:17.559 line:80%
+I'll call it led counter.
+
+00:00:17.589 --> 00:00:20.036 line:80%
+Then the board.
+
+00:00:20.066 --> 00:00:25.172 line:80%
+We take the iCEBreaker, and the chip and its 12 MHz clock come with it.
+
+00:00:25.652 --> 00:00:28.032 line:80%
+Further down, choose a starting point.
+
+00:00:28.062 --> 00:00:31.773 line:80%
+The binary counter is a good one, and we stay with Verilog.
+
+00:00:31.803 --> 00:00:34.183 line:80%
+This line shows where the folder goes.
+
+00:00:34.213 --> 00:00:35.832 line:80%
+Then click Create project.
+
+00:00:36.377 --> 00:00:37.550 line:80%
+And here it is.
+
+00:00:37.580 --> 00:00:42.842 line:80%
+Four files: the design, a test for it, the pins, and the settings.
+
+00:00:42.872 --> 00:00:44.927 line:80%
+All four are open as tabs.
+
+00:00:45.407 --> 00:00:48.743 line:80%
+The design is a counter that shows its value on two LEDs.
+
+00:00:48.773 --> 00:00:51.715 line:80%
+The next tab is more interesting.
+
+00:00:51.745 --> 00:00:55.494 line:80%
+It ties the clock and both LEDs to the right pins of this board,
+
+00:00:55.524 --> 00:00:57.501 line:80%
+so you don't have to look them up.
+
+00:00:57.981 --> 00:00:59.271 line:80%
+Then there's the test.
+
+00:00:59.301 --> 00:01:04.071 line:80%
+It goes through all four values of the counter and prints PASS if they're right.
+
+00:01:04.101 --> 00:01:08.331 line:80%
+The last tab holds the chip, the package, the top module and the clock.
+
+00:01:08.811 --> 00:01:11.494 line:80%
+Let's see if it works before we change anything.
+
+00:01:11.524 --> 00:01:14.140 line:80%
+Click Simulate.
+
+00:01:14.170 --> 00:01:18.660 line:80%
+The log says PASS, and in the waveform above it you can watch the counter go up.

@@ -1,0 +1,5 @@
+# 1BitSquared iCEBreaker (iCE40UP5K sg48)
+set_io clk 35
+set_io led[0] 11
+set_io led[1] 37
+set_frequency clk 12

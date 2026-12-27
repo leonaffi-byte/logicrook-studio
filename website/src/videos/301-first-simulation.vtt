@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.101 line:80%
+Here's a four-bit counter.
+
+00:00:04.131 --> 00:00:04.914 line:80%
+Does it count?
+
+00:00:04.944 --> 00:00:07.819 line:80%
+You'd like to know that before you build anything.
+
+00:00:07.849 --> 00:00:11.770 line:80%
+There's no test for it yet, and for a first look you don't need one.
+
+00:00:12.250 --> 00:00:15.184 line:80%
+Press F5, or click Simulate at the top.
+
+00:00:15.214 --> 00:00:19.440 line:80%
+The design is compiled, it runs, and the waveform opens.
+
+00:00:19.920 --> 00:00:24.595 line:80%
+Something has to feed the counter, so the program made up its own inputs.
+
+00:00:24.625 --> 00:00:28.849 line:80%
+There's a 10 nanosecond clock, and a reset that lasts five cycles.
+
+00:00:28.879 --> 00:00:32.910 line:80%
+It stops after 256 cycles, and it says that it checked nothing.
+
+00:00:33.390 --> 00:00:35.847 line:80%
+I close the console to get more room.
+
+00:00:35.877 --> 00:00:40.685 line:80%
+All 256 cycles are squeezed into one screen, so there isn't much to see.
+
+00:00:40.715 --> 00:00:44.180 line:80%
+Hold Ctrl, point near the start, and roll the wheel.
+
+00:00:44.660 --> 00:00:46.064 line:80%
+Now you can follow it.
+
+00:00:46.094 --> 00:00:48.214 line:80%
+The x at the start means unknown.
+
+00:00:48.244 --> 00:00:50.300 line:80%
+Nothing has set the counter yet.
+
+00:00:50.330 --> 00:00:52.776 line:80%
+While reset is high, it stays at zero.
+
+00:00:52.806 --> 00:00:56.360 line:80%
+Then reset goes low, and it counts up with every clock.
+
+00:00:56.840 --> 00:00:59.686 line:80%
+Click anywhere in the waveform, and you get a cursor.
+
+00:00:59.716 --> 00:01:02.833 line:80%
+This column shows the value of every signal at that point.
+
+00:01:02.863 --> 00:01:05.220 line:80%
+Click somewhere else, and the values follow.
+
+00:01:05.700 --> 00:01:06.512 line:80%
+One more thing.
+
+00:01:06.542 --> 00:01:09.601 line:80%
+Automatic means it uses your testbench if there is one,
+
+00:01:09.631 --> 00:01:11.566 line:80%
+and makes up inputs if there isn't.
+
+00:01:11.596 --> 00:01:14.711 line:80%
+The yellow note says that nobody has checked the result.
+
+00:01:14.741 --> 00:01:17.350 line:80%
+For that you need a real test, and that's next.

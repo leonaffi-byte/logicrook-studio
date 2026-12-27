@@ -1,0 +1,40 @@
+{
+  "signals": [
+    {
+      "full_name": "wave_gen_tb.clk",
+      "radix": "Hex",
+      "analog": false,
+      "color_idx": 0
+    },
+    {
+      "full_name": "wave_gen_tb.rst",
+      "radix": "Hex",
+      "analog": false,
+      "color_idx": 0
+    },
+    {
+      "full_name": "wave_gen_tb.tag",
+      "radix": "Ascii",
+      "analog": false,
+      "color_idx": 0
+    },
+    {
+      "full_name": "wave_gen_tb.sine",
+      "radix": "Signed",
+      "analog": true,
+      "color_idx": 3
+    },
+    {
+      "full_name": "wave_gen_tb.ramp",
+      "radix": "Hex",
+      "analog": false,
+      "color_idx": 0
+    },
+    {
+      "full_name": "wave_gen_tb.pulse",
+      "radix": "Hex",
+      "analog": false,
+      "color_idx": 0
+    }
+  ]
+}

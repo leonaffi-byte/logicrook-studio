@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.829 line:80%
+You can even see a picture on the virtual board, if your design makes one.
+
+00:00:06.859 --> 00:00:09.636 line:80%
+The Video button adds the three signals it needs.
+
+00:00:09.666 --> 00:00:12.730 line:80%
+I add the reset as well, so everything starts at zero.
+
+00:00:13.210 --> 00:00:14.777 line:80%
+Three signals, that's all.
+
+00:00:14.807 --> 00:00:17.480 line:80%
+The first one says that there's a pixel now.
+
+00:00:17.510 --> 00:00:20.797 line:80%
+The second one marks the first pixel of every picture.
+
+00:00:20.827 --> 00:00:24.360 line:80%
+And the third one is the color, eight bits for each pixel.
+
+00:00:24.840 --> 00:00:30.040 line:80%
+The picture is small, 64 by 48 pixels, but that's still three thousand clocks.
+
+00:00:30.070 --> 00:00:34.600 line:80%
+So I choose the highest speed, a hundred thousand clocks per second.
+
+00:00:34.630 --> 00:00:38.020 line:80%
+Then I press Run, and it takes a moment to compile.
+
+00:00:38.550 --> 00:00:39.630 line:80%
+And there it is.
+
+00:00:39.660 --> 00:00:43.998 line:80%
+Moving color bars, and a red square that bounces off the edges.
+
+00:00:44.028 --> 00:00:45.940 line:80%
+The LEDs count the pictures.
+
+00:00:46.420 --> 00:00:48.240 line:80%
+Let's change something.
+
+00:00:48.270 --> 00:00:50.494 line:80%
+This number picks the background.
+
+00:00:50.524 --> 00:00:51.587 line:80%
+Zero means bars.
+
+00:00:51.617 --> 00:00:52.680 line:80%
+I make it a one.
+
+00:00:54.157 --> 00:00:55.804 line:80%
+Back up, and I run it again.
+
+00:00:55.834 --> 00:00:57.680 line:80%
+Now we get a checkerboard.
+
+00:00:57.710 --> 00:01:00.818 line:80%
+It's only a simulation, not a real monitor.
+
+00:01:00.848 --> 00:01:05.249 line:80%
+But mistakes in a picture are a lot easier to see here than in a waveform.

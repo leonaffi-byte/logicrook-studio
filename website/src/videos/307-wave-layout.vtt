@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.283 line:80%
+After a simulation, you get a list of signals that the program picked.
+
+00:00:06.313 --> 00:00:09.080 line:80%
+This one is for debugging, and I don't need it today.
+
+00:00:09.560 --> 00:00:12.066 line:80%
+Click it and press Delete, and it's gone.
+
+00:00:12.096 --> 00:00:14.168 line:80%
+On the left, its tick is gone too.
+
+00:00:14.198 --> 00:00:16.580 line:80%
+That's also the place to bring it back.
+
+00:00:17.060 --> 00:00:18.069 line:80%
+Next, the order.
+
+00:00:18.099 --> 00:00:21.707 line:80%
+I like clock and reset at the top, so I drag them there.
+
+00:00:21.737 --> 00:00:25.895 line:80%
+Now they come first, and the four outputs follow below.
+
+00:00:26.375 --> 00:00:28.578 line:80%
+The outputs should be readable, too.
+
+00:00:28.608 --> 00:00:33.045 line:80%
+Tag becomes text, and the sine becomes an amber curve.
+
+00:00:33.075 --> 00:00:37.634 line:80%
+All of this belongs to the layout, the order, the formats and the colours.
+
+00:00:38.114 --> 00:00:40.421 line:80%
+I don't want to do this again tomorrow.
+
+00:00:40.451 --> 00:00:43.298 line:80%
+So I open the Layout menu and click Save layout.
+
+00:00:43.328 --> 00:00:47.532 line:80%
+It goes into the project folder, in a small file of its own.
+
+00:00:48.012 --> 00:00:49.833 line:80%
+Does it really work?
+
+00:00:49.863 --> 00:00:52.112 line:80%
+Clear all removes every signal.
+
+00:00:52.142 --> 00:00:54.612 line:80%
+Zero in view, and an empty screen.
+
+00:00:55.092 --> 00:00:58.909 line:80%
+Open Layout again, but this time choose Load layout.
+
+00:00:58.939 --> 00:00:59.920 line:80%
+Here's the file.
+
+00:00:59.950 --> 00:01:04.661 line:80%
+Open it, and everything is back, in the same order and with the same curve.

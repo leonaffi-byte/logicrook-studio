@@ -1,0 +1,46 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.257 line:80%
+The diagram only exists in this window until you save it.
+
+00:00:06.287 --> 00:00:08.702 line:80%
+Click Save diagram and give it a name.
+
+00:00:08.732 --> 00:00:10.890 line:80%
+This line tells you where it went.
+
+00:00:11.370 --> 00:00:13.755 line:80%
+Maybe you want to use it somewhere else.
+
+00:00:13.785 --> 00:00:17.800 line:80%
+Export Verilog writes a single file, and all the blocks are inside.
+
+00:00:18.280 --> 00:00:22.226 line:80%
+To use it in this project, click Add to project instead.
+
+00:00:22.256 --> 00:00:25.350 line:80%
+Now graph_top.v is listed with your sources.
+
+00:00:25.830 --> 00:00:26.717 line:80%
+Let's read it.
+
+00:00:26.747 --> 00:00:31.303 line:80%
+At the top are the ports: clock, reset, and the output of every block.
+
+00:00:31.333 --> 00:00:35.300 line:80%
+Below that are the three blocks, connected as in the picture.
+
+00:00:35.780 --> 00:00:39.052 line:80%
+Further down are the blocks themselves, each of them once.
+
+00:00:39.082 --> 00:00:41.899 line:80%
+So don't add the same blocks to the project again.
+
+00:00:41.929 --> 00:00:44.290 line:80%
+The check would complain about duplicates.
+
+00:00:44.770 --> 00:00:47.916 line:80%
+Press F7, and there are no errors and no warnings.
+
+00:00:47.946 --> 00:00:51.220 line:80%
+It's normal Verilog now, ready to simulate or build.

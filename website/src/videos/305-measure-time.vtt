@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.312 line:80%
+This design raises a short pulse now and then.
+
+00:00:05.342 --> 00:00:07.265 line:80%
+I want to know exactly how often.
+
+00:00:07.295 --> 00:00:11.170 line:80%
+You could count grid lines, but that's a good way to get it wrong.
+
+00:00:11.650 --> 00:00:14.645 line:80%
+So click the pulse row, close to one of the edges.
+
+00:00:14.675 --> 00:00:18.880 line:80%
+Cursor A lands on the edge itself, even when your aim is a little off.
+
+00:00:19.360 --> 00:00:23.925 line:80%
+These two arrows take the cursor to the previous or the next change of that signal.
+
+00:00:23.955 --> 00:00:26.250 line:80%
+The first press stops at the falling edge.
+
+00:00:26.280 --> 00:00:28.630 line:80%
+The second one brings us to the next pulse.
+
+00:00:29.110 --> 00:00:31.339 line:80%
+Now right-click the pulse we came from.
+
+00:00:31.369 --> 00:00:35.220 line:80%
+That drops a second cursor, and the time between the two is shaded.
+
+00:00:35.700 --> 00:00:38.197 line:80%
+The answer is up here in the corner.
+
+00:00:38.227 --> 00:00:42.829 line:80%
+The gap is one microsecond, so the pulse repeats at one megahertz.
+
+00:00:42.859 --> 00:00:46.690 line:80%
+With a 100 MHz clock, that's once every hundred cycles.
+
+00:00:47.170 --> 00:00:48.460 line:80%
+Want to look closer?
+
+00:00:48.490 --> 00:00:51.430 line:80%
+Hold Ctrl and roll the wheel over the cursor.
+
+00:00:51.460 --> 00:00:53.542 line:80%
+Now each clock cycle is visible,
+
+00:00:53.572 --> 00:00:57.040 line:80%
+and the pulse turns out to be exactly one cycle wide.
+
+00:00:57.803 --> 00:01:00.188 line:80%
+This button brings the whole run back into view.
+
+00:01:00.218 --> 00:01:04.413 line:80%
+The cross in the corner removes cursor B, and you're ready for the next measurement.

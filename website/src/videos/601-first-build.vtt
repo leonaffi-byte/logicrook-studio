@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:02.621 --> 00:00:08.559 line:80%
+This is a small counter, and we want it in this iCE40 chip, the one with 144 pins,
+
+00:00:08.589 --> 00:00:09.287 line:80%
+at 50 MHz.
+
+00:00:09.317 --> 00:00:11.616 line:80%
+It takes two files: the Verilog,
+
+00:00:11.646 --> 00:00:15.401 line:80%
+and a list that says which signal goes to which pin.
+
+00:00:15.881 --> 00:00:17.037 line:80%
+Open Build settings.
+
+00:00:17.067 --> 00:00:20.002 line:80%
+The top module needs the same name as in the code.
+
+00:00:20.032 --> 00:00:21.366 line:80%
+I leave both checks on.
+
+00:00:21.396 --> 00:00:25.221 line:80%
+They take a moment, and they catch a circuit that came out wrong.
+
+00:00:25.701 --> 00:00:27.843 line:80%
+Now click Build, or press Ctrl+B.
+
+00:00:27.873 --> 00:00:29.619 line:80%
+Your files are saved first.
+
+00:00:29.649 --> 00:00:33.239 line:80%
+On the right, six steps turn green one after the other.
+
+00:00:33.269 --> 00:00:37.121 line:80%
+With a design this small, it's over in a couple of seconds.
+
+00:00:37.601 --> 00:00:38.695 line:80%
+So what happened?
+
+00:00:38.725 --> 00:00:41.736 line:80%
+Synthesis turned the Verilog into logic cells.
+
+00:00:41.766 --> 00:00:45.835 line:80%
+Place and route found a spot for every cell and wired them up.
+
+00:00:45.865 --> 00:00:47.223 line:80%
+It tried eight times.
+
+00:00:47.253 --> 00:00:50.991 line:80%
+Bitstream packed the best one into the file for the chip.
+
+00:00:51.471 --> 00:00:53.139 line:80%
+The other three are checks.
+
+00:00:53.169 --> 00:00:55.088 line:80%
+Timing asks if we reach 50 MHz.
+
+00:00:55.118 --> 00:00:58.483 line:80%
+The simulation runs it side by side with your Verilog.
+
+00:00:58.513 --> 00:01:03.261 line:80%
+And the formal check proves that placing and wiring didn't change the logic.
+
+00:01:03.741 --> 00:01:07.555 line:80%
+The console says it in one line, Result: VERIFIED.
+
+00:01:07.585 --> 00:01:12.244 line:80%
+And here are the numbers: up to 294 MHz, with 15 logic cells.
+
+00:01:12.274 --> 00:01:17.471 line:80%
+That green check mark is what I want to see before I go any further.

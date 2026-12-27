@@ -1,0 +1,79 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.127 line:80%
+One of the examples is open here, a small serial port.
+
+00:00:06.157 --> 00:00:09.861 line:80%
+The menu on the left follows a design from top to bottom.
+
+00:00:09.891 --> 00:00:14.250 line:80%
+Under Design you write code, assign pins and add ready-made blocks.
+
+00:00:14.730 --> 00:00:15.817 line:80%
+Next comes Verify.
+
+00:00:15.847 --> 00:00:19.976 line:80%
+Simulation shows how your circuit behaves before anything is built.
+
+00:00:20.006 --> 00:00:22.211 line:80%
+After a build, look under Implement.
+
+00:00:22.241 --> 00:00:26.680 line:80%
+That's where you find the reports, the timing and a picture of the chip.
+
+00:00:27.160 --> 00:00:29.807 line:80%
+The bar at the top says what you're working on.
+
+00:00:29.837 --> 00:00:32.085 line:80%
+Here's the project, next to it the chip,
+
+00:00:32.115 --> 00:00:34.705 line:80%
+and this is the clock speed you're aiming for.
+
+00:00:34.735 --> 00:00:36.470 line:80%
+Click any of them to change it.
+
+00:00:36.950 --> 00:00:39.993 line:80%
+On the right are the two buttons you'll use most.
+
+00:00:40.023 --> 00:00:41.874 line:80%
+Simulate tries the design out.
+
+00:00:41.904 --> 00:00:44.382 line:80%
+Build turns it into a file for the chip.
+
+00:00:44.412 --> 00:00:47.580 line:80%
+And these two show or hide the panels at the sides.
+
+00:00:48.060 --> 00:00:51.838 line:80%
+Messages from the tools stay out of sight until you want them.
+
+00:00:51.868 --> 00:00:54.356 line:80%
+Click Console down here, or press Ctrl+J.
+
+00:00:54.386 --> 00:00:59.330 line:80%
+There's a tab for builds, one for simulations, and one for problems in your code.
+
+00:00:59.810 --> 00:01:03.327 line:80%
+If you don't feel like hunting through menus, use Quick open.
+
+00:01:03.357 --> 00:01:04.548 line:80%
+Ctrl+K does the same.
+
+00:01:04.578 --> 00:01:08.560 line:80%
+Three letters are enough here, and Enter takes me to the Timing page.
+
+00:01:09.040 --> 00:01:12.006 line:80%
+Dark isn't for everyone, especially next to a window.
+
+00:01:12.036 --> 00:01:16.790 line:80%
+The sun switches to the light look, and the moon brings the dark one back.
+
+00:01:18.781 --> 00:01:20.759 line:80%
+You don't have to remember all this.
+
+00:01:20.789 --> 00:01:22.822 line:80%
+Press F1, or click the question mark.
+
+00:01:22.852 --> 00:01:26.391 line:80%
+You get the steps of a design, and below them all the shortcuts.

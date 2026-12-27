@@ -1,0 +1,67 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.018 line:80%
+With two files, clicking around is fine.
+
+00:00:05.048 --> 00:00:09.752 line:80%
+With seven, like in this serial port project, it starts to get on your nerves.
+
+00:00:09.782 --> 00:00:13.880 line:80%
+So here are four ways to move around that beat hunting through tabs.
+
+00:00:14.360 --> 00:00:15.970 line:80%
+Ctrl+K opens a search box.
+
+00:00:16.000 --> 00:00:20.385 line:80%
+Type a piece of the file name, and the list shrinks with every letter.
+
+00:00:20.415 --> 00:00:23.538 line:80%
+On the right you can see what kind of entry it is.
+
+00:00:23.568 --> 00:00:25.430 line:80%
+Enter opens the buffer module.
+
+00:00:25.910 --> 00:00:27.588 line:80%
+The same box runs commands.
+
+00:00:27.618 --> 00:00:31.699 line:80%
+I type hide results, and next to the command is its own shortcut,
+
+00:00:31.729 --> 00:00:32.964 line:80%
+handy for next time.
+
+00:00:32.994 --> 00:00:35.810 line:80%
+Press Enter, and the results pane folds away.
+
+00:00:36.290 --> 00:00:37.860 line:80%
+Back in the top module.
+
+00:00:37.890 --> 00:00:42.660 line:80%
+This line uses baud_gen, and I'd like to see how that one is written.
+
+00:00:42.690 --> 00:00:46.416 line:80%
+F12 opens its definition, even if the file was closed.
+
+00:00:46.446 --> 00:00:48.990 line:80%
+Ctrl+Shift+Tab takes us one tab back.
+
+00:00:49.470 --> 00:00:52.374 line:80%
+For a long file there's the Outline in the toolbar.
+
+00:00:52.404 --> 00:00:55.309 line:80%
+It lists what the file contains, with line numbers.
+
+00:00:55.339 --> 00:00:57.610 line:80%
+Click an entry, and you're on that line.
+
+00:00:58.140 --> 00:01:02.610 line:80%
+And when a log complains about some line, press Ctrl+G and type the number.
+
+00:01:02.640 --> 00:01:04.110 line:80%
+Twenty-nine, in our case.
+
+00:01:04.140 --> 00:01:05.850 line:80%
+Enter, and there's the block.
+
+00:01:05.880 --> 00:01:09.390 line:80%
+Learn these four, and you'll rarely search for a tab again.

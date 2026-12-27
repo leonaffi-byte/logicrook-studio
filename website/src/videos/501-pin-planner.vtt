@@ -1,0 +1,85 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.861 line:80%
+Your code has port names, and the chip has pins.
+
+00:00:05.891 --> 00:00:07.497 line:80%
+Here they come together.
+
+00:00:07.527 --> 00:00:09.269 line:80%
+On the left are the ports.
+
+00:00:09.299 --> 00:00:10.632 line:80%
+Two have no pin yet.
+
+00:00:10.662 --> 00:00:12.540 line:80%
+On the right is the package.
+
+00:00:12.570 --> 00:00:16.970 line:80%
+Filled dots are free, and empty rings are power or configuration.
+
+00:00:17.450 --> 00:00:20.047 line:80%
+Click a port, here it's the button.
+
+00:00:20.077 --> 00:00:22.858 line:80%
+Then point at a pin, and you see its bank.
+
+00:00:22.888 --> 00:00:25.803 line:80%
+All pins in one bank share a supply voltage.
+
+00:00:25.833 --> 00:00:27.475 line:80%
+Click, and it's assigned.
+
+00:00:27.505 --> 00:00:30.085 line:80%
+The next open port is already selected.
+
+00:00:30.565 --> 00:00:32.145 line:80%
+What if a pin is taken?
+
+00:00:32.175 --> 00:00:33.615 line:80%
+B1 belongs to an LED.
+
+00:00:33.645 --> 00:00:37.465 line:80%
+You get a question first, so nothing moves by accident.
+
+00:00:37.495 --> 00:00:41.035 line:80%
+I cancel, because that LED should stay where it is.
+
+00:00:41.515 --> 00:00:43.783 line:80%
+You can also type the name of a pin.
+
+00:00:43.813 --> 00:00:45.890 line:80%
+A1 is for power, so it turns red.
+
+00:00:45.920 --> 00:00:49.145 line:80%
+The line at the bottom counts it as a mistake, too.
+
+00:00:49.625 --> 00:00:52.602 line:80%
+I delete that and put the last LED on B2.
+
+00:00:52.632 --> 00:00:54.435 line:80%
+Then there's the voltage.
+
+00:00:54.465 --> 00:00:58.395 line:80%
+It has to match what your board uses, so look that up.
+
+00:00:58.425 --> 00:01:00.375 line:80%
+Here it stays at 3.3 volts.
+
+00:01:00.855 --> 00:01:03.461 line:80%
+So far, none of your files have changed.
+
+00:01:03.491 --> 00:01:07.085 line:80%
+Apply to constraints writes the pins into the pin file.
+
+00:01:07.115 --> 00:01:09.325 line:80%
+Now five of five ports have a pin.
+
+00:01:09.805 --> 00:01:11.645 line:80%
+Let's look at that file.
+
+00:01:11.675 --> 00:01:15.092 line:80%
+These lines are new, a pin and a voltage for each port.
+
+00:01:15.122 --> 00:01:18.101 line:80%
+Save it with Ctrl+S, and the next build uses it.

@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.969 line:80%
+Everything here also works without a window, which is handy for scripts.
+
+00:00:06.999 --> 00:00:10.861 line:80%
+The command is called fpgaflow, and I ask for its version first.
+
+00:00:10.891 --> 00:00:13.720 line:80%
+If you get an answer like this, it's installed.
+
+00:00:14.200 --> 00:00:17.535 line:80%
+Next, fpgaflow doctor looks at the tools behind it.
+
+00:00:17.565 --> 00:00:19.118 line:80%
+These should all say OK.
+
+00:00:19.148 --> 00:00:24.265 line:80%
+A few others say missing, but they're optional, and only some chips need them.
+
+00:00:24.295 --> 00:00:27.300 line:80%
+At the bottom is the chip data, all installed.
+
+00:00:27.780 --> 00:00:29.184 line:80%
+Now let's find a board.
+
+00:00:29.214 --> 00:00:31.989 line:80%
+I list them all and keep only the iCE40 ones.
+
+00:00:32.019 --> 00:00:34.919 line:80%
+The first column is the short name you'll need.
+
+00:00:34.949 --> 00:00:37.600 line:80%
+We take icestick, which has a 12 MHz clock.
+
+00:00:38.080 --> 00:00:42.162 line:80%
+To get a project for it, I give the board, a name for the folder,
+
+00:00:42.192 --> 00:00:43.729 line:80%
+and a template to start from.
+
+00:00:43.759 --> 00:00:45.620 line:80%
+One line, and the project is there.
+
+00:00:46.100 --> 00:00:48.706 line:80%
+What did we get?
+
+00:00:48.736 --> 00:00:53.138 line:80%
+A pin file, a counter in Verilog, the settings, and a testbench.
+
+00:00:53.618 --> 00:00:55.623 line:80%
+The settings are plain text.
+
+00:00:55.653 --> 00:00:59.023 line:80%
+There's the chip, its package, the top module and the clock.
+
+00:00:59.053 --> 00:01:03.557 line:80%
+Studio reads the same file, so you can switch between the two whenever you like.

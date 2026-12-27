@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.184 line:80%
+When I try a new chip family, I like to start with something that already works.
+
+00:00:07.214 --> 00:00:10.572 line:80%
+There are five examples here, each with its chip and clock.
+
+00:00:10.602 --> 00:00:13.730 line:80%
+You always get a copy, so you can't break the original.
+
+00:00:14.210 --> 00:00:15.935 line:80%
+I'll take the FIR filter.
+
+00:00:15.965 --> 00:00:17.338 line:80%
+Click Copy and open.
+
+00:00:17.368 --> 00:00:20.076 line:80%
+If you ruin your copy, get another one.
+
+00:00:20.106 --> 00:00:21.760 line:80%
+That's what they're for.
+
+00:00:22.240 --> 00:00:23.156 line:80%
+Here's the code.
+
+00:00:23.186 --> 00:00:26.939 line:80%
+The upper part takes in new samples and stores the coefficients.
+
+00:00:26.969 --> 00:00:30.131 line:80%
+The lower part multiplies them and adds everything up.
+
+00:00:30.161 --> 00:00:31.550 line:80%
+That's the whole filter.
+
+00:00:32.030 --> 00:00:35.169 line:80%
+Before we run it, a look at the settings.
+
+00:00:35.199 --> 00:00:37.643 line:80%
+It's made for an ECP5 at 40 MHz.
+
+00:00:37.673 --> 00:00:41.740 line:80%
+The top module is called fir, and both checks are on.
+
+00:00:42.220 --> 00:00:45.940 line:80%
+The fastest way to see some life in it is a simulation.
+
+00:00:45.970 --> 00:00:47.850 line:80%
+Click Simulate, or press F5.
+
+00:00:47.880 --> 00:00:52.418 line:80%
+There's no testbench here, so the inputs are made up automatically,
+
+00:00:52.448 --> 00:00:53.850 line:80%
+for 256 clock cycles.
+
+00:00:54.330 --> 00:00:57.020 line:80%
+Hold Ctrl and roll the wheel to get closer.
+
+00:00:57.050 --> 00:00:59.741 line:80%
+After the reset, the output starts to move.
+
+00:00:59.771 --> 00:01:02.082 line:80%
+But mind this yellow note, no checks.
+
+00:01:02.112 --> 00:01:04.233 line:80%
+We've seen that something happens.
+
+00:01:04.263 --> 00:01:06.700 line:80%
+Nobody has checked yet that it's right.

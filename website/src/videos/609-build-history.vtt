@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:04.781 line:80%
+Did that change really help?
+
+00:00:04.811 --> 00:00:08.303 line:80%
+For that, you need something to compare with.
+
+00:00:08.333 --> 00:00:11.278 line:80%
+This filter was built for performance.
+
+00:00:11.308 --> 00:00:14.330 line:80%
+It reaches 136 MHz, and takes 548 LUTs.
+
+00:00:14.810 --> 00:00:16.968 line:80%
+Now I change one thing, and only one.
+
+00:00:16.998 --> 00:00:19.984 line:80%
+Otherwise, you won't know what made the difference.
+
+00:00:20.014 --> 00:00:23.600 line:80%
+That's the objective, and I set it to minimum area.
+
+00:00:25.376 --> 00:00:26.869 line:80%
+Then I build again.
+
+00:00:26.899 --> 00:00:33.005 line:80%
+It takes longer this time, because it tries several ways to get smaller.
+
+00:00:33.035 --> 00:00:35.169 line:80%
+134 MHz now, with 492 LUTs.
+
+00:00:35.649 --> 00:00:38.116 line:80%
+You don't have to write these numbers down.
+
+00:00:38.146 --> 00:00:41.852 line:80%
+Open Reports, over here on the left, and then History.
+
+00:00:41.882 --> 00:00:44.639 line:80%
+Every build is in there, with the newest on top.
+
+00:00:45.119 --> 00:00:49.126 line:80%
+First make sure you compare the same project on the same chip.
+
+00:00:49.156 --> 00:00:51.080 line:80%
+The difference is in brackets.
+
+00:00:51.110 --> 00:00:53.684 line:80%
+We lost two megahertz and saved 56 LUTs.
+
+00:00:53.714 --> 00:00:56.549 line:80%
+We only need 40 megahertz, so I'd take that.
+
+00:00:57.029 --> 00:00:58.839 line:80%
+Clear history empties this list.
+
+00:00:58.869 --> 00:01:00.622 line:80%
+Your files stay where they are.
+
+00:01:00.652 --> 00:01:03.957 line:80%
+Only the numbers are kept here, not the builds themselves.
+
+00:01:03.987 --> 00:01:06.199 line:80%
+So if a result matters to you, save it.

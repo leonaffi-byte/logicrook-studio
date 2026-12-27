@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.198 line:80%
+Let me show you what happens when there's a mistake in the C code.
+
+00:00:06.228 --> 00:00:10.080 line:80%
+I change the text on line five, and leave out the semicolon at the end.
+
+00:00:10.110 --> 00:00:12.650 line:80%
+That happens to me often enough without trying.
+
+00:00:14.330 --> 00:00:17.133 line:80%
+Then I press Load.
+
+00:00:17.163 --> 00:00:17.884 line:80%
+One error.
+
+00:00:17.914 --> 00:00:20.361 line:80%
+So nothing was sent to the board.
+
+00:00:21.459 --> 00:00:22.383 line:80%
+And the board?
+
+00:00:22.413 --> 00:00:26.333 line:80%
+It still runs the old program, as if nothing had happened.
+
+00:00:26.363 --> 00:00:27.968 line:80%
+Down here is the reason.
+
+00:00:27.998 --> 00:00:31.169 line:80%
+A semicolon is missing in main.c, on line five.
+
+00:00:31.649 --> 00:00:34.883 line:80%
+I click the message, and I'm on the right line.
+
+00:00:34.913 --> 00:00:35.971 line:80%
+It's marked in red.
+
+00:00:36.451 --> 00:00:39.353 line:80%
+So the semicolon goes back to where it belongs.
+
+00:00:39.383 --> 00:00:41.038 line:80%
+And I press Load once more.
+
+00:00:41.068 --> 00:00:44.281 line:80%
+This time, it compiles, and the new program is sent.
+
+00:00:45.429 --> 00:00:47.883 line:80%
+There's the new text, with the hello in front.
+
+00:00:47.913 --> 00:00:49.719 line:80%
+And the list of problems is empty.

@@ -1,0 +1,70 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.014 line:80%
+Your board has one clock, but the design often needs another.
+
+00:00:07.044 --> 00:00:08.827 line:80%
+That's what a PLL is for.
+
+00:00:08.857 --> 00:00:11.800 line:80%
+Let's ask for 50 MHz from an input of 12.
+
+00:00:12.330 --> 00:00:13.437 line:80%
+There's a catch.
+
+00:00:13.467 --> 00:00:16.494 line:80%
+It multiplies and divides by whole numbers.
+
+00:00:16.524 --> 00:00:19.267 line:80%
+From 12 MHz, the closest it gets is 48.
+
+00:00:19.297 --> 00:00:20.973 line:80%
+That's four percent off.
+
+00:00:21.003 --> 00:00:24.670 line:80%
+You get a warning here, so you don't find out later.
+
+00:00:25.150 --> 00:00:27.740 line:80%
+But our board has a 25 MHz clock.
+
+00:00:27.770 --> 00:00:31.154 line:80%
+With that as the input, the numbers change.
+
+00:00:31.184 --> 00:00:34.250 line:80%
+Now it's exactly 50 MHz, with no error.
+
+00:00:34.730 --> 00:00:36.888 line:80%
+I also want a reset for it.
+
+00:00:36.918 --> 00:00:39.612 line:80%
+Below you see the module that comes out.
+
+00:00:39.642 --> 00:00:43.357 line:80%
+Clock in, reset, clock out, and a signal called locked.
+
+00:00:43.387 --> 00:00:45.059 line:80%
+We'll need that last one.
+
+00:00:45.539 --> 00:00:47.789 line:80%
+Add to project saves it as a file.
+
+00:00:47.819 --> 00:00:51.879 line:80%
+Inside is the chip's own PLL, with all the numbers filled in.
+
+00:00:52.359 --> 00:00:55.849 line:80%
+A file alone does nothing, so here it's connected.
+
+00:00:55.879 --> 00:00:59.861 line:80%
+The 25 MHz clock goes in, and the 50 MHz clock comes out.
+
+00:00:59.891 --> 00:01:04.085 line:80%
+This line keeps the design in reset until the PLL is locked.
+
+00:01:04.115 --> 00:01:06.619 line:80%
+Before that, the clock isn't stable.
+
+00:01:07.099 --> 00:01:08.557 line:80%
+F7 checks both files.
+
+00:01:08.587 --> 00:01:12.029 line:80%
+No errors, so the new clock is ready for a build.

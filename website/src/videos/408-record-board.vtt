@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.063 line:80%
+LEDs only tell you how things ended.
+
+00:00:05.093 --> 00:00:10.353 line:80%
+But this board is a simulation, so it can write down every signal on the way.
+
+00:00:10.383 --> 00:00:14.200 line:80%
+For that, I tick Record waveform before the first clock.
+
+00:00:14.680 --> 00:00:16.999 line:80%
+Now I give it something to record.
+
+00:00:17.029 --> 00:00:20.108 line:80%
+Five single clocks, and the LEDs show a five.
+
+00:00:20.138 --> 00:00:23.795 line:80%
+That's four plus one, if you read the lights.
+
+00:00:23.825 --> 00:00:26.559 line:80%
+Button B0 sets the counter back to zero.
+
+00:00:26.589 --> 00:00:28.079 line:80%
+Then four more clocks.
+
+00:00:29.255 --> 00:00:31.990 line:80%
+This button saves the recording and opens it.
+
+00:00:32.020 --> 00:00:34.755 line:80%
+Do that before you press Reset, or it's gone.
+
+00:00:35.285 --> 00:00:36.556 line:80%
+Here's the recording.
+
+00:00:36.586 --> 00:00:39.715 line:80%
+There are the pins of the board, and count as well.
+
+00:00:39.745 --> 00:00:43.185 line:80%
+That one is inside the design, and no LED belongs to it.
+
+00:00:44.148 --> 00:00:46.578 line:80%
+This is the moment when I pressed the button.
+
+00:00:46.608 --> 00:00:48.655 line:80%
+And further down, you see what it did.
+
+00:00:48.685 --> 00:00:52.208 line:80%
+The count was at five, and with the next clock it's back at zero.
+
+00:00:52.688 --> 00:00:55.529 line:80%
+If you click into the waveform, a cursor stays there.
+
+00:00:55.559 --> 00:00:58.184 line:80%
+This column then shows all values at that moment.
+
+00:00:58.214 --> 00:01:01.218 line:80%
+That's handy when something was too quick for your eyes.

@@ -1,0 +1,61 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.349 line:80%
+In VHDL, shared constants usually go into a package.
+
+00:00:06.379 --> 00:00:10.252 line:80%
+This project has a counter, a package and a testbench.
+
+00:00:10.282 --> 00:00:13.650 line:80%
+On line four, the counter pulls the package in.
+
+00:00:14.758 --> 00:00:19.359 line:80%
+The package holds two numbers, a width of four bits and a limit of five.
+
+00:00:19.389 --> 00:00:23.475 line:80%
+In the file list, the counter comes before the package it needs.
+
+00:00:23.505 --> 00:00:24.954 line:80%
+Some tools refuse that.
+
+00:00:24.984 --> 00:00:26.948 line:80%
+Here, the order doesn't matter.
+
+00:00:27.428 --> 00:00:28.933 line:80%
+F7 shows that it works.
+
+00:00:28.963 --> 00:00:33.470 line:80%
+The files get sorted by what they declare, so timing_pkg goes first,
+
+00:00:33.500 --> 00:00:35.538 line:80%
+and the check comes back clean.
+
+00:00:36.018 --> 00:00:38.848 line:80%
+Before we simulate, a look at the testbench.
+
+00:00:38.878 --> 00:00:42.553 line:80%
+It runs twenty-four clock cycles and expects four pulses.
+
+00:00:42.583 --> 00:00:46.128 line:80%
+If it counted four, it prints PASS and stops by itself.
+
+00:00:46.608 --> 00:00:48.334 line:80%
+F5 starts the simulation.
+
+00:00:48.364 --> 00:00:50.651 line:80%
+VHDL was already selected for us.
+
+00:00:50.681 --> 00:00:55.638 line:80%
+The log says PASS, and the run ends at five hundred eleven nanoseconds.
+
+00:00:56.118 --> 00:00:58.974 line:80%
+In the waveform, q counts from zero to five,
+
+00:00:59.004 --> 00:01:01.795 line:80%
+and pulse fires every time it wraps around.
+
+00:01:01.825 --> 00:01:04.485 line:80%
+From here on it's the same as in Verilog.
+
+00:01:04.515 --> 00:01:05.928 line:80%
+Edit, check, simulate.

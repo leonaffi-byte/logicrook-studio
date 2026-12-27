@@ -1,4 +1,5 @@
 import handler from './worker.mjs';
+import moved from './moved.mjs';
 import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -61,6 +62,8 @@ assert.equal(await cache('/assets/Inter-Regular.woff2'), 'public, max-age=86400'
 assert.equal(await cache('/guide/images/chip.png'), 'public, max-age=86400');
 assert.equal(await cache('/videos/1.mp4'), 'public, max-age=86400');
 assert.equal(await cache('/videos/'), 'public, max-age=0, must-revalidate');
+assert.equal(await cache('/videos/1-lesson/'), 'public, max-age=0, must-revalidate');
+assert.equal(await cache('/videos/1-lesson.vtt'), 'public, max-age=86400');
 assert.equal(await cache('/style.css'), 'public, max-age=0, must-revalidate');
 assert.equal(await cache('/labs/basys-3/'), 'public, max-age=0, must-revalidate');
 assert.equal(await cache('/assets/missing'), 'public, max-age=0, must-revalidate');
@@ -95,8 +98,18 @@ const page = await handler.fetch(new Request('https://logicrook.dev/', {headers:
 assert.equal(page.status, 200);
 console.log('Video range cases passed');
 
+// Files of the first set of videos lead to the lesson on the same topic.
+for (const [old, lesson] of moved) {
+  const res = await handler.fetch(new Request('https://logicrook.dev/videos/' + old + '.mp4'), env);
+  assert.equal(res.status, 301);
+  assert.equal(res.headers.get('Location'), 'https://logicrook.dev/videos/' + lesson + '/');
+  assertSecurityHeaders(res);
+}
+assert.equal((await handler.fetch(new Request('https://logicrook.dev/videos/constructor.mp4'), env)).status, 200);
+
 // After a build, every page in the sitemap and each local link on the new pages must exist.
 const dist = new URL('./dist/', import.meta.url);
+const withFilms = !process.argv.includes('--without-films');
 if (existsSync(dist)) {
   const file = path => new URL('.' + path + (path.endsWith('/') ? 'index.html' : ''), dist);
   const sitemap = readFileSync(new URL('./sitemap.xml', dist), 'utf8');
@@ -116,22 +129,29 @@ if (existsSync(dist)) {
     assert.ok(!/<!--\/?(symbols|demo)-->/.test(html) || page === '/', 'Unfilled block on ' + page);
     for (const [, ref] of html.matchAll(/(?:href|src|poster)="([^"#:]+)(?:#[^"]*)?"/g)) {
       const target = new URL(ref, 'https://logicrook.dev' + page).pathname;
+      if (target.endsWith('.mp4') && !withFilms) continue;
       assert.ok(existsSync(file(decodeURIComponent(target))), page + ' links to missing ' + ref);
       ++links;
     }
-    for (const [, name] of html.matchAll(/data-video="([^"]+)"/g)) {
-      for (const type of ['.mp4', '.webp']) assert.ok(existsSync(file('/videos/' + name + type)), 'Missing ' + name + type);
-    }
     const ids = new Set([...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]));
-    if (page === '/videos/') {
-      for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) assert.ok(ids.has(id), 'No section ' + id);
-      const files = readdirSync(new URL('./videos/', dist)).filter(name => name.endsWith('.mp4'));
-      const shown = [...html.matchAll(/ id="([^"]+)"><a href="([^"]+)" data-video="([^"]+)"/g)];
-      for (const [, id, href, name] of shown) assert.ok(id === name && href === name + '.mp4', 'Mixed names for ' + name);
-      assert.deepEqual(shown.map(m => m[2]).sort(), files.sort(), 'The page and the video files differ');
-      assert.ok(html.includes(shown.length + ' videos'));
-      for (const name of files) assert.ok(statSync(new URL('./videos/' + name, dist)).size < 25 * 1024 * 1024, name + ' is too large');
-    }
+    for (const [, id] of html.matchAll(/ href="#([^"]+)"/g)) assert.ok(ids.has(id), 'No section ' + id + ' on ' + page);
+    assert.ok(!html.includes('{{'), 'Empty placeholder on ' + page);
+  }
+  const {chapters} = JSON.parse(readFileSync(new URL('./src/videos/lessons.json', import.meta.url), 'utf8'));
+  const lessons = chapters.flatMap(chapter => chapter.lessons);
+  const overview = readFileSync(file('/videos/'), 'utf8');
+  assert.ok(overview.includes(lessons.length + ' lessons'));
+  assert.deepEqual([...overview.matchAll(/<li id="([^"]+)"><a href="([^"]+)\/"/g)].map(m => [m[1], m[2]]), lessons.map(l => [l.id, l.id]), 'The page and the lessons differ');
+  assert.deepEqual([...moved].sort(), lessons.flatMap(l => l.was.map(old => [old, l.id])).sort(), 'moved.mjs and lessons.json differ');
+  for (const {id, steps, seconds} of lessons) {
+    assert.ok(pages.includes('/videos/' + id + '/'), 'The sitemap lacks ' + id);
+    assert.ok(readFileSync(file('/videos/' + id + '.vtt'), 'utf8').startsWith('WEBVTT'));
+    assert.ok(steps.length && steps.every((step, i) => step.start < seconds && (!i || step.start > steps[i - 1].start)), 'Wrong times in ' + id);
+  }
+  if (withFilms) {
+    const films = readdirSync(new URL('./videos/', dist)).filter(name => name.endsWith('.mp4'));
+    assert.deepEqual(films.sort(), lessons.map(l => l.id + '.mp4').sort(), 'The lessons and the films differ');
+    for (const name of films) assert.ok(statSync(new URL('./videos/' + name, dist)).size < 25 * 1024 * 1024, name + ' is too large');
   }
   console.log(pages.length + ' sitemap pages and ' + links + ' local links exist');
 }

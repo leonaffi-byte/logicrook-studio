@@ -61,59 +61,46 @@ $('.screen').onclick = () => {
 zoom.onclick = e => { if (e.target === zoom) zoom.close(); };
 }
 
-// Without this script, the links open the video files.
+// The homepage plays the lessons in place. Without this script, the links open the page of each lesson.
 const player = $('#player');
-const theater = $('#theater');
 const videos = all('[data-video]');
+function play() {
+  player.scrollIntoView({block: 'nearest'});
+  player.play().catch(() => {});
+}
 for (const link of videos) {
   link.onclick = e => {
     if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
-    if (theater) return show(link);
     if (!link.hasAttribute('aria-current')) {
       for (const v of videos) v.removeAttribute('aria-current');
       link.setAttribute('aria-current', 'true');
-      player.poster = 'videos/' + link.dataset.video + '.webp';
-      player.src = link.getAttribute('href');
+      const file = 'videos/' + link.dataset.video;
+      player.poster = file + '.webp';
+      player.src = file + '.mp4';
+      player.querySelector('track').src = file + '.vtt';
       player.setAttribute('aria-label', link.querySelector('b').textContent);
     }
-    player.scrollIntoView({block: 'nearest'});
-    player.play().catch(() => {});
+    play();
   };
 }
-// The video page plays in a dialog. The address names the open video, so the link can be shared.
-let current = null;
-function show(link) {
-  current = link;
-  const place = videos.indexOf(link);
-  $('#now').textContent = link.querySelector('b').textContent;
-  $('#about').textContent = link.querySelector('small').textContent;
-  $('#previous').disabled = place === 0;
-  $('#next').disabled = place === videos.length - 1;
-  player.poster = link.dataset.video + '.webp';
-  player.src = link.getAttribute('href');
-  if (!theater.open) theater.showModal();
-  history.replaceState(null, '', '#' + link.dataset.video);
-  player.play().catch(() => {});
-}
-function named() {
-  const link = videos.find(v => '#' + v.dataset.video === location.hash);
-  if (link) show(link);
-}
-if (theater) {
-  $('#previous').onclick = () => show(videos[videos.indexOf(current) - 1]);
-  $('#next').onclick = () => show(videos[videos.indexOf(current) + 1]);
-  theater.onclick = e => { if (e.target === theater) theater.close(); };
-  theater.onclose = () => {
-    player.pause();
-    player.removeAttribute('src');
-    player.load();
-    history.replaceState(null, '', location.pathname + location.search);
-    current.focus();
+// On the page of a lesson, the times in the text move the video. The step that plays is marked.
+const steps = all('[data-at]');
+for (const step of steps) {
+  step.onclick = e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    player.currentTime = Number(step.dataset.at);
+    play();
   };
-  window.addEventListener('hashchange', named);
-  named();
 }
+if (steps.length) player.ontimeupdate = () => {
+  const now = steps.findLast(s => Number(s.dataset.at) <= player.currentTime + .05);
+  for (const s of steps) s.toggleAttribute('aria-current', s === now && player.currentTime > 0);
+};
+// Links to the first set of videos named them after the # sign.
+const old = location.hash && all('[data-was]').find(v => v.dataset.was.split(' ').includes(location.hash.slice(1)));
+if (old) location.replace(old.href);
 
 for (const btn of all('[data-copy]')) {
   let timer;

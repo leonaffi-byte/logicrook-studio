@@ -1,0 +1,52 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.812 line:80%
+A memory in your design often needs some data to start with, a table, for example.
+
+00:00:07.842 --> 00:00:11.060 line:80%
+I already have a file like that, so I load it here.
+
+00:00:11.090 --> 00:00:13.480 line:80%
+Sixteen words, with sixteen bits each.
+
+00:00:14.787 --> 00:00:16.791 line:80%
+The first word is selected.
+
+00:00:16.821 --> 00:00:19.428 line:80%
+I type a new value and press Enter.
+
+00:00:19.458 --> 00:00:21.613 line:80%
+And there it is in the table.
+
+00:00:21.643 --> 00:00:23.647 line:80%
+A55A is easy to spot later.
+
+00:00:24.127 --> 00:00:28.439 line:80%
+Copy Verilog gives you the lines that load the file, so you don't have to type them.
+
+00:00:28.469 --> 00:00:30.248 line:80%
+Then I add the file to the project,
+
+00:00:30.278 --> 00:00:32.987 line:80%
+because the simulation and the build have to find it.
+
+00:00:33.467 --> 00:00:35.299 line:80%
+Here's the design that uses it.
+
+00:00:35.329 --> 00:00:37.762 line:80%
+The file name has to be exactly the same.
+
+00:00:37.792 --> 00:00:40.044 line:80%
+If it's wrong, the memory stays empty.
+
+00:00:40.074 --> 00:00:42.807 line:80%
+And this part reads one word with every clock.
+
+00:00:43.287 --> 00:00:44.906 line:80%
+I press F5 to simulate.
+
+00:00:44.936 --> 00:00:48.633 line:80%
+After the reset, the first word comes out, our A55A.
+
+00:00:48.663 --> 00:00:52.217 line:80%
+And then the rest of the file, in the right order.
