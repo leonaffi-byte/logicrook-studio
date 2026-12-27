@@ -15,6 +15,7 @@
    "id": "start",
    "title": "Getting started",
    "about": "Open the program, set up a project and pick your chip.",
+   "youtube": "IO_Heh6Vlfk",
    "lessons": [
     {
      "id": "101-first-start",
@@ -344,6 +345,7 @@
    "id": "editor",
    "title": "Writing code",
    "about": "Type less, find things quickly and fix mistakes early.",
+   "youtube": "b5Ze4G-Cunk",
    "lessons": [
     {
      "id": "201-type-less",
@@ -655,6 +657,7 @@
    "id": "simulation",
    "title": "Simulation",
    "about": "Check a design before you build it and read what the waveform shows.",
+   "youtube": "k7Z_3lTbUaA",
    "lessons": [
     {
      "id": "301-first-simulation",
@@ -1041,6 +1044,7 @@
    "id": "boards",
    "title": "Virtual boards",
    "about": "Switches, displays and serial lines on the screen. You need no hardware.",
+   "youtube": "BmY3J1bgDr0",
    "lessons": [
     {
      "id": "401-first-board",
@@ -1404,6 +1408,7 @@
    "id": "blocks",
    "title": "Pins, clocks and blocks",
    "about": "Connect the outside world and use parts that already exist.",
+   "youtube": "RBr6i5w4VvQ",
    "lessons": [
     {
      "id": "501-pin-planner",
@@ -1806,6 +1811,7 @@
    "id": "build",
    "title": "Build and results",
    "about": "Turn a design into a chip image, read the reports and make it better.",
+   "youtube": "PO5fLYcXwzA",
    "lessons": [
     {
      "id": "601-first-build",
@@ -2337,6 +2343,7 @@
    "id": "system",
    "title": "Your own small computer",
    "about": "A RISC-V processor inside the FPGA and a C program that you can change.",
+   "youtube": "KhMFyiVqd1k",
    "lessons": [
     {
      "id": "701-first-system",
@@ -2659,6 +2666,7 @@
    "id": "analyzer",
    "title": "Look inside with the analyzer",
    "about": "Record internal signals while the design runs.",
+   "youtube": "pTCstlw80uQ",
    "lessons": [
     {
      "id": "801-first-capture",
@@ -2816,6 +2824,7 @@
    "id": "terminal",
    "title": "The command line",
    "about": "Check, simulate and build without the window.",
+   "youtube": "4_NT-erOFZ8",
    "lessons": [
     {
      "id": "901-cli-first",
@@ -2980,6 +2989,7 @@
    "id": "more",
    "title": "Other chips",
    "about": "Tang Nano, older CPLDs and other Lattice families.",
+   "youtube": "pWngsCduZ9M",
    "lessons": [
     {
      "id": "1001-retarget",
