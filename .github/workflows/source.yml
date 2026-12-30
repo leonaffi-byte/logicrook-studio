@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3 python3-venv python3-tk python3-pytest python3-msgpack gawk tcl pkg-config iverilog ghdl \
-            libgtk-3-dev libxkbcommon-dev libgl-dev libx11-dev libwayland-dev
+            libxkbcommon-dev libgl-dev libx11-dev libwayland-dev
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable

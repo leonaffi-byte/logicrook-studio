@@ -1,0 +1,58 @@
+# udev rules for FPGA programmers, JTAG probes, and USB-UART bridges used with LogicRook Studio.
+#
+# Install on Linux so non-root desktop users get read/write access via systemd-logind uaccess
+# (no sudo needed at runtime, and no legacy plugdev group required):
+#   sudo cp 70-logicrook-fpga.rules /etc/udev/rules.d/70-logicrook-fpga.rules
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+#
+# Note: the 70- prefix ensures these rules run before systemd's
+# /usr/lib/udev/rules.d/73-seat-late.rules so TAG+="uaccess" is applied.
+
+ACTION!="add|change", GOTO="logicrook_fpga_rules_end"
+SUBSYSTEM!="usb|tty|hidraw", GOTO="logicrook_fpga_rules_end"
+
+# FTDI USB-JTAG / USB-UART bridges (iCEBreaker, iCEstick, ULX3S, ECP5 EVN, Basys 3, Arty, Tang Nano, etc.)
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6001", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6010", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6011", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6014", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="0403", ATTRS{idProduct}=="6015", MODE="0660", TAG+="uaccess"
+
+# Silicon Labs CP210x USB-UART bridges
+ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea60", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea70", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="10c4", ATTRS{idProduct}=="ea71", MODE="0660", TAG+="uaccess"
+
+# WCH (QinHeng) CH340 / CH341 / CH347 / CH9102 USB-UART & JTAG bridges
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="5523", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="5512", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55d4", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55dd", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55de", MODE="0660", TAG+="uaccess"
+
+# CMSIS-DAP / DAPLink / open debug & DFU FPGA probes (ecpdap, openFPGALoader)
+ATTRS{product}=="*CMSIS-DAP*", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="0d28", ATTRS{idProduct}=="0204", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="000c", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1fc9", ATTRS{idProduct}=="0090", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1209", ATTRS{idProduct}=="c0ca", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1209", ATTRS{idProduct}=="3442", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="6146", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1d50", ATTRS{idProduct}=="614b", MODE="0660", TAG+="uaccess"
+
+# Digilent / Xilinx / Intel (Altera) / SEGGER JTAG probes
+ATTRS{idVendor}=="1443", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="03fd", ATTRS{idProduct}=="0008", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="03fd", ATTRS{idProduct}=="000d", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="03fd", ATTRS{idProduct}=="000f", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="03fd", ATTRS{idProduct}=="0013", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="09fb", ATTRS{idProduct}=="6001", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="09fb", ATTRS{idProduct}=="6002", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="09fb", ATTRS{idProduct}=="6003", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="09fb", ATTRS{idProduct}=="6010", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="09fb", ATTRS{idProduct}=="6810", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="09fb", ATTRS{idProduct}=="6022", MODE="0660", TAG+="uaccess"
+ATTRS{idVendor}=="1366", ATTRS{idProduct}=="0105", MODE="0660", TAG+="uaccess"
+
+LABEL="logicrook_fpga_rules_end"

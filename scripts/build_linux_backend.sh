@@ -6,11 +6,11 @@
 # and the native CLI (`fpgaflow`) into dist/linux-<arch>/, and with --package the release archive.
 #
 # Prerequisites (Ubuntu 24.04 / Debian):
-#   sudo apt-get install -y build-essential cmake ninja-build git pkg-config python3 \
+#   sudo apt-get install -y build-essential cmake ninja-build git pkg-config python3 python3-dev \
 #     libboost-filesystem-dev libboost-thread-dev libboost-program-options-dev \
-#     libboost-iostreams-dev libboost-system-dev libeigen3-dev libreadline-dev \
-#     tcl-dev libffi-dev zlib1g-dev bison flex iverilog ghdl-mcode \
-#     libgtk-3-dev libxkbcommon-dev libgl-dev libx11-dev libwayland-dev
+#     libboost-iostreams-dev libboost-system-dev libboost-python-dev libeigen3-dev \
+#     zlib1g-dev bison flex iverilog ghdl-mcode \
+#     libxkbcommon-dev libgl-dev libx11-dev libwayland-dev
 #   # Plus rustc + cargo (https://rustup.rs)
 #
 # Usage:
@@ -62,11 +62,12 @@ source "$ROOT/scripts/fetch_sources.sh"
 
 TC="$OUT_DIR/toolchain"
 mkdir -p "$SRC_DIR" "$TC/bin" "$TC/lib/yosys" "$TC/share" "$OUT_DIR/lib"
-# addsub1/shiftneg are compiled into fpgaflow-synth: drop plugin copies an older build left here
-rm -f "$TC/lib/yosys"/*.so
 
 if [ "$SKIP_BACKEND" = 0 ]; then
+    # addsub1/shiftneg are compiled into fpgaflow-synth: drop plugin copies an older build left here
+    rm -f "$TC/lib/yosys"/*.so
     command -v strip >/dev/null 2>&1 || { echo "$(basename "$0"): strip is not on PATH" >&2; exit 1; }
+    command -v readelf >/dev/null 2>&1 || { echo "$(basename "$0"): readelf is not on PATH" >&2; exit 1; }
     echo "==> Fetching the pinned sources into $SRC_DIR and applying patches/"
     bash "$ROOT/scripts/fetch_sources.sh" --src "$SRC_DIR" yosys-nexus icestorm prjtrellis prjoxide nextpnr-ice40 nextpnr-ecp5 nextpnr-machxo2 nextpnr-nexus
     for d in yosys-nexus icestorm prjtrellis prjoxide nextpnr-ice40 nextpnr-ecp5 nextpnr-machxo2 nextpnr-nexus; do
@@ -81,11 +82,18 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     ninja_dir "$SRC_DIR/yosys-nexus/build"
     cmake -G Ninja -S "$SRC_DIR/yosys-nexus" -B "$SRC_DIR/yosys-nexus/build" \
         -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$SRC_DIR/stage-yosys" \
-        -DYOSYS_ENABLE_UNIT_TESTS=OFF -DBUILD_SHARED_LIBS=OFF -DYOSYS_WITHOUT_SLANG=ON
+        -DYOSYS_ENABLE_UNIT_TESTS=OFF -DBUILD_SHARED_LIBS=OFF -DYOSYS_WITHOUT_SLANG=ON \
+        -DYOSYS_WITHOUT_READLINE=ON -DYOSYS_WITHOUT_EDITLINE=ON -DYOSYS_WITHOUT_LIBFFI=ON -DYOSYS_WITHOUT_TCL=ON
     cmake --build "$SRC_DIR/yosys-nexus/build" -j"$JOBS"
     cmake --install "$SRC_DIR/yosys-nexus/build"
     strip --strip-unneeded -o "$TC/bin/fpgaflow-synth" "$SRC_DIR/stage-yosys/bin/yosys"
     strip --strip-unneeded -o "$TC/bin/yosys-abc" "$SRC_DIR/stage-yosys/bin/yosys-abc"
+    # Yosys and ABC must not link readline, editline, libffi, or Tcl (YOSYS_WITHOUT_READLINE also disables ABC_USE_READLINE).
+    for bin in "$TC/bin/fpgaflow-synth" "$TC/bin/yosys-abc"; do
+        dyn_out="$(readelf -d "$bin")" || { echo "build_linux_backend.sh: readelf failed on $(basename "$bin")" >&2; exit 1; }
+        bad_libs="$(printf '%s\n' "$dyn_out" | awk -F'[][]' '/\(NEEDED\)/ {print $2}' | grep -iE '^(libreadline|libhistory|libedit|libffi|libtcl)' || true)"
+        [ -z "$bad_libs" ] || { echo "build_linux_backend.sh: $(basename "$bin") unexpectedly links disabled libraries: $bad_libs" >&2; exit 1; }
+    done
     rm -rf "$TC/share/yosys" && cp -r "$SRC_DIR/stage-yosys/share/yosys" "$TC/share/yosys"
 
     echo "==> [2/8] Building Project IceStorm -> fpgaflow-pack-ice40, fpgaflow-time-ice40"
@@ -108,6 +116,8 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     strip --strip-unneeded -o "$TC/bin/fpgaflow-pack-ecp5" "$SRC_DIR/stage-trellis/bin/ecppack"
     strip --strip-unneeded -o "$TC/bin/fpgaflow-unpack-ecp5" "$SRC_DIR/stage-trellis/bin/ecpunpack"
     strip --strip-unneeded -o "$TC/bin/fpgaflow-pll-ecp5" "$SRC_DIR/stage-trellis/bin/ecppll"
+    # Trellis was built with -DBUILD_SHARED=OFF; drop any stale libtrellis.so* left by an earlier build
+    rm -f "$TC/lib/libtrellis.so" "$TC/lib/libtrellis.so".*
     mkdir -p "$TC/share/trellis"
     rm -rf "$TC/share/trellis/database" && cp -r "$SRC_DIR/stage-trellis/share/trellis/database" "$TC/share/trellis/database"
 
@@ -164,6 +174,9 @@ cp -f "$ROOT/gui/target/release/fpgaflow"        "$TC/bin/fpgaflow"
 
 cp -f "$ROOT/lib/devices.tsv" "$OUT_DIR/lib/devices.tsv"
 cp -f "$ROOT/gui/assets/brand/app.png" "$OUT_DIR/logicrook.png"
+cp -f "$ROOT/scripts/install.sh" "$OUT_DIR/install.sh"
+chmod 0755 "$OUT_DIR/install.sh"
+cp -f "$ROOT/scripts/70-logicrook-fpga.rules" "$OUT_DIR/70-logicrook-fpga.rules"
 cp -f "$ROOT/LICENSE" "$OUT_DIR/LICENSE"
 cp -f "$ROOT/THIRD_PARTY_LICENSES.md" "$OUT_DIR/THIRD_PARTY_LICENSES.md"
 

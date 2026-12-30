@@ -76,17 +76,26 @@ for f in $FAMILIES; do
     done
 done
 
-verify_stripped_binaries() {
-    local stage_dir="$1" py="" cand py_stage
-    py_stage="$stage_dir"
+find_python3() {
+    local cand
     for cand in python3 python; do
         if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
-            py="$cand"
-            break
+            echo "$cand"
+            return 0
         fi
     done
+    return 1
+}
+
+py_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+
+verify_stripped_binaries() {
+    local stage_dir="$1" py="" py_stage
+    py="$(find_python3 || true)"
     if [ -n "$py" ]; then
-        if command -v cygpath >/dev/null 2>&1; then py_stage="$(cygpath -m "$stage_dir")"; fi
+        py_stage="$(py_path "$stage_dir")"
         "$py" - "$py_stage" <<'PY'
 import os, struct, sys
 from pathlib import Path
@@ -275,6 +284,246 @@ PY
 
 verify_stripped_binaries "$STAGE"
 
+verify_windows_dlls() {
+    local stage_dir="$1" tc_rel py="" py_tc
+    tc_rel="$(dirname "$SHARE_REL")"
+    py="$(find_python3 || true)"
+    [ -n "$py" ] || { echo "package_release.sh: ERROR: python3 is required for Windows DLL shadowing audit" >&2; exit 1; }
+    py_tc="$(py_path "$stage_dir/$tc_rel")"
+    "$py" - "$py_tc" <<'PY'
+import hashlib, sys
+from pathlib import Path
+
+tc = Path(sys.argv[1])
+if not tc.is_dir():
+    sys.exit(f"package_release.sh: missing toolchain directory: {tc}")
+
+bin_dir = tc / "bin"
+dlls = [p for p in tc.rglob("*") if p.is_file() and p.suffix.lower() == ".dll"]
+dlls.sort(key=lambda p: (0 if p.parent == bin_dir else 1, p.relative_to(tc).as_posix().lower()))
+
+seen = {}
+bin_names = {p.name.lower() for p in dlls if p.parent == bin_dir}
+errors = []
+for p in dlls:
+    rel = p.relative_to(tc).as_posix()
+    sha = hashlib.sha256(p.read_bytes()).hexdigest()
+    key = p.name.lower()
+    prev = seen.get(key)
+    if prev is not None and prev[1] != sha:
+        errors.append(
+            f"shadowing DLL mismatch: toolchain/{rel} ({sha[:12]}) differs from "
+            f"toolchain/{prev[0]} ({prev[1][:12]})"
+        )
+    elif p.parent != bin_dir and rel.lower().startswith("lib/ivl/") and key in bin_names:
+        errors.append(
+            f"duplicate MSYS2 DLL under toolchain/{rel} shadows toolchain/bin/{p.name} "
+            "(purge duplicate DLLs from toolchain/lib/ivl/ before packaging)"
+        )
+    seen.setdefault(key, (rel, sha))
+
+if errors:
+    sys.stderr.write("package_release.sh: ERROR: Windows DLL shadowing/hygiene check failed:\n")
+    for err in errors:
+        sys.stderr.write(f"  - {err}\n")
+    sys.exit(1)
+PY
+}
+
+drop_unused_linux_libtrellis() {
+    local pkg_dir="$1" tc_rel tc_dir py="" py_tc
+    tc_rel="$(dirname "$SHARE_REL")"
+    tc_dir="$pkg_dir/$tc_rel"
+    [ -d "$tc_dir/lib" ] || return 0
+    find "$tc_dir/lib" -maxdepth 1 \( -type f -o -type l \) -name 'libtrellis.so*' -print -quit | grep -q . || return 0
+    py="$(find_python3 || true)"
+    if [ -z "$py" ]; then
+        echo "==> Keeping toolchain/lib/libtrellis.so* (python3 unavailable for ELF dependency inspection)"
+        return 0
+    fi
+    py_tc="$(py_path "$tc_dir")"
+    "$py" - "$py_tc" <<'PY'
+import os, shutil, struct, subprocess, sys
+from pathlib import Path, PurePosixPath
+
+tc = Path(sys.argv[1])
+lib_dir = tc / "lib"
+readelf = shutil.which("readelf")
+
+def is_libtrellis_needed(name):
+    return PurePosixPath(name.replace("\\", "/")).name.startswith("libtrellis.so")
+
+def check_elf_bytes(b):
+    """Return 'used', 'unused', or 'inconclusive' for libtrellis.so* DT_NEEDED."""
+    if len(b) < 52 or b[:4] != b"\x7fELF":
+        return "inconclusive"
+    cls, data = b[4], b[5]
+    end = "<" if data == 1 else ">" if data == 2 else None
+    if end is None or cls not in (1, 2):
+        return "inconclusive"
+    if cls == 2:
+        if len(b) < 64:
+            return "inconclusive"
+        e_phoff, e_shoff = struct.unpack_from(end + "QQ", b, 32)
+        e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from(end + "HHHH", b, 54)
+        ph_fmt, ph_min = end + "IIQQQQQQ", 56
+        sh_fmt, sh_min = end + "IIQQQQIIQQ", 64
+        dyn_fmt, dyn_step = end + "qQ", 16
+    else:
+        e_phoff, e_shoff = struct.unpack_from(end + "II", b, 28)
+        e_phentsize, e_phnum, e_shentsize, e_shnum = struct.unpack_from(end + "HHHH", b, 42)
+        ph_fmt, ph_min = end + "IIIIIIII", 32
+        sh_fmt, sh_min = end + "IIIIIIIIII", 40
+        dyn_fmt, dyn_step = end + "iI", 8
+
+    inspected_any = False
+
+    # 1. Program headers (PT_DYNAMIC + PT_LOAD) -- works even on sectionless ELFs.
+    if e_phoff and e_phnum:
+        if e_phentsize < ph_min or e_phoff + e_phentsize * e_phnum > len(b):
+            return "inconclusive"
+        loads = []
+        dynamics = []
+        for i in range(e_phnum):
+            fields = struct.unpack_from(ph_fmt, b, e_phoff + i * e_phentsize)
+            if cls == 2:
+                p_type, _flags, p_offset, p_vaddr, _paddr, p_filesz, _memsz, _align = fields
+            else:
+                p_type, p_offset, p_vaddr, _paddr, p_filesz, _memsz, _flags, _align = fields
+            if p_type == 1:  # PT_LOAD
+                loads.append((p_vaddr, p_offset, p_filesz))
+            elif p_type == 2:  # PT_DYNAMIC
+                dynamics.append((p_offset, p_filesz))
+        inspected_any = True
+
+        def vaddr_to_off(va):
+            for p_vaddr, p_offset, p_filesz in loads:
+                if p_vaddr <= va < p_vaddr + p_filesz:
+                    return p_offset + (va - p_vaddr), p_offset + p_filesz
+            return None, None
+
+        for dyn_off, dyn_sz in dynamics:
+            if dyn_off + dyn_sz > len(b):
+                return "inconclusive"
+            needed_offs = []
+            strtab_va = None
+            strtab_sz = None
+            for pos in range(dyn_off, dyn_off + dyn_sz - dyn_step + 1, dyn_step):
+                tag, val = struct.unpack_from(dyn_fmt, b, pos)
+                if tag == 0:  # DT_NULL
+                    break
+                if tag == 1:  # DT_NEEDED
+                    needed_offs.append(val)
+                elif tag == 5:  # DT_STRTAB
+                    strtab_va = val
+                elif tag == 10:  # DT_STRSZ
+                    strtab_sz = val
+            if needed_offs:
+                if strtab_va is None:
+                    return "inconclusive"
+                str_off, seg_end = vaddr_to_off(strtab_va)
+                if str_off is None:
+                    return "inconclusive"
+                limit = min(len(b), str_off + strtab_sz) if strtab_sz else min(len(b), seg_end)
+                if str_off >= limit:
+                    return "inconclusive"
+                strtab = b[str_off:limit]
+                for off in needed_offs:
+                    if off >= len(strtab):
+                        return "inconclusive"
+                    end_z = strtab.find(b"\0", off)
+                    if end_z < 0:
+                        return "inconclusive"
+                    name = strtab[off:end_z].decode("ascii", "replace")
+                    if is_libtrellis_needed(name):
+                        return "used"
+
+    # 2. Section headers (SHT_DYNAMIC) -- covers regular and relocatable ELFs.
+    if e_shoff and e_shnum:
+        if e_shentsize < sh_min or e_shoff + e_shentsize * e_shnum > len(b):
+            return "inconclusive"
+        secs = [struct.unpack_from(sh_fmt, b, e_shoff + i * e_shentsize) for i in range(e_shnum)]
+        inspected_any = True
+        for s in secs:
+            if s[1] == 6:  # SHT_DYNAMIC
+                dyn_off, dyn_sz, link = s[4], s[5], s[6]
+                if link >= len(secs) or dyn_off + dyn_sz > len(b):
+                    return "inconclusive"
+                str_off, str_sz = secs[link][4], secs[link][5]
+                if str_off + str_sz > len(b):
+                    return "inconclusive"
+                strtab = b[str_off:str_off + str_sz]
+                for pos in range(dyn_off, dyn_off + dyn_sz - dyn_step + 1, dyn_step):
+                    tag, val = struct.unpack_from(dyn_fmt, b, pos)
+                    if tag == 0:
+                        break
+                    if tag == 1:  # DT_NEEDED
+                        if val >= len(strtab):
+                            return "inconclusive"
+                        end_z = strtab.find(b"\0", val)
+                        if end_z < 0:
+                            return "inconclusive"
+                        name = strtab[val:end_z].decode("ascii", "replace")
+                        if is_libtrellis_needed(name):
+                            return "used"
+
+    return "unused" if inspected_any else "inconclusive"
+
+def check_elf(path):
+    res = check_elf_bytes(path.read_bytes())
+    if res == "used":
+        return "used"
+    if readelf:
+        proc = subprocess.run([readelf, "-d", str(path)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        if proc.returncode != 0 or proc.stderr.strip():
+            return "inconclusive"
+        for line in proc.stdout.splitlines():
+            if "(NEEDED)" in line and "[" in line and "]" in line:
+                name = line.split("[", 1)[1].split("]", 1)[0]
+                if is_libtrellis_needed(name):
+                    return "used"
+    return res
+
+reason = None
+for dirpath, dirnames, filenames in os.walk(tc):
+    rel_dir = Path(dirpath).relative_to(tc)
+    if "share" in rel_dir.parts:
+        dirnames[:] = []
+        continue
+    for fname in sorted(filenames):
+        p = Path(dirpath) / fname
+        if p.is_symlink() or not p.is_file():
+            continue
+        if p.parent == lib_dir and p.name.startswith("libtrellis.so"):
+            continue
+        with p.open("rb") as fh:
+            head = fh.read(4)
+        if head != b"\x7fELF":
+            continue
+        status = check_elf(p)
+        if status == "used":
+            reason = f"linked by toolchain/{p.relative_to(tc).as_posix()}"
+            break
+        if status == "inconclusive":
+            reason = f"ELF dependency inspection inconclusive for toolchain/{p.relative_to(tc).as_posix()}"
+            break
+    if reason:
+        break
+
+if reason:
+    print(f"==> Keeping toolchain/lib/libtrellis.so* ({reason})")
+else:
+    for p in sorted(lib_dir.glob("libtrellis.so*")):
+        if p.is_file() or p.is_symlink():
+            p.unlink()
+            print(f"==> Dropped unused toolchain/lib/{p.name} from Linux archive")
+PY
+}
+
+case "$PLATFORM" in
+    windows-*) verify_windows_dlls "$STAGE" ;;
+esac
+
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 TMP_WRAP="$(mktemp -d)"
@@ -289,7 +538,8 @@ archive() {
             if command -v zip >/dev/null 2>&1; then
                 (cd "$TMP_WRAP" && zip -q -r "$out" "$dir")
             else
-                python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1],'zip',sys.argv[2],sys.argv[3])" "$OUT_DIR/$base" "$TMP_WRAP" "$dir"
+                local py; py="$(find_python3)" || { echo "package_release.sh: need zip or python3 for Windows archives" >&2; return 1; }
+                "$py" -c "import shutil,sys; shutil.make_archive(sys.argv[1],'zip',sys.argv[2],sys.argv[3])" "$(py_path "$OUT_DIR/$base")" "$(py_path "$TMP_WRAP")" "$dir"
             fi ;;
         macos-*)
             if command -v hdiutil >/dev/null 2>&1; then
@@ -311,7 +561,7 @@ archive() {
 
 PKG="fpgaflow-studio-${VERSION}-${PLATFORM}"
 
-# full bundle: as staged
+# full bundle: as staged (plus macOS Resources handbook check, standalone Linux installer/udev rules, and unused libtrellis cleanup)
 cp -a "$STAGE" "$TMP_WRAP/$PKG"
 # Ensure macOS .app bundles stay self-contained with the offline handbook inside
 # Contents/Resources (even if staged at the top level before packaging).
@@ -324,6 +574,15 @@ if [[ "$PLATFORM" == macos-* ]] && [ -d "$TMP_WRAP/$PKG/LogicRook Studio.app/Con
         cp -a "$TMP_WRAP/$PKG/Guide.html" "$APP_RES/Guide.html"
     fi
 fi
+case "$PLATFORM" in
+    linux-*)
+        cp -f "$ROOT/scripts/install.sh" "$TMP_WRAP/$PKG/install.sh"
+        chmod 0755 "$TMP_WRAP/$PKG/install.sh"
+        cp -f "$ROOT/scripts/70-logicrook-fpga.rules" "$TMP_WRAP/$PKG/70-logicrook-fpga.rules"
+        chmod 0644 "$TMP_WRAP/$PKG/70-logicrook-fpga.rules"
+        drop_unused_linux_libtrellis "$TMP_WRAP/$PKG"
+        ;;
+esac
 archive "$PKG" "$PKG-full"
 
 # app-only bundle: the same without the chip data
