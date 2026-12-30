@@ -123,6 +123,49 @@ fn a1_gpio(site: &str) -> bool {
             })
 }
 
+/// Package I/O sites for GateMate CCGM1A1 and CCGM1A2 (FBGA324), matching the CCF validator.
+pub(crate) fn user_pins(device: &str, package: &str) -> Result<Vec<(String, String)>, String> {
+    let dev = device.trim().to_ascii_uppercase();
+    if !matches!(dev.as_str(), "CCGM1A1" | "CCGM1A2") {
+        return Err(format!("Unknown GateMate device {device}."));
+    }
+    if !package.trim().eq_ignore_ascii_case("FBGA324") {
+        return Err(format!("{dev} requires package FBGA324."));
+    }
+    let banks: &[&str] = if dev == "CCGM1A2" {
+        &["EA", "EB", "NB", "SA", "WC"]
+    } else {
+        &["EA", "EB", "NA", "NB", "SA", "SB", "WA", "WB", "WC"]
+    };
+    let mut pins = Vec::new();
+    for &bank in banks {
+        for half in ['A', 'B'] {
+            for idx in 0..=8u8 {
+                let site = format!("IO_{bank}_{half}{idx}");
+                let func = if dev == "CCGM1A2" {
+                    "GPIO"
+                } else {
+                    match role(&site) {
+                        Some("clock") => "EVB clock input",
+                        Some("button") => "EVB button",
+                        Some("led") => "EVB LED",
+                        _ if matches!(site.as_str(), "IO_SB_A5" | "IO_SB_A6" | "IO_SB_A7") => {
+                            "clock input (BOARD=custom)"
+                        }
+                        _ if bank == "WA" => "GPIO (config bank WA, BOARD=custom)",
+                        _ => "GPIO (BOARD=custom)",
+                    }
+                };
+                pins.push((site, func.to_string()));
+            }
+        }
+    }
+    if dev == "CCGM1A2" {
+        pins.push(("IO_SB_A8".to_string(), "clock input".to_string()));
+    }
+    Ok(pins)
+}
+
 fn settings(end: &str) -> Option<std::collections::BTreeMap<String, String>> {
     let mut values = std::collections::BTreeMap::new();
     let mut fields = end.trim().strip_suffix(';')?.split('|');

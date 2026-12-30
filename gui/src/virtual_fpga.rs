@@ -133,6 +133,9 @@ impl Session {
             let sources = dir.0.join("src");
             fs::create_dir(&sources).map_err(|e| e.to_string())?;
             system = fpgaflow_studio::system::copy_sources(project, &sources)?;
+        } else if let Some(project) = adapter.project_dir.as_ref() {
+            engine::copy_data_files(project, &[&dir.0]);
+            compile.arg("-I").arg(project);
         }
         compile.current_dir(&dir.0).args([
             "-g2012",
@@ -852,6 +855,18 @@ impl VirtualFpga {
 
     pub(super) fn cycles(&self) -> u64 {
         self.cycles
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_state(&self) -> (&'static str, bool, &str, &str, &[PathBuf], &str) {
+        (
+            self.layout.id(),
+            self.adapter.custom,
+            self.adapter.top.as_str(),
+            self.adapter.ports.as_str(),
+            self.adapter.files.as_slice(),
+            self.source.as_str(),
+        )
     }
 
     fn panel(&mut self, ui: &mut egui::Ui) {

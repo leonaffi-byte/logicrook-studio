@@ -446,6 +446,8 @@ pub enum PackageLayout {
     Perimeter { total: usize },
     /// Ball grid; `rows` are the row letters in physical order.
     Grid { rows: Vec<String>, cols: u32 },
+    /// Bank-by-pad matrix (e.g. GateMate `IO_<BANK>_<PAD>` sites).
+    Banks { rows: Vec<String>, cols: Vec<String> },
 }
 
 /// User I/O pins of one package.
@@ -478,7 +480,7 @@ impl PackageInfo {
     }
 }
 
-fn pin_sort_key(name: &str) -> (usize, String, u32) {
+fn pin_sort_key(name: &str) -> (usize, String, u32, String) {
     let letters: String = name.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     let num: u32 = name[letters.len()..]
         .chars()
@@ -486,7 +488,7 @@ fn pin_sort_key(name: &str) -> (usize, String, u32) {
         .collect::<String>()
         .parse()
         .unwrap_or(0);
-    (letters.len(), letters.to_uppercase(), num)
+    (letters.len(), letters.to_uppercase(), num, name.to_uppercase())
 }
 
 /// JEDEC ball-row letters (I, O, Q, S, X, Z are skipped).
@@ -515,10 +517,27 @@ fn package_layout(package: &str, pins: &[PackagePin]) -> PackageLayout {
         let total = from_name.max(max_pin).max(4);
         return PackageLayout::Perimeter { total: total.div_ceil(4) * 4 };
     }
+    if !pins.is_empty() && pins.iter().all(|p| p.name.strip_prefix("IO_").and_then(|s| s.split_once('_')).is_some()) {
+        let mut rows: Vec<String> = Vec::new();
+        let mut cols: Vec<String> = Vec::new();
+        for p in pins {
+            if let Some((bank, pad)) = p.name.strip_prefix("IO_").and_then(|s| s.split_once('_')) {
+                if !rows.iter().any(|r| r == bank) {
+                    rows.push(bank.to_string());
+                }
+                if !cols.iter().any(|c| c == pad) {
+                    cols.push(pad.to_string());
+                }
+            }
+        }
+        rows.sort();
+        cols.sort_by_cached_key(|c| pin_sort_key(c));
+        return PackageLayout::Banks { rows, cols };
+    }
     let mut present: Vec<String> = Vec::new();
     let mut cols = 0u32;
     for p in pins {
-        let (_, letters, num) = pin_sort_key(&p.name);
+        let (_, letters, num, _) = pin_sort_key(&p.name);
         cols = cols.max(num);
         if !letters.is_empty() && !present.contains(&letters) {
             present.push(letters);
@@ -541,6 +560,12 @@ pub fn load_package(device: &str, package: &str) -> Result<PackageInfo, String> 
     if device.to_ascii_uppercase().starts_with("5C") {
         let pins = crate::engine::cyclonev_pins(device, package)?.into_iter()
             .map(|(pin, role)| PackagePin { name: pin.into(), function: role.into(), ..Default::default() })
+            .collect();
+        return Ok(PackageInfo::new(package, pins));
+    }
+    if device.to_ascii_uppercase().starts_with("CCGM1") {
+        let pins = crate::engine::gatemate_pins(device, package)?.into_iter()
+            .map(|(pin, role)| PackagePin { name: pin, function: role, ..Default::default() })
             .collect();
         return Ok(PackageInfo::new(package, pins));
     }
@@ -3581,6 +3606,8 @@ pub struct PinPlanner {
     pending: HashSet<String>,
     row_keys: Vec<String>,
     package_cache: Option<(String, String, Result<PackageInfo, String>)>,
+    /// Bumped when `apply` persists changes so the next sync always reconciles and consumes `keep_status`.
+    apply_gen: u64,
 }
 
 /// True if the port has a pin that the package does not have.
@@ -3618,16 +3645,108 @@ fn iostd_options(flow: &str) -> &'static [&'static str] {
     }
 }
 
-fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
-    let parse = |txt: &str| {
-        txt.lines()
-            .find_map(|l| l.trim().strip_prefix("TOP="))
-            .map(|v| v.trim().trim_matches('"').to_string())
-            .filter(|v| !v.is_empty())
-    };
+/// A project file assembled from disk (`project_dir`) overlaid with any dirty or unsaved editor buffers.
+#[derive(Clone, Debug)]
+pub struct ProjectFile {
+    pub name: String,
+    pub path: Option<PathBuf>,
+    pub content: String,
+}
+
+fn paths_match(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn is_relevant_project_file(name: &str) -> bool {
+    is_verilog_name(name)
+        || is_vhdl_name(name)
+        || constraint_fmt_for(name).is_some()
+        || name.eq_ignore_ascii_case("design.cfg")
+}
+
+/// Collects every HDL, constraint and `design.cfg` file in `project_dir` on disk, overlaid with
+/// any dirty open editor buffers (plus unsaved or standalone open tabs).
+pub fn collect_project_files(project_dir: Option<&Path>, editor: &CodeEditor) -> Vec<ProjectFile> {
+    let mut files: Vec<ProjectFile> = Vec::new();
+    if let Some(dir) = project_dir.filter(|d| d.is_dir()) {
+        let mut disk_entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_file() {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().to_string();
+                is_relevant_project_file(&name).then_some((name, p))
+            })
+            .collect();
+        disk_entries.sort_by_cached_key(|(n, _)| n.to_lowercase());
+        for (name, path) in disk_entries {
+            if let Ok(content) = fs::read_to_string(&path) {
+                files.push(ProjectFile { name, path: Some(path), content });
+            }
+        }
+    }
+
+    for tab in &editor.tabs {
+        if tab.unreadable || !is_relevant_project_file(&tab.name) {
+            continue;
+        }
+        let existing = match &tab.path {
+            Some(tp) => files.iter().position(|f| f.path.as_deref().is_some_and(|p| paths_match(p, tp))),
+            None => None,
+        };
+        match existing {
+            Some(idx) => {
+                if tab.dirty {
+                    files[idx].content = tab.content.clone();
+                }
+            }
+            None => {
+                files.push(ProjectFile {
+                    name: tab.name.clone(),
+                    path: tab.path.clone(),
+                    content: tab.content.clone(),
+                });
+            }
+        }
+    }
+    files
+}
+
+fn parse_top_from_cfg(txt: &str) -> Option<String> {
+    crate::core::parse_cfg_text(txt)
+        .get("TOP")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn design_cfg_top(project_dir: Option<&Path>, editor: &CodeEditor) -> Option<String> {
+    for t in &editor.tabs {
+        if t.dirty && t.name.eq_ignore_ascii_case("design.cfg") {
+            if let Some(v) = parse_top_from_cfg(&t.content) {
+                return Some(v);
+            }
+        }
+    }
+    if let Some(dir) = project_dir {
+        if let Ok(txt) = fs::read_to_string(dir.join("design.cfg")) {
+            if let Some(v) = parse_top_from_cfg(&txt) {
+                return Some(v);
+            }
+        }
+    }
     for t in &editor.tabs {
         if t.name.eq_ignore_ascii_case("design.cfg") {
-            if let Some(v) = parse(&t.content) {
+            if let Some(v) = parse_top_from_cfg(&t.content) {
                 return Some(v);
             }
         }
@@ -3639,7 +3758,7 @@ fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
         let Some(path) = &t.path else { continue };
         for dir in path.ancestors().skip(1).take(2) {
             if let Ok(txt) = fs::read_to_string(dir.join("design.cfg")) {
-                if let Some(v) = parse(&txt) {
+                if let Some(v) = parse_top_from_cfg(&txt) {
                     return Some(v);
                 }
             }
@@ -3648,23 +3767,135 @@ fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
     None
 }
 
+/// Resolves the active project's top module and its containing source file (covering disk files +
+/// dirty open editor buffers).
+pub fn project_top_source(
+    project_dir: Option<&Path>,
+    editor: &CodeEditor,
+    preferred: Option<&str>,
+) -> Option<(HdlModule, ProjectFile)> {
+    let all = collect_project_files(project_dir, editor);
+    let hdl: Vec<&ProjectFile> = all
+        .iter()
+        .filter(|f| is_verilog_name(&f.name) || is_vhdl_name(&f.name))
+        .collect();
+    let pairs: Vec<(&str, &str)> = hdl.iter().map(|f| (f.name.as_str(), f.content.as_str())).collect();
+    let cfg_top = design_cfg_top(project_dir, editor);
+    let pref = preferred.filter(|p| !p.trim().is_empty()).or(cfg_top.as_deref());
+    let top = find_top_module(&pairs, pref)?;
+    let source = hdl
+        .iter()
+        .find(|f| {
+            if is_testbench_name(&f.name) {
+                return false;
+            }
+            if is_verilog_name(&f.name) {
+                parse_verilog_modules(&f.content).iter().any(|m| m.name.eq_ignore_ascii_case(&top.name))
+            } else if is_vhdl_name(&f.name) {
+                parse_vhdl_entities(&f.content).iter().any(|m| m.name.eq_ignore_ascii_case(&top.name))
+            } else {
+                false
+            }
+        })
+        .copied()
+        .cloned()?;
+    Some((top, source))
+}
+
+/// Top-level ports of the active project in `WizardContext::top_ports` format:
+/// `(port_name, width_bits, is_input)`.
+pub fn project_top_ports(
+    project_dir: Option<&Path>,
+    editor: &CodeEditor,
+    preferred: Option<&str>,
+) -> Vec<(String, usize, bool)> {
+    let all = collect_project_files(project_dir, editor);
+    let pairs: Vec<(&str, &str)> = all
+        .iter()
+        .filter(|f| is_verilog_name(&f.name) || is_vhdl_name(&f.name))
+        .map(|f| (f.name.as_str(), f.content.as_str()))
+        .collect();
+    let cfg_top = design_cfg_top(project_dir, editor);
+    let pref = preferred.filter(|p| !p.trim().is_empty()).or(cfg_top.as_deref());
+    let Some(top) = find_top_module(&pairs, pref) else {
+        return Vec::new();
+    };
+    top.ports
+        .iter()
+        .map(|p| {
+            let width = match p.range {
+                Some((a, b)) => {
+                    let span = a.abs_diff(b);
+                    if span > 1023 { 1 } else { span as usize + 1 }
+                }
+                None => 1,
+            };
+            (p.name.clone(), width, p.dir == PortDir::In)
+        })
+        .collect()
+}
+
+/// Cheap change-detection hash covering project disk files (names + sizes + mtimes) and open
+/// editor HDL/constraint/config tabs.
+pub fn project_sources_hash(project_dir: Option<&Path>, editor: &CodeEditor, extra: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    extra.hash(&mut h);
+    project_dir.hash(&mut h);
+    if let Some(dir) = project_dir.filter(|d| d.is_dir()) {
+        let mut entries: Vec<(String, u64, Option<SystemTime>)> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                let meta = p.metadata().ok()?;
+                if !meta.is_file() {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().to_string();
+                is_relevant_project_file(&name).then(|| (name, meta.len(), meta.modified().ok()))
+            })
+            .collect();
+        entries.sort_by_cached_key(|(n, _, _)| n.to_lowercase());
+        for (name, len, mtime) in entries {
+            name.hash(&mut h);
+            len.hash(&mut h);
+            mtime.hash(&mut h);
+        }
+    }
+    for t in &editor.tabs {
+        if !t.unreadable && is_relevant_project_file(&t.name) {
+            t.name.hash(&mut h);
+            t.path.hash(&mut h);
+            t.dirty.hash(&mut h);
+            t.content.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
 impl PinPlanner {
-    /// Rebuild the port table from the open HDL and constraint tabs. Cheap when nothing changed:
-    /// the sync key hashes the device, package and the content of every HDL/constraints tab.
+    /// Rebuild the port table from the project's HDL and constraint files on disk, overlaid with
+    /// any dirty or unsaved open editor buffers. Cheap when nothing changed: the sync key hashes
+    /// the device, package, disk file metadata and open HDL/constraint tabs.
     /// Edits made in the table and not yet applied are kept across rescans. Files for another family, which stay in
     /// the project after a change of the chip, name pins that mean nothing here.
-    pub fn sync_from_editor(&mut self, editor: &CodeEditor, flow: &str, device: &str, package: &str, force: bool) {
+    pub fn sync_from_editor(
+        &mut self,
+        editor: &CodeEditor,
+        project_dir: Option<&Path>,
+        flow: &str,
+        device: &str,
+        package: &str,
+        force: bool,
+    ) {
         let native = crate::workspace::constraints_ext(flow);
         let mut h = DefaultHasher::new();
         flow.hash(&mut h);
         device.hash(&mut h);
         package.hash(&mut h);
-        for t in &editor.tabs {
-            if is_verilog_name(&t.name) || is_vhdl_name(&t.name) || constraint_fmt_for(&t.name).is_some() {
-                t.name.hash(&mut h);
-                t.content.hash(&mut h);
-            }
-        }
+        self.apply_gen.hash(&mut h);
+        project_sources_hash(project_dir, editor, "").hash(&mut h);
         let key = format!("{:016x}", h.finish());
         if !force && key == self.last_sync_key {
             return;
@@ -3672,10 +3903,12 @@ impl PinPlanner {
         self.last_sync_key = key;
         self.move_request = None;
 
+        let all_files = collect_project_files(project_dir, editor);
+
         let mut site_map: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
-        for tab in &editor.tabs {
-            if let Some(fmt) = constraint_fmt_for(&tab.name).filter(|fmt| *fmt == native) {
-                for (port, (site, io)) in parse_pin_constraints(fmt, &tab.content) {
+        for f in &all_files {
+            if let Some(fmt) = constraint_fmt_for(&f.name).filter(|fmt| *fmt == native) {
+                for (port, (site, io)) in parse_pin_constraints(fmt, &f.content) {
                     let e = site_map.entry(port).or_insert((String::new(), None));
                     if !site.is_empty() {
                         e.0 = site;
@@ -3687,13 +3920,12 @@ impl PinPlanner {
             }
         }
 
-        let files: Vec<(&str, &str)> = editor
-            .tabs
+        let files: Vec<(&str, &str)> = all_files
             .iter()
-            .filter(|t| is_verilog_name(&t.name) || is_vhdl_name(&t.name))
-            .map(|t| (t.name.as_str(), t.content.as_str()))
+            .filter(|f| is_verilog_name(&f.name) || is_vhdl_name(&f.name))
+            .map(|f| (f.name.as_str(), f.content.as_str()))
             .collect();
-        let preferred = design_cfg_top(editor);
+        let preferred = design_cfg_top(project_dir, editor);
         let top = find_top_module(&files, preferred.as_deref());
         let ports = top.as_ref().map(expand_ports).unwrap_or_default();
         self.top_module = top.as_ref().map(|m| m.name.clone()).unwrap_or_default();
@@ -3744,9 +3976,13 @@ impl PinPlanner {
         self.status_error = false;
         self.status_msg = if self.top_module.is_empty() {
             if files.is_empty() {
-                "Open the design's HDL files to list its ports.".into()
+                if project_dir.is_some() {
+                    "Add an HDL file to the project to list its ports.".into()
+                } else {
+                    "Open the design's HDL files to list its ports.".into()
+                }
             } else {
-                "No top-level module with ports was found in the open HDL files.".into()
+                "No top-level module with ports was found in the project's HDL files.".into()
             }
         } else {
             format!("Top module {}", self.top_module)
@@ -3808,7 +4044,7 @@ impl PinPlanner {
         }
     }
 
-    fn apply(&mut self, editor: &mut CodeEditor, flow: &str) {
+    fn apply(&mut self, editor: &mut CodeEditor, project_dir: Option<&Path>, flow: &str) {
         let (ext, fmt, lang) = match flow {
             "ice40" => ("pcf", "pcf", Lang::Pcf),
             "gowin" => ("cst", "cst", Lang::Cst),
@@ -3831,6 +4067,122 @@ impl PinPlanner {
             format!("Not written, because this package does not have the pin: {ports}{more}.")
         });
         let assigned = rows.iter().filter(|r| !r.site.trim().is_empty()).count();
+
+        if let Some(dir) = project_dir.filter(|d| d.is_dir()) {
+            let tab_in_dir = |t: &crate::editor::EditorTab| {
+                t.name.to_lowercase().ends_with(&suffix)
+                    && t.path
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .is_some_and(|parent| paths_match(parent, dir))
+            };
+            let existing_name: Option<String> = editor
+                .tabs
+                .get(editor.active)
+                .filter(|t| tab_in_dir(t))
+                .map(|t| t.name.clone())
+                .or_else(|| editor.tabs.iter().find(|t| tab_in_dir(t)).map(|t| t.name.clone()))
+                .or_else(|| {
+                    let mut on_disk: Vec<String> = fs::read_dir(dir)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .filter_map(|e| {
+                            let p = e.path();
+                            if !p.is_file() {
+                                return None;
+                            }
+                            let n = e.file_name().to_string_lossy().to_string();
+                            n.to_lowercase().ends_with(&suffix).then_some(n)
+                        })
+                        .collect();
+                    on_disk.sort_by_cached_key(|n| n.to_lowercase());
+                    on_disk.into_iter().next()
+                })
+                .or_else(|| {
+                    editor
+                        .tabs
+                        .iter()
+                        .find(|t| t.path.is_none() && t.name.to_lowercase().ends_with(&suffix))
+                        .map(|t| t.name.clone())
+                });
+
+            let (fname, creating) = match existing_name {
+                Some(name) => (name, false),
+                None if assigned == 0 && skipped.is_some() => {
+                    self.set_status("", true);
+                    self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+                    if let Some(why) = skipped {
+                        self.set_status(why, true);
+                    }
+                    return;
+                }
+                None => {
+                    let stem = crate::workspace::sanitize_ident(&self.top_module);
+                    let base = if stem.is_empty() { "pins".to_string() } else { stem };
+                    (format!("{base}.{ext}"), true)
+                }
+            };
+
+            let path = match crate::core::project_file(dir, &fname) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.set_status(e, true);
+                    return;
+                }
+            };
+            let open_idx = editor.find_tab_by_path(&path).or_else(|| {
+                editor
+                    .tabs
+                    .iter()
+                    .position(|t| t.path.is_none() && t.name.eq_ignore_ascii_case(&fname))
+            });
+            if let Some(i) = open_idx {
+                if editor.tabs[i].read_only || editor.tabs[i].unreadable {
+                    let name = editor.tabs[i].name.clone();
+                    self.set_status(format!("{name} is read-only, so the pins were not written."), true);
+                    return;
+                }
+            }
+            let existed_on_disk = path.is_file();
+            let open_dirty = open_idx.is_some_and(|i| editor.tabs[i].dirty);
+            let existing_text = if let Some(i) = open_idx.filter(|&i| editor.tabs[i].dirty || !existed_on_disk) {
+                editor.tabs[i].content.clone()
+            } else if existed_on_disk {
+                match fs::read_to_string(&path) {
+                    Ok(txt) => txt,
+                    Err(e) => {
+                        self.set_status(format!("Could not read {fname}: {e}"), true);
+                        return;
+                    }
+                }
+            } else {
+                String::new()
+            };
+            let merged = merge_constraints(fmt, &existing_text, &rows);
+            if existed_on_disk && !open_dirty && merged == existing_text {
+                self.set_status(format!("{fname} is already up to date."), false);
+            } else {
+                match editor.write_project_file(&path, &merged) {
+                    Ok(()) => {
+                        self.keep_status = true;
+                        self.apply_gen = self.apply_gen.wrapping_add(1);
+                        let verb = if creating { "Created and saved" } else { "Saved" };
+                        self.set_status(format!("{verb} {fname} with {}.", pin_count(assigned)), false);
+                    }
+                    Err(e) => {
+                        self.set_status(format!("Could not save {fname}: {e}"), true);
+                        return;
+                    }
+                }
+            }
+            self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+            if let Some(why) = skipped {
+                self.set_status(format!("{} {why}", self.status_msg).trim_start(), true);
+            }
+            return;
+        }
+
         let active_match = editor
             .tabs
             .get(editor.active)
@@ -3853,6 +4205,7 @@ impl PinPlanner {
                     editor.tabs[i].content = merged;
                     editor.tabs[i].dirty = true;
                     self.keep_status = true;
+                    self.apply_gen = self.apply_gen.wrapping_add(1);
                     self.set_status(format!("Updated {name} with {}. Save the file to keep the changes.", pin_count(assigned)), false);
                 } else {
                     self.set_status(format!("{name} is already up to date."), false);
@@ -3864,6 +4217,7 @@ impl PinPlanner {
                 let text = merge_constraints(fmt, "", &rows);
                 editor.new_tab(&fname, &text, lang);
                 self.keep_status = true;
+                self.apply_gen = self.apply_gen.wrapping_add(1);
                 self.set_status(format!("Created {fname} with {}. Save it into the project folder.", pin_count(assigned)), false);
             }
         }
@@ -3877,11 +4231,12 @@ impl PinPlanner {
         &mut self,
         ui: &mut egui::Ui,
         editor: &mut CodeEditor,
+        project_dir: Option<&Path>,
         flow: &str,
         device: &str,
         package: &str,
     ) -> Option<CrossProbeAction> {
-        self.sync_from_editor(editor, flow, device, package, false);
+        self.sync_from_editor(editor, project_dir, flow, device, package, false);
         self.ensure_package(device, package);
         let p = pal();
         let mut action = None;
@@ -3894,7 +4249,7 @@ impl PinPlanner {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if theme::icon_button(ui, icon::ARROWS_CLOCKWISE, "Rescan HDL and constraints").clicked() {
-                    self.sync_from_editor(editor, flow, device, package, true);
+                    self.sync_from_editor(editor, project_dir, flow, device, package, true);
                 }
                 let r = ui
                     .add_enabled_ui(pkg_err.is_none() && !self.rows.is_empty() && !matches!(flow, "cyclonev" | "gatemate"), |ui| theme::button(ui, icon::MAGIC_WAND, "Auto-assign"))
@@ -3910,9 +4265,9 @@ impl PinPlanner {
                 let apply = ui
                     .add_enabled_ui(!self.rows.is_empty(), |ui| theme::primary_button(ui, icon::FLOPPY_DISK, "Apply to constraints"))
                     .inner
-                    .on_hover_text("Merge these pins into the constraints file (other lines are kept)");
+                    .on_hover_text("Merge and save these pins into the project's constraints file (other lines are kept)");
                 if apply.clicked() {
-                    self.apply(editor, flow);
+                    self.apply(editor, project_dir, flow);
                 }
                 ui.add_space(8.0);
                 // The package is also named on the diagram. Keep the search
@@ -4410,6 +4765,50 @@ impl PinPlanner {
                     }
                 }
             }
+            PackageLayout::Banks { rows, cols } => {
+                let nr = rows.len().max(1) as f32;
+                let nc = cols.len().max(1) as f32;
+                let step = ((rect.width() - 52.0) / nc).min((rect.height() - 44.0) / nr).clamp(6.0, 40.0);
+                let size = Vec2::new(nc * step, nr * step);
+                let origin = rect.center() - size * 0.5 + Vec2::new(14.0, 12.0);
+                let body = Rect::from_min_size(origin, size).expand(step * 0.4);
+                painter.rect_filled(body, 8.0, p.surface);
+                painter.rect_stroke(body, 8.0, theme::stroke(1.0, p.border_strong));
+                let rad = (step * 0.34).clamp(2.0, 12.0);
+                let label_every: usize = if step >= 18.0 { 1 } else if step >= 10.0 { 2 } else { 3 };
+                for (c, cname) in cols.iter().enumerate() {
+                    if c.is_multiple_of(label_every) {
+                        painter.text(
+                            Pos2::new(origin.x + (c as f32 + 0.5) * step, body.top() - 4.0),
+                            Align2::CENTER_BOTTOM,
+                            cname,
+                            FontId::monospace(9.0),
+                            p.text_faint,
+                        );
+                    }
+                }
+                for (ri, bank) in rows.iter().enumerate() {
+                    let cy = origin.y + (ri as f32 + 0.5) * step;
+                    painter.text(Pos2::new(body.left() - 6.0, cy), Align2::RIGHT_CENTER, bank, FontId::monospace(9.5), p.text_faint);
+                    for (c, pad) in cols.iter().enumerate() {
+                        let name = format!("IO_{bank}_{pad}");
+                        let center = Pos2::new(origin.x + (c as f32 + 0.5) * step, cy);
+                        let (col, io) = pin_fill(&name);
+                        let r = if io { rad } else { (rad * 0.68).max(1.25) };
+                        if io {
+                            painter.circle_filled(center, r, col);
+                        } else {
+                            painter.circle_stroke(center, r, theme::stroke(1.0, col));
+                        }
+                        if sel_site.as_deref() == Some(name.as_str()) {
+                            painter.circle_stroke(center, rad + 2.0, theme::stroke(1.5, p.text));
+                        }
+                        if hover.is_some_and(|h| h.distance(center) <= (rad + 1.5).min(step * 0.5)) {
+                            hovered = Some(if io { name } else { format!("~{name}") });
+                        }
+                    }
+                }
+            }
         }
 
         if let Some(h) = hovered {
@@ -4656,7 +5055,7 @@ mod tests {
                     ..Default::default()
                 };
                 out = ctx.run(input, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| planner.ui(ui, editor, "ice40", "demo", "q3"));
+                    egui::CentralPanel::default().show(ctx, |ui| planner.ui(ui, editor, None, "ice40", "demo", "q3"));
                 }).shapes.into_iter().filter_map(|s| match s.shape {
                     egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
                     _ => None,
@@ -4939,7 +5338,7 @@ mod tests {
             ..Default::default()
         };
         let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| p.ui(ui, ed, "ecp5", "LFE5U-25F", "CABGA256"));
+            egui::CentralPanel::default().show(ctx, |ui| p.ui(ui, ed, None, "ecp5", "LFE5U-25F", "CABGA256"));
         });
     }
 
@@ -4956,7 +5355,7 @@ mod tests {
         p.auto_assign();
         assert_eq!(sites(&p), [("clk", "A1"), ("led", "A2")]);
         assert!(p.status_msg.starts_with("Assigned 2 pins"), "{}", p.status_msg);
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         let written = |ed: &CodeEditor, name: &str| ed.tabs.iter().find(|t| t.name == name).map(|t| t.content.clone());
         let lpf = written(&ed, "pins.lpf").unwrap();
         assert!(lpf.contains(r#"LOCATE COMP "led" SITE "A2";"#), "{lpf}");
@@ -4980,7 +5379,7 @@ mod tests {
         p.auto_assign();
         assert_eq!(sites(&p), [("clk", "A2"), ("led", "A1")]);
         assert!(p.status_msg.starts_with("Assigned 1 pin"), "{}", p.status_msg);
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         let text = &ed.tabs[1].content;
         assert!(text.contains(r#"SITE "A1""#) && !text.contains("T15"), "{text}");
     }
@@ -4991,14 +5390,14 @@ mod tests {
         show_ecp5(&ctx, &mut p, &mut ed);
         p.rows[1].site = "44".into();
         p.pending.insert("led".into());
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         assert_eq!(ed.tabs.len(), 1, "a file without a usable pin");
         assert!(p.status_error && p.status_msg.contains("led"), "{}", p.status_msg);
         assert!(p.pending.contains("led"));
         // A good pin is written, and the port with the wrong one stays open.
         p.rows[0].site = "A3".into();
         p.pending.insert("clk".into());
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         let text = &ed.tabs[1].content;
         assert!(text.contains(r#"SITE "A3""#) && !text.contains("44"), "{text}");
         assert!(p.status_error && p.status_msg.contains("led"), "{}", p.status_msg);
@@ -5203,6 +5602,182 @@ mod tests {
         assert!(cp.cells.iter().any(|c| c.name == "c_LC" && (c.x, c.y) == (9, 9)));
         cp.focus_net_or_cell("crc[1][15]");
         assert_eq!(cp.selected_net.as_deref(), Some("crc[1][15]"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gatemate_package_loading_and_layout() {
+        let a1 = load_package("CCGM1A1", "FBGA324").expect("CCGM1A1 FBGA324");
+        assert_eq!(a1.pins.len(), 162);
+        assert!(a1.has_pin("IO_SB_A8"));
+        assert!(a1.has_pin("IO_EB_B1"));
+        assert!(a1.has_pin("IO_WA_A0"));
+        assert!(!a1.has_pin("IO_SB_A9"));
+        assert!(a1.pin("IO_SB_A8").unwrap().function.contains("clock"));
+        assert!(a1.pin("IO_EB_B1").unwrap().function.contains("LED"));
+        assert!(matches!(
+            &a1.layout,
+            PackageLayout::Banks { rows, cols } if rows.len() == 9 && cols.len() == 18
+        ));
+
+        let a2 = load_package("CCGM1A2", "FBGA324").expect("CCGM1A2 FBGA324");
+        assert_eq!(a2.pins.len(), 91);
+        assert!(a2.has_pin("IO_SB_A8"));
+        assert!(a2.has_pin("IO_WC_A8"));
+        assert!(a2.has_pin("IO_EA_B0"));
+        assert!(!a2.has_pin("IO_WA_A0"));
+        assert!(!a2.has_pin("IO_SB_A1"));
+        assert!(!a2.has_pin("IO_NA_A0"));
+        assert!(load_package("CCGM1A1", "TQFP144").is_err());
+
+        // Package view draws the GateMate Banks layout without panicking.
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut planner = PinPlanner::default();
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.new_tab("top.v", "module top(input clk, output [7:0] led); endmodule\n", Lang::Verilog);
+        ed.new_tab("top.ccf", "Net \"clk\" Loc = \"IO_SB_A8\" | SCHMITT_TRIGGER=true;\n", Lang::Plain);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 700.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                planner.ui(ui, &mut ed, None, "gatemate", "CCGM1A1", "FBGA324");
+            });
+        });
+        assert_eq!(planner.rows[0].site, "IO_SB_A8");
+    }
+
+    #[test]
+    fn pin_planner_reads_disk_project_overlays_dirty_tabs_and_saves_directly() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_pin_disk_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // More than 8 files so a closed top file and constraint file must still be found on disk.
+        for i in 0..9 {
+            fs::write(
+                dir.join(format!("sub_{i}.v")),
+                format!("module sub_{i}(input a, output b); assign b = a; endmodule\n"),
+            )
+            .unwrap();
+        }
+        fs::write(
+            dir.join("design.cfg"),
+            "DEVICE=iCE40HX1K\nPACKAGE=tq144\nTOP=my_top\nFREQ=12\n",
+        )
+        .unwrap();
+        let top_path = dir.join("my_top.v");
+        fs::write(
+            &top_path,
+            "module my_top(input clk, output [1:0] led);\n  sub_0 u0(.a(clk), .b(led[0]));\nendmodule\n",
+        )
+        .unwrap();
+        let pcf_path = dir.join("my_top.pcf");
+        fs::write(&pcf_path, "# keep comment\nset_io clk 21\n").unwrap();
+
+        let pins = ["21", "98", "99", "100"].map(|name| PackagePin {
+            name: name.into(),
+            ..Default::default()
+        });
+        let info = PackageInfo::new("tq144", pins.into());
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40HX1K".into(), "tq144".into(), Ok(info))),
+            ..Default::default()
+        };
+
+        // Editor has NO open tabs at all: disk files alone must populate top_module, ports, and existing pins.
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40HX1K", "tq144", false);
+        assert_eq!(planner.top_module, "my_top");
+        assert_eq!(sites(&planner), [("clk", "21"), ("led[0]", ""), ("led[1]", "")]);
+
+        // Dirty open editor buffer overlays disk without saving first.
+        ed.open_file(&top_path);
+        ed.tabs[0].content =
+            "module my_top(input clk, input btn, output [1:0] led);\n  sub_0 u0(.a(clk), .b(led[0]));\nendmodule\n"
+                .into();
+        ed.tabs[0].dirty = true;
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40HX1K", "tq144", false);
+        assert_eq!(
+            sites(&planner),
+            [("clk", "21"), ("btn", ""), ("led[0]", ""), ("led[1]", "")]
+        );
+
+        // Apply persists directly to my_top.pcf on disk without creating an unsaved pins.pcf tab.
+        planner.rows[1].site = "100".into();
+        planner.rows[2].site = "99".into();
+        planner.rows[3].site = "999".into(); // invalid pin on this package!
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert_eq!(ed.tabs.len(), 1, "must not spawn duplicate pins.pcf tab");
+        assert!(!dir.join("pins.pcf").exists(), "must update existing my_top.pcf");
+        let saved = fs::read_to_string(&pcf_path).unwrap();
+        assert!(saved.contains("# keep comment"), "{saved}");
+        assert!(saved.contains("set_io clk 21"), "{saved}");
+        assert!(saved.contains("set_io btn 100"), "{saved}");
+        assert!(saved.contains("set_io led[0] 99"), "{saved}");
+        assert!(!saved.contains("999"), "PR #22 invalid-pin guard must stay intact: {saved}");
+        assert!(planner.status_error && planner.status_msg.contains("led[1]"), "{}", planner.status_msg);
+        assert!(ed.take_saved_paths().contains(&pcf_path));
+
+        // When my_top.pcf IS open, Apply updates and marks the open tab clean.
+        ed.open_file(&pcf_path);
+        planner.rows[3].site = "98".into();
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        let pcf_tab = ed.tabs.iter().find(|t| t.name == "my_top.pcf").unwrap();
+        assert!(!pcf_tab.dirty, "open constraint tab should be synced and clean");
+        assert!(pcf_tab.content.contains("set_io led[1] 98"));
+        assert!(fs::read_to_string(&pcf_path).unwrap().contains("set_io led[1] 98"));
+
+        // When no native constraint file exists yet (e.g. switched to ECP5), Apply creates <top>.lpf on disk.
+        let lpf_pins = ["A1", "A2", "A3", "A4"].map(|name| PackagePin {
+            name: name.into(),
+            ..Default::default()
+        });
+        planner.package_cache = Some(("LFE5U-25F".into(), "CABGA256".into(), Ok(PackageInfo::new("CABGA256", lpf_pins.into()))));
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA256", true);
+        planner.auto_assign();
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        let created_lpf = dir.join("my_top.lpf");
+        assert!(created_lpf.is_file(), "expected my_top.lpf to be created directly on disk");
+        let lpf_text = fs::read_to_string(&created_lpf).unwrap();
+        assert!(lpf_text.contains(r#"LOCATE COMP "clk""#), "{lpf_text}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_top_ports_covers_disk_and_dirty_buffers() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_ports_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let top_path = dir.join("demo.v");
+        fs::write(&top_path, "module demo(input clk, input rst_n, output [3:0] led); endmodule\n").unwrap();
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+
+        // Disk-only (no open tabs).
+        let ports = project_top_ports(Some(&dir), &ed, Some("demo"));
+        assert_eq!(
+            ports,
+            vec![
+                ("clk".into(), 1, true),
+                ("rst_n".into(), 1, true),
+                ("led".into(), 4, false),
+            ]
+        );
+
+        // Dirty open buffer adds uart_tx before saving.
+        ed.open_file(&top_path);
+        ed.tabs[0].content =
+            "module demo(input clk, input rst_n, output [3:0] led, output uart_tx); endmodule\n".into();
+        ed.tabs[0].dirty = true;
+        let ports2 = project_top_ports(Some(&dir), &ed, Some("demo"));
+        assert_eq!(ports2.len(), 4);
+        assert_eq!(ports2[3], ("uart_tx".into(), 1, false));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

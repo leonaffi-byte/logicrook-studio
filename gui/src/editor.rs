@@ -695,6 +695,8 @@ pub struct CodeEditor {
     pub request_sim: bool,
     pub request_goto_def: bool,
     pub request_project_search: bool,
+    pub request_virtual_fpga: bool,
+    pub generated_tb: Option<PathBuf>,
 
     // private state
     ac_anchor: usize,
@@ -753,6 +755,8 @@ impl Default for CodeEditor {
             request_sim: false,
             request_goto_def: false,
             request_project_search: false,
+            request_virtual_fpga: false,
+            generated_tb: None,
             ac_anchor: 0,
             ac_scroll_to_sel: false,
             sel: (0, 0),
@@ -834,7 +838,7 @@ impl CodeEditor {
         self.tabs.get(self.active)
     }
 
-    fn find_tab_by_path(&self, path: &Path) -> Option<usize> {
+    pub fn find_tab_by_path(&self, path: &Path) -> Option<usize> {
         self.tabs
             .iter()
             .position(|t| t.path.as_deref().map(|p| same_path(p, path)).unwrap_or(false))
@@ -1033,6 +1037,46 @@ impl CodeEditor {
 
     pub fn take_saved_paths(&mut self) -> Vec<PathBuf> {
         std::mem::take(&mut self.saved_paths)
+    }
+
+    /// Persist `content` directly to `path`, syncing any open tab for that file (or matching
+    /// unsaved tab with the same filename) and notifying the shell via `saved_paths`.
+    pub fn write_project_file(&mut self, path: &Path, content: &str) -> Result<(), String> {
+        let fname = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        let tab_idx = self.find_tab_by_path(path).or_else(|| {
+            self.tabs
+                .iter()
+                .position(|t| t.path.is_none() && t.name.eq_ignore_ascii_case(&fname))
+        });
+        if let Some(i) = tab_idx {
+            let tab = &mut self.tabs[i];
+            if tab.read_only || tab.unreadable {
+                return Err(format!("{} is read-only", tab.name));
+            }
+            let (norm, had_crlf) = normalize_newlines(content);
+            tab.content = norm;
+            if tab.path.is_none() {
+                tab.crlf = had_crlf;
+            }
+            fs::write(path, tab.disk_bytes())
+                .map_err(|e| format!("{}: {}", tab.name, friendly_io_error(&e)))?;
+            tab.dirty = false;
+            tab.path = Some(path.to_path_buf());
+            if !fname.is_empty() {
+                tab.name = fname;
+                tab.lang = Lang::from_name(&tab.name);
+            }
+            let id = tab.id;
+            self.sym_cache.remove(&id);
+        } else {
+            fs::write(path, content.as_bytes())
+                .map_err(|e| format!("{fname}: {}", friendly_io_error(&e)))?;
+        }
+        self.saved_paths.push(path.to_path_buf());
+        Ok(())
     }
 
     /// Interactive Save All must not let a pending project switch or quit discard untitled tabs.
@@ -1338,35 +1382,94 @@ impl CodeEditor {
     // ---------------------------------------------------------------------
 
     /// Create a testbench for the top module / entity of the active tab.
+    /// When a project folder is open, writes directly to `project_dir/tb_<mod>.<ext>`
+    /// (picking `tb_<mod>_2.<ext>`, ... instead of overwriting an existing file) and opens the
+    /// saved tab so simulation (F5) works immediately without a Save dialog.
     pub fn generate_testbench_for_active(&mut self) {
         let Some(tab) = self.tabs.get(self.active) else { return };
-        let (tb_name, code, lang) = match tab.lang {
+        enum TbSpec {
+            Vhdl(VhdlEntity),
+            Verilog(ModuleHeader, bool, Lang),
+        }
+        let (base_stem, ext, spec) = match tab.lang {
             Lang::Vhdl => {
                 let ents = parse_vhdl_entities(&tab.content);
                 let Some(ent) = ents.into_iter().find(|e| !e.ports.is_empty()) else {
                     self.error("No entity with ports found in this file");
                     return;
                 };
-                (format!("tb_{}.vhd", ent.name), build_vhdl_tb(&ent), Lang::Vhdl)
+                let stem = format!("tb_{}", ent.name);
+                (stem, "vhd", TbSpec::Vhdl(ent))
             }
             Lang::Verilog | Lang::SystemVerilog => {
                 let mods = parse_verilog_modules(&tab.content);
-                let Some(m) = pick_top_module(&mods) else {
+                let Some(m) = pick_top_module(&mods).cloned() else {
                     self.error("No module with ports found in this file");
                     return;
                 };
                 let sv = tab.lang == Lang::SystemVerilog;
                 let ext = if sv { "sv" } else { "v" };
-                (format!("tb_{}.{}", m.name, ext), build_verilog_tb(m, sv), tab.lang)
+                let stem = format!("tb_{}", m.name);
+                (stem, ext, TbSpec::Verilog(m, sv, tab.lang))
             }
             _ => {
                 self.error("Open a Verilog or VHDL file to generate a testbench");
                 return;
             }
         };
-        let name = self.unique_tab_name(&tb_name);
+
+        let render = |tb_ident: &str| match &spec {
+            TbSpec::Vhdl(ent) => (build_vhdl_tb(ent, tb_ident), Lang::Vhdl),
+            TbSpec::Verilog(m, sv, lang) => (build_verilog_tb(m, *sv, tb_ident), *lang),
+        };
+
+        if let Some(dir) = self.project_dir.clone().filter(|d| d.is_dir()) {
+            let safe_stem = crate::workspace::sanitize_ident(&base_stem);
+            let stem = if safe_stem.is_empty() { "tb_design".to_string() } else { safe_stem };
+            let (tb_ident, fname) = self.unique_project_tb_name(&dir, &stem, ext);
+            let path = match crate::core::project_file(&dir, &fname) {
+                Ok(p) => p,
+                Err(e) => {
+                    self.error(e);
+                    return;
+                }
+            };
+            let (code, _lang) = render(&tb_ident);
+            if let Err(e) = fs::write(&path, code.as_bytes()) {
+                self.error(format!("Couldn't save {fname}: {}", friendly_io_error(&e)));
+                return;
+            }
+            self.saved_paths.push(path.clone());
+            self.generated_tb = Some(path.clone());
+            self.open_file(&path);
+            self.info(format!("Saved {fname} — press F5 to simulate"));
+            return;
+        }
+
+        let want = format!("{base_stem}.{ext}");
+        let name = self.unique_tab_name(&want);
+        let tb_ident = name.rsplit_once('.').map_or(base_stem.as_str(), |(s, _)| s);
+        let (code, lang) = render(tb_ident);
         self.new_tab(&name, &code, lang);
         self.info(format!("Created {name}"));
+    }
+
+    fn unique_project_tb_name(&self, dir: &Path, stem: &str, ext: &str) -> (String, String) {
+        let taken = |ident: &str| {
+            let fname = format!("{ident}.{ext}");
+            dir.join(&fname).symlink_metadata().is_ok()
+                || self.tabs.iter().any(|t| t.name.eq_ignore_ascii_case(&fname))
+        };
+        if !taken(stem) {
+            return (stem.to_string(), format!("{stem}.{ext}"));
+        }
+        for i in 2.. {
+            let ident = format!("{stem}_{i}");
+            if !taken(&ident) {
+                return (ident.clone(), format!("{ident}.{ext}"));
+            }
+        }
+        unreachable!()
     }
 
     fn unique_tab_name(&self, want: &str) -> String {
@@ -2339,6 +2442,17 @@ impl CodeEditor {
                         self.request_lint = true;
                     }
                 });
+                if self.project_dir.is_some() {
+                    let action = if labels {
+                        theme::ghost_button(ui, icon::WAVEFORM, "Virtual FPGA")
+                            .on_hover_text("Open active project in Virtual FPGA")
+                    } else {
+                        theme::icon_button(ui, icon::WAVEFORM, "Open active project in Virtual FPGA")
+                    };
+                    if action.clicked() {
+                        self.request_virtual_fpga = true;
+                    }
+                }
             });
         });
         bottom_border(ui, r.response.rect);
@@ -4724,7 +4838,7 @@ fn pick_clock_reset(ports: &[PortDecl]) -> (Option<String>, Option<String>) {
     (clk, rst)
 }
 
-fn build_verilog_tb(m: &ModuleHeader, sv: bool) -> String {
+fn build_verilog_tb(m: &ModuleHeader, sv: bool, tb_ident: &str) -> String {
     let top = &m.name;
     let (clk, rst) = pick_clock_reset(&m.ports);
     let rst_low = rst.as_deref().map(reset_is_active_low).unwrap_or(false);
@@ -4733,7 +4847,7 @@ fn build_verilog_tb(m: &ModuleHeader, sv: bool) -> String {
     let out_kw = if sv { "logic" } else { "wire" };
     let mut s = String::new();
     s.push_str("`timescale 1ns/1ps\n\n");
-    s.push_str(&format!("module tb_{top};\n"));
+    s.push_str(&format!("module {tb_ident};\n"));
     if !m.params.is_empty() {
         s.push_str(&format!("    // Parameters of {top}\n"));
         for p in &m.params {
@@ -4792,7 +4906,7 @@ fn build_verilog_tb(m: &ModuleHeader, sv: bool) -> String {
     s.push_str("    );\n\n");
     s.push_str("    integer cyc;\n    initial begin\n");
     s.push_str("        $dumpfile(\"wave.vcd\");\n");
-    s.push_str(&format!("        $dumpvars(0, tb_{top});\n"));
+    s.push_str(&format!("        $dumpvars(0, {tb_ident});\n"));
     if let Some(r) = &rst {
         s.push_str(&format!("        {r} = {assert_v};\n"));
         match &clk {
@@ -4832,15 +4946,15 @@ fn vhdl_init(ty: &str) -> &'static str {
     }
 }
 
-fn build_vhdl_tb(e: &VhdlEntity) -> String {
+fn build_vhdl_tb(e: &VhdlEntity, tb_ident: &str) -> String {
     let top = &e.name;
     let (clk, rst) = pick_clock_reset(&e.ports);
     let rst_low = rst.as_deref().map(reset_is_active_low).unwrap_or(false);
     let (assert_v, release_v) = if rst_low { ("'0'", "'1'") } else { ("'1'", "'0'") };
     let mut s = String::new();
     s.push_str("library ieee;\nuse ieee.std_logic_1164.all;\nuse ieee.numeric_std.all;\n\n");
-    s.push_str(&format!("entity tb_{top} is\nend entity tb_{top};\n\n"));
-    s.push_str(&format!("architecture sim of tb_{top} is\n"));
+    s.push_str(&format!("entity {tb_ident} is\nend entity {tb_ident};\n\n"));
+    s.push_str(&format!("architecture sim of {tb_ident} is\n"));
     for g in &e.generics {
         let val = if g.value.is_empty() { "0".to_string() } else { g.value.clone() };
         s.push_str(&format!("    constant {} : {} := {};\n", g.name, g.ty, val));
@@ -5274,7 +5388,7 @@ mod tests {
         let m = pick_top_module(&mods).expect("top");
         assert_eq!(m.name, "crc8");
         assert_eq!(m.ports.len(), 6);
-        let tb = build_verilog_tb(m, false);
+        let tb = build_verilog_tb(m, false, "tb_crc8");
         assert!(tb.contains(".din"));
         assert!(tb.contains("reg  [7:0] din"), "{tb}");
     }
@@ -5292,7 +5406,7 @@ mod tests {
         assert_eq!(port(m, "wdata2").range.as_deref(), Some("[WIDTH-1:0]"));
         assert_eq!(port(m, "level").width, Some(6));
         assert_eq!(port(m, "half").width, Some(8));
-        let tb = build_verilog_tb(m, false);
+        let tb = build_verilog_tb(m, false, "tb_fifo");
         assert!(tb.contains("localparam WIDTH = 16;"));
         assert!(tb.contains("[WIDTH-1:0]"));
         assert!(tb.contains(".WIDTH(WIDTH)"));
@@ -5338,7 +5452,7 @@ mod tests {
             assert!(reset_is_active_low(n), "{n} should be active-low");
         }
         let m = &parse_verilog_modules("module m(input clk, input rst_n, output q); endmodule")[0];
-        let tb = build_verilog_tb(m, false);
+        let tb = build_verilog_tb(m, false, "tb_m");
         assert!(tb.contains("rst_n = 1'b0;") && tb.contains("rst_n = 1'b1;"));
     }
 
@@ -5353,7 +5467,7 @@ mod tests {
         assert_eq!(e.ports.len(), 3);
         assert_eq!(e.ports[2].width, Some(12));
         assert_eq!(e.ports[2].dir, "out");
-        let tb = build_vhdl_tb(e);
+        let tb = build_vhdl_tb(e, "tb_ctr");
         assert!(tb.contains("constant WIDTH : integer := 12;"));
         assert!(tb.contains("std_logic_vector(WIDTH-1 downto 0) := (others => '0')"));
         assert!(tb.contains("rst_in <= '1';"));
@@ -6199,5 +6313,64 @@ mod tests {
         assert_eq!(job.text, src);
         let covered: usize = job.sections.iter().map(|s| s.byte_range.len()).sum();
         assert_eq!(covered, src.len());
+    }
+
+    #[test]
+    fn generate_testbench_saves_directly_into_project_dir_without_overwriting() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_tb_gen_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let top_v = dir.join("counter.v");
+        fs::write(&top_v, STARTER_VERILOG).unwrap();
+        let top_vhd = dir.join("counter_vhdl.vhd");
+        fs::write(&top_vhd, STARTER_VHDL).unwrap();
+
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.project_dir = Some(dir.clone());
+        ed.open_file(&top_v);
+
+        // First generation writes directly to project_dir/tb_counter.v and opens it clean.
+        ed.generate_testbench_for_active();
+        let tb1 = dir.join("tb_counter.v");
+        assert!(tb1.is_file(), "tb_counter.v should be saved on disk");
+        assert_eq!(ed.generated_tb.as_ref(), Some(&tb1));
+        assert!(ed.take_saved_paths().contains(&tb1));
+        let active = ed.active_tab().unwrap();
+        assert_eq!(active.name, "tb_counter.v");
+        assert_eq!(active.path.as_ref(), Some(&tb1));
+        assert!(!active.dirty, "generated project testbench should be saved cleanly");
+        assert!(active.content.contains("module tb_counter;"));
+
+        // Mark tb_counter.v with custom text, switch back to counter.v, generate again:
+        // must NOT overwrite tb_counter.v, instead writes tb_counter_2.v!
+        fs::write(&tb1, "// user custom testbench\n").unwrap();
+        ed.open_file(&top_v);
+        ed.generate_testbench_for_active();
+        let tb2 = dir.join("tb_counter_2.v");
+        assert!(tb2.is_file(), "second generation should create tb_counter_2.v");
+        assert_eq!(fs::read_to_string(&tb1).unwrap(), "// user custom testbench\n");
+        let active2 = ed.active_tab().unwrap();
+        assert_eq!(active2.name, "tb_counter_2.v");
+        assert!(!active2.dirty);
+        assert!(active2.content.contains("module tb_counter_2;"));
+        assert!(active2.content.contains("$dumpvars(0, tb_counter_2);"));
+
+        // VHDL testbench saves directly to tb_counter_vhdl.vhd.
+        ed.open_file(&top_vhd);
+        ed.generate_testbench_for_active();
+        let tb_vhd = dir.join("tb_counter_vhdl.vhd");
+        assert!(tb_vhd.is_file());
+        assert!(fs::read_to_string(&tb_vhd).unwrap().contains("entity tb_counter_vhdl is"));
+
+        // Without a project_dir, falls back to unsaved in-memory tab.
+        let mut standalone = CodeEditor::default();
+        standalone.project_dir = None;
+        standalone.generate_testbench_for_active();
+        assert!(standalone.active_tab().unwrap().path.is_none());
+        assert!(standalone.active_tab().unwrap().dirty);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

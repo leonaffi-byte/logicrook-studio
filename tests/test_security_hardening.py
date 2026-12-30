@@ -112,6 +112,24 @@ class TestDesignCfgAndCliHardening:
         assert cfg["PNR_OPTS"] == "--mine --pcf-allow-unconstrained"
         assert "LD_PRELOAD" not in cfg and "ignored: LD_PRELOAD" in capsys.readouterr().err
 
+    def test_board_key_in_design_cfg_accepted_and_shell_payload_not_executed(self, tmp_path: Path):
+        canary = tmp_path / "board_pwned"
+        (tmp_path / "a.v").write_text("module top; endmodule\n", encoding="utf-8")
+        (tmp_path / "design.cfg").write_text(
+            'TOP=top\nDEVICE=LFE5U-85F\nPACKAGE=CABGA381\nSRCS="a.v"\nBOARD=ulx3s\n',
+            encoding="utf-8",
+        )
+        cfg = FPGAFLOW.read_cfg(str(tmp_path))
+        assert cfg["TOP"] == "top"
+        assert cfg["DEVICE"] == "LFE5U-85F"
+
+        (tmp_path / "design.cfg").write_text(
+            f'TOP=top\nDEVICE=LFE5U-85F\nPACKAGE=CABGA381\nSRCS="a.v"\nBOARD=$(touch {canary.as_posix()})\n',
+            encoding="utf-8",
+        )
+        FPGAFLOW.read_cfg(str(tmp_path))
+        assert not canary.exists()
+
     def test_validate_ident_and_read_ports_block_yosys_exec_injection(self, tmp_path: Path):
         for good in ("top", "_clk0", "mod$1", "Acc_Top_2"):
             assert FPGAFLOW.validate_ident(good) == good

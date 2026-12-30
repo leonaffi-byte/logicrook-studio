@@ -32,7 +32,10 @@ impl FileList {
             let testbench = engine::is_tb_name(&name);
             let group = if is_hdl(&name) {
                 usize::from(testbench)
-            } else if [".pcf", ".lpf", ".pdc", ".sdc", ".xdc"].iter().any(|ext| name.ends_with(ext)) {
+            } else if [".pcf", ".lpf", ".pdc", ".sdc", ".xdc", ".cst", ".qsf", ".ccf"]
+                .iter()
+                .any(|ext| name.ends_with(ext))
+            {
                 2
             } else {
                 3
@@ -225,6 +228,26 @@ mod tests {
             ]
         );
         assert!(FileList::new(&[]).rows.is_empty());
+    }
+
+    #[test]
+    fn constraints_group_includes_cst_qsf_and_ccf() {
+        let files = ["board.CST", "cyclone.qsf", "evb.CCF", "top.v"].map(PathBuf::from);
+        let list = FileList::new(&files);
+        assert_eq!(
+            list.rows,
+            [
+                Row::Header("SOURCES", 1),
+                Row::File { index: 3, testbench: false },
+                Row::Header("CONSTRAINTS", 3),
+                Row::File { index: 0, testbench: false },
+                Row::File { index: 1, testbench: false },
+                Row::File { index: 2, testbench: false },
+            ]
+        );
+        for i in 0..3 {
+            assert_eq!(list.names[i].icon, icon::PUSH_PIN);
+        }
     }
 
     #[test]

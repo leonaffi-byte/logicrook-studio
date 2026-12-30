@@ -13,6 +13,10 @@ pub(super) struct Adapter {
     pub files: Vec<PathBuf>,
     /// Inputs held high.
     pub idle: Vec<String>,
+    /// Optional DUT port widths (in bits) for narrower-than-panel `led`/`sw`/`btn` bindings.
+    pub widths: std::collections::BTreeMap<String, usize>,
+    /// Optional project directory for `$readmemh` data files and includes.
+    pub project_dir: Option<PathBuf>,
     pub system: Option<SystemPart>,
 }
 
@@ -66,6 +70,7 @@ impl Adapter {
         let mut used = std::collections::BTreeSet::new();
         let mut actual = std::collections::BTreeSet::new();
         let mut ports = Vec::new();
+        let mut extra_assigns = String::new();
         for item in self.ports.split_ascii_whitespace() {
             let (signal, port) = item.split_once('=').unwrap_or((item, item));
             if !identifier(port) || !actual.insert(port) || !used.insert(signal) {
@@ -87,8 +92,31 @@ impl Adapter {
                     else {
                         return Err(format!("No {signal} signal on this panel."));
                     };
+                    let dut_w = self.widths.get(signal).copied();
                     if matches!(signal, "sw" | "btn") {
-                        format!("{signal}[{}:0]", width - 1)
+                        match dut_w {
+                            Some(1) => format!("{signal}[0]"),
+                            Some(w) if w > 1 && w < width => format!("{signal}[{}:0]", w - 1),
+                            _ => format!("{signal}[{}:0]", width - 1),
+                        }
+                    } else if signal == "led" {
+                        match dut_w {
+                            Some(w) if w >= 1 && w < width => {
+                                let pad = width - w;
+                                let off = if layout.low() { "1" } else { "0" }.repeat(pad);
+                                extra_assigns.push_str(&format!(
+                                    "assign led[{}:{}] = {pad}'b{off};\n    ",
+                                    width - 1,
+                                    w
+                                ));
+                                if w == 1 {
+                                    "led[0]".into()
+                                } else {
+                                    format!("led[{}:0]", w - 1)
+                                }
+                            }
+                            _ => signal.into(),
+                        }
                     } else {
                         signal.into()
                     }
@@ -131,7 +159,7 @@ impl Adapter {
         }
         let none = SystemPart::default();
         let s = self.system.as_ref().unwrap_or(&none);
-        Ok(format!("{}{model}{} {}dut({}{});", s.wires, self.top, s.parameters, ports.join(","), s.connections))
+        Ok(format!("{}{extra_assigns}{model}{} {}dut({}{});", s.wires, self.top, s.parameters, ports.join(","), s.connections))
     }
 
     pub fn bench(&self, layout: &Panel, record: bool) -> Result<String, String> {
@@ -142,11 +170,208 @@ impl Adapter {
             self.maps("seg"),
             false,
             record,
-            layout.board.is_some_and(|b| b.clk_n.is_some()),
+            self.maps("clk_n") || layout.board.is_some_and(|b| b.clk_n.is_some()),
         );
         bench.push_str(MODELS);
         Ok(bench)
     }
+}
+
+fn hdl_port_width(p: &chip_planner::HdlPort) -> usize {
+    match p.range {
+        Some((a, b)) => {
+            let span = a.abs_diff(b);
+            if span > 1023 { 1 } else { span as usize + 1 }
+        }
+        None => 1,
+    }
+}
+
+/// Automatically matches a DUT's parsed top-level ports to Virtual FPGA panel signals.
+/// Only binds signals available on `layout` (including complete signal groups like `an`+`seg`),
+/// returning the adapter `ports` mapping string and per-signal DUT port widths.
+pub(super) fn auto_match_ports(
+    ports: &[chip_planner::HdlPort],
+    layout: &Panel,
+    vhdl: bool,
+) -> (String, std::collections::BTreeMap<String, usize>) {
+    use chip_planner::PortDir;
+    let mut bindings: Vec<String> = Vec::new();
+    let mut widths = std::collections::BTreeMap::new();
+    let mut claimed: std::collections::HashSet<usize> = std::collections::HashSet::new();
+
+    let fmt_port = |name: &str| {
+        if vhdl {
+            name.to_ascii_lowercase()
+        } else {
+            name.to_string()
+        }
+    };
+    let push_binding = |bindings: &mut Vec<String>, signal: &str, port: &str| {
+        if signal == port {
+            bindings.push(signal.to_string());
+        } else {
+            bindings.push(format!("{signal}={port}"));
+        }
+    };
+    let find_exact = |aliases: &[&str], dir_ok: fn(PortDir) -> bool, max_w: Option<usize>, claimed: &std::collections::HashSet<usize>| -> Option<usize> {
+        for &alias in aliases {
+            if let Some((idx, _)) = ports.iter().enumerate().find(|(i, p)| {
+                !claimed.contains(i)
+                    && dir_ok(p.dir)
+                    && max_w.is_none_or(|mw| hdl_port_width(p) <= mw)
+                    && p.name.eq_ignore_ascii_case(alias)
+            }) {
+                return Some(idx);
+            }
+        }
+        None
+    };
+
+    let is_in = |d: PortDir| d == PortDir::In;
+    let is_out = |d: PortDir| d == PortDir::Out;
+    let is_any = |_: PortDir| true;
+
+    // 1. Primary clock input
+    let clk_idx = find_exact(
+        &["clk", "clock", "sys_clk", "clk_in", "clk_i", "i_clk", "clk_p", "mclk"],
+        is_in,
+        Some(1),
+        &claimed,
+    )
+    .or_else(|| {
+        ports.iter().enumerate().find_map(|(i, p)| {
+            if claimed.contains(&i) || p.dir != PortDir::In || hdl_port_width(p) != 1 {
+                return None;
+            }
+            let lo = p.name.to_ascii_lowercase();
+            let neg = lo.ends_with("_n") || lo.ends_with("_neg") || lo.ends_with("_ib") || lo == "clkn";
+            let out_like = lo.ends_with("_o") || lo.ends_with("_out") || lo.starts_with("o_");
+            (!neg && !out_like && (lo.starts_with("clk_") || lo.ends_with("_clk") || lo.contains("clock")))
+                .then_some(i)
+        })
+    });
+    if let Some(i) = clk_idx {
+        claimed.insert(i);
+        push_binding(&mut bindings, "clk", &fmt_port(&ports[i].name));
+    }
+
+    // 2. Differential negative clock input
+    if let Some(i) = find_exact(&["clk_n", "clkn", "clk_neg", "clk_ib", "sys_clk_n"], is_in, Some(1), &claimed) {
+        claimed.insert(i);
+        push_binding(&mut bindings, "clk_n", &fmt_port(&ports[i].name));
+    }
+
+    // 3. Reset input (check active-low aliases before active-high)
+    if let Some(i) = find_exact(
+        &["rst_n", "reset_n", "rstn", "resetn", "areset_n", "arst_n", "nrst", "nreset", "rst_ni", "i_rst_n", "rst_b"],
+        is_in,
+        Some(1),
+        &claimed,
+    ) {
+        claimed.insert(i);
+        push_binding(&mut bindings, "rst_n", &fmt_port(&ports[i].name));
+    } else if let Some(i) = find_exact(
+        &["rst", "reset", "sys_rst", "rst_i", "i_rst", "arst", "srst", "rst_in"],
+        is_in,
+        Some(1),
+        &claimed,
+    ) {
+        claimed.insert(i);
+        push_binding(&mut bindings, "rst", &fmt_port(&ports[i].name));
+    }
+
+    // 4. Switches & buttons (only when present on the selected panel)
+    if !layout.switches.is_empty() {
+        if let Some(i) = find_exact(&["sw", "switches", "sw_i", "i_sw", "sw_in"], is_in, None, &claimed) {
+            claimed.insert(i);
+            widths.insert("sw".into(), hdl_port_width(&ports[i]));
+            push_binding(&mut bindings, "sw", &fmt_port(&ports[i].name));
+        }
+    }
+    if !layout.buttons.is_empty() {
+        if let Some(i) = find_exact(
+            &["btn", "btns", "button", "buttons", "btn_i", "i_btn", "btn_in", "key", "keys"],
+            is_in,
+            None,
+            &claimed,
+        ) {
+            claimed.insert(i);
+            widths.insert("btn".into(), hdl_port_width(&ports[i]));
+            push_binding(&mut bindings, "btn", &fmt_port(&ports[i].name));
+        }
+    }
+
+    // 5. LEDs
+    if !layout.leds.is_empty() {
+        let led_idx = find_exact(
+            &["led", "leds", "led_o", "o_led", "led_out", "lights"],
+            is_out,
+            None,
+            &claimed,
+        )
+        .or_else(|| find_exact(&["q"], is_out, Some(layout.leds.len()), &claimed));
+        if let Some(i) = led_idx {
+            claimed.insert(i);
+            widths.insert("led".into(), hdl_port_width(&ports[i]));
+            push_binding(&mut bindings, "led", &fmt_port(&ports[i].name));
+        }
+    }
+
+    // 6. Seven-segment display (requires both `an` and `seg` on both panel and DUT)
+    if !layout.anodes.is_empty() && !layout.segments.is_empty() {
+        let an_idx = find_exact(&["an", "an_n", "anode", "anodes", "dig", "digit", "an_o"], is_out, None, &claimed);
+        let seg_idx = find_exact(&["seg", "segs", "seg_n", "sseg", "seven_seg", "seg_o"], is_out, None, &claimed);
+        if let (Some(ai), Some(si)) = (an_idx, seg_idx) {
+            if ai != si {
+                claimed.insert(ai);
+                claimed.insert(si);
+                push_binding(&mut bindings, "an", &fmt_port(&ports[ai].name));
+                push_binding(&mut bindings, "seg", &fmt_port(&ports[si].name));
+            }
+        }
+    }
+
+    // 7. UART TX / RX
+    if let Some(i) = find_exact(&["uart_tx", "tx", "txd", "uart_txd", "uart_tx_o", "o_uart_tx", "tx_o"], is_out, Some(1), &claimed) {
+        claimed.insert(i);
+        push_binding(&mut bindings, "uart_tx", &fmt_port(&ports[i].name));
+    }
+    if let Some(i) = find_exact(&["uart_rx", "rx", "rxd", "uart_rxd", "uart_rx_i", "i_uart_rx", "rx_i"], is_in, Some(1), &claimed) {
+        claimed.insert(i);
+        push_binding(&mut bindings, "uart_rx", &fmt_port(&ports[i].name));
+    }
+
+    // 8. Expansion GPIO
+    if let Some(i) = find_exact(&["gpio_in", "i_gpio", "gpio_i"], is_in, Some(8), &claimed) {
+        claimed.insert(i);
+        push_binding(&mut bindings, "gpio_in", &fmt_port(&ports[i].name));
+    }
+    if let Some(i) = find_exact(&["gpio_out", "o_gpio", "gpio_o"], is_out, Some(8), &claimed) {
+        claimed.insert(i);
+        push_binding(&mut bindings, "gpio_out", &fmt_port(&ports[i].name));
+    }
+
+    // 9. Complete peripheral groups (SPI, I2C, RAM, Video)
+    for &(_, group) in GROUPS {
+        let sigs: Vec<&str> = group.split_whitespace().collect();
+        let mut matched: Vec<(&str, usize)> = Vec::new();
+        let mut temp_claimed = claimed.clone();
+        for sig in &sigs {
+            if let Some(i) = find_exact(&[sig], is_any, None, &temp_claimed) {
+                temp_claimed.insert(i);
+                matched.push((sig, i));
+            }
+        }
+        if matched.len() == sigs.len() {
+            for (sig, i) in matched {
+                claimed.insert(i);
+                push_binding(&mut bindings, sig, &fmt_port(&ports[i].name));
+            }
+        }
+    }
+
+    (bindings.join(" "), widths)
 }
 
 impl Adapter {
@@ -157,6 +382,51 @@ impl Adapter {
 }
 
 impl VirtualFpga {
+    /// Preloads Virtual FPGA with the active project's top module, source dependencies, matching
+    /// virtual board preset, and auto-matched port bindings.
+    pub(crate) fn load_project_design(
+        &mut self,
+        project_dir: &Path,
+        top_file: &Path,
+        top_text: String,
+        top_module: &chip_planner::HdlModule,
+        dep_files: Vec<PathBuf>,
+        board: Option<workspace::BoardPreset>,
+        freq_mhz: f64,
+    ) {
+        self.select(board);
+        self.reset();
+        let vhdl = Adapter::is_vhdl(top_file);
+        let top_name = if vhdl {
+            top_module.name.to_ascii_lowercase()
+        } else {
+            top_module.name.clone()
+        };
+        let (ports, widths) = auto_match_ports(&top_module.ports, &self.layout, vhdl);
+        let hz = if freq_mhz.is_finite() && freq_mhz > 0.0 {
+            freq_mhz * 1e6
+        } else {
+            self.layout.mhz() * 1e6
+        };
+        let divider = (hz / 115200.0).round().clamp(4.0, 100_000.0) as u32;
+        self.adapter = Adapter {
+            custom: true,
+            vhdl,
+            top: top_name,
+            ports,
+            divider,
+            files: dep_files,
+            idle: Vec::new(),
+            widths,
+            project_dir: Some(project_dir.to_path_buf()),
+            system: None,
+        };
+        self.starter = false;
+        self.source = top_text;
+        self.sw = 0;
+        self.open = true;
+    }
+
     pub(super) fn load_top(&mut self, path: &Path, text: String) {
         self.reset();
         self.adapter = Adapter::default();
@@ -320,7 +590,10 @@ impl VirtualFpga {
                 });
                 // Fixed ids keep the keyboard when an edit changes the rows above.
                 let top = egui::TextEdit::singleline(&mut self.adapter.top).id_salt("virtual_top");
-                changed |= ui.add(top).changed();
+                if ui.add(top).changed() {
+                    self.adapter.widths.clear();
+                    changed = true;
+                }
                 if self.adapter.maps("uart_rx") || self.adapter.maps("uart_tx") {
                     ui.label("UART clocks/bit");
                     changed |= ui
@@ -329,7 +602,7 @@ impl VirtualFpga {
                 }
             });
             ui.label(theme::small("Use panel=port or just the shared name. Example  clk=sys_clk rst_n=reset_n led=lights"));
-            changed |= ui
+            if ui
                 .add(
                     egui::TextEdit::multiline(&mut self.adapter.ports)
                         .id_salt("virtual_ports")
@@ -337,7 +610,11 @@ impl VirtualFpga {
                         .desired_rows(2)
                         .desired_width(f32::INFINITY),
                 )
-                .changed();
+                .changed()
+            {
+                self.adapter.widths.clear();
+                changed = true;
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.label("Add");
                 for (label, group) in GROUPS.iter().copied().chain([
@@ -427,6 +704,88 @@ mod tests {
         assert!(a.instance(&panel).unwrap().contains(".reset(~rst)"));
         a.top = "bad name".into();
         assert!(a.instance(&panel).is_err());
+    }
+
+    #[test]
+    fn auto_match_ports_and_narrow_widths_generate_valid_instances() {
+        let basys3 = workspace::BOARD_PRESETS.iter().find(|b| b.id == "basys3").unwrap();
+        let panel = Panel::new(Some(*basys3));
+        let src = r#"module my_app(
+            input wire sys_clk,
+            input wire reset_n,
+            input wire [15:0] switches,
+            input wire [4:0] buttons,
+            output wire [15:0] leds,
+            output wire [3:0] an,
+            output wire [6:0] seg,
+            output wire tx,
+            input wire rx
+        );
+        endmodule"#;
+        let top = &chip_planner::parse_verilog_modules(src)[0];
+        let (ports, widths) = auto_match_ports(&top.ports, &panel, false);
+        for expected in [
+            "clk=sys_clk",
+            "rst_n=reset_n",
+            "sw=switches",
+            "btn=buttons",
+            "led=leds",
+            "an",
+            "seg",
+            "uart_tx=tx",
+            "uart_rx=rx",
+        ] {
+            assert!(
+                ports.split_whitespace().any(|tok| tok == expected),
+                "missing {expected} in {ports:?}"
+            );
+        }
+        let a = Adapter {
+            custom: true,
+            top: top.name.clone(),
+            ports,
+            divider: 868,
+            widths,
+            ..Default::default()
+        };
+        let inst = a.instance(&panel).expect("valid Basys 3 instance");
+        assert!(inst.contains(".sys_clk(clk)") && inst.contains(".reset_n(~rst)"), "{inst}");
+
+        // Orphan `seg` without `an` must NOT be bound (would fail Display group validation).
+        let orphan_src = "module partial(input clk, output [6:0] seg, output [3:0] led); endmodule";
+        let partial = &chip_planner::parse_verilog_modules(orphan_src)[0];
+        let (p_ports, p_widths) = auto_match_ports(&partial.ports, &panel, false);
+        assert!(!p_ports.contains("seg"), "{p_ports}");
+        let generic = Panel::new(None);
+        let a_narrow = Adapter {
+            custom: true,
+            top: "partial".into(),
+            ports: p_ports,
+            widths: p_widths,
+            ..Default::default()
+        };
+        let narrow_inst = a_narrow.instance(&generic).expect("narrow led on generic panel");
+        assert!(narrow_inst.contains("assign led[7:4] = 4'b0000;"), "{narrow_inst}");
+        assert!(narrow_inst.contains(".led(led[3:0])"), "{narrow_inst}");
+
+        // VHDL differential-clock entity lowercases names and enables IBUFDS in bench.
+        let kc705 = workspace::BOARD_PRESETS.iter().find(|b| b.id == "kc705").unwrap();
+        let kc_panel = Panel::new(Some(*kc705));
+        let vhdl = "entity Demo_Top is port (CLK, CLK_N : in std_logic; LED : out std_logic_vector(7 downto 0); UART_TX : out std_logic); end entity;";
+        let ent = &chip_planner::parse_vhdl_entities(vhdl)[0];
+        let (v_ports, v_widths) = auto_match_ports(&ent.ports, &kc_panel, true);
+        assert_eq!(v_ports, "clk clk_n led uart_tx");
+        let a_vhdl = Adapter {
+            custom: true,
+            vhdl: true,
+            top: ent.name.to_ascii_lowercase(),
+            ports: v_ports,
+            divider: 1736,
+            widths: v_widths,
+            ..Default::default()
+        };
+        let bench = a_vhdl.bench(&kc_panel, false).expect("valid VHDL diff-clk bench");
+        assert!(bench.contains("demo_top dut(") && bench.contains(".clk_n(~clk)") && bench.contains("module IBUFDS"), "{bench}");
     }
 
     #[test]

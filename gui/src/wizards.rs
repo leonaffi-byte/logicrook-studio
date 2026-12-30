@@ -3411,6 +3411,30 @@ fn portable_only(flow: &str) -> bool {
     crate::core::is_series7(flow) || flow.eq_ignore_ascii_case("gowin")
 }
 
+/// Wizard tabs available for `flow`. Portable flows (Series 7 and Gowin) hide Lattice-specific
+/// Clocking and Constraints wizards while keeping the portable `$readmemh` Memory tab visible.
+pub fn visible_tabs(flow: &str) -> &'static [(WizardTab, &'static str)] {
+    const ALL_TABS: [(WizardTab, &str); 6] = [
+        (WizardTab::Library, "Library"),
+        (WizardTab::IpCores, "IP cores"),
+        (WizardTab::Diagram, "Diagram"),
+        (WizardTab::Clocking, "Clocking"),
+        (WizardTab::Constraints, "Constraints"),
+        (WizardTab::Memory, "Memory"),
+    ];
+    const PORTABLE_TABS: [(WizardTab, &str); 4] = [
+        (WizardTab::Library, "Library"),
+        (WizardTab::IpCores, "IP cores"),
+        (WizardTab::Diagram, "Diagram"),
+        (WizardTab::Memory, "Memory"),
+    ];
+    if portable_only(flow) {
+        &PORTABLE_TABS
+    } else {
+        &ALL_TABS
+    }
+}
+
 impl WizardsHub {
     /// Updates the project context. Cheap; call every frame before [`WizardsHub::ui`].
     pub fn set_context(&mut self, ctx: WizardContext) {
@@ -3454,15 +3478,7 @@ impl WizardsHub {
             .inner_margin(Margin { left: 16.0, right: 16.0, top: 6.0, bottom: 0.0 })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let tabs = [
-                    (WizardTab::Library, "Library"),
-                    (WizardTab::IpCores, "IP cores"),
-                    (WizardTab::Diagram, "Diagram"),
-                    (WizardTab::Clocking, "Clocking"),
-                    (WizardTab::Constraints, "Constraints"),
-                    (WizardTab::Memory, "Memory"),
-                ];
-                let tabs = if portable_only(&self.ctx.flow) { &tabs[..3] } else { &tabs[..] };
+                let tabs = visible_tabs(&self.ctx.flow);
                 if !tabs.iter().any(|(tab,_)| *tab == self.tab) {
                     self.tab = WizardTab::Library;
                 }
@@ -4405,7 +4421,11 @@ impl WizardsHub {
                         self.mem.words.resize(d.max(1), 0);
                     }
                     let bits = self.mem.words.len() * self.mem.width;
-                    hint(ui, &format!("{} bits, about {} × {}", bits, bits.div_ceil(fam.ebr_bits()), fam.ebr_name()));
+                    if portable_only(&self.ctx.flow) {
+                        hint(ui, &format!("{bits} bits. Check memory mapping after synthesis."));
+                    } else {
+                        hint(ui, &format!("{} bits, about {} × {}", bits, bits.div_ceil(fam.ebr_bits()), fam.ebr_name()));
+                    }
                 });
                 field(ui, "Contents", |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -5066,6 +5086,80 @@ mod tests {
             });
         }
         theme::apply(&ctx, theme::ThemeMode::Dark, 1.0);
+    }
+
+    #[test]
+    fn memory_tab_visible_on_series7_and_gowin_and_constraints_uses_top_ports() {
+        for flow in ["artix7", "spartan7", "kintex7", "zynq7", "gowin"] {
+            let tabs = visible_tabs(flow);
+            assert!(tabs.iter().any(|(t, _)| *t == WizardTab::Memory), "{flow}: {tabs:?}");
+            assert!(!tabs.iter().any(|(t, _)| *t == WizardTab::Clocking), "{flow}: {tabs:?}");
+            assert!(!tabs.iter().any(|(t, _)| *t == WizardTab::Constraints), "{flow}: {tabs:?}");
+        }
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        for flow in ["artix7", "gowin"] {
+            let mut hub = WizardsHub::default();
+            hub.set_context(WizardContext {
+                flow: flow.into(),
+                ..Default::default()
+            });
+            hub.tab = WizardTab::Memory;
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        hub.ui(ui);
+                    });
+                },
+            );
+            assert_eq!(hub.tab, WizardTab::Memory, "Memory tab must stay open on {flow}");
+            let texts: Vec<String> = out
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+            assert!(texts.iter().any(|s| s == "Memory"), "{flow}: {texts:?}");
+            assert!(
+                !texts.iter().any(|s| s.contains("4 Kbit EBR")),
+                "{flow} should not show iCE40 EBR hint: {texts:?}"
+            );
+        }
+
+        // On Lattice flows with populated top_ports, Constraints shows "Add design ports".
+        let mut hub = WizardsHub::default();
+        hub.set_context(WizardContext {
+            flow: "ice40".into(),
+            top_ports: vec![("clk".into(), 1, true), ("led".into(), 2, false)],
+            ..Default::default()
+        });
+        hub.tab = WizardTab::Constraints;
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    hub.ui(ui);
+                });
+            },
+        );
+        let texts: Vec<String> = out
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.iter().any(|s| s.contains("Add design ports")), "{texts:?}");
     }
 
     /// Writes sample constraint files (for manual place-and-route checks) to

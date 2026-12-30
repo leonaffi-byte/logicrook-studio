@@ -1395,3 +1395,135 @@ fn verilog_build_with_vhdl_testbench_does_not_prompt_for_ghdl() {
     assert!(app.building);
     app.cancel_build();
 }
+
+#[test]
+fn auto_sim_mode_selects_vhdl_for_differential_clock_boards() {
+    for board_id in ["kc705", "zc706", "redpitaya"] {
+        let board = workspace::BOARD_PRESETS.iter().find(|b| b.id == board_id).unwrap();
+        let files = workspace::generate_project_files(
+            "blinky",
+            &board.target(),
+            workspace::ProjectTemplate::Blinky,
+            workspace::ProjectLang::Vhdl,
+        );
+        assert!(
+            files.iter().any(|(n, _)| n == "fpgaflow_ibufds.v"),
+            "{board_id} VHDL should generate fpgaflow_ibufds.v"
+        );
+        let paths: Vec<PathBuf> = files.iter().map(|(n, _)| PathBuf::from(n)).collect();
+        assert_eq!(
+            auto_sim_mode(&paths, "blinky", None, SimMode::Rtl),
+            SimMode::Vhdl,
+            "{board_id} must auto-select GHDL despite fpgaflow_ibufds.v"
+        );
+    }
+    // Pure Verilog stays RTL; explicit PostPnr is preserved.
+    let v_paths = ["top.v", "tb_top.v"].map(PathBuf::from);
+    assert_eq!(auto_sim_mode(&v_paths, "top", None, SimMode::Rtl), SimMode::Rtl);
+    assert_eq!(auto_sim_mode(&v_paths, "top", None, SimMode::PostPnr), SimMode::PostPnr);
+}
+
+#[test]
+fn page_program_hides_detect_when_programming_is_disabled() {
+    let ctx = egui::Context::default();
+    let draw_texts = |device: &str, package: &str| {
+        let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+        app.device = device.into();
+        app.package = package.into();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 800.0))),
+            ..Default::default()
+        };
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.page_program(ui, ctx));
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+    };
+    let is_detect_btn = |s: &str| s == "Detect" || s.ends_with("  Detect");
+    for (dev, pkg) in [("iCE40UP5K", "sg48"), ("LFE5U-25F", "CABGA381")] {
+        let texts = draw_texts(dev, pkg);
+        assert!(texts.iter().any(|s| is_detect_btn(s)), "{dev} should show Detect button: {texts:?}");
+    }
+    for (dev, pkg) in [
+        ("XC7A35T", "CPG236"),
+        ("GW1NR-9C", "QFN88P"),
+        ("CCGM1A1", "FBGA324"),
+        ("5CSEBA6U23I7", "U23"),
+    ] {
+        let texts = draw_texts(dev, pkg);
+        assert!(!texts.iter().any(|s| is_detect_btn(s)), "{dev} should hide Detect button: {texts:?}");
+    }
+}
+
+#[test]
+fn active_top_ports_and_open_project_in_virtual_fpga_preload_project() {
+    let scratch = Scratch::new();
+    fs::write(
+        scratch.0.join("design.cfg"),
+        "DEVICE=LFE5U-85F\nPACKAGE=CABGA381\nTOP=top\nFREQ=25\nBOARD=ulx3s\n",
+    )
+    .unwrap();
+    fs::write(
+        scratch.0.join("sub.v"),
+        "module sub(input wire a, output wire y); assign y = ~a; endmodule\n",
+    )
+    .unwrap();
+    fs::write(
+        scratch.0.join("top.v"),
+        "module top(input wire clk, input wire rst_n, output wire [7:0] led, output wire uart_tx);\n  wire w;\n  sub u0(.a(rst_n), .y(w));\n  assign led = {8{w}};\n  assign uart_tx = 1'b1;\nendmodule\n",
+    )
+    .unwrap();
+    fs::write(
+        scratch.0.join("tb_top.v"),
+        "module tb_top; endmodule\n",
+    )
+    .unwrap();
+
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.do_open_project(&scratch.0, &ctx);
+    assert_eq!(app.board_id, "ulx3s");
+    assert_eq!(app.programmer.extra_args, "-b ulx3s");
+
+    // Quick Win 1: active_top_ports populates real ports even if editor tabs are closed.
+    app.editor.close_all();
+    let ports = app.active_top_ports();
+    assert_eq!(
+        ports,
+        vec![
+            ("clk".into(), 1, true),
+            ("rst_n".into(), 1, true),
+            ("led".into(), 8, false),
+            ("uart_tx".into(), 1, false),
+        ]
+    );
+
+    // Quick Win 7: one-click Open in Virtual FPGA preloads top, deps (excluding testbench), board, and ports.
+    app.open_project_in_virtual_fpga();
+    assert!(app.virtual_fpga.open);
+    let (board_id, custom, top, ports, files, source) = app.virtual_fpga.test_state();
+    assert_eq!(board_id, "ulx3s");
+    assert!(custom);
+    assert_eq!(top, "top");
+    assert_eq!(ports, "clk rst_n led uart_tx");
+    assert_eq!(files, &[scratch.0.join("sub.v")]);
+    assert!(source.contains("module top("));
+    // Changing the target chip away from ulx3s removes BOARD= from design.cfg and clears stale `-b ulx3s`.
+    app.device = "iCE40UP5K".into();
+    app.package = "sg48".into();
+    assert!(app.save_project_cfg());
+    assert!(app.board_id.is_empty());
+    assert!(app.programmer.extra_args.is_empty());
+    assert!(!fs::read_to_string(scratch.0.join("design.cfg")).unwrap().contains("BOARD="));
+}
+
+#[test]
+fn min_window_size_matches_responsive_breakpoints() {
+    assert_eq!(MIN_WINDOW_SIZE, [880.0, 560.0]);
+}

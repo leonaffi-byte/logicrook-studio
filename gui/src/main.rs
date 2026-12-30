@@ -346,6 +346,7 @@ struct StudioApp {
     device: String,
     package: String,
     top_module: String,
+    board_id: String,
     freq_mhz: f64,
     effort: Effort,
     objective: core::Objective,
@@ -397,6 +398,7 @@ struct StudioApp {
     // Toolchain
     doctor: DoctorReport,
     doctor_rx: Option<Receiver<DoctorReport>>,
+    native_ghdl: Option<bool>,
     /// Unified Databases & Tool Packs manager: Settings tab, installs, and missing-pack prompts.
     db: db_panel::DbManager,
     /// Lattice families installed during this frame (a waiting build starts when its family arrives).
@@ -417,6 +419,7 @@ struct StudioApp {
     presses: widgets::PressQueue,
     analysis: AnalysisView,
     wizards: WizardsHub,
+    wizard_ports_cache: (u64, Vec<(String, usize, bool)>),
     constraints_tab: ConstraintsTab,
     reports_tab: ReportsTab,
     conv_from: &'static str,
@@ -483,7 +486,9 @@ impl StudioApp {
         theme::install_fonts(ctx);
         theme::apply_with_contrast(ctx, settings.theme, settings.ui_scale, settings.high_pane_contrast);
         let root = core::find_repo_root();
-        let bundled_share = engine::NativeToolchain::detect(&root).map(|t| t.share_dir);
+        let native_tc = engine::NativeToolchain::detect(&root);
+        let bundled_share = native_tc.as_ref().map(|t| t.share_dir.clone());
+        let native_ghdl = native_tc.as_ref().map(|t| t.ghdl.is_some());
         let wsl_distro = if bundled_share.is_some() {
             None
         } else {
@@ -521,6 +526,7 @@ impl StudioApp {
             device: "iCE40UP5K".into(),
             package: "sg48".into(),
             top_module: String::new(),
+            board_id: String::new(),
             freq_mhz: 12.0,
             effort,
             objective: core::Objective::Performance,
@@ -560,6 +566,7 @@ impl StudioApp {
             lint_summary: None,
             doctor: DoctorReport::default(),
             doctor_rx: None,
+            native_ghdl,
             db: db_panel::DbManager::new(bundled_share),
             db_installed_now: Vec::new(),
             pack_ready_now: Vec::new(),
@@ -575,6 +582,7 @@ impl StudioApp {
             presses: Default::default(),
             analysis: AnalysisView::new(),
             wizards: WizardsHub::default(),
+            wizard_ports_cache: (0, Vec::new()),
             constraints_tab: ConstraintsTab::PinPlanner,
             reports_tab: ReportsTab::Summary,
             conv_from: "pcf",
@@ -721,6 +729,8 @@ impl StudioApp {
     }
 
     fn load_target(&mut self, dir: &Path) {
+        let prev_flow = self.flow();
+        let prev_board = self.board_id.clone();
         let cfg = core::parse_cfg(&dir.join("design.cfg"));
         let given = cfg.get("DEVICE").map(String::as_str).unwrap_or("iCE40UP5K");
         let package = cfg.get("PACKAGE").map(String::as_str).unwrap_or("");
@@ -752,9 +762,21 @@ impl StudioApp {
         self.freq_mhz = cfg.get("FREQ").and_then(|v| v.parse::<f64>().ok())
             .filter(|v| v.is_finite() && *v > 0.0).unwrap_or(12.0);
         self.top_module = cfg.get("TOP").cloned().unwrap_or_default();
+        self.board_id = cfg.get("BOARD").cloned().unwrap_or_default();
+        let new_flow = self.flow();
+        let prev_default = workspace::default_openfpgaloader_args(
+            &prev_flow,
+            (!prev_board.is_empty()).then_some(prev_board.as_str()),
+        );
+        if self.programmer.extra_args.trim().is_empty() || self.programmer.extra_args.trim() == prev_default {
+            self.programmer.extra_args = workspace::default_openfpgaloader_args(
+                &new_flow,
+                (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+            );
+        }
         self.objective = if self.db.bundled_share.is_some() {
             cfg.get("OBJECTIVE").and_then(|v| core::Objective::parse(v))
-                .filter(|mode| mode.supported_on(&self.flow())).unwrap_or_default()
+                .filter(|mode| mode.supported_on(&new_flow)).unwrap_or_default()
         } else {
             core::Objective::Performance
         };
@@ -798,6 +820,8 @@ impl StudioApp {
         self.analyzer = Default::default();
         self.system = Default::default();
         self.wizards = WizardsHub::default();
+        self.wizard_ports_cache = (0, Vec::new());
+        self.board_id.clear();
         self.programmer = ProgrammerState::default();
         self.reports_tab = ReportsTab::Summary;
         self.constraints_tab = ConstraintsTab::PinPlanner;
@@ -809,6 +833,7 @@ impl StudioApp {
 
     fn close_project(&mut self) {
         self.reset_project_views();
+        self.editor.project_dir = None;
         self.project = None;
         self.settings.last_project = None;
         self.settings.save();
@@ -870,11 +895,21 @@ impl StudioApp {
             // conflicting SPEED entry from the previously selected device.
             updates.push(("SPEED", String::new()));
         }
+        let cleared_board = updates.iter().any(|(k, v)| *k == "BOARD" && v.is_empty());
         if let Err(e) = workspace::write_project_cfg(&dir, &updates) {
             self.toasts.error(e);
             self.load_target(&dir);
             false
         } else {
+            if cleared_board {
+                let prev_default = workspace::openfpgaloader_board(&self.board_id)
+                    .map(|p| format!("-b {p}"))
+                    .unwrap_or_default();
+                if !prev_default.is_empty() && self.programmer.extra_args.trim() == prev_default {
+                    self.programmer.extra_args.clear();
+                }
+                self.board_id.clear();
+            }
             self.editor.reload_file(&dir.join("design.cfg"));
             self.rescan_files();
             true
@@ -905,6 +940,9 @@ impl StudioApp {
         let same_family = old.is_some_and(|(row, ..)| row.flow == new.flow);
         if !same_family || engine::resolve_part(new, &rest, &self.device, &self.package, get("SPEED"), None).is_err() {
             updates.push(("SPEED", String::new()));
+        }
+        if cfg.get("BOARD").is_some_and(|b| !b.eq_ignore_ascii_case("custom")) {
+            updates.push(("BOARD", String::new()));
         }
         updates
     }
@@ -1104,20 +1142,11 @@ impl StudioApp {
         if !self.save_dirty() {
             return;
         }
-        // VHDL projects simulate with GHDL.
-        let vhdl_project = self
-            .project
-            .as_ref()
-            .map(|p| p.files.iter().any(|f| f.extension().map(|e| e == "vhd" || e == "vhdl").unwrap_or(false)))
-            .unwrap_or(false);
-        let verilog_project = self
-            .project
-            .as_ref()
-            .map(|p| p.files.iter().any(|f| f.extension().map(|e| e == "v" || e == "sv").unwrap_or(false)))
-            .unwrap_or(false);
-        if vhdl_project && !verilog_project && self.sim_mode == SimMode::Rtl {
-            self.sim_mode = SimMode::Vhdl;
-        }
+        // VHDL projects simulate with GHDL (ignoring generated Verilog clock wrappers).
+        self.sim_mode = {
+            let paths = self.project.as_ref().map_or(&[][..], |p| p.files.as_slice());
+            auto_sim_mode(paths, &self.top_module, self.sim_tb.as_deref(), self.sim_mode)
+        };
         if self.db.bundled_share.is_some() {
             if self.sim_mode == SimMode::Vhdl && !self.db.has_simulator("ghdl") {
                 self.db.prompt_tool_pack(
@@ -1727,6 +1756,60 @@ fn is_hdl(name: &str) -> bool {
     })
 }
 
+fn is_vhdl_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("vhd") || e.eq_ignore_ascii_case("vhdl"))
+}
+
+fn is_user_verilog_path(path: &Path) -> bool {
+    let is_v = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("v") || e.eq_ignore_ascii_case("sv"));
+    let is_helper = path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("fpgaflow_ibufds.v"));
+    is_v && !is_helper
+}
+
+/// Decides whether starting simulation from `SimMode::Rtl` should switch to `SimMode::Vhdl`.
+/// Excludes generated `fpgaflow_ibufds.v` clock wrappers and checks the selected testbench or
+/// `TOP` source file language so VHDL differential-clock boards run under GHDL.
+fn auto_sim_mode(files: &[PathBuf], top: &str, selected_tb: Option<&Path>, current: SimMode) -> SimMode {
+    if current != SimMode::Rtl {
+        return current;
+    }
+    if let Some(tb) = selected_tb {
+        if is_vhdl_path(tb) {
+            return SimMode::Vhdl;
+        }
+        if is_user_verilog_path(tb) {
+            return SimMode::Rtl;
+        }
+    }
+    let top = top.trim();
+    if !top.is_empty() {
+        let top_vhdl = files
+            .iter()
+            .any(|f| is_vhdl_path(f) && f.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(top)));
+        let top_verilog = files
+            .iter()
+            .any(|f| is_user_verilog_path(f) && f.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(top)));
+        if top_vhdl && !top_verilog {
+            return SimMode::Vhdl;
+        }
+        if top_verilog && !top_vhdl {
+            return SimMode::Rtl;
+        }
+    }
+    let has_vhdl = files.iter().any(|f| is_vhdl_path(f));
+    let has_verilog = files.iter().any(|f| is_user_verilog_path(f));
+    if has_vhdl && !has_verilog {
+        SimMode::Vhdl
+    } else {
+        SimMode::Rtl
+    }
+}
+
 // ===========================================================================================
 // Frame
 // ===========================================================================================
@@ -1833,6 +1916,104 @@ impl StudioApp {
             self.editor.request_project_search = false;
             self.search.show(self.editor.word_under_cursor());
         }
+        if let Some(tb_path) = self.editor.generated_tb.take() {
+            let is_vhdl = is_vhdl_path(&tb_path);
+            self.sim_tb = Some(tb_path);
+            if is_vhdl {
+                self.sim_mode = SimMode::Vhdl;
+            } else if self.sim_mode == SimMode::Vhdl {
+                self.sim_mode = SimMode::Rtl;
+            }
+        }
+        if self.editor.request_virtual_fpga {
+            self.editor.request_virtual_fpga = false;
+            self.open_project_in_virtual_fpga();
+        }
+    }
+
+    fn ghdl_available(&self) -> Option<bool> {
+        if self.doctor_rx.is_none() && !self.doctor.items.is_empty() {
+            if let Some(item) = self
+                .doctor
+                .items
+                .iter()
+                .find(|i| i.name.to_ascii_lowercase().contains("ghdl"))
+            {
+                return Some(item.ok);
+            }
+        }
+        self.native_ghdl
+    }
+
+    fn active_top_ports(&mut self) -> Vec<(String, usize, bool)> {
+        let dir = self.project_dir();
+        let key = chip_planner::project_sources_hash(dir.as_deref(), &self.editor, &self.top_module);
+        if key != self.wizard_ports_cache.0 {
+            let pref = (!self.top_module.trim().is_empty()).then_some(self.top_module.trim());
+            let ports = chip_planner::project_top_ports(dir.as_deref(), &self.editor, pref);
+            self.wizard_ports_cache = (key, ports);
+        }
+        self.wizard_ports_cache.1.clone()
+    }
+
+    fn open_project_in_virtual_fpga(&mut self) {
+        let board_id = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+        let board = workspace::match_virtual_board(board_id, &self.device, &self.package);
+        let Some(dir) = self.project_dir() else {
+            self.virtual_fpga.select(board);
+            self.virtual_fpga.open = true;
+            return;
+        };
+        let pref = (!self.top_module.trim().is_empty()).then_some(self.top_module.trim());
+        let Some((top_mod, top_src)) = chip_planner::project_top_source(Some(&dir), &self.editor, pref) else {
+            self.virtual_fpga.select(board);
+            self.virtual_fpga.open = true;
+            self.toasts.info("No HDL top module found in this project. Opened Virtual FPGA demo.");
+            return;
+        };
+        let top_path = top_src.path.clone().unwrap_or_else(|| dir.join(&top_src.name));
+        let top_is_vhdl = is_vhdl_path(&top_path);
+        let files = self.project.as_ref().map_or(&[][..], |p| p.files.as_slice());
+        let mut dep_files = Vec::new();
+        for path in files {
+            if path == &top_path {
+                continue;
+            }
+            if let (Ok(a), Ok(b)) = (fs::canonicalize(path), fs::canonicalize(&top_path)) {
+                if a == b {
+                    continue;
+                }
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let lower = name.to_lowercase();
+            if !is_hdl(&lower) || engine::is_tb_name(&lower) {
+                continue;
+            }
+            let is_vhdl = lower.ends_with(".vhd") || lower.ends_with(".vhdl");
+            if !top_is_vhdl && is_vhdl {
+                continue;
+            }
+            dep_files.push(path.clone());
+        }
+        if top_is_vhdl {
+            // Put VHDL packages before entities that may reference them.
+            dep_files.sort_by_key(|p| {
+                let is_pkg = is_vhdl_path(p)
+                    && fs::read_to_string(p)
+                        .map(|t| t.to_ascii_lowercase().contains("package "))
+                        .unwrap_or(false);
+                (!is_pkg, p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
+            });
+        }
+        self.virtual_fpga.load_project_design(
+            &dir,
+            &top_path,
+            top_src.content,
+            &top_mod,
+            dep_files,
+            board,
+            self.freq_mhz,
+        );
     }
 
     fn dialog_open(&self) -> bool {
@@ -1940,6 +2121,7 @@ impl StudioApp {
 
     fn begin_new_project(&mut self) {
         if self.can_switch_project() {
+            self.new_project.ghdl_available = self.ghdl_available();
             self.new_project.show(Path::new(&self.settings.projects_dir));
         }
     }
@@ -2940,11 +3122,13 @@ impl StudioApp {
         theme::hline(ui);
         match self.constraints_tab {
             ConstraintsTab::PinPlanner => {
+                let proj_dir = self.project_dir();
                 let (flow, dev, pkg) = (self.flow(), self.current_device_row().map(|d| d.device.clone()).unwrap_or_else(|| self.device.clone()), self.package.clone());
                 let mut probe = None;
                 egui::Frame::none().inner_margin(Margin::same(12.0)).show(ui, |ui| {
-                    probe = self.pin_planner.ui(ui, &mut self.editor, &flow, &dev, &pkg);
+                    probe = self.pin_planner.ui(ui, &mut self.editor, proj_dir.as_deref(), &flow, &dev, &pkg);
                 });
+                self.sync_saved_files();
                 if let Some(a) = probe {
                     self.handle_cross_probe(a);
                 }
@@ -3029,13 +3213,14 @@ impl StudioApp {
     }
 
     fn page_ip(&mut self, ui: &mut egui::Ui) {
+        let top_ports = self.active_top_ports();
         let ctx = WizardContext {
             flow: self.flow(),
             device: self.current_device_row().map_or_else(|| self.device.clone(), |row| row.device.clone()),
             package: self.package.clone(),
             project_dir: self.project_dir(),
             constraints_file: self.project_dir().and_then(|d| workspace::find_constraints_file(&d)),
-            top_ports: Vec::new(),
+            top_ports,
         };
         self.wizards.set_context(ctx);
         let mut out = Vec::new();
@@ -3085,8 +3270,12 @@ impl StudioApp {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let compact = ui.available_width() < 700.0;
-                if theme::button(ui, icon::WAVEFORM, "Virtual FPGA").clicked() {
-                    self.virtual_fpga.open = true;
+                let vfpga_label = if compact { "Virtual FPGA" } else { "Open in Virtual FPGA" };
+                if theme::button(ui, icon::WAVEFORM, vfpga_label)
+                    .on_hover_text("Open the active project in Virtual FPGA with auto-matched ports")
+                    .clicked()
+                {
+                    self.open_project_in_virtual_fpga();
                 }
                 let mut m = self.sim_mode;
                 ui.add_enabled_ui(!self.sim_running, |ui| {
@@ -3460,11 +3649,15 @@ impl StudioApp {
                 ui.add_space(12.0);
 
                 let (busy, detected) = (self.programmer.busy, self.programmer.detected);
+                let prog_enabled = workspace::programming_supported(&flow);
                 let mut detect_clicked = false;
                 theme::card_with_header(
                     ui,
                     "Programmer",
                     |ui| {
+                        if !prog_enabled {
+                            return;
+                        }
                         if busy {
                             theme::spinner(ui, 14.0);
                         } else if theme::button(ui, icon::ARROWS_CLOCKWISE, if detected { "Detect again" } else { "Detect" }).clicked() {
@@ -3531,7 +3724,16 @@ impl StudioApp {
                                 ui.end_row();
                                 if self.prog_tool == "openFPGALoader" {
                                     ui.label(theme::muted("Options"));
-                                    ui.add(egui::TextEdit::singleline(&mut self.programmer.extra_args).hint_text("e.g. -b ulx3s  or  -c ft2232").desired_width(260.0))
+                                    let default_hint = workspace::default_openfpgaloader_args(
+                                        &flow,
+                                        (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+                                    );
+                                    let hint = if default_hint.is_empty() {
+                                        "e.g. -b ulx3s  or  -c ft2232"
+                                    } else {
+                                        default_hint.as_str()
+                                    };
+                                    ui.add(egui::TextEdit::singleline(&mut self.programmer.extra_args).hint_text(hint).desired_width(260.0))
                                         .on_hover_text("Extra openFPGALoader arguments: board (-b) or cable (-c).");
                                     ui.end_row();
                                 }
@@ -3560,7 +3762,15 @@ impl StudioApp {
                                         } else {
                                             ""
                                         };
-                                        self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, extra);
+                                        self.programmer.pending_cmd = workspace::build_prog_command_with_board(
+                                            &self.root,
+                                            &self.prog_tool,
+                                            &flow,
+                                            (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+                                            b,
+                                            self.programmer.flash_mode,
+                                            extra,
+                                        );
                                         self.programmer.pending_bitstream = b.to_string_lossy().to_string();
                                         self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
                                         self.programmer.confirm_open = true;
@@ -3653,6 +3863,7 @@ impl StudioApp {
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         self.command_dialog(ctx);
+        self.new_project.ghdl_available = self.ghdl_available();
         if let Some(dir) = self.new_project.ui(ctx, &self.devices) {
             self.request(Pending::OpenProject(dir), ctx);
         }
@@ -4915,13 +5126,15 @@ fn make_icon_data() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/brand/app.png")).expect("Clock Edge app icon")
 }
 
+const MIN_WINDOW_SIZE: [f32; 2] = [880.0, 560.0];
+
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("LogicRook Studio")
             .with_app_id("fpgaflow-studio")
             .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([1100.0, 700.0])
+            .with_min_inner_size(MIN_WINDOW_SIZE)
             .with_icon(Arc::new(make_icon_data())),
         ..Default::default()
     };

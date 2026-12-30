@@ -618,16 +618,17 @@ pub fn generate_project_files(
         tpl
     };
     let mut files = Vec::new();
-    files.push((
-        "design.cfg".to_string(),
-        format!(
-            "# LogicRook project\nDEVICE={}\nPACKAGE={}\nTOP={}\nFREQ={}\n",
-            target.device,
-            target.package,
-            name,
-            trim_float(target.clk_mhz)
-        ),
-    ));
+    let mut cfg = format!(
+        "# LogicRook project\nDEVICE={}\nPACKAGE={}\nTOP={}\nFREQ={}\n",
+        target.device,
+        target.package,
+        name,
+        trim_float(target.clk_mhz)
+    );
+    if let Some(board) = target.board {
+        cfg.push_str(&format!("BOARD={}\n", board.id));
+    }
+    files.push(("design.cfg".to_string(), cfg));
     files.push((
         format!("{}.{}", name, constraints_ext(&target.flow)),
         board_constraints(target, tpl),
@@ -1043,6 +1044,7 @@ pub struct NewProjectWizard {
     pub show_survey: bool,
     pub launch_virtual: bool,
     pub virtual_board: Option<BoardPreset>,
+    pub ghdl_available: Option<bool>,
     device: String,
     package: String,
     clk_mhz: f64,
@@ -1065,6 +1067,7 @@ impl NewProjectWizard {
             show_survey: false,
             launch_virtual: false,
             virtual_board: None,
+            ghdl_available: None,
             device: "iCE40UP5K".into(),
             package: "sg48".into(),
             clk_mhz: 12.0,
@@ -1300,8 +1303,31 @@ impl NewProjectWizard {
             ui.horizontal(|ui| {
                 theme::section_label(ui, "Language");
                 ui.add_space(8.0);
-            ui.add_enabled_ui(self.lab.is_none(),|ui| { theme::segmented(ui, &mut self.lang, &[(ProjectLang::Verilog, "Verilog"), (ProjectLang::SystemVerilog, "SystemVerilog"), (ProjectLang::Vhdl, "VHDL-2008")]); });
+                ui.add_enabled_ui(self.lab.is_none(), |ui| {
+                    theme::segmented(
+                        ui,
+                        &mut self.lang,
+                        &[
+                            (ProjectLang::Verilog, "Verilog"),
+                            (ProjectLang::SystemVerilog, "SystemVerilog"),
+                            (ProjectLang::Vhdl, "VHDL-2008"),
+                        ],
+                    );
+                });
             });
+            if self.lab.is_none() && self.lang == ProjectLang::Vhdl && self.ghdl_available == Some(false) {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(icon::WARNING).color(p.warning));
+                    ui.label(
+                        RichText::new(
+                            "GHDL was not detected on this system. You can still create and edit VHDL-2008 projects, but simulation and synthesis require GHDL.",
+                        )
+                        .size(12.0)
+                        .color(p.warning),
+                    );
+                });
+            }
 
             if !self.error.is_empty() {
                 ui.add_space(10.0);
@@ -2058,6 +2084,87 @@ pub fn spawn_detect_programmers(root: PathBuf, tx: Sender<ProgEvent>, wake: impl
     });
 }
 
+/// Whether hardware programming is enabled for `flow` in Studio.
+pub fn programming_supported(flow: &str) -> bool {
+    !matches!(flow, "cyclonev" | "gatemate" | "synth" | "open" | "gowin")
+        && !crate::core::is_series7(flow)
+}
+
+/// Strict allowlist mapping a `BOARD=` preset ID from `design.cfg` to its verified
+/// `openFPGALoader -b <name>` board profile. Unknown or untrusted values return `None`
+/// and are never forwarded to the programmer.
+pub fn openfpgaloader_board(board_id: &str) -> Option<&'static str> {
+    match board_id.trim().to_ascii_lowercase().as_str() {
+        // Lattice iCE40
+        "icestick" | "icebreaker" | "ice40hx8k" | "up5k-breakout" | "upduino" | "nandland" | "blinkevn" => {
+            Some("ice40_generic")
+        }
+        "fomu" => Some("fomu"),
+        // Lattice ECP5
+        "ulx3s" => Some("ulx3s"),
+        "orangecrab" | "orangecrab02" => Some("orangeCrab"),
+        "ecp5evn" => Some("ecp5_evn"),
+        "colorlight5a" | "colorlight" => Some("colorlight"),
+        "ecpix545f" | "ecpix585f" => Some("ecpix5"),
+        // Lattice MachXO2 / MachXO3
+        "iceminer" => Some("machXO3SK"),
+        // Lattice Nexus
+        "lifcl" => Some("crosslinknx_evn"),
+        _ => None,
+    }
+}
+
+/// Default `openFPGALoader` option string (`-b <profile>`) for a Lattice flow + `BOARD=` preset.
+pub fn default_openfpgaloader_args(flow: &str, board_id: Option<&str>) -> String {
+    if !matches!(flow, "ice40" | "ecp5" | "machxo2" | "nexus") {
+        return String::new();
+    }
+    let Some(id) = board_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    let Some(profile) = openfpgaloader_board(id) else {
+        return String::new();
+    };
+    let preset_flow = BOARD_PRESETS
+        .iter()
+        .find(|b| b.id.eq_ignore_ascii_case(id))
+        .map(|b| b.flow);
+    if preset_flow.is_none_or(|f| f == flow) {
+        format!("-b {profile}")
+    } else {
+        String::new()
+    }
+}
+
+/// Matches a project's `BOARD=` ID (or device/package fallback) to a Virtual FPGA board preset.
+/// Returns `None` to use the Generic FPGA panel when no specific board matches.
+pub fn match_virtual_board(board_id: Option<&str>, device: &str, package: &str) -> Option<BoardPreset> {
+    if let Some(id) = board_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(b) = virtual_boards().find(|b| b.id.eq_ignore_ascii_case(id)) {
+            return Some(*b);
+        }
+        if let Some(b) = virtual_boards().find(|b| b.board.eq_ignore_ascii_case(id)) {
+            return Some(*b);
+        }
+    }
+    let dev = device.trim();
+    if dev.is_empty() {
+        return None;
+    }
+    let base_dev = dev.split(':').next().unwrap_or(dev);
+    let dev_match = |b: &BoardPreset| {
+        let b_base = b.device.split(':').next().unwrap_or(b.device);
+        b.device.eq_ignore_ascii_case(dev) || b_base.eq_ignore_ascii_case(base_dev)
+    };
+    let pkg = package.trim();
+    if !pkg.is_empty() {
+        if let Some(b) = virtual_boards().find(|b| dev_match(b) && b.package.eq_ignore_ascii_case(pkg)) {
+            return Some(*b);
+        }
+    }
+    virtual_boards().find(|b| dev_match(b)).copied()
+}
+
 /// Programmer tools that can program a family, in order of preference.
 pub fn tools_for_flow(flow: &str) -> &'static [&'static str] {
     match flow {
@@ -2147,6 +2254,18 @@ pub fn build_prog_command(
     flash: bool,
     extra_args: &str,
 ) -> Vec<String> {
+    build_prog_command_with_board(root, tool, flow, None, bitstream, flash, extra_args)
+}
+
+pub fn build_prog_command_with_board(
+    root: &Path,
+    tool: &str,
+    flow: &str,
+    board_id: Option<&str>,
+    bitstream: &Path,
+    flash: bool,
+    extra_args: &str,
+) -> Vec<String> {
     let bit = bitstream.to_string_lossy().to_string();
     let exe = tool_path(root, tool)
         .unwrap_or_else(|| PathBuf::from(tool))
@@ -2164,9 +2283,14 @@ pub fn build_prog_command(
         "openFPGALoader" => {
             let extra = split_shell_words(extra_args)
                 .unwrap_or_else(|_| extra_args.split_whitespace().map(str::to_string).collect());
-            if flow == "ice40" && extra.is_empty() {
-                v.push("-b".into());
-                v.push("ice40_generic".into());
+            if extra.is_empty() {
+                let default_args = default_openfpgaloader_args(flow, board_id);
+                if !default_args.is_empty() {
+                    v.extend(default_args.split_whitespace().map(str::to_string));
+                } else if flow == "ice40" {
+                    v.push("-b".into());
+                    v.push("ice40_generic".into());
+                }
             }
             if flash {
                 v.push("-f".into());
@@ -2499,6 +2623,127 @@ mod tests {
             ]
         );
         assert!(split_shell_words("-c \"unterminated").is_err());
+    }
+
+    #[test]
+    fn board_preset_persists_board_id_and_populates_openfpgaloader_args() {
+        let root = Path::new("/nonexistent");
+        let ulx3s = BOARD_PRESETS.iter().find(|b| b.id == "ulx3s").unwrap();
+        let files = generate_project_files("demo", &ulx3s.target(), ProjectTemplate::Blinky, ProjectLang::Verilog);
+        let cfg = &files.iter().find(|(n, _)| n == "design.cfg").unwrap().1;
+        assert!(cfg.lines().any(|l| l == "BOARD=ulx3s"), "{cfg}");
+
+        // Device-only projects must not write BOARD=.
+        let dev_only = TargetSpec {
+            flow: "ice40".into(),
+            device: "iCE40UP5K".into(),
+            package: "sg48".into(),
+            clk_mhz: 12.0,
+            board: None,
+        };
+        let dev_files = generate_project_files("demo", &dev_only, ProjectTemplate::Blinky, ProjectLang::Verilog);
+        let dev_cfg = &dev_files.iter().find(|(n, _)| n == "design.cfg").unwrap().1;
+        assert!(!dev_cfg.contains("BOARD="), "{dev_cfg}");
+
+        // Verified Lattice board mappings.
+        for (flow, board, expected) in [
+            ("ecp5", "ulx3s", "-b ulx3s"),
+            ("ecp5", "orangecrab", "-b orangeCrab"),
+            ("ecp5", "ecp5evn", "-b ecp5_evn"),
+            ("ecp5", "colorlight5a", "-b colorlight"),
+            ("ecp5", "ecpix545f", "-b ecpix5"),
+            ("ice40", "icestick", "-b ice40_generic"),
+            ("ice40", "icebreaker", "-b ice40_generic"),
+            ("ice40", "ice40hx8k", "-b ice40_generic"),
+            ("ice40", "fomu", "-b fomu"),
+            ("machxo2", "iceminer", "-b machXO3SK"),
+            ("nexus", "lifcl", "-b crosslinknx_evn"),
+        ] {
+            assert_eq!(default_openfpgaloader_args(flow, Some(board)), expected, "{flow} {board}");
+        }
+
+        // Unsafe characters, unknown boards, and mismatched families are rejected cleanly.
+        for bad in ["$(touch pwn)", "ulx3s; id", "-f --evil", "unknown_board", "basys3"] {
+            assert_eq!(default_openfpgaloader_args("ecp5", Some(bad)), "", "{bad}");
+        }
+        assert_eq!(default_openfpgaloader_args("ice40", Some("ulx3s")), "");
+        assert_eq!(default_openfpgaloader_args("artix7", Some("basys3")), "");
+
+        // openFPGALoader auto-populates -b when Options are empty, and respects user Options when set.
+        let auto = build_prog_command_with_board(root, "openFPGALoader", "ecp5", Some("ulx3s"), Path::new("d.bit"), false, "");
+        assert_eq!(auto, vec!["openFPGALoader", "-b", "ulx3s", "-m", "d.bit"]);
+        let manual = build_prog_command_with_board(root, "openFPGALoader", "ecp5", Some("ulx3s"), Path::new("d.bit"), true, "-c ft2232");
+        assert_eq!(manual, vec!["openFPGALoader", "-f", "-c", "ft2232", "d.bit"]);
+        let unsafe_board = build_prog_command_with_board(root, "openFPGALoader", "ecp5", Some("$(id)"), Path::new("d.bit"), false, "");
+        assert_eq!(unsafe_board, vec!["openFPGALoader", "-m", "d.bit"]);
+        // Never leak -b to iceprog or ecpprog.
+        let ice = build_prog_command_with_board(root, "iceprog", "ice40", Some("icestick"), Path::new("d.bin"), false, "");
+        assert_eq!(ice, vec!["iceprog", "-S", "d.bin"]);
+
+        // Programming availability by flow.
+        for enabled in ["ice40", "ecp5", "machxo2", "nexus"] {
+            assert!(programming_supported(enabled), "{enabled}");
+        }
+        for disabled in ["artix7", "spartan7", "kintex7", "zynq7", "gowin", "cyclonev", "gatemate", "synth", "open"] {
+            assert!(!programming_supported(disabled), "{disabled}");
+        }
+    }
+
+    #[test]
+    fn match_virtual_board_uses_board_id_and_device_fallback() {
+        assert_eq!(match_virtual_board(Some("ulx3s"), "LFE5U-85F", "CABGA381").map(|b| b.id), Some("ulx3s"));
+        assert_eq!(match_virtual_board(None, "XC7A35T", "CPG236").map(|b| b.id), Some("basys3"));
+        assert_eq!(match_virtual_board(None, "GW1NR-9C", "QFN88P").map(|b| b.id), Some("tang9"));
+        assert!(match_virtual_board(None, "UNKNOWN_FPGA", "BGA999").is_none());
+    }
+
+    #[test]
+    fn new_project_dialog_warns_non_blocking_when_vhdl_selected_without_ghdl() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut wizard = NewProjectWizard::new(PathBuf::new());
+        wizard.open = true;
+        wizard.lang = ProjectLang::Vhdl;
+        wizard.ghdl_available = Some(false);
+        let draw = |w: &mut NewProjectWizard| {
+            fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+                match shape {
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+                    egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                    _ => {}
+                }
+            }
+            let mut out = Vec::new();
+            for _ in 0..3 {
+                out.clear();
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 950.0))),
+                    ..Default::default()
+                };
+                for s in ctx.run(input, |ctx| { let _ = w.ui(ctx, &[]); }).shapes {
+                    collect(&s.shape, &mut out);
+                }
+            }
+            out
+        };
+        let without_ghdl = draw(&mut wizard);
+        assert!(
+            without_ghdl.iter().any(|s| s.contains("GHDL was not detected")),
+            "{without_ghdl:?}"
+        );
+        wizard.ghdl_available = Some(true);
+        let with_ghdl = draw(&mut wizard);
+        assert!(
+            !with_ghdl.iter().any(|s| s.contains("GHDL was not detected")),
+            "{with_ghdl:?}"
+        );
+        wizard.ghdl_available = Some(false);
+        wizard.lang = ProjectLang::Verilog;
+        let verilog = draw(&mut wizard);
+        assert!(
+            !verilog.iter().any(|s| s.contains("GHDL was not detected")),
+            "{verilog:?}"
+        );
     }
 
     #[cfg(unix)]

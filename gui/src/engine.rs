@@ -7,6 +7,7 @@ pub use gatemate::root as gatemate_root;
 mod cyclonev;
 pub use cyclonev::router as cyclonev_router;
 pub(crate) use cyclonev::user_pins as cyclonev_pins;
+pub(crate) use gatemate::user_pins as gatemate_pins;
 mod clocked;
 mod distributed_ram;
 mod ecp5_ram;
@@ -3232,6 +3233,11 @@ pub fn catalog_pins(dev: &DeviceRow, package: &str) -> Result<String, String> {
     } else if dev.flow == "cyclonev" {
         table.push_str("pin\tfunction\n");
         for (pin, role) in cyclonev_pins(&dev.device, package)? {
+            writeln!(table, "{pin}\t{role}").unwrap();
+        }
+    } else if dev.flow == "gatemate" {
+        table.push_str("pin\tfunction\n");
+        for (pin, role) in gatemate_pins(&dev.device, package)? {
             writeln!(table, "{pin}\t{role}").unwrap();
         }
     } else if dev.flow == "gowin" {

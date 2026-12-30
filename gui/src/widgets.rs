@@ -691,7 +691,9 @@ impl LineKind {
     }
 }
 
-const HDL_EXTS: [&str; 11] = [".v", ".sv", ".svh", ".vh", ".vhd", ".vhdl", ".pcf", ".lpf", ".pdc", ".sdc", ".xdc"];
+const HDL_EXTS: [&str; 14] = [
+    ".v", ".sv", ".svh", ".vh", ".vhd", ".vhdl", ".pcf", ".lpf", ".pdc", ".sdc", ".xdc", ".cst", ".qsf", ".ccf",
+];
 
 /// Find a `file:line` reference in a tool message. Handles Windows drive letters
 /// (`D:\path\top.v:12:`), paths with spaces, and Yosys ranges (`top.v:12.5-12.9`).
@@ -756,7 +758,15 @@ pub fn file_icon_lowercase(lo: &str, testbench: bool) -> (&'static str, egui::Co
         (icon::FILE_CODE, p.cat_logic)
     } else if lo.ends_with(".vhd") || lo.ends_with(".vhdl") {
         (icon::FILE_CODE, p.cat_bram)
-    } else if lo.ends_with(".pcf") || lo.ends_with(".lpf") || lo.ends_with(".pdc") || lo.ends_with(".sdc") || lo.ends_with(".xdc") {
+    } else if lo.ends_with(".pcf")
+        || lo.ends_with(".lpf")
+        || lo.ends_with(".pdc")
+        || lo.ends_with(".sdc")
+        || lo.ends_with(".xdc")
+        || lo.ends_with(".cst")
+        || lo.ends_with(".qsf")
+        || lo.ends_with(".ccf")
+    {
         (icon::PUSH_PIN, p.cat_io)
     } else if lo.ends_with(".hex") || lo.ends_with(".mem") {
         (icon::MEMORY, p.cat_dsp)
@@ -909,5 +919,15 @@ mod tests {
     fn resource_names() {
         assert_eq!(friendly_resource("ICESTORM_LC"), "Logic cells");
         assert_eq!(friendly_resource("FOO"), "FOO");
+    }
+
+    #[test]
+    fn error_loc_and_icons_cover_cst_qsf_ccf() {
+        assert_eq!(parse_error_loc("ERROR: tang9.cst:14: bad IO_LOC"), Some(("tang9.cst".into(), 14)));
+        assert_eq!(parse_error_loc(r"D:\Work Area\proj\de10nano.qsf:7: unknown pin"), Some(("de10nano.qsf".into(), 7)));
+        assert_eq!(parse_error_loc("evb.ccf:22: unsupported site"), Some(("evb.ccf".into(), 22)));
+        for name in ["pins.cst", "BOARD.QSF", "gatemate.ccf"] {
+            assert_eq!(file_icon(name).0, icon::PUSH_PIN, "{name}");
+        }
     }
 }
