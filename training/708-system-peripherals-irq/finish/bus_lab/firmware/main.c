@@ -31,13 +31,23 @@ int main(void) {
     SPI_CONTROL = FF_SPI_HALF(4u);
     print("SPI OK\n");
 
-    // 4. Issue a single-byte I2C START + WRITE + STOP sequence (slot 4).
+    // 4. Issue a single-byte I2C START + WRITE + STOP sequence (slot 4) and inspect status bits.
+    // FF_I2C_DONE is raised even on NACK or a stuck clock, so check STUCK and ACKED explicitly.
     I2C_QUARTER = 4u;
     I2C_DATA = 0xA0u;
     I2C_COMMAND = FF_I2C_START | FF_I2C_WRITE | FF_I2C_STOP;
-    while ((I2C_STATUS & FF_I2C_DONE) == 0u) {}
+    uint32_t i2c_st;
+    do {
+        i2c_st = I2C_STATUS;
+    } while ((i2c_st & FF_I2C_DONE) == 0u);
     I2C_STATUS = FF_I2C_DONE;
-    print("I2C OK\n");
+    if (i2c_st & FF_I2C_STUCK) {
+        print("I2C STUCK\n");
+    } else if (i2c_st & FF_I2C_ACKED) {
+        print("I2C ACK\n");
+    } else {
+        print("I2C NACK\n");
+    }
 
     // 5. Wait for three timer interrupts, then report ticks on 't'.
     while (ticks < 3u) {}

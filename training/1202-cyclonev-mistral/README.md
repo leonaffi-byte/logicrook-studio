@@ -35,7 +35,7 @@ fpgaflow build cv_pwm --seeds 3 -o cv-out
 
 2. **Point LogicRook to Mistral and check fpgaflow doctor**
 
-   Set `FPGAFLOW_MISTRAL` to your install prefix — or place `nextpnr-mistral` in `toolchain/mistral/bin` beside the native tools — then run `fpgaflow doctor`. Look for the Cyclone V line reporting OK without the missing pin-states warning.
+   Set `FPGAFLOW_MISTRAL` to your install prefix — or place `nextpnr-mistral` in `toolchain/mistral/bin` beside the native tools — then run `fpgaflow doctor`. `doctor` confirms the located `nextpnr-mistral` executable and reminds you that routed checks require exported pin states; during a build, the Cyclone V routed netlist checker (`cyclonev/netlist.rs`) verifies that the `FPGAFLOW_PIN_*` attributes are actually present on every routed cell input.
 
 3. **Open the Terasic DE10-Nano starter and check QSF rules**
 

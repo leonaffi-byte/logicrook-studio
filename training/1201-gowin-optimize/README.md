@@ -11,8 +11,12 @@ Copy the project from [start](start/) to follow along. [finish](finish/) shows h
 ## Commands referenced
 
 ```powershell
-# 1. Install the optional Gowin area router (required for Minimum area and Fast build)
+# 1. Install the accelerated packer, both Gowin routers (Performance and Minimum area / Fast build),
+#    and the GW2A-18C die database required for MULT18X18 Fmax timing estimates on Tang Nano 20K
+python scripts/build_gowin_packer.py --suite $env:FPGAFLOW_GOWIN
+python scripts/build_gowin_router.py --jobs 4
 python scripts/build_gowin_router.py --area --jobs 4
+python scripts/build_gowin_databases.py --die GW2A-18C
 fpgaflow doctor
 
 # 2. Simulate the FIR filter and top wrapper
@@ -27,9 +31,9 @@ Select-String "Paired .* arithmetic sums" gw-area/best.log,gw-fast/best.log
 
 ## Steps
 
-1. **Install the optional Gowin area router**
+1. **Install the Gowin packer, routers and die database for multiplier timing**
 
-   In Lesson 1002 we built a Tang Nano 9K counter with OSS CAD Suite using the default **Performance** objective. To unlock **Minimum area** and **Fast build** on Gowin, build the optional area router once with `python scripts/build_gowin_router.py --area --jobs 4` and check `fpgaflow doctor` for **Minimum area available**.
+   In Lesson 1002 we built a Tang Nano 9K counter with OSS CAD Suite using the default **Performance** objective. Because this lesson optimizes a 4-tap FIR filter with `MULT18X18` multipliers on a Tang Nano 20K (`GW2AR-18C`), install the accelerated packer (`build_gowin_packer.py --suite $env:FPGAFLOW_GOWIN`), both LogicRook Gowin routers (`build_gowin_router.py` for **Performance**, and `build_gowin_router.py --area` for **Minimum area** and **Fast build**), and the matching die database with `python scripts/build_gowin_databases.py --die GW2A-18C` (`GW2AR-18C` uses the `GW2A-18C` die database). Run `fpgaflow doctor` to confirm **Minimum area available**. Without the die multiplier database and matching routers, a multiplier design can still build an image, but the main Fmax estimate stays blank and reports **Not fully verified**.
 
 2. **Open the Tang Nano 20K 4-tap FIR filter starter**
 

@@ -24,24 +24,45 @@ module tb_mac_fsm;
         input signed [15:0] a3, input signed [15:0] b3,
         input signed [35:0] expected
     );
-        integer guard;
         begin
+            #1;
+            if (busy !== 1'b0 || done !== 1'b0)
+                $fatal(1, "FAIL: expected idle (busy=0, done=0) before start, got busy=%b done=%b", busy, done);
+
+            // Cycle 0: latch start -> enter S_RUN (busy goes high).
             start <= 1'b1;
-            @(posedge clk);
+            @(posedge clk); #1;
             start <= 1'b0;
-            a <= a0; b <= b0; @(posedge clk);
-            a <= a1; b <= b1; @(posedge clk);
-            a <= a2; b <= b2; @(posedge clk);
-            a <= a3; b <= b3; @(posedge clk);
+            if (busy !== 1'b1 || done !== 1'b0)
+                $fatal(1, "FAIL: expected busy=1 done=0 after start, got busy=%b done=%b", busy, done);
+
+            // Cycles 1..4: feed 4 operand pairs; busy stays high through S_RUN and into S_DRAIN.
+            a <= a0; b <= b0; @(posedge clk); #1;
+            if (busy !== 1'b1 || done !== 1'b0) $fatal(1, "FAIL: beat 0 busy=%b done=%b", busy, done);
+            a <= a1; b <= b1; @(posedge clk); #1;
+            if (busy !== 1'b1 || done !== 1'b0) $fatal(1, "FAIL: beat 1 busy=%b done=%b", busy, done);
+            a <= a2; b <= b2; @(posedge clk); #1;
+            if (busy !== 1'b1 || done !== 1'b0) $fatal(1, "FAIL: beat 2 busy=%b done=%b", busy, done);
+            a <= a3; b <= b3; @(posedge clk); #1;
+            if (busy !== 1'b1 || done !== 1'b0) $fatal(1, "FAIL: beat 3 (enter S_DRAIN) busy=%b done=%b", busy, done);
+
+            // Cycle 5 (S_DRAIN -> S_DONE): final registered product accumulates, busy drops, done still 0.
             a <= 16'sd0; b <= 16'sd0;
-            guard = 0;
-            while (!done && guard < 16) begin
-                @(posedge clk); #1;
-                guard = guard + 1;
-            end
-            if (!done) $fatal(1, "FAIL: timed out waiting for done");
+            @(posedge clk); #1;
+            if (busy !== 1'b0 || done !== 1'b0)
+                $fatal(1, "FAIL: drain cycle expected busy=0 done=0, got busy=%b done=%b", busy, done);
+
+            // Cycle 6 (S_DONE -> S_IDLE): done pulses high for exactly one cycle with final acc.
+            @(posedge clk); #1;
+            if (done !== 1'b1 || busy !== 1'b0)
+                $fatal(1, "FAIL: expected done=1 busy=0 on exact pipeline completion cycle, got done=%b busy=%b", done, busy);
             if (acc !== expected)
                 $fatal(1, "FAIL: expected acc=%0d, got %0d", expected, acc);
+
+            // Cycle 7: done returns low.
+            @(posedge clk); #1;
+            if (done !== 1'b0 || busy !== 1'b0)
+                $fatal(1, "FAIL: expected done=0 busy=0 after completion pulse, got done=%b busy=%b", done, busy);
         end
     endtask
 

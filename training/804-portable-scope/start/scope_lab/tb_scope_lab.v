@@ -1,3 +1,4 @@
+`timescale 1ns/1ps
 // Self-checking testbench for scope_lab (starter). Checks the full 267-byte FFS1 frame.
 module tb_scope_lab;
     reg clk=0;

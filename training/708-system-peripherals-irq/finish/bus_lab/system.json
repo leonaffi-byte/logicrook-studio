@@ -39,7 +39,7 @@
       "expect": "SPI OK"
     },
     {
-      "expect": "I2C OK"
+      "expect": "I2C NACK"
     },
     {
       "expect": "IRQ ticks 3"

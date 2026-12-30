@@ -73,8 +73,8 @@ module fir_mac (
         .rst(rst),
         .load_c(&step[3:0]),
         .cidx(step[5:4]),
-        .cval($signed(lfsr)),
-        .din($signed({lfsr[7:0], lfsr[15:8]})),
+        .cval(lfsr),
+        .din({lfsr[7:0], lfsr[15:8]}),
         .acc(acc),
         .dout(dout)
     );

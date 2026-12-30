@@ -1,3 +1,4 @@
+`timescale 1ns/1ps
 // Self-checking testbench for customized scope_lab (PRE=32, trigger on pulse bit 6).
 module tb_scope_lab;
     reg clk = 0;

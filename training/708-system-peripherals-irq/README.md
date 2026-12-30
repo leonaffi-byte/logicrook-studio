@@ -26,13 +26,13 @@ Copy the project from [start](start/) to follow along. [finish](finish/) shows h
 
    In `firmware/main.c`, write a short `on_tick` handler that increments `ticks`, writes the count to `LEDS_OUT`, and schedules the next interrupt by setting `SYSTEM_TIMER_AT = SYSTEM_TIME_LO + TICK_CLKS`. Writing `SYSTEM_TIMER_AT` clears the pending timer request so the handler doesn't re-enter immediately. Then register it with `on_interrupt(TIMER_INTERRUPT, on_tick)`.
 
-5. **Drive UART, SPI and I2C from C**
+5. **Drive UART, SPI and I2C from C — and check I2C status bits**
 
-   Below the timer setup, send one byte on `serial` after checking `FF_UART_READY`, shift `0xA5` over `spi` using `FF_SPI_HALF(4) | FF_SPI_SELECT` and clear `FF_SPI_DONE`, and run a one-byte I2C START, WRITE and STOP sequence with `I2C_COMMAND = FF_I2C_START | FF_I2C_WRITE | FF_I2C_STOP`. Each block prints an `OK` line to the console once finished.
+   Below the timer setup, send one byte on `serial` after checking `FF_UART_READY`, shift `0xA5` over `spi` using `FF_SPI_HALF(4) | FF_SPI_SELECT` and clear `FF_SPI_DONE`, and run a one-byte I2C START, WRITE and STOP sequence with `I2C_COMMAND = FF_I2C_START | FF_I2C_WRITE | FF_I2C_STOP`. Because `FF_I2C_DONE` is raised even on a NACK or a stuck-clock timeout, always inspect `FF_I2C_STUCK` and `FF_I2C_ACKED` explicitly — printing `I2C STUCK`, `I2C ACK` or `I2C NACK`. In the standalone testbench, pull-ups hold `i2c_scl` and `i2c_sda` high with no slave attached, so `I2C NACK` is the honest expected outcome.
 
 6. **Write an automated test sequence in system.json**
 
-   Open `system.json` and add a `test` array with `expect` and `send` steps: wait for `UART OK`, `SPI OK`, `I2C OK` and `IRQ ticks 3`, then send the letter `t` and expect `Ticks: `. Studio writes those exact checks straight into `tb_bus_lab.v`.
+   Open `system.json` and add a `test` array with `expect` and `send` steps: wait for `UART OK`, `SPI OK`, `I2C NACK` and `IRQ ticks 3`, then send the letter `t` and expect `Ticks: `. Studio writes those exact checks straight into `tb_bus_lab.v`.
 
 7. **Press F5 to run the automated system testbench**
 
