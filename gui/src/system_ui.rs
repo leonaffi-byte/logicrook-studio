@@ -518,6 +518,7 @@ enum Request {
     Pins,
     ChooseCompiler,
     FindCompiler,
+    Help,
 }
 
 impl StudioApp {
@@ -650,6 +651,17 @@ impl StudioApp {
 
     pub(super) fn page_system(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.project.is_none() {
+            egui::Frame::none().fill(pal().panel).inner_margin(Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open System chapter in handbook").clicked() {
+                            self.open_handbook_topic(ctx, "system");
+                        }
+                    });
+                });
+            });
+            theme::hline(ui);
             theme::empty_state(ui, icon::CPU, "Open a project", "A system is a small RISC-V computer with your own hardware blocks.", None);
             return;
         }
@@ -661,7 +673,14 @@ impl StudioApp {
             self.system.show(ui, &mut self.connection, image.as_ref(), self.building, &mut requests);
         } else if let Some(Err(e)) = &self.system.facts.system {
             theme::page_frame().show(ui, |ui| {
-                ui.label(theme::page_title("System"));
+                ui.horizontal(|ui| {
+                    ui.label(theme::page_title("System"));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open System chapter in handbook").clicked() {
+                            requests.push(Request::Help);
+                        }
+                    });
+                });
                 ui.add_space(8.0);
                 ui.label(RichText::new(e).color(pal().danger));
                 ui.add_space(10.0);
@@ -677,6 +696,17 @@ impl StudioApp {
                 self.system.message_line(ui, &self.connection);
             });
         } else if self.system.looked.is_some() && self.system.look.is_none() {
+            egui::Frame::none().fill(pal().panel).inner_margin(Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open System chapter in handbook").clicked() {
+                            requests.push(Request::Help);
+                        }
+                    });
+                });
+            });
+            theme::hline(ui);
             let text = "A small RISC-V computer with a C program, for the HX8K Breakout and the ULX3S. You can add your own hardware \
                 blocks to it. It has not been tested on a physical board.";
             if theme::empty_state(ui, icon::CPU, "No system in this project", text, Some((icon::PLUS, "Add a system to this project"))) {
@@ -752,6 +782,7 @@ impl StudioApp {
                 }
             }
             Request::FindCompiler => self.set_compiler(None),
+            Request::Help => self.open_handbook_topic(ctx, "system"),
         }
     }
 

@@ -34,7 +34,7 @@ fpgaflow db path
 fpgaflow db install ecp5
 ```
 
-The last command is only needed for a missing pack and a configured download source. With a file use `fpgaflow db install --file fpgaflow-db-ecp5-1.0.0.tar.gz` for version 1.0.0. Reopen the list after installation. The family needs part and routing data even when synthesis works. Use **Settings → Toolchain** to recheck tools or run the family test before debugging your project.
+The last command is only needed for a missing pack and a configured download source. With a file use `fpgaflow db install --file fpgaflow-db-ecp5-<version>.tar.gz`, where `<version>` matches `fpgaflow version` (for example `1.0.0-beta.5`). Reopen the list after installation. The family needs part and routing data even when synthesis works. Use **Settings → Toolchain** to recheck tools or run the family test before debugging your project.
 
 `FPGAFLOW_TOOLCHAIN` selects a native toolchain root containing `bin` and `share`. `FPGAFLOW_DB_DIR` overrides the per-user pack directory and `FPGAFLOW_DB_URL` selects the release pack source. Use a trusted source. The address can be an `https://` server, a folder such as `file:///D:/packs`, or an `http://` server on this computer (`localhost`, `127.0.0.1` or `[::1]`). Write a space as `%20`. LogicRook refuses other `http://` addresses, because someone on the network could change the files on the way, and never follows a redirect to one. See [installation details](../install.md) for platform paths, versions and pack checks.
 
@@ -184,7 +184,7 @@ For example, `set_property -dict {DRIVE 4 SLEW SLOW} [get_ports {led[0]}]` sets 
 
 **Large designs.** Rebuild the optional router with patches 0016 and 0017 for timing on more registered multipliers and [size-dependent Fast build placement](build.md#choose-an-artix-7-objective). The CLI and Studio check the router record before sending the new option. Older binaries continue with the generic placement settings. The timing estimate covers selected data paths. Chip speed grades, control signals and hold margins still need independent checks.
 
-**IP and memory.** The Artix-7 IP page can add a clock enable, an input synchronizer or a registered signed multiplier to a Verilog project. Instantiate the generated module in your own top. Use the [storage tests](../../results/artix7/README.md#storage-and-io) for examples of inferred shift registers, distributed memory and synchronous block RAM. The [PicoRV32 test](../../results/artix7/README.md#picorv32) also exercises the register file, firmware memory and dedicated multiplexers. The verifier supports the following single-port block RAM configurations.
+**IP and memory.** In **IP catalog → Library**, you can add `clock_enable`, `sync_level` or `signed_product` (along with the other portable cores) to a Verilog project. Instantiate the generated module in your own top. Use the [storage tests](../../results/artix7/README.md#storage-and-io) for examples of inferred shift registers, distributed memory and synchronous block RAM. The [PicoRV32 test](../../results/artix7/README.md#picorv32) also exercises the register file, firmware memory and dedicated multiplexers. The verifier supports the following single-port block RAM configurations.
 
 | Primitive | Equal read and write width in bits | Example |
 |---|---|---|

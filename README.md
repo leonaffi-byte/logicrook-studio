@@ -130,11 +130,15 @@ Then check the installation:
 
 **LogicRook Studio** (`fpgaflow-studio`, or `bin/fpgaflow gui`, or `fpgaflow-gui.bat` in a Windows source tree) is the
 desktop application: project and HDL editor, simulation with a waveform viewer, pin planner, IP and PLL wizards, timing
-and utilisation reports, a chip view, and device setup. Hardware programming is disabled in Studio.
+and utilisation reports, a chip view, and device setup. On Lattice targets the **Program** page can invoke external
+programmers (`iceprog`, `ecpprog` or `openFPGALoader` on `PATH`) after a confirmation dialog; hardware programming has
+not been validated on physical boards and is disabled for experimental families (Xilinx 7-series, Gowin, GateMate and
+Cyclone V).
 
 Drop a project folder or `design.cfg` onto the window to open it. To try Studio without an existing project,
 choose **Copy & open** beside an example on the Projects screen. Studio creates an editable copy in your projects
-folder. Four examples are built in, one per device family. Running from a source checkout adds more examples.
+folder. Five examples are built in (iCE40, ECP5, MachXO2, Nexus and Artix-7 Basys 3). Running from a source checkout
+adds more examples.
 
 Press **Ctrl+K** to find a file or command. Use the arrow keys to select a result, **Enter** to open it and
 **Esc** to dismiss the list. **F1** opens the shortcut guide. The sun or moon button switches themes.

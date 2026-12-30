@@ -3869,7 +3869,14 @@ impl WizardsHub {
                                 if !cfg.init_file.trim().is_empty() {
                                     match sanitize_file_name(&cfg.init_file, &["hex", "mem"]) {
                                         Some(f) if f != cfg.init_file.trim() => hint(ui, &format!("Will use {f}")),
-                                        Some(_) => hint(ui, "A $readmemh file in the project folder. Create one on the Memory tab."),
+                                        Some(_) => hint(
+                                            ui,
+                                            if portable_only(&self.ctx.flow) {
+                                                "A $readmemh file in the project folder."
+                                            } else {
+                                                "A $readmemh file in the project folder. Create one on the Memory tab."
+                                            },
+                                        ),
                                         None => message(ui, Status::Fail, "Enter a valid file name."),
                                     }
                                 }

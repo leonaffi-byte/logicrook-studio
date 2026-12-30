@@ -11,7 +11,8 @@ from release_files import EXTERNAL_DRIVERS, OPEN_RESULTS
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = ["website/README.md", "docs/comparison.md", "licenses/README.md", "README.md", "CONTRIBUTING.md", "RELEASE.md", "THIRD_PARTY_LICENSES.md",
-         "docs/roadmap.md", "docs/releasing.md", "docs/install.md", "results/boards/README.md",
+         "docs/roadmap.md", "docs/releasing.md", "docs/install.md", "docs/performance.md",
+         "results/build-performance/log.md", "results/boards/README.md",
          "results/ip/README.md", "results/scope/README.md", "results/firmware/README.md",
          "results/cyclonev/README.md", "results/gatemate/README.md", "results/lattice-parts/README.md",
          "results/synthesis/README.md", "results/synthesis/intel.md", "results/synthesis/xilinx.md",

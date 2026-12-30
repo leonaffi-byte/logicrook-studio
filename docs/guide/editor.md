@@ -51,9 +51,10 @@ A clean lint run only checks what the selected tools accepted. For cells of the 
 | Ctrl+Tab · Ctrl+Shift+Tab | Next · previous editor tab |
 | Ctrl+F · Ctrl+H · Ctrl+Shift+F | Find · replace · search project |
 | F3 · Shift+F3 · Ctrl+G | Next match · previous match · go to line |
-| F12 · Ctrl+Space · Ctrl+/ | Definition · completion · toggle comment |
+| F12 · Ctrl+Space · Ctrl+/ · Ctrl+D | Definition · completion · toggle comment · duplicate line |
 | Ctrl+Z · Ctrl+Y · Alt+Z | Undo · redo · wrap source |
 | Ctrl+1 · Ctrl+2 · Ctrl+J · F11 | Files · Results · console · editor focus |
 | F7 · F5 | Lint · run simulation |
 | Ctrl+B · Ctrl+Shift+B | Build · force rebuild |
-| Ctrl+F in Chip view | Find a cell or net |
+| F · + / − · ← / → · Ctrl+← / Ctrl+→ · Esc | Waveform: fit · zoom · pan · prev/next change · clear cursor B |
+| Ctrl+F · Enter / Shift+Enter · F · + / − | Chip view: find cell or net · next/previous match · fit · zoom |

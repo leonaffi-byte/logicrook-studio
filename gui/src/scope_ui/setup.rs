@@ -43,27 +43,37 @@ impl Analyzer {
         let p = pal();
         egui::Frame::none().fill(p.panel).inner_margin(Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| {
-                theme::segmented(ui, &mut self.view, &[(View::Setup, "Setup"), (View::Capture, "Capture")]);
-                vsep(ui);
-                let connected = link.state().is_some() || link.opening().is_some();
-                match link.controls(ui) {
-                    Some(Click::Connect) => requests.push(Request::Connect),
-                    Some(Click::ShowBoard) => requests.push(Request::ShowBoard),
-                    None => {}
-                }
-                if connected && link.state().is_none() && link.opening().is_none() {
-                    self.message = None;
-                }
-                vsep(ui);
-                self.run_buttons(ui, link);
-                vsep(ui);
-                let why = self.build_blocked();
-                let build = ui.add_enabled_ui(why.is_none() && !app_building, |ui| theme::button(ui, icon::HAMMER, "Debug build")).inner;
-                let build = build.on_hover_text("Build an image with the analyzer inside, for the real board");
-                if build.on_disabled_hover_text(why.unwrap_or_else(|| "A build is running.".into())).clicked() {
-                    requests.push(Request::Build);
-                }
+            ui.horizontal(|ui| {
+                let avail = (ui.available_width() - 34.0).max(120.0);
+                ui.allocate_ui_with_layout(Vec2::new(avail, 0.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        theme::segmented(ui, &mut self.view, &[(View::Setup, "Setup"), (View::Capture, "Capture")]);
+                        vsep(ui);
+                        let connected = link.state().is_some() || link.opening().is_some();
+                        match link.controls(ui) {
+                            Some(Click::Connect) => requests.push(Request::Connect),
+                            Some(Click::ShowBoard) => requests.push(Request::ShowBoard),
+                            None => {}
+                        }
+                        if connected && link.state().is_none() && link.opening().is_none() {
+                            self.message = None;
+                        }
+                        vsep(ui);
+                        self.run_buttons(ui, link);
+                        vsep(ui);
+                        let why = self.build_blocked();
+                        let build = ui.add_enabled_ui(why.is_none() && !app_building, |ui| theme::button(ui, icon::HAMMER, "Debug build")).inner;
+                        let build = build.on_hover_text("Build an image with the analyzer inside, for the real board");
+                        if build.on_disabled_hover_text(why.unwrap_or_else(|| "A build is running.".into())).clicked() {
+                            requests.push(Request::Build);
+                        }
+                    });
+                });
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    if theme::icon_button(ui, icon::QUESTION, "Open Analyzer chapter in handbook").clicked() {
+                        requests.push(Request::Help);
+                    }
+                });
             });
             ui.add_space(4.0);
             let (status, text) = self.status(link);

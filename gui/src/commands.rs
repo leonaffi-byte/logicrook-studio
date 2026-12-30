@@ -76,6 +76,7 @@ enum Action {
     ResetLayout,
     Settings(SettingsTab),
     Help,
+    Handbook,
     Export,
 }
 
@@ -197,6 +198,7 @@ impl StudioApp {
             Settings(SettingsTab::Databases),
         );
         add("Getting started and keyboard shortcuts", icon::QUESTION, "F1", Help);
+        add("Open handbook", icon::BOOK_OPEN, "Docs", Handbook);
         for (i, path) in self.settings.recent_projects.iter().enumerate() {
             add(path, icon::FOLDER, "Recent", Recent(i));
         }
@@ -271,6 +273,7 @@ impl StudioApp {
                 self.show_settings = true;
             }
             Help => self.show_help = true,
+            Handbook => self.open_handbook_topic(ctx, ""),
             Export => self.export_zip(),
         }
     }

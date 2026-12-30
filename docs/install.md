@@ -12,6 +12,8 @@ For a complete build flow, choose one of the following options.
 
 Both use the same upstream commits and the same patches (`patches/`), which `scripts/fetch_sources.sh` clones and applies.
 
+> **Naming note:** LogicRook Studio keeps the original `fpgaflow-studio` and `fpgaflow` executable and archive names, the `FPGAFlow Studio` / `fpgaflow-studio` per-user data folders, and `FPGAFLOW_*` environment variables for backward compatibility.
+
 ## Release bundles
 
 The [Studio setup walkthrough](guide/setup.md) shows the device picker and chip database installer.
@@ -115,6 +117,10 @@ not take the flow's options, and has no UL1K.
 ## Programmers
 
 None is built here. `iceprog` comes with IceStorm; `ecpprog`, `ecpdap` and `openFPGALoader` are their own projects.
-`fpgaflow program` only prints commands, for the tools it finds on `PATH`: `iceprog` for iCE40, `ecpprog` for ECP5 and
-Nexus, `ecpdap` for ECP5, and `openFPGALoader` for every family (the only one listed for MachXO2/3). None of these
-commands has been tried on hardware here.
+Install the programmer for your board and put it on `PATH` (or inside `toolchain/bin`). In Studio, the **Program** page
+can invoke `iceprog`, `ecpprog` or `openFPGALoader` on Lattice targets after a confirmation dialog (programming is
+disabled for experimental families). On the command line, `bin/fpgaflow program` only prints commands for the tools it
+finds on `PATH` and never runs them. None of these commands has been tried on hardware here.
+
+For USB driver and serial port permissions notes across Windows, Linux and macOS, see
+[Hardware workflow and limits](guide/delivery.md#hardware-workflow-and-limits).

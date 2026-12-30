@@ -36,6 +36,16 @@ The **Bitstream** card shows the result of the build. **Not fully verified** com
 
 This section describes the controls. Hardware operation remains untested in this project. Use a board-specific reviewed design, its actual schematic and the appropriate cable and tool documentation. Stop if the target, oscillator, I/O standards, bank voltage or pinout is uncertain. Never program the trial counter or tutorial benchmark.
 
-- **Detect** looks for tools and available cable information. Tool choices depend on the family. Studio can use `iceprog` for iCE40, `ecpprog` for ECP5 or `openFPGALoader` where supported. Check that the selected tool supports the specific board, connection and image type.
+- **Detect** looks for tools and available cable information. Tool choices depend on the family. Studio can use `iceprog` for iCE40, `ecpprog` for ECP5 or `openFPGALoader` where supported (programming is disabled in Studio for Xilinx 7-series, Gowin, GateMate and Cyclone V). Check that the selected tool supports the specific board, connection and image type.
 - **SRAM (until power-off)** is temporary. **Flash (permanent)** requests a persistent write and may overwrite an existing boot image. MachXO flash is unavailable in this flow because it needs a JEDEC file. Verify recovery and preserve any existing image before a persistent change.
 - Review the proposed tool, arguments, target, file and checksum in the confirmation dialog. Cancel on any mismatch. Read the programmer log afterward. Tool success alone does not establish correct circuit behavior.
+
+### USB drivers and serial ports
+
+Studio does not bundle USB programmers or OS drivers. Install `openFPGALoader`, `iceprog` or `ecpprog` separately and place it on `PATH` (or inside `toolchain/bin`). The general OS notes below apply to external programmer tools and USB serial ports used by **Analyzer** and **System**:
+
+| Platform | Programmer and USB serial notes |
+|---|---|
+| Windows | FTDI JTAG programmers (`openFPGALoader`, `iceprog`, `ecpprog`) commonly need a WinUSB driver (for example via Zadig) on the JTAG interface, while UART features (**Analyzer** and **System**) need the standard COM port driver (`COMx`). On dual-channel FT2232H boards, only replace the JTAG interface driver so the UART channel keeps its COM port. |
+| Linux | USB programmers usually require udev rules (shipped with `openFPGALoader` or IceStorm) and group membership such as `plugdev`. Serial ports (`/dev/ttyUSB*`, `/dev/ttyACM*`) usually require adding your user to `dialout` (Debian/Ubuntu) or `uucp` (Arch), then logging out and back in. |
+| macOS | Install `openFPGALoader` via Homebrew if needed. USB serial ports appear under `/dev/cu.usb*`. Close any other serial terminal holding the port before connecting in **Analyzer** or **System**. |

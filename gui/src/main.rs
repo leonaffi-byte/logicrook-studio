@@ -1694,7 +1694,7 @@ impl eframe::App for StudioApp {
             .show(ctx, |ui| match self.page {
                 Page::Home => self.page_home(ui, ctx),
                 Page::Editor => self.page_editor(ui, ctx),
-                Page::Constraints => self.page_constraints(ui),
+                Page::Constraints => self.page_constraints(ui, ctx),
                 Page::Ip => self.page_ip(ui),
                 Page::System => self.page_system(ui, ctx),
                 Page::Simulation => self.page_simulation(ui, ctx),
@@ -2852,11 +2852,18 @@ impl StudioApp {
         ui.add_space(14.0);
     }
 
-    fn page_constraints(&mut self, ui: &mut egui::Ui) {
+    fn page_constraints(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let p = pal();
         egui::Frame::none().fill(p.panel).inner_margin(Margin { left: 16.0, right: 16.0, top: 6.0, bottom: 0.0 }).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            theme::tabs(ui, &mut self.constraints_tab, &[(ConstraintsTab::PinPlanner, "Pin planner"), (ConstraintsTab::Converter, "Format converter")]);
+            ui.horizontal(|ui| {
+                theme::tabs(ui, &mut self.constraints_tab, &[(ConstraintsTab::PinPlanner, "Pin planner"), (ConstraintsTab::Converter, "Format converter")]);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::icon_button(ui, icon::QUESTION, "Open Constraints chapter in handbook").clicked() {
+                        self.open_handbook_topic(ctx, "design");
+                    }
+                });
+            });
         });
         theme::hline(ui);
         match self.constraints_tab {
@@ -2877,7 +2884,7 @@ impl StudioApp {
     fn converter(&mut self, ui: &mut egui::Ui) {
         let p = pal();
         theme::page_frame().show(ui, |ui| {
-            Self::page_header(ui, "Constraint format converter", "Translate pin and clock constraints between iCE40 (PCF), ECP5/MachXO (LPF) Nexus (PDC), Gowin (CST) and Xilinx 7-series (XDC) formats.");
+            Self::page_header(ui, "Constraint format converter", "Translate pin and clock constraints between iCE40 (PCF), ECP5/MachXO (LPF), Nexus (PDC), Xilinx 7-series (XDC), Gowin (CST), GateMate (CCF), Cyclone V (QSF) and SDC input.");
             ui.horizontal(|ui| {
                 ui.label(theme::muted("From"));
                 for f in ["pcf", "lpf", "pdc", "sdc", "xdc", "cst", "ccf", "qsf"] {
@@ -3250,6 +3257,17 @@ impl StudioApp {
     fn page_timing(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         if self.build_notice(ui) { return; }
         if self.last_report.is_none() {
+            egui::Frame::none().fill(pal().panel).inner_margin(Margin::symmetric(10.0, 5.0)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open Timing chapter in handbook").clicked() {
+                            self.open_handbook_topic(ctx, "analysis");
+                        }
+                    });
+                });
+            });
+            theme::hline(ui);
             if theme::empty_state(ui, icon::TIMER, "No timing data", "Build the design to analyse clock frequencies and critical paths.", self.project.as_ref().map(|_| (icon::HAMMER, "Build"))) {
                 self.start_build(ctx);
             }
@@ -3260,6 +3278,9 @@ impl StudioApp {
         egui::Frame::none().inner_margin(Margin::same(0.0)).show(ui, |ui| {
             probe = self.analysis.ui(ui, self.last_report.as_ref(), &mut trigger);
         });
+        if self.analysis.take_help_request() {
+            self.open_handbook_topic(ctx, "analysis");
+        }
         if let Some(a) = probe {
             self.handle_cross_probe(a);
         }
@@ -3303,7 +3324,16 @@ impl StudioApp {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             theme::page_frame().show(ui, |ui| {
                 ui.set_max_width(ui.available_width().min(980.0));
-                Self::page_header(ui, "Program device", "Load the bitstream into the FPGA over USB.");
+                ui.horizontal(|ui| {
+                    ui.label(theme::page_title("Program device"));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open Program chapter in handbook").clicked() {
+                            self.open_handbook_topic(ctx, "delivery");
+                        }
+                    });
+                });
+                ui.label(theme::muted("Load the bitstream into the FPGA over USB."));
+                ui.add_space(14.0);
 
                 let result = rep.as_ref().filter(|_| bit.is_some());
                 let chip = |ui: &mut egui::Ui| if let Some(r) = result {
@@ -4036,7 +4066,10 @@ impl StudioApp {
                         egui::ScrollArea::vertical().id_salt("doctor").max_height(190.0).show(ui, |ui| {
                             for it in &self.doctor.items {
                                 ui.horizontal(|ui| {
-                                    let optional = engine::is_db_item(&it.name) || it.name.starts_with("GHDL");
+                                    let optional = engine::is_db_item(&it.name)
+                                        || it.name.starts_with("GHDL")
+                                        || it.name == engine::artix7::KIT_NAME
+                                        || it.name.ends_with("(optional)");
                                     let st = if it.ok {
                                         Status::Pass
                                     } else if optional {
@@ -4108,10 +4141,33 @@ impl StudioApp {
                     ui.label(theme::muted("One workspace for FPGA design, simulation, implementation and verification. Built for hobbyists and professionals with Yosys, nextpnr, Icarus Verilog, GHDL and the open FPGA community."));
                     ui.add_space(12.0);
                     egui::Grid::new("about").num_columns(2).spacing(Vec2::new(18.0, 6.0)).show(ui, |ui| {
-                        theme::kv_row(ui, "Toolchain", theme::muted(self.root.join("toolchain").display().to_string()));
+                        let toolchain = self
+                            .db
+                            .bundled_share
+                            .as_deref()
+                            .and_then(Path::parent)
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| "Not detected (check Settings › Toolchain)".into());
+                        theme::kv_row(ui, "Toolchain", theme::muted(toolchain));
                         theme::kv_row(ui, "Settings", theme::muted(workspace::settings_path().display().to_string()));
                         theme::kv_row(ui, "Fonts", theme::muted("Inter and JetBrains Mono (SIL Open Font License 1.1)"));
                         theme::kv_row(ui, "Icons", theme::muted("Phosphor Icons (MIT)"));
+                    });
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(guide) = offline_handbook_path(&self.root) {
+                            if theme::button(ui, icon::BOOK_OPEN, "Open offline handbook")
+                                .on_hover_text(guide.display().to_string())
+                                .clicked()
+                            {
+                                self.open_handbook_topic(ctx, "");
+                            }
+                        }
+                        ui.hyperlink_to("logicrook.dev", "https://logicrook.dev/");
+                        ui.label(theme::faint("·"));
+                        ui.hyperlink_to("Online handbook", "https://logicrook.dev/guide/");
+                        ui.label(theme::faint("·"));
+                        ui.hyperlink_to("Video lessons", "https://logicrook.dev/videos/");
                     });
                     ui.add_space(10.0);
                     ui.label(theme::faint("Studio uses MPL 2.0. The IP library uses ISC. See LICENSE and THIRD_PARTY_LICENSES.md for details."));
@@ -4125,13 +4181,27 @@ impl StudioApp {
         let mut open = self.show_help;
         theme::modal(ctx, "help", "Getting started", 640.0, &mut open, |ui| {
             let p = pal();
+            ui.horizontal_wrapped(|ui| {
+                if let Some(guide) = offline_handbook_path(&self.root) {
+                    if theme::button(ui, icon::BOOK_OPEN, "Open offline handbook")
+                        .on_hover_text(guide.display().to_string())
+                        .clicked()
+                    {
+                        self.open_handbook_topic(ctx, "");
+                    }
+                }
+                ui.hyperlink_to("Online handbook", "https://logicrook.dev/guide/");
+                ui.label(theme::faint("·"));
+                ui.hyperlink_to("Video lessons", "https://logicrook.dev/videos/");
+            });
+            ui.add_space(10.0);
             for (n, (t, d)) in [
-                ("Create or open a project", "Start from a board preset, a device, or one of the examples."),
+                ("Create, open, or try a virtual board", "Start from a board preset, a device, one of the five examples, or Virtual FPGA (no hardware needed)."),
                 ("Write your design", "Edit Verilog, SystemVerilog or VHDL. Lint with F7 to catch errors early."),
                 ("Assign pins", "Use Constraints › Pin planner, or edit the .pcf/.lpf/.pdc/.xdc/.cst/.qsf/.ccf file directly."),
                 ("Simulate", "Press F5 to run your testbench and inspect the waveforms."),
                 ("Build", "Press Ctrl+B to synthesize, place and route, generate the bitstream and verify it."),
-                ("Program", "Load the bitstream onto your board from the Program page."),
+                ("Export or program", "Save reports and the bitstream from Reports, or load Lattice boards from Program with an external programmer on PATH (hardware untested; disabled for experimental families)."),
             ]
             .iter()
             .enumerate()
@@ -4154,6 +4224,7 @@ impl StudioApp {
             egui::Grid::new("keys").num_columns(2).spacing(Vec2::new(28.0, 6.0)).show(ui, |ui| {
                 for (k, d) in [
                     ("Ctrl+K", "Quick open commands, views and files"),
+                    ("Ctrl+,", "Open Settings"),
                     ("Ctrl+1 / Ctrl+2", "Toggle Files / Results, or switch panes in a narrow window"),
                     ("F11", "Focus editor or restore panes"),
                     ("Alt+Z", "Toggle line wrapping in the editor"),
@@ -4174,7 +4245,23 @@ impl StudioApp {
                     ("F12", "Go to definition"),
                     ("Ctrl+Space", "Autocomplete"),
                     ("Ctrl+/", "Toggle comment"),
+                    ("Ctrl+D", "Duplicate current line"),
                     ("Ctrl+J", "Show or hide the console"),
+                ] {
+                    ui.label(RichText::new(k).font(theme::medium(12.5)).color(p.text));
+                    ui.label(theme::muted(d));
+                    ui.end_row();
+                }
+            });
+            ui.add_space(10.0);
+            ui.label(theme::title("Waveform & Chip view"));
+            ui.add_space(6.0);
+            egui::Grid::new("view_keys").num_columns(2).spacing(Vec2::new(28.0, 6.0)).show(ui, |ui| {
+                for (k, d) in [
+                    ("F  ·  + / −", "Fit all / Zoom in or out (Waveform and Chip view)"),
+                    ("← / →  ·  Ctrl+← / Ctrl+→", "Pan waveform / Jump to previous or next signal change"),
+                    ("Right-click or Shift+click  ·  Esc", "Place cursor B / Clear cursor B in waveform"),
+                    ("Ctrl+F  ·  Enter / Shift+Enter", "Find cell or net in Chip view / Next or previous match"),
                 ] {
                     ui.label(RichText::new(k).font(theme::medium(12.5)).color(p.text));
                     ui.label(theme::muted(d));
@@ -4358,11 +4445,276 @@ impl StudioApp {
             self.start_program(ctx);
         }
     }
+
+    pub(crate) fn open_handbook_topic(&self, ctx: &egui::Context, topic: &str) {
+        let topic = Some(topic).filter(|t| !t.trim().is_empty());
+        let target = handbook_open_target(&self.root, std::env::current_exe().ok().as_deref(), topic, cfg!(windows));
+        #[cfg(windows)]
+        let launch_unc = open_windows_unc_browser_url;
+        #[cfg(not(windows))]
+        let launch_unc = |_: &str| false;
+        dispatch_handbook_open(ctx, &target, launch_unc);
+    }
 }
 
 // ===========================================================================================
 // Small drawing helpers
 // ===========================================================================================
+
+/// Return `<bundle>.app/Contents/Resources` only when `exe` sits inside `<bundle>.app/Contents/MacOS/`.
+fn macos_app_resources_dir(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    if macos.file_name() != Some(std::ffi::OsStr::new("MacOS")) {
+        return None;
+    }
+    let contents = macos.parent()?;
+    if contents.file_name() != Some(std::ffi::OsStr::new("Contents")) {
+        return None;
+    }
+    let bundle = contents.parent()?;
+    let is_app = bundle
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"));
+    is_app.then(|| contents.join("Resources"))
+}
+
+/// Locate the offline handbook inside the installation, macOS `.app` bundle or source checkout.
+pub(crate) fn offline_handbook_path(root: &Path) -> Option<PathBuf> {
+    offline_handbook_path_with_exe(root, std::env::current_exe().ok().as_deref())
+}
+
+fn offline_handbook_path_with_exe(root: &Path, exe: Option<&Path>) -> Option<PathBuf> {
+    let mut candidates = vec![
+        root.join("Guide.html"),
+        root.join("handbook").join("docs").join("guide").join("index.html"),
+    ];
+    if let Some(resources) = exe.and_then(macos_app_resources_dir) {
+        candidates.push(resources.join("Guide.html"));
+        candidates.push(resources.join("handbook").join("docs").join("guide").join("index.html"));
+    }
+    candidates.push(root.join("docs").join("guide").join("index.html"));
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum HandbookOpen {
+    Url(String),
+    WindowsUnc {
+        unc_url: String,
+        fallback_url: String,
+    },
+}
+
+fn online_handbook_url(topic: Option<&str>) -> String {
+    match topic.map(str::trim).map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty()) {
+        Some(t) => format!("https://logicrook.dev/guide/#{t}"),
+        None => "https://logicrook.dev/guide/".into(),
+    }
+}
+
+/// Rewrite a UNC `file://host/share/...` URL to Windows' five-slash `file://///host/share/...`
+/// form while preserving any `#fragment` (`webbrowser 1.2.8` drops fragments on UNC file URLs).
+fn windows_unc_browser_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    if rest.starts_with('/') || rest.is_empty() {
+        return None;
+    }
+    Some(format!("file://///{rest}"))
+}
+
+fn open_target_for_url(url: String, topic: Option<&str>, windows_target: bool) -> HandbookOpen {
+    if windows_target {
+        if let Some(unc_url) = windows_unc_browser_url(&url) {
+            return HandbookOpen::WindowsUnc {
+                unc_url,
+                fallback_url: online_handbook_url(topic),
+            };
+        }
+    }
+    HandbookOpen::Url(url)
+}
+
+fn handbook_open_target(root: &Path, exe: Option<&Path>, topic: Option<&str>, windows_target: bool) -> HandbookOpen {
+    open_target_for_url(handbook_url_with_exe(root, exe, topic), topic, windows_target)
+}
+
+fn dispatch_handbook_open(ctx: &egui::Context, target: &HandbookOpen, launch_unc: impl FnOnce(&str) -> bool) {
+    match target {
+        HandbookOpen::WindowsUnc { unc_url, fallback_url } => {
+            if launch_unc(unc_url) {
+                return;
+            }
+            // Never pass `file://///...` into egui/webbrowser (`url` collapses the slashes and drops the UNC host).
+            ctx.open_url(egui::OpenUrl::new_tab(fallback_url.clone()));
+        }
+        HandbookOpen::Url(url) => {
+            ctx.open_url(egui::OpenUrl::new_tab(url.clone()));
+        }
+    }
+}
+
+#[cfg(windows)]
+fn open_windows_unc_browser_url(url: &str) -> bool {
+    use std::os::windows::ffi::OsStringExt;
+    const ASSOCF_IS_PROTOCOL: u32 = 0x0000_1000;
+    const ASSOCSTR_EXECUTABLE: i32 = 2;
+    #[link(name = "shlwapi", kind = "raw-dylib")]
+    extern "system" {
+        fn AssocQueryStringW(
+            flags: u32,
+            string: i32,
+            association: *const u16,
+            extra: *const u16,
+            out: *mut u16,
+            out_len: *mut u32,
+        ) -> i32;
+    }
+    let query_exe = |proto: &[u16]| -> Option<std::ffi::OsString> {
+        let mut len: u32 = 0;
+        let rc = unsafe {
+            AssocQueryStringW(
+                ASSOCF_IS_PROTOCOL,
+                ASSOCSTR_EXECUTABLE,
+                proto.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                &mut len,
+            )
+        };
+        if (rc != 0 && rc != 1) || len <= 1 || len > 32_768 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        let rc = unsafe {
+            AssocQueryStringW(
+                ASSOCF_IS_PROTOCOL,
+                ASSOCSTR_EXECUTABLE,
+                proto.as_ptr(),
+                std::ptr::null(),
+                buf.as_mut_ptr(),
+                &mut len,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let exe = std::ffi::OsString::from_wide(&buf[..end]);
+        (!exe.is_empty()).then_some(exe)
+    };
+    const HTTPS: [u16; 6] = [b'h' as u16, b't' as u16, b't' as u16, b'p' as u16, b's' as u16, 0];
+    const HTTP: [u16; 5] = [b'h' as u16, b't' as u16, b't' as u16, b'p' as u16, 0];
+    let Some(exe) = query_exe(&HTTPS).or_else(|| query_exe(&HTTP)) else {
+        return false;
+    };
+    std::process::Command::new(exe).arg(url).spawn().is_ok()
+}
+
+/// Build the URL to open a handbook chapter (`file://` for offline copies, or `https://logicrook.dev/guide/`).
+fn handbook_url_with_exe(root: &Path, exe: Option<&Path>, topic: Option<&str>) -> String {
+    let topic = topic.map(str::trim).map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty());
+    if let Some(found) = offline_handbook_path_with_exe(root, exe) {
+        let target = if found.file_name().is_some_and(|n| n == "Guide.html") {
+            found
+                .parent()
+                .and_then(|dir| {
+                    [
+                        dir.join("handbook").join("docs").join("guide").join("index.html"),
+                        dir.join("LogicRook Studio.app")
+                            .join("Contents")
+                            .join("Resources")
+                            .join("handbook")
+                            .join("docs")
+                            .join("guide")
+                            .join("index.html"),
+                    ]
+                    .into_iter()
+                    .find(|p| p.is_file())
+                })
+                .unwrap_or(found)
+        } else {
+            found
+        };
+        return path_to_file_url(&target, topic);
+    }
+    online_handbook_url(topic)
+}
+
+fn normalize_slash_path(path: &str) -> String {
+    let leading_slash = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                let can_pop = matches!(
+                    parts.last(),
+                    Some(&last)
+                        if last != ".."
+                            && !(parts.len() == 1 && last.len() == 2 && last.as_bytes()[1] == b':')
+                );
+                if can_pop {
+                    parts.pop();
+                } else if !leading_slash {
+                    parts.push("..");
+                }
+            }
+            _ => parts.push(seg),
+        }
+    }
+    if leading_slash {
+        format!("/{}", parts.join("/"))
+    } else {
+        parts.join("/")
+    }
+}
+
+fn path_to_file_url(path: &Path, topic: Option<&str>) -> String {
+    let raw_in = path.to_string_lossy();
+    let abs = if path.is_absolute() || raw_in.starts_with('/') || raw_in.starts_with('\\') {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir().map(|cwd| cwd.join(path)).unwrap_or_else(|_| path.to_path_buf())
+    };
+    let raw = abs.to_string_lossy();
+    let (unc, stripped) = if let Some(rest) = raw.strip_prefix(r"\\?\UNC\") {
+        (true, rest)
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        (false, rest)
+    } else if let Some(rest) = raw.strip_prefix(r"\\") {
+        (true, rest)
+    } else {
+        (false, raw.as_ref())
+    };
+    let normalized = normalize_slash_path(&stripped.replace('\\', "/"));
+    let bytes = normalized.as_bytes();
+    let drive_colon = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let mut encoded = String::with_capacity(normalized.len() + 16);
+    for (i, &b) in bytes.iter().enumerate() {
+        let keep = matches!(
+            b,
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/'
+        ) || (drive_colon && i == 1);
+        if keep {
+            encoded.push(b as char);
+        } else {
+            encoded.push_str(&format!("%{b:02X}"));
+        }
+    }
+    let mut url = if unc {
+        format!("file://{encoded}")
+    } else if encoded.starts_with('/') {
+        format!("file://{encoded}")
+    } else {
+        format!("file:///{encoded}")
+    };
+    if let Some(t) = topic.map(str::trim).map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty()) {
+        url.push('#');
+        url.push_str(t);
+    }
+    url
+}
 
 /// A fixed-width, left-aligned table cell; text that does not fit is cut with an ellipsis.
 fn cell(ui: &mut egui::Ui, w: f32, h: f32, text: impl Into<egui::WidgetText>) -> egui::Response {
@@ -4516,6 +4868,198 @@ mod close_tests {
             assert!(Instant::now() < end, "the programmer was stopped");
             std::thread::sleep(Duration::from_millis(50));
         }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn offline_handbook_finds_bundle_and_checkout_layouts() {
+        let dir = std::env::temp_dir().join(format!("studio_handbook_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("docs/guide")).unwrap();
+        assert_eq!(offline_handbook_path_with_exe(&dir, None), None);
+        let checkout = dir.join("docs/guide/index.html");
+        fs::write(&checkout, "<html></html>").unwrap();
+        assert_eq!(offline_handbook_path_with_exe(&dir, None), Some(checkout.clone()));
+
+        // Non-macOS executable layouts must NOT pick up an unrelated ../Resources/Guide.html.
+        let other_exe = dir.join("install/bin/fpgaflow-studio");
+        fs::create_dir_all(other_exe.parent().unwrap()).unwrap();
+        fs::create_dir_all(dir.join("install/Resources")).unwrap();
+        fs::write(dir.join("install/Resources/Guide.html"), "<html></html>").unwrap();
+        assert_eq!(offline_handbook_path_with_exe(&dir, Some(&other_exe)), Some(checkout));
+
+        // macOS .app bundle layout: Contents/MacOS/fpgaflow-studio -> ../Resources/Guide.html
+        let app = dir.join("LogicRook Studio.app");
+        let exe = app.join("Contents/MacOS/fpgaflow-studio");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::create_dir_all(app.join("Contents/Resources/handbook/docs/guide")).unwrap();
+        let res_index = app.join("Contents/Resources/handbook/docs/guide/index.html");
+        fs::write(&res_index, "<html></html>").unwrap();
+        assert_eq!(offline_handbook_path_with_exe(&dir, Some(&exe)), Some(res_index));
+        let res_guide = app.join("Contents/Resources/Guide.html");
+        fs::write(&res_guide, "<html></html>").unwrap();
+        assert_eq!(offline_handbook_path_with_exe(&dir, Some(&exe)), Some(res_guide));
+
+        let bundle = dir.join("Guide.html");
+        fs::write(&bundle, "<html></html>").unwrap();
+        assert_eq!(offline_handbook_path_with_exe(&dir, Some(&exe)), Some(bundle));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn handbook_url_handles_offline_macos_and_online_topics() {
+        let dir = std::env::temp_dir().join(format!("studio_handbook_url_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // Online fallback when no offline handbook exists.
+        assert_eq!(handbook_url_with_exe(&dir, None, None), "https://logicrook.dev/guide/");
+        assert_eq!(handbook_url_with_exe(&dir, None, Some("design")), "https://logicrook.dev/guide/#design");
+        assert_eq!(handbook_url_with_exe(&dir, None, Some("#delivery")), "https://logicrook.dev/guide/#delivery");
+
+        // macOS .app bundle: resolves Guide.html to sibling handbook index and percent-encodes spaces.
+        let app = dir.join("LogicRook Studio.app");
+        let exe = app.join("Contents/MacOS/fpgaflow-studio");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::create_dir_all(app.join("Contents/Resources/handbook/docs/guide")).unwrap();
+        fs::write(app.join("Contents/Resources/Guide.html"), "<html></html>").unwrap();
+        fs::write(app.join("Contents/Resources/handbook/docs/guide/index.html"), "<html></html>").unwrap();
+        let url = handbook_url_with_exe(&dir, Some(&exe), Some("analysis"));
+        assert!(url.starts_with("file:///"), "expected file URL, got {url}");
+        assert!(url.contains("LogicRook%20Studio.app/Contents/Resources/handbook/docs/guide/index.html#analysis"), "got {url}");
+
+        // Direct path formatting edge cases (Windows verbatim prefix, Unix path with spaces, dot segments).
+        assert_eq!(
+            path_to_file_url(Path::new(r"\\?\D:\App Dir\LogicRook\Guide.html"), Some("#system")),
+            "file:///D:/App%20Dir/LogicRook/Guide.html#system"
+        );
+        assert_eq!(
+            path_to_file_url(Path::new("/Applications/LogicRook Studio.app/Contents/MacOS/../Resources/Guide.html"), Some("simulation")),
+            "file:///Applications/LogicRook%20Studio.app/Contents/Resources/Guide.html#simulation"
+        );
+        assert_eq!(
+            path_to_file_url(Path::new(r"\\?\UNC\server\share\Guide.html"), None),
+            "file://server/share/Guide.html"
+        );
+        // Windows UNC path with chapter fragment must preserve #topic and rewrite to five-slash form
+        // so webbrowser 1.2.8 does not drop #fragment.
+        let unc_url = path_to_file_url(Path::new(r"\\?\UNC\server\share\handbook\docs\guide\index.html"), Some("analysis"));
+        assert_eq!(unc_url, "file://server/share/handbook/docs/guide/index.html#analysis");
+        assert_eq!(
+            windows_unc_browser_url(&unc_url),
+            Some("file://///server/share/handbook/docs/guide/index.html#analysis".into())
+        );
+        let unc_target = open_target_for_url(unc_url.clone(), Some("analysis"), true);
+        assert_eq!(
+            unc_target,
+            HandbookOpen::WindowsUnc {
+                unc_url: "file://///server/share/handbook/docs/guide/index.html#analysis".into(),
+                fallback_url: "https://logicrook.dev/guide/#analysis".into(),
+            }
+        );
+        assert_eq!(
+            open_target_for_url(unc_url, Some("analysis"), false),
+            HandbookOpen::Url("file://server/share/handbook/docs/guide/index.html#analysis".into())
+        );
+        assert_eq!(
+            open_target_for_url("file:///D:/App%20Dir/Guide.html#system".into(), Some("system"), true),
+            HandbookOpen::Url("file:///D:/App%20Dir/Guide.html#system".into())
+        );
+        assert_eq!(windows_unc_browser_url("https://logicrook.dev/guide/#design"), None);
+        assert_eq!(
+            handbook_open_target(&dir.join("missing_root"), None, Some("delivery"), true),
+            HandbookOpen::Url("https://logicrook.dev/guide/#delivery".into())
+        );
+
+        // End-to-end dispatch: failed direct Windows UNC launch falls back to online chapter URL (never file://///).
+        let ctx = egui::Context::default();
+        let mut launched = String::new();
+        let out_fallback = ctx.run(egui::RawInput::default(), |ctx| {
+            dispatch_handbook_open(ctx, &unc_target, |u| {
+                launched = u.to_string();
+                false
+            });
+        });
+        assert_eq!(launched, "file://///server/share/handbook/docs/guide/index.html#analysis");
+        assert_eq!(
+            out_fallback.platform_output.open_url.as_ref().map(|u| u.url.as_str()),
+            Some("https://logicrook.dev/guide/#analysis")
+        );
+
+        let unc_ok = open_target_for_url(
+            "file://server/share/Guide.html".into(),
+            None,
+            true,
+        );
+        let out_ok = ctx.run(egui::RawInput::default(), |ctx| {
+            dispatch_handbook_open(ctx, &unc_ok, |_| true);
+        });
+        assert!(out_ok.platform_output.open_url.is_none());
+
+        // End-to-end StudioApp::open_handbook_topic emits the expected egui OpenUrl.
+        let mut app_online = StudioApp::with_settings(&ctx, StudioSettings::default());
+        app_online.root = dir.join("missing_root");
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            app_online.open_handbook_topic(ctx, "design");
+        });
+        assert_eq!(
+            out.platform_output.open_url.as_ref().map(|u| u.url.as_str()),
+            Some("https://logicrook.dev/guide/#design")
+        );
+
+        let checkout_dir = dir.join("checkout");
+        fs::create_dir_all(checkout_dir.join("docs/guide")).unwrap();
+        fs::write(checkout_dir.join("docs/guide/index.html"), "<html></html>").unwrap();
+        app_online.root = checkout_dir;
+        let out = ctx.run(egui::RawInput::default(), |ctx| {
+            app_online.open_handbook_topic(ctx, "system");
+        });
+        let opened = out.platform_output.open_url.as_ref().map(|u| u.url.as_str()).unwrap_or("");
+        assert!(opened.starts_with("file:///") && opened.ends_with("/docs/guide/index.html#system"), "got {opened}");
+
+        // Timing empty state keeps both the ? handbook button and "No timing data" visible in bounds.
+        let size = Vec2::new(900.0, 600.0);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut app_timing = StudioApp::with_settings(&ctx, StudioSettings::default());
+        let frame = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app_timing.page_timing(ui, ctx));
+        });
+        let mut labels = Vec::new();
+        fn walk(shape: &egui::Shape, labels: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(t) if !t.galley.text().is_empty() => {
+                    labels.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, labels)),
+                _ => {}
+            }
+        }
+        for s in &frame.shapes {
+            walk(&s.shape, &mut labels);
+        }
+        let help_rect = labels
+            .iter()
+            .find(|(text, _)| text == icon::QUESTION)
+            .map(|(_, r)| *r)
+            .expect("Timing empty state must render the ? handbook button");
+        let empty_rect = labels
+            .iter()
+            .find(|(text, _)| text.contains("No timing data"))
+            .map(|(_, r)| *r)
+            .expect("Timing empty state text must remain visible below the ? header bar");
+        assert!(
+            help_rect.left() >= 0.0 && help_rect.right() <= size.x + 1.0 && help_rect.top() >= 0.0 && help_rect.bottom() <= size.y + 1.0,
+            "? button out of 900x600 viewport: {help_rect:?}"
+        );
+        assert!(
+            empty_rect.left() >= 0.0 && empty_rect.right() <= size.x + 1.0 && empty_rect.top() >= 0.0 && empty_rect.bottom() <= size.y + 1.0,
+            "Empty state text out of 900x600 viewport: {empty_rect:?}"
+        );
+        assert!(help_rect.bottom() < empty_rect.top(), "expected ? header above empty state: {help_rect:?} vs {empty_rect:?}");
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

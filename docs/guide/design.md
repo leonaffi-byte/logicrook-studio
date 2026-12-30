@@ -39,7 +39,7 @@ These rules apply to Verilog sources. The [additional open routes](../../results
 ## Translate a constraint file
 <!-- topics: constraints pins cli timing -->
 
-**Constraints → Format converter** accepts PCF, LPF, PDC, XDC, CST or SDC as input. Choose the source format or load the project's file. Pick PCF, LPF, PDC, CST or XDC as the destination, paste or review the input, click **Convert** and inspect the messages. Copy the output into a separate file. The native CLI also lists SDC output in its help.
+**Constraints → Format converter** accepts PCF, LPF, PDC, SDC, XDC, CST, CCF or QSF as input. Choose the source format or load the project's file. Pick PCF, LPF, PDC, XDC, CST, CCF or QSF as the destination, paste or review the input, click **Convert** and inspect the messages. Copy the output into a separate file. The native CLI also accepts SDC as a destination (`fpgaflow constraints --to sdc`).
 
 For example, the FIR project uses LPF. One port has these statements.
 
