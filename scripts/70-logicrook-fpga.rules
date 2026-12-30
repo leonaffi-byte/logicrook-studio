@@ -2,10 +2,10 @@
 #
 # Install on Linux so non-root desktop users get read/write access via systemd-logind uaccess
 # (no sudo needed at runtime, and no legacy plugdev group required):
-#   sudo cp 99-logicrook-fpga.rules /etc/udev/rules.d/70-logicrook-fpga.rules
+#   sudo cp 70-logicrook-fpga.rules /etc/udev/rules.d/70-logicrook-fpga.rules
 #   sudo udevadm control --reload-rules && sudo udevadm trigger
 #
-# Note: installing under the 70- prefix ensures these rules run before systemd's
+# Note: the 70- prefix ensures these rules run before systemd's
 # /usr/lib/udev/rules.d/73-seat-late.rules so TAG+="uaccess" is applied.
 
 ACTION!="add|change", GOTO="logicrook_fpga_rules_end"

@@ -48,8 +48,9 @@ macOS, `~/.local/share/fpgaflow-studio/...` on Linux; `FPGAFLOW_DB_DIR` override
 A pack must come from the same version as the app. nextpnr finds the chip databases through `NEXTPNR_CHIPDB_PATH`,
 which the app sets, then next to its own program (`patches/nextpnr-common`).
 
-`scripts/install.sh` installs into `~/.local/fpgaflow` (`--prefix` to change it), links `fpgaflow` and `fpgaflow-studio`
-into `~/.local/bin` and, on Linux, adds a desktop entry. When `SHA256SUMS.txt` is next to the archive, the archive must
+`scripts/install.sh` (also bundled inside Linux `.tar.gz` archives as `./install.sh`) installs into `~/.local/fpgaflow` (`--prefix` to change it), links `fpgaflow` and `fpgaflow-studio`
+into `~/.local/bin` and, on Linux, adds a desktop entry and stages `70-logicrook-fpga.rules` (run `./install.sh --udev-hint`
+for the optional Linux USB/udev setup commands; no `sudo` is needed during install). When `SHA256SUMS.txt` is next to the archive, the archive must
 match it. The prefix must be new, empty or an earlier install (marked by `.fpgaflow-install`): its contents are replaced,
 and any other directory is refused. `--from-source` builds with the builder of the current OS instead.
 

@@ -62,12 +62,12 @@ source "$ROOT/scripts/fetch_sources.sh"
 
 TC="$OUT_DIR/toolchain"
 mkdir -p "$SRC_DIR" "$TC/bin" "$TC/lib/yosys" "$TC/share" "$OUT_DIR/lib"
-# addsub1/shiftneg are compiled into fpgaflow-synth and libtrellis is linked statically:
-# drop stale shared libraries an earlier build left here
-rm -f "$TC/lib/yosys"/*.so "$TC/lib/libtrellis.so" "$TC/lib/libtrellis.so".*
 
 if [ "$SKIP_BACKEND" = 0 ]; then
+    # addsub1/shiftneg are compiled into fpgaflow-synth: drop plugin copies an older build left here
+    rm -f "$TC/lib/yosys"/*.so
     command -v strip >/dev/null 2>&1 || { echo "$(basename "$0"): strip is not on PATH" >&2; exit 1; }
+    command -v readelf >/dev/null 2>&1 || { echo "$(basename "$0"): readelf is not on PATH" >&2; exit 1; }
     echo "==> Fetching the pinned sources into $SRC_DIR and applying patches/"
     bash "$ROOT/scripts/fetch_sources.sh" --src "$SRC_DIR" yosys-nexus icestorm prjtrellis prjoxide nextpnr-ice40 nextpnr-ecp5 nextpnr-machxo2 nextpnr-nexus
     for d in yosys-nexus icestorm prjtrellis prjoxide nextpnr-ice40 nextpnr-ecp5 nextpnr-machxo2 nextpnr-nexus; do
@@ -89,12 +89,11 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     strip --strip-unneeded -o "$TC/bin/fpgaflow-synth" "$SRC_DIR/stage-yosys/bin/yosys"
     strip --strip-unneeded -o "$TC/bin/yosys-abc" "$SRC_DIR/stage-yosys/bin/yosys-abc"
     # Yosys and ABC must not link readline, editline, libffi, or Tcl (YOSYS_WITHOUT_READLINE also disables ABC_USE_READLINE).
-    if command -v readelf >/dev/null 2>&1; then
-        for bin in "$TC/bin/fpgaflow-synth" "$TC/bin/yosys-abc"; do
-            bad_libs="$(readelf -d "$bin" | awk -F'[][]' '/\(NEEDED\)/ {print $2}' | grep -iE '^(libreadline|libhistory|libedit|libffi|libtcl)' || true)"
-            [ -z "$bad_libs" ] || { echo "build_linux_backend.sh: $(basename "$bin") unexpectedly links disabled libraries: $bad_libs" >&2; exit 1; }
-        done
-    fi
+    for bin in "$TC/bin/fpgaflow-synth" "$TC/bin/yosys-abc"; do
+        dyn_out="$(readelf -d "$bin")" || { echo "build_linux_backend.sh: readelf failed on $(basename "$bin")" >&2; exit 1; }
+        bad_libs="$(printf '%s\n' "$dyn_out" | awk -F'[][]' '/\(NEEDED\)/ {print $2}' | grep -iE '^(libreadline|libhistory|libedit|libffi|libtcl)' || true)"
+        [ -z "$bad_libs" ] || { echo "build_linux_backend.sh: $(basename "$bin") unexpectedly links disabled libraries: $bad_libs" >&2; exit 1; }
+    done
     rm -rf "$TC/share/yosys" && cp -r "$SRC_DIR/stage-yosys/share/yosys" "$TC/share/yosys"
 
     echo "==> [2/8] Building Project IceStorm -> fpgaflow-pack-ice40, fpgaflow-time-ice40"
@@ -117,6 +116,8 @@ if [ "$SKIP_BACKEND" = 0 ]; then
     strip --strip-unneeded -o "$TC/bin/fpgaflow-pack-ecp5" "$SRC_DIR/stage-trellis/bin/ecppack"
     strip --strip-unneeded -o "$TC/bin/fpgaflow-unpack-ecp5" "$SRC_DIR/stage-trellis/bin/ecpunpack"
     strip --strip-unneeded -o "$TC/bin/fpgaflow-pll-ecp5" "$SRC_DIR/stage-trellis/bin/ecppll"
+    # Trellis was built with -DBUILD_SHARED=OFF; drop any stale libtrellis.so* left by an earlier build
+    rm -f "$TC/lib/libtrellis.so" "$TC/lib/libtrellis.so".*
     mkdir -p "$TC/share/trellis"
     rm -rf "$TC/share/trellis/database" && cp -r "$SRC_DIR/stage-trellis/share/trellis/database" "$TC/share/trellis/database"
 
@@ -175,7 +176,7 @@ cp -f "$ROOT/lib/devices.tsv" "$OUT_DIR/lib/devices.tsv"
 cp -f "$ROOT/gui/assets/brand/app.png" "$OUT_DIR/logicrook.png"
 cp -f "$ROOT/scripts/install.sh" "$OUT_DIR/install.sh"
 chmod 0755 "$OUT_DIR/install.sh"
-cp -f "$ROOT/scripts/99-logicrook-fpga.rules" "$OUT_DIR/99-logicrook-fpga.rules"
+cp -f "$ROOT/scripts/70-logicrook-fpga.rules" "$OUT_DIR/70-logicrook-fpga.rules"
 cp -f "$ROOT/LICENSE" "$OUT_DIR/LICENSE"
 cp -f "$ROOT/THIRD_PARTY_LICENSES.md" "$OUT_DIR/THIRD_PARTY_LICENSES.md"
 

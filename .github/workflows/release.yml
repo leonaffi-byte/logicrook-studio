@@ -186,7 +186,7 @@ jobs:
           tar -C "$T" -xzf "dist/releases/fpgaflow-studio-$VERSION-linux-x86_64.tar.gz"
           PKG_DIR="$T/fpgaflow-studio-$VERSION-linux-x86_64"
           [ -x "$PKG_DIR/install.sh" ] || { echo "::error::install.sh missing from Linux archive"; exit 1; }
-          [ -f "$PKG_DIR/99-logicrook-fpga.rules" ] || { echo "::error::99-logicrook-fpga.rules missing from Linux archive"; exit 1; }
+          [ -f "$PKG_DIR/70-logicrook-fpga.rules" ] || { echo "::error::70-logicrook-fpga.rules missing from Linux archive"; exit 1; }
           [ ! -e "$PKG_DIR/toolchain/lib/libtrellis.so" ] || { echo "::error::unused libtrellis.so present in Linux archive"; exit 1; }
           F="$PKG_DIR/fpgaflow"
           if "$F" build designs/crc8_hx1k --seeds 1 --no-check; then echo "::error::built without a chip database"; exit 1; fi

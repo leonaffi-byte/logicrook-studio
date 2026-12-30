@@ -490,7 +490,7 @@ class TestWebAndReleaseHardening:
 
         stage = tmp_path / "stage"
         prefix = tmp_path / "mingw64"
-        owners = {"zlib1.dll": "zlib", "ghdl.exe": "ghdl-mcode", "libnested.dll": "nested-pkg"}
+        owners = {"iverilog.exe": "iverilog", "zlib1.dll": "zlib", "ghdl.exe": "ghdl-mcode", "libnested.dll": "nested-pkg"}
         for name, pkg in owners.items():
             base = (stage / "toolchain/lib/ivl") if name == "libnested.dll" else (stage / "toolchain/bin")
             pbase = (prefix / "lib/ivl") if name == "libnested.dll" else (prefix / "bin")
@@ -512,23 +512,39 @@ class TestWebAndReleaseHardening:
             notices.collect(stage, prefix)
             with (stage / "licenses/msys2/PACKAGES.csv").open(encoding="utf-8", newline="") as fh:
                 rows = {r["file"]: r for r in csv.DictReader(fh)}
-            assert {"zlib1.dll", "ghdl.exe", "lib/ivl/libnested.dll"} == set(rows)
+            assert {"iverilog.exe", "zlib1.dll", "ghdl.exe", "lib/ivl/libnested.dll"} == set(rows)
 
             # A mismatched shadowing DLL under toolchain/lib/ivl/ must fail.
             (stage / "toolchain/lib/ivl/zlib1.dll").write_text("stale shadow", encoding="utf-8")
             with pytest.raises(SystemExit, match="Shadowing DLL mismatch"):
                 notices.collect(stage, prefix)
+            (stage / "toolchain/lib/ivl/zlib1.dll").unlink()
+            notices.collect(stage, prefix)
 
-        # windows_sources gracefully skips absent optional readline/termcap while keeping them when present.
-        present_min = {f"{sources.PREFIX}iverilog": "1~13.0-2", f"{sources.PREFIX}ghdl-mcode": "6.0.0-3"}
+        # windows_sources handles absent optional packages, matches staged versions, and catches version drift.
+        present_min = {f"{sources.PREFIX}iverilog": "1.0-1", f"{sources.PREFIX}ghdl-mcode": "1.0-1"}
         with patch.object(sources, "installed_version", side_effect=present_min.get):
             assert [s[0] for s in sources.selected_packages()] == ["iverilog", "ghdl-mcode"]
+            assert [(s[0], s[3]) for s in sources.selected_packages(stage)] == [("iverilog", "1.0-1"), ("ghdl-mcode", "1.0-1")]
+        drifted = {**present_min, f"{sources.PREFIX}iverilog": "1.0-2"}
+        with patch.object(sources, "installed_version", side_effect=drifted.get):
+            with pytest.raises(SystemExit, match="Version drift"):
+                sources.selected_packages(stage)
         present_full = {**present_min, f"{sources.PREFIX}readline": "8.3-1", f"{sources.PREFIX}termcap": "1.3.1-7"}
         with patch.object(sources, "installed_version", side_effect=present_full.get):
             assert [s[0] for s in sources.selected_packages()] == ["iverilog", "ghdl-mcode", "readline", "termcap"]
 
     def test_linux_udev_rules_file_coverage(self):
-        rules = (ROOT / "scripts/99-logicrook-fpga.rules").read_text(encoding="utf-8")
+        assert not (ROOT / "scripts/99-logicrook-fpga.rules").exists()
+        rules = (ROOT / "scripts/70-logicrook-fpga.rules").read_text(encoding="utf-8")
         assert 'TAG+="uaccess"' in rules
         for token in ('"0403"', '"6001"', '"6010"', '"6011"', '"6014"', '"10c4"', '"1a86"', "CMSIS-DAP", '"1443"'):
             assert token in rules, token
+        win_builder = (ROOT / "scripts/build_win64_backend.sh").read_text(encoding="utf-8")
+        assert 'vvp.exe requires /mingw64/bin/$dll' in win_builder
+        assert 'dll_out="$(objdump -p "$bin")" || die' in win_builder
+        lin_builder = (ROOT / "scripts/build_linux_backend.sh").read_text(encoding="utf-8")
+        assert 'dyn_out="$(readelf -d "$bin")"' in lin_builder
+        assert lin_builder.index('if [ "$SKIP_BACKEND" = 0 ]') < lin_builder.index('libtrellis.so')
+        pkg_sh = (ROOT / "scripts/package_release.sh").read_text(encoding="utf-8")
+        assert 'python3 is required for Windows DLL shadowing audit' in pkg_sh

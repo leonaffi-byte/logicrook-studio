@@ -11,6 +11,7 @@ import windows_notices as notices
 import windows_sources as sources
 
 OWNERS = {
+    "iverilog.exe": "iverilog",
     "ghdl.exe": "ghdl-mcode",
     "zlib1.dll": "zlib",
     "tcl86.dll": "tcl",
@@ -124,27 +125,38 @@ class Notices(unittest.TestCase):
 
     def test_windows_sources_handles_absent_and_present_optional_packages(self):
         installed = {
-            f"{sources.PREFIX}iverilog": "1~13.0-2",
-            f"{sources.PREFIX}ghdl-mcode": "6.0.0-3",
+            f"{sources.PREFIX}iverilog": "1.2-3",
+            f"{sources.PREFIX}ghdl-mcode": "1.2-3",
         }
         with mock.patch.object(sources, "installed_version", side_effect=installed.get):
             chosen = sources.selected_packages()
         self.assertEqual([item[0] for item in chosen], ["iverilog", "ghdl-mcode"])
 
-        installed[f"{sources.PREFIX}readline"] = "8.3-1"
-        installed[f"{sources.PREFIX}termcap"] = "1.3.1-7"
+        installed[f"{sources.PREFIX}readline"] = "1.2-3"
+        installed[f"{sources.PREFIX}termcap"] = "1.2-3"
         with mock.patch.object(sources, "installed_version", side_effect=installed.get):
             chosen_all = sources.selected_packages()
         self.assertEqual([item[0] for item in chosen_all], ["iverilog", "ghdl-mcode", "readline", "termcap"])
 
-        # With --stage where readline is bundled, a missing installed readline must fail.
+        # With --stage where readline is bundled, matching versions succeed and return recorded versions.
         notices.collect(self.stage, self.prefix)
+        with mock.patch.object(sources, "installed_version", side_effect=installed.get):
+            chosen_stage_rl = sources.selected_packages(self.stage)
+        self.assertEqual([(s[0], s[3]) for s in chosen_stage_rl], [("iverilog", "1.2-3"), ("ghdl-mcode", "1.2-3"), ("readline", "1.2-3")])
+
+        # Missing installed readline when readline is bundled in PACKAGES.csv must fail.
         installed_no_rl = {
-            f"{sources.PREFIX}iverilog": "1~13.0-2",
-            f"{sources.PREFIX}ghdl-mcode": "6.0.0-3",
+            f"{sources.PREFIX}iverilog": "1.2-3",
+            f"{sources.PREFIX}ghdl-mcode": "1.2-3",
         }
         with mock.patch.object(sources, "installed_version", side_effect=installed_no_rl.get):
             with self.assertRaisesRegex(SystemExit, "Required MSYS2 package.*readline"):
+                sources.selected_packages(self.stage)
+
+        # Version drift between PACKAGES.csv (1.2-3) and pacman (1.2-4) must fail.
+        drifted = {**installed, f"{sources.PREFIX}iverilog": "1.2-4"}
+        with mock.patch.object(sources, "installed_version", side_effect=drifted.get):
+            with self.assertRaisesRegex(SystemExit, "Version drift.*iverilog.*1.2-3.*1.2-4"):
                 sources.selected_packages(self.stage)
 
         # With --stage where readline is not bundled, readline is skipped even if installed on the host.
@@ -153,6 +165,23 @@ class Notices(unittest.TestCase):
         with mock.patch.object(sources, "installed_version", side_effect=installed.get):
             chosen_stage = sources.selected_packages(self.stage)
         self.assertEqual([item[0] for item in chosen_stage], ["iverilog", "ghdl-mcode"])
+
+        # Conflicting manifest versions for the same package in PACKAGES.csv must fail.
+        csv_path = self.stage / "licenses/msys2/PACKAGES.csv"
+        with csv_path.open("a", encoding="utf-8", newline="") as stream:
+            csv.writer(stream, lineterminator="\n").writerow(
+                ["vvp.exe", f"{sources.PREFIX}iverilog", "1.2-9", "GPL-2.0-or-later", "0" * 64]
+            )
+        with mock.patch.object(sources, "installed_version", side_effect=installed.get):
+            with self.assertRaisesRegex(SystemExit, "Conflicting manifest versions.*iverilog"):
+                sources.selected_packages(self.stage)
+
+        # Missing required simulator entry in PACKAGES.csv must fail.
+        (self.stage / "toolchain/bin/iverilog.exe").unlink()
+        notices.collect(self.stage, self.prefix)
+        with mock.patch.object(sources, "installed_version", side_effect=installed.get):
+            with self.assertRaisesRegex(SystemExit, "Required MSYS2 package.*iverilog.*missing from"):
+                sources.selected_packages(self.stage)
 
 
 if __name__ == "__main__":

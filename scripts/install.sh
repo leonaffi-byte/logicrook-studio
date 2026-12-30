@@ -18,8 +18,8 @@
 
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_DIR="$(cd -P "$(dirname "$0")" && pwd -P)"
+ROOT="$(cd -P "$SCRIPT_DIR/.." && pwd -P)"
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 PREFIX="${PREFIX:-$HOME/.local/fpgaflow}"
@@ -47,15 +47,15 @@ print_udev_hint() {
     echo "Optional Linux USB permissions (udev) for FPGA programmers and USB-UART boards:"
     echo "  sudo cp \"$rules\" /etc/udev/rules.d/70-logicrook-fpga.rules"
     echo "  sudo udevadm control --reload-rules && sudo udevadm trigger"
-    echo "(Installed with a 70- prefix so TAG+=\"uaccess\" runs before systemd's 73-seat-late.rules; unplug and replug your board afterwards.)"
+    echo "(Uses the 70- prefix so TAG+=\"uaccess\" runs before systemd's 73-seat-late.rules; unplug and replug your board afterwards.)"
 }
 
 if [ "$UDEV_HINT" = 1 ]; then
-    rules_path="$PREFIX/99-logicrook-fpga.rules"
-    if [ ! -f "$rules_path" ] && [ -f "$SCRIPT_DIR/99-logicrook-fpga.rules" ]; then
-        rules_path="$SCRIPT_DIR/99-logicrook-fpga.rules"
-    elif [ ! -f "$rules_path" ] && [ -f "$ROOT/scripts/99-logicrook-fpga.rules" ]; then
-        rules_path="$ROOT/scripts/99-logicrook-fpga.rules"
+    rules_path="$PREFIX/70-logicrook-fpga.rules"
+    if [ ! -f "$rules_path" ] && [ -f "$SCRIPT_DIR/70-logicrook-fpga.rules" ]; then
+        rules_path="$SCRIPT_DIR/70-logicrook-fpga.rules"
+    elif [ ! -f "$rules_path" ] && [ -f "$ROOT/scripts/70-logicrook-fpga.rules" ]; then
+        rules_path="$ROOT/scripts/70-logicrook-fpga.rules"
     fi
     print_udev_hint "$rules_path"
     exit 0
@@ -63,37 +63,104 @@ fi
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 
-# ---- the prefix is replaced wholesale, so it must be one this installer owns
-abs_path() {	# an absolute, normalised path; the directory need not exist
-    local p="$1" d b
-    case "$p" in /*) ;; [A-Za-z]:[\\/]*) ;; *) p="$PWD/$p" ;; esac
-    if [ -d "$p" ]; then (cd "$p" && pwd -P); return; fi
-    d="$(dirname "$p")"; b="$(basename "$p")"
-    if [ -d "$d" ]; then echo "$(cd "$d" && pwd -P)/$b"; else echo "$p"; fi
+find_python3() {
+    local cand
+    for cand in python3 python; do
+        if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
+            echo "$cand"
+            return 0
+        fi
+    done
+    return 1
 }
+
+py_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+
+# ---- the prefix is replaced wholesale, so it must be one this installer owns
+abs_path() {	# physical absolute path; resolves symlinks on existing ancestors even if the leaf does not exist
+    local p="$1" tail="" base dir
+    case "$p" in /*) ;; [A-Za-z]:[\\/]*) ;; *) p="$PWD/$p" ;; esac
+    while [ "$p" != "/" ] && [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+    while [ ! -d "$p" ]; do
+        base="$(basename "$p")"
+        dir="$(dirname "$p")"
+        [ "$dir" != "$p" ] || break
+        case "$base" in
+            ""|".") ;;
+            "..")   die "refusing unresolvable parent segment '..' in path: $1" ;;
+            *)      tail="$base${tail:+/$tail}" ;;
+        esac
+        p="$dir"
+    done
+    if [ -d "$p" ]; then
+        p="$(cd -P "$p" && pwd -P)"
+    fi
+    if [ -n "$tail" ]; then
+        case "$p" in
+            /) echo "/$tail" ;;
+            *) echo "$p/$tail" ;;
+        esac
+    else
+        echo "$p"
+    fi
+}
+
+is_same_or_inside() {	# true if physical path $1 equals $2 or is inside $2
+    local child="${1%/}" parent="${2%/}"
+    [ -n "$child" ] || child="/"
+    [ -n "$parent" ] || parent="/"
+    [ "$child" = "$parent" ] && return 0
+    [ "$parent" = "/" ] && return 0
+    case "$child" in "$parent"/*) return 0 ;; esac
+    return 1
+}
+
+paths_overlap() {	# true if physical paths $1 and $2 are equal, or either contains the other
+    is_same_or_inside "$1" "$2" || is_same_or_inside "$2" "$1"
+}
+
 [ -n "$PREFIX" ] || die "--prefix is empty"
+RAW_PREFIX="$PREFIX"
+while [ "$RAW_PREFIX" != "/" ] && [ "${RAW_PREFIX%/}" != "$RAW_PREFIX" ]; do RAW_PREFIX="${RAW_PREFIX%/}"; done
+[ ! -L "$RAW_PREFIX" ] || die "refusing --prefix $PREFIX: prefix cannot be a symlink"
 PREFIX="$(abs_path "$PREFIX")"
+[ ! -L "$PREFIX" ] || die "refusing --prefix $PREFIX: prefix cannot be a symlink"
 BAD_PREFIXES=(/ "$HOME" "$SCRIPT_DIR" /usr /usr/local /opt /bin /etc /tmp /c /c/Windows "/c/Program Files")
 if [ -f "$ROOT/gui/Cargo.toml" ]; then BAD_PREFIXES+=("$ROOT"); fi
 for bad in "${BAD_PREFIXES[@]}"; do
     [ -d "$bad" ] || continue
-    [ "$PREFIX" != "$(cd "$bad" && pwd -P)" ] || die "refusing --prefix $PREFIX: it is $bad itself, not a directory of its own"
+    [ "$PREFIX" != "$(cd -P "$bad" && pwd -P)" ] || die "refusing --prefix $PREFIX: it is $bad itself, not a directory of its own"
 done
 if [ -e "$PREFIX" ]; then
     [ -d "$PREFIX" ] || die "--prefix $PREFIX exists and is not a directory"
-    if [ -n "$(ls -A "$PREFIX" 2> /dev/null)" ] && [ ! -f "$PREFIX/$MARKER" ]; then
-        die "refusing --prefix $PREFIX: it is not empty and is not a LogicRook install (no $MARKER in it). Choose a new or empty directory."
+    if [ -n "$(ls -A "$PREFIX" 2> /dev/null)" ]; then
+        [ ! -L "$PREFIX/$MARKER" ] || die "refusing --prefix $PREFIX: $MARKER is a symlink"
+        [ -f "$PREFIX/$MARKER" ] || die "refusing --prefix $PREFIX: it is not empty and is not a LogicRook install (no $MARKER in it). Choose a new or empty directory."
     fi
 fi
-clear_prefix() {	# only after the checks above
+
+write_marker() {
+    local tmp
+    mkdir -p "$PREFIX"
+    [ ! -L "$PREFIX" ] || die "refusing symlinked prefix $PREFIX"
+    [ ! -L "$PREFIX/$MARKER" ] || die "refusing symlinked marker $PREFIX/$MARKER"
+    tmp="$(mktemp "$PREFIX/.fpgaflow-install.tmp.XXXXXX")"
+    printf 'LogicRook Studio install (scripts/install.sh); this directory is replaced by the next install\n' > "$tmp"
+    mv -f "$tmp" "$PREFIX/$MARKER"
+}
+
+clear_prefix() {	# only after all input/source/containment checks succeed
+    [ ! -L "$PREFIX" ] || die "internal: $PREFIX is a symlink"
     if [ -d "$PREFIX" ] && [ -n "$(ls -A "$PREFIX" 2> /dev/null)" ]; then
+        [ ! -L "$PREFIX/$MARKER" ] || die "internal: $PREFIX/$MARKER is a symlink"
         [ -f "$PREFIX/$MARKER" ] || die "internal: $PREFIX lost its marker"
         rm -rf "$PREFIX"
     fi
     mkdir -p "$PREFIX"
     write_marker
 }
-write_marker() { mkdir -p "$PREFIX" && printf 'LogicRook Studio install (scripts/install.sh); this directory is replaced by the next install\n' > "$PREFIX/$MARKER"; }
 
 sha256_of() {
     if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
@@ -101,14 +168,187 @@ sha256_of() {
     else return 1; fi
 }
 
+validate_archive() {
+    local archive="$1" py=""
+    py="$(find_python3 || true)"
+    if [ -n "$py" ]; then
+        "$py" - "$(py_path "$archive")" "$MARKER" <<'PY'
+import posixpath, sys, tarfile, zipfile
+
+archive, marker = sys.argv[1], sys.argv[2]
+
+def clean_parts(raw):
+    if not raw:
+        return []
+    if raw.startswith(("/", "\\")) or "\\" in raw or (len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha()):
+        sys.exit(f"install.sh: refusing unsafe archive member path: {raw}")
+    parts = [p for p in raw.split("/") if p not in ("", ".")]
+    if ".." in parts:
+        sys.exit(f"install.sh: refusing parent traversal in archive member: {raw}")
+    return parts
+
+def check_link(member_parts, target, is_hardlink, root_prefix):
+    if not target or target.startswith(("/", "\\")) or "\\" in target or (len(target) >= 2 and target[1] == ":" and target[0].isalpha()):
+        sys.exit(f"install.sh: refusing unsafe link target {target!r} in {'/'.join(member_parts)}")
+    if is_hardlink:
+        rel_parts = clean_parts(target)
+        joined = posixpath.normpath("/".join(rel_parts))
+    else:
+        parent = "/".join(member_parts[:-1])
+        joined = posixpath.normpath(posixpath.join(parent, target) if parent else target)
+    if joined == ".." or joined.startswith("../"):
+        sys.exit(f"install.sh: refusing escaping link {'/'.join(member_parts)} -> {target}")
+    if root_prefix is not None:
+        if joined != root_prefix and not joined.startswith(root_prefix + "/"):
+            sys.exit(f"install.sh: refusing link escaping bundle root {'/'.join(member_parts)} -> {target}")
+
+low = archive.lower()
+if low.endswith((".tar.gz", ".tgz")):
+    with tarfile.open(archive, "r:*") as tf:
+        members = tf.getmembers()
+        parsed = []
+        for m in members:
+            parts = clean_parts(m.name)
+            if not parts:
+                continue
+            if m.ischr() or m.isblk() or m.isfifo():
+                sys.exit(f"install.sh: refusing special device/FIFO in archive: {m.name}")
+            if parts[-1] == marker:
+                sys.exit(f"install.sh: refusing incoming {marker} marker in archive: {m.name}")
+            parsed.append((m, parts))
+        if not parsed:
+            sys.exit("install.sh: archive is empty")
+        tops = {parts[0] for _, parts in parsed}
+        root_prefix = None
+        if len(tops) == 1:
+            top_name = next(iter(tops))
+            for m, parts in parsed:
+                if parts == [top_name] and (m.issym() or m.islnk()):
+                    sys.exit(f"install.sh: refusing symlinked top-level directory in archive: {m.name}")
+            if any(len(parts) > 1 or m.isdir() for m, parts in parsed):
+                root_prefix = top_name
+        for m, parts in parsed:
+            if m.issym():
+                check_link(parts, m.linkname, False, root_prefix)
+            elif m.islnk():
+                check_link(parts, m.linkname, True, root_prefix)
+elif low.endswith(".zip"):
+    with zipfile.ZipFile(archive, "r") as zf:
+        infos = zf.infolist()
+        parsed = []
+        for info in infos:
+            parts = clean_parts(info.filename)
+            if not parts:
+                continue
+            if parts[-1] == marker:
+                sys.exit(f"install.sh: refusing incoming {marker} marker in archive: {info.filename}")
+            parsed.append((info, parts))
+        if not parsed:
+            sys.exit("install.sh: archive is empty")
+        tops = {parts[0] for _, parts in parsed}
+        root_prefix = None
+        if len(tops) == 1:
+            top_name = next(iter(tops))
+            for info, parts in parsed:
+                mode = (info.external_attr >> 16) & 0o170000
+                if parts == [top_name] and mode == 0o120000:
+                    sys.exit(f"install.sh: refusing symlinked top-level directory in archive: {info.filename}")
+            if any(len(parts) > 1 or info.is_dir() for info, parts in parsed):
+                root_prefix = top_name
+        for info, parts in parsed:
+            mode = (info.external_attr >> 16) & 0o170000
+            if mode == 0o120000:
+                target = zf.read(info).decode("utf-8", "replace")
+                check_link(parts, target, False, root_prefix)
+else:
+    sys.exit(f"install.sh: unsupported archive format: {archive}")
+PY
+        return
+    fi
+    # Fallback without Python 3: reject traversal, absolute paths, and incoming markers.
+    local list_out
+    case "$archive" in
+        *.tar.gz|*.tgz) list_out="$(tar -tzf "$archive")" || die "could not list archive: $archive" ;;
+        *.zip)          command -v unzip >/dev/null 2>&1 || die "unzip is not installed"; list_out="$(unzip -Z1 "$archive")" || die "could not list archive: $archive" ;;
+        *)              die "unsupported archive format: $archive" ;;
+    esac
+    if printf '%s\n' "$list_out" | grep -qE '(^/|^\.\./|/\.\./|/\.\.$|(^|/)\.fpgaflow-install$)'; then
+        die "refusing unsafe path or incoming $MARKER in archive: $archive"
+    fi
+}
+
+validate_install_tree() {
+    local src="$1" py=""
+    [ ! -L "$src" ] || die "refusing symlinked bundle root: $src"
+    [ -d "$src" ] || die "bundle root is not a directory: $src"
+    py="$(find_python3 || true)"
+    if [ -n "$py" ]; then
+        "$py" - "$(py_path "$src")" "$MARKER" <<'PY'
+import os, sys
+
+src, marker = sys.argv[1], sys.argv[2]
+if os.path.islink(src):
+    sys.exit(f"install.sh: refusing symlinked bundle root: {src}")
+src_phys = os.path.realpath(src)
+src_norm = os.path.normpath(src)
+
+for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+    for name in list(dirnames) + list(filenames):
+        full = os.path.join(dirpath, name)
+        rel = os.path.relpath(full, src)
+        if name == marker:
+            sys.exit(f"install.sh: refusing incoming {marker} marker in bundle: {rel}")
+        if os.path.islink(full):
+            target = os.readlink(full)
+            if os.path.isabs(target) or target.startswith("\\") or (len(target) >= 2 and target[1] == ":" and target[0].isalpha()):
+                sys.exit(f"install.sh: refusing absolute symlink in bundle: {rel} -> {target}")
+            lexical = os.path.normpath(os.path.join(dirpath, target))
+            if lexical != src_norm and not lexical.startswith(src_norm + os.sep):
+                sys.exit(f"install.sh: refusing escaping symlink in bundle: {rel} -> {target}")
+            resolved = os.path.realpath(full)
+            if resolved != src_phys and not resolved.startswith(src_phys + os.sep):
+                sys.exit(f"install.sh: refusing symlink resolving outside bundle: {rel} -> {target}")
+PY
+        return
+    fi
+    if find "$src" -name "$MARKER" -print -quit | grep -q .; then
+        die "refusing incoming $MARKER marker in bundle: $src"
+    fi
+    local link target src_phys
+    src_phys="$(cd -P "$src" && pwd -P)"
+    while IFS= read -r -d '' link; do
+        target="$(readlink "$link")" || die "could not inspect symlink: $link"
+        case "$target" in /*) die "refusing absolute symlink in bundle: $link -> $target" ;; esac
+        if [ -e "$link" ]; then
+            local resolved
+            resolved="$(abs_path "$link")"
+            case "$resolved" in
+                "$src_phys"|"$src_phys"/*) ;;
+                *) die "refusing symlink resolving outside bundle: $link -> $target" ;;
+            esac
+        fi
+    done < <(find "$src" -type l -print0)
+}
+
 # install_tree <dir>: the contents of <dir> become the prefix; a single top-level directory (the release archives' <name>/) is stripped
 install_tree() {
     local src="$1" entries
     entries=("$src"/* "$src"/.[!.]*)
     local real=()
-    for e in "${entries[@]}"; do [ -e "$e" ] && real+=("$e"); done
+    for e in "${entries[@]}"; do
+        if [ -e "$e" ] || [ -L "$e" ]; then real+=("$e"); fi
+    done
     [ ${#real[@]} -gt 0 ] || die "nothing to install in $src"
-    if [ ${#real[@]} = 1 ] && [ -d "${real[0]}" ]; then src="${real[0]}"; fi
+    if [ ${#real[@]} = 1 ]; then
+        [ ! -L "${real[0]}" ] || die "refusing symlinked top-level directory: ${real[0]}"
+        if [ -d "${real[0]}" ]; then src="${real[0]}"; fi
+    fi
+    validate_install_tree "$src"
+    local src_phys
+    src_phys="$(cd -P "$src" && pwd -P)"
+    if paths_overlap "$src_phys" "$PREFIX"; then
+        die "refusing overlapping source ($src_phys) and --prefix ($PREFIX)"
+    fi
     clear_prefix
     cp -a "$src/." "$PREFIX/"
     write_marker
@@ -117,25 +357,45 @@ install_tree() {
 echo "==> LogicRook Studio installer ($OS / $ARCH) into $PREFIX"
 
 if [ "$FROM_SOURCE" = 1 ]; then
+    [ -f "$ROOT/gui/Cargo.toml" ] || die "--from-source requires a LogicRook Studio source checkout (missing $ROOT/gui/Cargo.toml)"
+    if is_same_or_inside "$ROOT" "$PREFIX"; then
+        die "refusing --prefix $PREFIX: it overlaps the source checkout $ROOT"
+    fi
+    case "$OS" in
+        Linux)
+            BUILDER="$ROOT/scripts/build_linux_backend.sh"
+            [ -f "$BUILDER" ] || die "missing Linux builder script: $BUILDER"
+            ;;
+        Darwin)
+            BUILDER="$ROOT/scripts/build_macos_backend.sh"
+            [ -f "$BUILDER" ] || die "missing macOS builder script: $BUILDER"
+            ;;
+        MINGW*|MSYS*|CYGWIN*)
+            BUILDER="$ROOT/scripts/build_win64_backend.sh"
+            [ -f "$BUILDER" ] || die "missing Windows builder script: $BUILDER"
+            [ -f "$ROOT/lib/devices.tsv" ] || die "missing $ROOT/lib/devices.tsv"
+            ;;
+        *)
+            die "unsupported OS: $OS"
+            ;;
+    esac
+    command -v cargo >/dev/null 2>&1 || die "cargo is required for --from-source (install Rust from https://rustup.rs)"
     clear_prefix
     case "$OS" in
         Linux)
-            "$ROOT/scripts/build_linux_backend.sh" --out "$PREFIX"
+            "$BUILDER" --out "$PREFIX"
             ;;
         Darwin)
-            "$ROOT/scripts/build_macos_backend.sh" --out "$PREFIX"
+            "$BUILDER" --out "$PREFIX"
             ;;
         MINGW*|MSYS*|CYGWIN*)
-            OUT_DIR="$PREFIX/toolchain" "$ROOT/scripts/build_win64_backend.sh"
+            OUT_DIR="$PREFIX/toolchain" "$BUILDER"
             (cd "$ROOT/gui" && cargo build --locked --release --bins)
             cp -f "$ROOT/gui/target/release/fpgaflow-studio.exe" "$PREFIX/"
             cp -f "$ROOT/gui/target/release/fpgaflow.exe" "$PREFIX/"
             cp -f "$ROOT/gui/target/release/fpgaflow.exe" "$PREFIX/toolchain/bin/"
             mkdir -p "$PREFIX/lib" && cp -f "$ROOT/lib/devices.tsv" "$PREFIX/lib/"
             cp -f "$ROOT/LICENSE" "$ROOT/THIRD_PARTY_LICENSES.md" "$PREFIX/"
-            ;;
-        *)
-            die "unsupported OS: $OS"
             ;;
     esac
     write_marker
@@ -152,6 +412,7 @@ elif [ -n "$ARCHIVE" ]; then
         echo "==> $name matches $(basename "$sums")"
         break
     done
+    validate_archive "$ARCHIVE"
     X="$(mktemp -d)"; trap 'rm -rf "$X"' EXIT
     case "$ARCHIVE" in
         *.tar.gz|*.tgz) tar -xzf "$ARCHIVE" -C "$X" ;;
@@ -175,9 +436,14 @@ else
         echo "Run with --from-source to build locally, or --from-archive <release archive>."
         exit 1
     fi
-    [ "$(abs_path "$STAGE")" != "$PREFIX" ] || die "refusing to install $STAGE into itself ($PREFIX); choose another --prefix"
+    [ ! -L "$STAGE" ] || die "refusing symlinked staged bundle root: $STAGE"
+    STAGE_PHYS="$(cd -P "$STAGE" && pwd -P)"
+    if paths_overlap "$STAGE_PHYS" "$PREFIX"; then
+        die "refusing overlapping source ($STAGE_PHYS) and --prefix ($PREFIX); choose another --prefix"
+    fi
+    validate_install_tree "$STAGE_PHYS"
     clear_prefix
-    cp -a "$STAGE/." "$PREFIX/"
+    cp -a "$STAGE_PHYS/." "$PREFIX/"
     write_marker
 fi
 
@@ -208,9 +474,9 @@ EOF
         echo "==> Installed to $PREFIX"
         echo "    CLI : $BIN_DIR/fpgaflow"
         echo "    IDE : $BIN_DIR/fpgaflow-studio (and desktop application entry)"
-        if [ -f "$PREFIX/99-logicrook-fpga.rules" ]; then
+        if [ -f "$PREFIX/70-logicrook-fpga.rules" ]; then
             echo "    USB : optional udev rules for FPGA boards (run without sudo during install):"
-            echo "          sudo cp \"$PREFIX/99-logicrook-fpga.rules\" /etc/udev/rules.d/70-logicrook-fpga.rules"
+            echo "          sudo cp \"$PREFIX/70-logicrook-fpga.rules\" /etc/udev/rules.d/70-logicrook-fpga.rules"
             echo "          sudo udevadm control --reload-rules && sudo udevadm trigger"
         fi
         ;;

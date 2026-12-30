@@ -143,7 +143,8 @@ strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-synth.exe" "$BUILD_TMP/stage_yo
 strip --strip-unneeded -o "$OUT_DIR/bin/yosys-abc.exe" "$BUILD_TMP/stage_yosys/bin/yosys-abc.exe"
 # Yosys and ABC must not link readline, editline, libffi, or Tcl (YOSYS_WITHOUT_READLINE also disables ABC_USE_READLINE).
 for bin in "$OUT_DIR/bin/fpgaflow-synth.exe" "$OUT_DIR/bin/yosys-abc.exe"; do
-    bad_dlls="$(objdump -p "$bin" | awk '/DLL Name:/ {print $3}' | grep -iE '^(libreadline|libhistory|libtermcap|libedit|libffi|tcl[0-9])' || true)"
+    dll_out="$(objdump -p "$bin")" || die "objdump failed on $(basename "$bin")"
+    bad_dlls="$(printf '%s\n' "$dll_out" | awk '/DLL Name:/ {print $3}' | grep -iE '^(libreadline|libhistory|libtermcap|libedit|libffi|tcl[0-9])' || true)"
     [ -z "$bad_dlls" ] || die "$(basename "$bin") unexpectedly links disabled libraries: $bad_dlls"
 done
 cp -f "$S/abc/copyright.txt" "$OUT_DIR/abc-copyright.txt"
@@ -276,7 +277,8 @@ done
 # MSYS2's vvp.exe still links libreadline8.dll (which links libtermcap-0.dll); stage them only when vvp.exe is bundled.
 if [ -f "$OUT_DIR/bin/vvp.exe" ]; then
     for dll in libreadline8.dll libtermcap-0.dll; do
-        if [ -f "/mingw64/bin/$dll" ]; then cp -f "/mingw64/bin/$dll" "$OUT_DIR/bin/$dll"; fi
+        [ -f "/mingw64/bin/$dll" ] || die "vvp.exe requires /mingw64/bin/$dll (install mingw-w64-x86_64-readline)"
+        cp -f "/mingw64/bin/$dll" "$OUT_DIR/bin/$dll"
     done
 else
     rm -f "$OUT_DIR/bin/libreadline8.dll" "$OUT_DIR/bin/libtermcap-0.dll"

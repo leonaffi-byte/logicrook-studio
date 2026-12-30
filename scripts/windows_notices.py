@@ -109,7 +109,7 @@ def collect(stage, prefix):
     out = stage / "licenses/msys2"
     if out.exists():
         shutil.rmtree(out)
-    rows, versions, seen_dlls = [], {}, {}
+    rows, versions, pkg_versions, seen_dlls = [], {}, {}, {}
     for path in bundled(stage):
         rel = path.relative_to(toolchain)
         label = path.name if path.parent == bin_dir else rel.as_posix()
@@ -135,6 +135,10 @@ def collect(stage, prefix):
                 raise SystemExit(text + ". Rebuild the backend, so that the source archive matches.")
             print("note:", text)
             version = "earlier than " + version
+        prev_ver = pkg_versions.get(name)
+        if prev_ver is not None and prev_ver != version and name in SOURCE_PACKAGES:
+            raise SystemExit(f"Conflicting versions detected for {package}: {prev_ver} vs {version}")
+        pkg_versions[name] = version
         versions[name] = package
         rows.append([label, package, version, license_of(package), sha])
     for name in versions:
