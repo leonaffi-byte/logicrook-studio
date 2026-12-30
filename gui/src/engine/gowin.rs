@@ -45,31 +45,39 @@ pub(crate) fn root_with(
     local_app_data: Option<PathBuf>,
     path_dirs: &[PathBuf],
 ) -> PathBuf {
-    env_val
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or(pack_dir)
+    if let Some(v) = env_val.filter(|v| !v.is_empty()) {
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(v)).unwrap_or_default();
+    }
+    pack_dir
+        .and_then(|p| crate::packs::trusted_env_dir_path(&p))
         .or_else(|| {
             fs::read_to_string(tc_root.join("gowin.path"))
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| PathBuf::from(s.trim()))
-                .filter(|p| p.is_dir())
+                .and_then(|p| crate::packs::trusted_env_dir_path(&p))
         })
         .or_else(|| {
             let local = tc_root.join("oss-cad-suite");
-            local.is_dir().then_some(local)
+            crate::packs::trusted_env_dir_path(&local)
         })
         .or_else(|| {
-            let path = local_app_data?.join("LogicRook/OSS-2026-12-13/oss-cad-suite");
-            path.is_dir().then_some(path)
+            let base = local_app_data.filter(|p| crate::chipdb::is_trusted_absolute_env_path(p))?;
+            let path = base.join("LogicRook/OSS-2026-12-13/oss-cad-suite");
+            crate::packs::trusted_env_dir_path(&path)
         })
         .or_else(|| {
             crate::packs::find_prefix_in_path_dirs("nextpnr-himbaechel", path_dirs, |p| {
                 crate::packs::validate_pack_dir(crate::packs::ToolPack::Gowin, p).is_ok()
             })
         })
-        .unwrap_or_else(|| tc_root.join("oss-cad-suite"))
+        .unwrap_or_else(|| {
+            if tc_root.is_absolute() {
+                tc_root.join("oss-cad-suite")
+            } else {
+                PathBuf::new()
+            }
+        })
 }
 
 pub(super) fn exact_grade_router(base: &Path) -> Option<PathBuf> {
@@ -194,6 +202,9 @@ impl Tools {
             }
         }
         let root = root(tc);
+        if crate::packs::trusted_env_dir_path(&root).is_none() {
+            return Err("Missing Gowin toolchain. Install or link the gowin pack (`fpgaflow pack link gowin <dir>`) or set FPGAFLOW_GOWIN.".to_string());
+        }
         let bin = root.join("bin");
         let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         let pnr = exe("nextpnr-himbaechel");
@@ -786,12 +797,20 @@ mod tests {
     #[test]
     fn root_discovery_precedence_env_over_pack_over_bundled_over_path() {
         let base = new_run_dir("gowin_prec").unwrap();
+        let write_exe = |p: PathBuf| {
+            fs::write(&p, b"").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
         let make = |name: &str| {
             let d = base.join(name);
             fs::create_dir_all(d.join("bin")).unwrap();
             fs::create_dir_all(d.join("share/nextpnr/himbaechel/gowin")).unwrap();
-            fs::write(d.join(format!("bin/nextpnr-himbaechel{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
-            fs::write(d.join(format!("bin/gowin_pack{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+            write_exe(d.join(format!("bin/nextpnr-himbaechel{}", std::env::consts::EXE_SUFFIX)));
+            write_exe(d.join(format!("bin/gowin_pack{}", std::env::consts::EXE_SUFFIX)));
             fs::write(d.join("share/nextpnr/himbaechel/gowin/chipdb-GW1N-9C.bin"), b"").unwrap();
             d
         };
@@ -807,8 +826,17 @@ mod tests {
         assert_eq!(root_with(None, None, &tc, None, &path_dirs), bundled);
         assert_eq!(root_with(None, Some(pack_d.clone()), &tc, None, &path_dirs), pack_d);
         assert_eq!(
-            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d), &tc, None, &path_dirs),
+            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), &tc, None, &path_dirs),
             env_d
+        );
+        // Relative or '..' env overrides are rejected cleanly.
+        assert_eq!(
+            root_with(Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), &tc, None, &path_dirs),
+            PathBuf::new()
+        );
+        assert_eq!(
+            root_with(Some(env_d.join("..").join("env").into_os_string()), Some(pack_d), &tc, None, &path_dirs),
+            PathBuf::new()
         );
         let _ = fs::remove_dir_all(&base);
     }

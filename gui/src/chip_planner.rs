@@ -148,8 +148,8 @@ pub fn toolchain_share_dir() -> Option<PathBuf> {
 
 fn find_share_dir() -> Option<PathBuf> {
     let mut cands: Vec<PathBuf> = Vec::new();
-    if let Ok(tc) = std::env::var("FPGAFLOW_TOOLCHAIN") {
-        cands.push(PathBuf::from(tc).join("share"));
+    if let Some(tc) = crate::packs::trusted_env_dir_os(std::env::var_os("FPGAFLOW_TOOLCHAIN")) {
+        cands.push(tc.join("share"));
     }
     if let Ok(exe) = std::env::current_exe() {
         for anc in exe.ancestors().skip(1).take(5) {
@@ -168,9 +168,10 @@ fn find_share_dir() -> Option<PathBuf> {
 /// Share folders that can hold device data: the toolchain's, then the installed chip database packs.
 pub fn share_roots() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = toolchain_share_dir().into_iter().collect();
-    let packs = crate::chipdb::packs_dir();
-    if packs.is_dir() {
-        v.push(packs);
+    if let Ok(packs) = crate::chipdb::packs_dir() {
+        if packs.is_dir() {
+            v.push(packs);
+        }
     }
     v
 }

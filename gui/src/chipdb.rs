@@ -142,23 +142,33 @@ fn dir_has_files(p: &Path) -> bool {
 /// toolchain built before the split has its chip databases inside nextpnr, so there only the
 /// bitstream database is required.
 pub fn present_in(share: &Path, fam: Family, bundled: bool) -> bool {
-    if !share.join(fam.bitstream_dir()).is_dir() {
+    if share.as_os_str().is_empty() || !share.join(fam.bitstream_dir()).is_dir() {
         return false;
     }
     let np = share.join(fam.nextpnr_dir());
     dir_has_files(&np) || (bundled && !np.exists())
 }
 
-/// Where installed packs go: `FPGAFLOW_DB_DIR` when set to a safe absolute path, else a per-user
-/// data folder, one per database version.
-pub fn packs_dir() -> PathBuf {
+/// Resolves the trusted absolute folder for installed chip database packs: `FPGAFLOW_DB_DIR` when
+/// explicitly set, otherwise a per-user data folder (`<data_home>/databases/<DB_VERSION>`).
+/// Returns an error if `FPGAFLOW_DB_DIR` is relative, contains `..`/control chars, or traverses a
+/// symbolic link, or if no trusted per-user data directory is available (never silently redirects
+/// to the default user directory or falls back to `/tmp`).
+pub fn packs_dir() -> Result<PathBuf, String> {
     if let Some(d) = std::env::var_os("FPGAFLOW_DB_DIR").filter(|d| !d.is_empty()) {
         let p = PathBuf::from(d);
-        if is_trusted_absolute_env_path(&p) {
-            return p;
+        if !is_trusted_absolute_env_path(&p) {
+            return Err("FPGAFLOW_DB_DIR must be an absolute path without '..' or control characters".into());
         }
+        crate::packs::check_no_symlinks_on_existing_prefixes(&p)?;
+        return Ok(p);
     }
-    data_home().join("databases").join(DB_VERSION)
+    let home = trusted_data_home().ok_or(
+        "cannot determine a trusted per-user data directory for chip databases (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
+    )?;
+    let p = home.join("databases").join(DB_VERSION);
+    crate::packs::check_no_symlinks_on_existing_prefixes(&p)?;
+    Ok(p)
 }
 
 pub(crate) fn is_trusted_absolute_env_path(p: &Path) -> bool {
@@ -171,7 +181,7 @@ pub(crate) fn is_trusted_absolute_env_path(p: &Path) -> bool {
 }
 
 /// Per-user data folder, returning `None` if no trusted absolute user home/data env var is set.
-/// Unlike [`data_home`], this never falls back to a shared temp directory (`/tmp`).
+/// Never falls back to a shared temp directory (`/tmp`).
 pub(crate) fn trusted_data_home() -> Option<PathBuf> {
     let env_dir = |name: &str| {
         std::env::var_os(name)
@@ -192,16 +202,6 @@ pub(crate) fn trusted_data_home() -> Option<PathBuf> {
     }
 }
 
-pub(crate) fn data_home() -> PathBuf {
-    trusted_data_home().unwrap_or_else(|| {
-        if cfg!(windows) || cfg!(target_os = "macos") {
-            std::env::temp_dir().join("FPGAFlow Studio")
-        } else {
-            std::env::temp_dir().join("fpgaflow-studio")
-        }
-    })
-}
-
 /// Where a family's data is: the bundled share folder first, then the installed packs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Location {
@@ -218,7 +218,13 @@ impl Location {
 }
 
 pub fn locate(bundled_share: Option<&Path>, fam: Family) -> Option<Location> {
-    locate_in(bundled_share, &packs_dir(), fam)
+    if let Some(b) = bundled_share {
+        if present_in(b, fam, true) {
+            return Some(Location::Bundled(b.to_path_buf()));
+        }
+    }
+    let packs = packs_dir().ok()?;
+    present_in(&packs, fam, false).then_some(Location::Pack(packs))
 }
 
 pub fn locate_in(bundled_share: Option<&Path>, packs: &Path, fam: Family) -> Option<Location> {
@@ -232,10 +238,18 @@ pub fn locate_in(bundled_share: Option<&Path>, packs: &Path, fam: Family) -> Opt
 
 /// Folders nextpnr is told to look for chip databases in (`NEXTPNR_CHIPDB_PATH`).
 pub fn nextpnr_search_path(bundled_share: &Path) -> Vec<PathBuf> {
-    [bundled_share.join("nextpnr"), packs_dir().join("nextpnr")]
-        .into_iter()
-        .filter(|p| p.is_dir())
-        .collect()
+    let mut out = Vec::new();
+    let bundled = bundled_share.join("nextpnr");
+    if bundled.is_dir() {
+        out.push(bundled);
+    }
+    if let Ok(packs) = packs_dir() {
+        let p = packs.join("nextpnr");
+        if p.is_dir() {
+            out.push(p);
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------- install / remove
@@ -1207,24 +1221,78 @@ pub(crate) fn extract_tar_gz(archive: &Path, dest: &Path, max_total_bytes: u64) 
     tar.finish()
 }
 
+/// Internal ownership marker placed inside exclusively created LogicRook staging directories so
+/// stale leftover cleanup never deletes arbitrary user files or folders named `.download-*`/`.unpack-*`.
+pub(crate) const STAGING_MARKER: &str = ".fpgaflow-staging";
+const STAGING_MARKER_CONTENT: &str = "fpgaflow-staging\n";
+
 pub(crate) fn unique_tmp(parent: &Path, what: &str) -> PathBuf {
-    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    parent.join(format!(".{what}-{}-{n}", std::process::id()))
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = SEQ.fetch_add(1, Ordering::Relaxed);
+    parent.join(format!(".{what}-{}-{n}-{seq}", std::process::id()))
 }
 
-/// Deletes what a killed install left in `dest`. Another program may be installing right now, so only
-/// what nothing has touched for a day goes; an install takes minutes.
+/// Atomically creates a brand-new staging directory under `parent` and marks it as installer-owned.
+/// Uses `fs::create_dir` + `create_new(true)` so pre-existing directories or symlinks are never reused.
+pub(crate) fn create_staging_dir(parent: &Path, what: &str) -> io::Result<PathBuf> {
+    for _ in 0..100 {
+        let dir = unique_tmp(parent, what);
+        match fs::create_dir(&dir) {
+            Ok(()) => {
+                let marker = dir.join(STAGING_MARKER);
+                let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&marker)?;
+                f.write_all(STAGING_MARKER_CONTENT.as_bytes())?;
+                return Ok(dir);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!("could not allocate unique staging directory in {}", parent.display()),
+    ))
+}
+
+/// Deletes what a killed install left in `dest`. Only exclusively-marked LogicRook staging
+/// directories older than 24 hours are removed; arbitrary user `.download-*` / `.unpack-*` entries
+/// and symbolic links are never touched.
 pub(crate) fn remove_leftovers(dest: &Path) {
     const OLD: Duration = Duration::from_secs(24 * 60 * 60);
     for e in fs::read_dir(dest).into_iter().flatten().flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        if !name.starts_with(".download-") && !name.starts_with(".unpack-") {
+        if !name.starts_with(".download-")
+            && !name.starts_with(".unpack-")
+            && !name.starts_with(".backup-")
+        {
             continue;
         }
-        let Ok(meta) = e.metadata() else { continue };
-        if meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > OLD) {
-            let _ = delete(&e.path());
+        let path = e.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            continue;
+        }
+        let marker = path.join(STAGING_MARKER);
+        let Ok(mmeta) = fs::symlink_metadata(&marker) else {
+            continue;
+        };
+        if !mmeta.is_file() || mmeta.file_type().is_symlink() {
+            continue;
+        }
+        if fs::read_to_string(&marker).ok().as_deref() != Some(STAGING_MARKER_CONTENT) {
+            continue;
+        }
+        if mmeta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > OLD)
+            && meta.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > OLD)
+        {
+            let _ = delete(&path);
         }
     }
 }
@@ -1234,12 +1302,17 @@ pub fn install_archive(archive: &Path, dest: &Path, expect: Option<Family>) -> R
     if !archive.is_file() {
         return Err(format!("{} was not found", archive.display()));
     }
+    crate::packs::check_no_symlinks_on_existing_prefixes(dest)?;
     fs::create_dir_all(dest).map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
+    crate::packs::check_no_symlinks_on_existing_prefixes(dest)?;
     remove_leftovers(dest);
-    let tmp = unique_tmp(dest, "unpack");
-    fs::create_dir_all(&tmp).map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
-    let res = install_unpacked(archive, &tmp, dest, expect);
-    let _ = fs::remove_dir_all(&tmp);
+    let stage = create_staging_dir(dest, "unpack")
+        .map_err(|e| format!("cannot create staging directory in {}: {e}", dest.display()))?;
+    let content = stage.join("content");
+    let res = fs::create_dir(&content)
+        .map_err(|e| format!("cannot create {}: {e}", content.display()))
+        .and_then(|()| install_unpacked(archive, &content, dest, expect));
+    let _ = fs::remove_dir_all(&stage);
     res
 }
 
@@ -1425,14 +1498,18 @@ pub fn install_download(fam: Family, dest: &Path, cancel: &AtomicBool, progress:
         .into_iter()
         .find(|p| p.family == fam)
         .ok_or_else(|| format!("the release has no {} pack", fam.label()))?;
+    crate::packs::check_no_symlinks_on_existing_prefixes(dest)?;
     fs::create_dir_all(dest).map_err(|e| format!("cannot create {}: {e}", dest.display()))?;
+    crate::packs::check_no_symlinks_on_existing_prefixes(dest)?;
     remove_leftovers(dest);
-    let part = unique_tmp(dest, "download");
+    let dl_stage = create_staging_dir(dest, "download")
+        .map_err(|e| format!("cannot create download staging directory in {}: {e}", dest.display()))?;
+    let part = dl_stage.join("archive.part");
     let res = download_verified(&base, &info, &part, cancel, progress).and_then(|_| {
         progress(Phase::Installing);
         install_archive(&part, dest, Some(fam)).map(|_| ())
     });
-    let _ = fs::remove_file(&part);
+    let _ = fs::remove_dir_all(&dl_stage);
     res
 }
 
@@ -1700,23 +1777,74 @@ mod tests {
     fn an_install_deletes_old_leftovers_only() {
         let d = std::env::temp_dir().join(format!("fpgaflow_chipdb_left_{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        for name in [".download-1-1", ".download-2-2", "download-3", ".unpack-1-1x"] {
-            touch(&d.join(name));
-        }
-        let set_age = |name: &str, hours: u64| {
+        fs::create_dir_all(&d).unwrap();
+        // Old installer-owned staging directory (marked with STAGING_MARKER) -> MUST be removed.
+        let owned_old = d.join(".download-owned-old");
+        fs::create_dir_all(&owned_old).unwrap();
+        fs::write(owned_old.join(STAGING_MARKER), STAGING_MARKER_CONTENT).unwrap();
+        // Recent installer-owned staging directory -> MUST stay.
+        let owned_recent = d.join(".unpack-owned-recent");
+        fs::create_dir_all(&owned_recent).unwrap();
+        fs::write(owned_recent.join(STAGING_MARKER), STAGING_MARKER_CONTENT).unwrap();
+        // Old arbitrary user file and folder with `.download-` / `.unpack-` prefix (NO marker) -> MUST stay!
+        let user_old_file = d.join(".download-user-file");
+        touch(&user_old_file);
+        let user_old_dir = d.join(".unpack-user-dir");
+        touch(&user_old_dir.join("keep.txt"));
+        touch(&d.join("download-3"));
+        // External target behind a symlinked `.download-sym` -> MUST NEVER be followed or removed!
+        let outside = std::env::temp_dir().join(format!("fpgaflow_chipdb_left_out_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join(STAGING_MARKER), STAGING_MARKER_CONTENT).unwrap();
+        let sym_left = d.join(".download-sym");
+        link_folder(&outside, &sym_left);
+
+        let set_age = |path: &Path, hours: u64| {
             let time = std::time::SystemTime::now() - Duration::from_secs(hours * 3600);
-            fs::File::options().write(true).open(d.join(name)).unwrap().set_modified(time).unwrap();
+            if path.is_file() {
+                fs::File::options().write(true).open(path).unwrap().set_modified(time).unwrap();
+            } else {
+                // On Windows & Unix, update the marker and directory mtime.
+                let marker = path.join(STAGING_MARKER);
+                if marker.is_file() {
+                    fs::File::options().write(true).open(&marker).unwrap().set_modified(time).unwrap();
+                }
+                #[cfg(unix)]
+                {
+                    let _ = fs::File::open(path).and_then(|f| f.set_modified(time));
+                }
+                #[cfg(windows)]
+                {
+                    use std::os::windows::fs::OpenOptionsExt;
+                    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+                    let _ = fs::OpenOptions::new()
+                        .write(true)
+                        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                        .open(path)
+                        .and_then(|f| f.set_modified(time));
+                }
+            }
         };
-        set_age(".download-1-1", 25);
-        set_age("download-3", 1000);
-        set_age(".unpack-1-1x", 23);
+        set_age(&owned_old, 25);
+        set_age(&owned_recent, 1);
+        set_age(&user_old_file, 1000);
+        set_age(&user_old_dir, 1000);
+        set_age(&outside, 1000);
+
         // the pack is no good, but the install has started
         let archive = d.join("bad.tar.gz");
         fs::write(&archive, "x").unwrap();
         assert!(install_archive(&archive, &d, None).is_err());
-        let mut left: Vec<_> = fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
-        left.sort();
-        assert_eq!(left, [".download-2-2", ".unpack-1-1x", "bad.tar.gz", "download-3"]);
+
+        assert!(!owned_old.exists(), "old marked staging dir should be removed");
+        assert!(owned_recent.is_dir(), "recent marked staging dir must remain");
+        assert!(user_old_file.is_file(), "unowned user .download-* file must never be deleted");
+        assert!(user_old_dir.join("keep.txt").is_file(), "unowned user .unpack-* dir must never be deleted");
+        assert!(outside.join(STAGING_MARKER).is_file(), "symlink target must never be deleted");
+        assert!(fs::symlink_metadata(&sym_left).is_ok(), "symlinked .download-* must not be deleted");
+        let _ = delete(&sym_left);
+        let _ = fs::remove_dir_all(&outside);
         let _ = fs::remove_dir_all(&d);
     }
 

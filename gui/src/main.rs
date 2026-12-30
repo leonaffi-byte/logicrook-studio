@@ -3548,15 +3548,23 @@ impl StudioApp {
                             let r = ui.add_enabled_ui(can, |ui| theme::primary_button(ui, icon::LIGHTNING, label)).inner;
                             if r.on_disabled_hover_text("Build for the current target first").clicked() {
                                 if let Some(b) = &bit {
-                                    let extra = if self.prog_tool == "openFPGALoader" {
-                                        self.programmer.extra_args.as_str()
+                                    if workspace::tool_path(&self.root, &self.prog_tool).is_none() {
+                                        self.db.prompt_tool_pack(
+                                            packs::ToolPack::Programmer,
+                                            format!("Programming requires {} (or another hardware programmer).", self.prog_tool),
+                                            db_panel::ResumeAction::Program,
+                                        );
                                     } else {
-                                        ""
-                                    };
-                                    self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, extra);
-                                    self.programmer.pending_bitstream = b.to_string_lossy().to_string();
-                                    self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
-                                    self.programmer.confirm_open = true;
+                                        let extra = if self.prog_tool == "openFPGALoader" {
+                                            self.programmer.extra_args.as_str()
+                                        } else {
+                                            ""
+                                        };
+                                        self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, extra);
+                                        self.programmer.pending_bitstream = b.to_string_lossy().to_string();
+                                        self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
+                                        self.programmer.confirm_open = true;
+                                    }
                                 }
                             }
                             if let Some(ok) = self.programmer.last_result {

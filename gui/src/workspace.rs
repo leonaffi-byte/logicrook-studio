@@ -1961,24 +1961,22 @@ fn resolved_toolchain_bin(root: &Path) -> PathBuf {
     if let Some(tc) = crate::engine::NativeToolchain::detect(root) {
         return tc.bin_dir;
     }
-    if let Some(env_tc) = std::env::var_os("FPGAFLOW_TOOLCHAIN").filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(env_tc);
-        if p.is_absolute() && !p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
-            return p.join("bin");
-        }
+    if let Some(p) = crate::packs::trusted_env_dir_os(std::env::var_os("FPGAFLOW_TOOLCHAIN")) {
+        return p.join("bin");
     }
     root.join("toolchain").join("bin")
 }
 
-/// Look for programmer tools via FPGAFLOW_PROGRAMMER, managed/linked programmer pack, the resolved
-/// toolchain bin directory (honoring FPGAFLOW_TOOLCHAIN and bundle layout), and finally on PATH.
-pub fn tool_path(root: &Path, name: &str) -> PathBuf {
+/// Resolves a programmer executable via FPGAFLOW_PROGRAMMER, managed/linked programmer pack, the
+/// resolved toolchain bin directory, or absolute `PATH` entries. Never returns a bare executable name.
+pub fn tool_path(root: &Path, name: &str) -> Option<PathBuf> {
     let bundled_bin = resolved_toolchain_bin(root);
     tool_path_with(
         &bundled_bin,
         name,
         crate::packs::env_dir(crate::packs::ToolPack::Programmer),
         crate::packs::resolve_pack_dir(crate::packs::ToolPack::Programmer),
+        &crate::packs::system_path_dirs(),
     )
 }
 
@@ -1987,24 +1985,26 @@ pub(crate) fn tool_path_with(
     name: &str,
     env_dir: Option<PathBuf>,
     pack_dir: Option<PathBuf>,
-) -> PathBuf {
-    if let Some(dir) = env_dir {
+    path_dirs: &[PathBuf],
+) -> Option<PathBuf> {
+    if let Some(dir) = env_dir.and_then(|d| crate::packs::trusted_env_dir_path(&d)) {
         if let Some(found) = crate::packs::find_tool_in_dir(&dir, name) {
-            return found;
+            return Some(found);
         }
     }
-    if let Some(dir) = pack_dir {
+    if let Some(dir) = pack_dir.and_then(|d| crate::packs::trusted_env_dir_path(&d)) {
         if let Some(found) = crate::packs::find_tool_in_dir(&dir, name) {
-            return found;
+            return Some(found);
         }
     }
-    let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
-    let local = bundled_bin.join(&exe);
-    if local.is_file() {
-        local
-    } else {
-        PathBuf::from(name)
+    if let Some(bin) = crate::packs::trusted_env_dir_path(bundled_bin) {
+        let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
+        let local = bin.join(&exe);
+        if crate::packs::is_real_executable(&local) {
+            return Some(local);
+        }
     }
+    crate::packs::find_in_path_dirs(name, path_dirs)
 }
 
 fn prepend_exe_parent_to_path(cmd: &mut Command, exe: &Path) {
@@ -2024,7 +2024,9 @@ pub fn spawn_detect_programmers(root: PathBuf, tx: Sender<ProgEvent>, wake: impl
         let mut cables = Vec::new();
         let mut logs = Vec::new();
         for (tool, ver_args) in [("openFPGALoader", "--Version"), ("iceprog", "--help"), ("ecpprog", "--help")] {
-            let path = tool_path(&root, tool);
+            let Some(path) = tool_path(&root, tool) else {
+                continue;
+            };
             let mut c = Command::new(&path);
             prepend_exe_parent_to_path(&mut c, &path);
             c.arg(ver_args).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -2035,17 +2037,18 @@ pub fn spawn_detect_programmers(root: PathBuf, tx: Sender<ProgEvent>, wake: impl
             }
         }
         if tools.iter().any(|(t, _)| t == "openFPGALoader") {
-            let path = tool_path(&root, "openFPGALoader");
-            let mut c = Command::new(&path);
-            prepend_exe_parent_to_path(&mut c, &path);
-            c.arg("--detect").stdout(Stdio::piped()).stderr(Stdio::piped());
-            if let Ok(o) = hidden(&mut c).output() {
-                let txt = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-                for l in txt.lines().map(str::trim).filter(|l| !l.is_empty()) {
-                    logs.push(l.to_string());
-                    let lo = l.to_lowercase();
-                    if lo.contains("model") || lo.contains("idcode") || lo.contains("manufacturer") || lo.contains("family") {
-                        cables.push(l.to_string());
+            if let Some(path) = tool_path(&root, "openFPGALoader") {
+                let mut c = Command::new(&path);
+                prepend_exe_parent_to_path(&mut c, &path);
+                c.arg("--detect").stdout(Stdio::piped()).stderr(Stdio::piped());
+                if let Ok(o) = hidden(&mut c).output() {
+                    let txt = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+                    for l in txt.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                        logs.push(l.to_string());
+                        let lo = l.to_lowercase();
+                        if lo.contains("model") || lo.contains("idcode") || lo.contains("manufacturer") || lo.contains("family") {
+                            cables.push(l.to_string());
+                        }
                     }
                 }
             }
@@ -2145,7 +2148,10 @@ pub fn build_prog_command(
     extra_args: &str,
 ) -> Vec<String> {
     let bit = bitstream.to_string_lossy().to_string();
-    let exe = tool_path(root, tool).to_string_lossy().to_string();
+    let exe = tool_path(root, tool)
+        .unwrap_or_else(|| PathBuf::from(tool))
+        .to_string_lossy()
+        .to_string();
     let mut v = vec![exe];
     match tool {
         "iceprog" | "ecpprog" => {
@@ -2200,12 +2206,27 @@ fn programmer(args: &[String]) -> Command {
 
 /// Starts a programmer and sends its output. Nothing stops it, not even closing Studio: a half
 /// written flash can leave the board without a design.
-pub fn spawn_program_hardware(cmd_args: Vec<String>, tx: Sender<ProgEvent>, wake: impl Fn() + Send + Sync + 'static) {
+pub fn spawn_program_hardware(mut cmd_args: Vec<String>, tx: Sender<ProgEvent>, wake: impl Fn() + Send + Sync + 'static) {
     std::thread::spawn(move || {
         if cmd_args.is_empty() {
             let _ = tx.send(ProgEvent::Done(1));
             wake();
             return;
+        }
+        // Never pass a bare/relative executable name to Command::new (prevents CWD hijacking).
+        if !Path::new(&cmd_args[0]).is_absolute() {
+            match crate::packs::find_in_path(&cmd_args[0]) {
+                Some(resolved) => cmd_args[0] = resolved.to_string_lossy().into_owned(),
+                None => {
+                    let _ = tx.send(ProgEvent::Log(format!(
+                        "Could not find {} on PATH or in a configured programmer pack.",
+                        cmd_args[0]
+                    )));
+                    let _ = tx.send(ProgEvent::Done(127));
+                    wake();
+                    return;
+                }
+            }
         }
         let shown: Vec<String> = cmd_args
             .iter()
@@ -2379,9 +2400,11 @@ mod tests {
     fn prog_command_by_family() {
         let root = Path::new("/nonexistent");
         let c = build_prog_command(root, "iceprog", "ice40", Path::new("d.bin"), false, "");
-        assert_eq!(c, vec!["iceprog", "-S", "d.bin"]);
+        assert_eq!(Path::new(&c[0]).file_stem().and_then(|s| s.to_str()), Some("iceprog"));
+        assert_eq!(&c[1..], &["-S", "d.bin"]);
         let c = build_prog_command(root, "openFPGALoader", "ecp5", Path::new("d.bit"), true, "-c ft2232");
-        assert_eq!(c, vec!["openFPGALoader", "-f", "-c", "ft2232", "d.bit"]);
+        assert_eq!(Path::new(&c[0]).file_stem().and_then(|s| s.to_str()), Some("openFPGALoader"));
+        assert_eq!(&c[1..], &["-f", "-c", "ft2232", "d.bit"]);
         assert!(flash_supported("machxo2").is_err());
         assert_eq!(tools_for_flow("nexus"), &["openFPGALoader"]);
     }
@@ -2391,27 +2414,54 @@ mod tests {
         let base = std::env::temp_dir().join(format!("fpgaflow_prog_prec_{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let exe = if cfg!(windows) { "openFPGALoader.exe" } else { "openFPGALoader" };
+        let write_exe = |p: &Path| {
+            fs::create_dir_all(p.parent().unwrap()).unwrap();
+            fs::write(p, b"").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(p, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
         let make = |rel: &str| {
             let d = base.join(rel);
             let f = d.join("bin").join(exe);
-            fs::create_dir_all(f.parent().unwrap()).unwrap();
-            fs::write(&f, b"").unwrap();
+            write_exe(&f);
             (d, f)
         };
         let (env_d, env_f) = make("env");
         let (pack_d, pack_f) = make("pack");
+        let (path_d, path_f) = make("path");
         let custom_tc_bin = base.join("custom_toolchain/bin");
-        // PATH fallback (bare name)
-        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", None, None), PathBuf::from("openFPGALoader"));
-        // Resolved toolchain bin dir (e.g. from FPGAFLOW_TOOLCHAIN / bundle layout)
+        // Missing tool or relative PATH entries never return a bare executable name!
+        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", None, None, &[]), None);
+        assert_eq!(
+            tool_path_with(&custom_tc_bin, "openFPGALoader", None, None, &[PathBuf::from("."), PathBuf::from("bin")]),
+            None
+        );
+        // Absolute PATH entry resolves to an absolute executable path.
+        let path_dirs = vec![PathBuf::from("."), path_d.join("bin")];
+        assert_eq!(
+            tool_path_with(&custom_tc_bin, "openFPGALoader", None, None, &path_dirs),
+            Some(path_f)
+        );
+        // Resolved toolchain bin dir (e.g. from FPGAFLOW_TOOLCHAIN / bundle layout) beats PATH
         let bundled_f = custom_tc_bin.join(exe);
-        fs::create_dir_all(&custom_tc_bin).unwrap();
-        fs::write(&bundled_f, b"").unwrap();
-        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", None, None), bundled_f);
-        // Managed/linked pack beats bundled
-        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", None, Some(pack_d.clone())), pack_f);
-        // Env var beats pack and bundled
-        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", Some(env_d), Some(pack_d)), env_f);
+        write_exe(&bundled_f);
+        assert_eq!(
+            tool_path_with(&custom_tc_bin, "openFPGALoader", None, None, &path_dirs),
+            Some(bundled_f)
+        );
+        // Managed/linked pack beats bundled and PATH
+        assert_eq!(
+            tool_path_with(&custom_tc_bin, "openFPGALoader", None, Some(pack_d.clone()), &path_dirs),
+            Some(pack_f)
+        );
+        // Env var beats pack, bundled and PATH
+        assert_eq!(
+            tool_path_with(&custom_tc_bin, "openFPGALoader", Some(env_d), Some(pack_d), &path_dirs),
+            Some(env_f)
+        );
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -2434,10 +2484,10 @@ mod tests {
             false,
             r#"-c "ft2232 cable" --file-type 'raw bin' -b "C:\My Boards\cfg""#,
         );
+        assert_eq!(Path::new(&ofl[0]).file_stem().and_then(|s| s.to_str()), Some("openFPGALoader"));
         assert_eq!(
-            ofl,
-            vec![
-                "openFPGALoader",
+            &ofl[1..],
+            &[
                 "-m",
                 "-c",
                 "ft2232 cable",

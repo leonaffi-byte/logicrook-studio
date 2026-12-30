@@ -3,7 +3,9 @@ pub mod artix7;
 pub mod gowin;
 pub mod lattice_parts;
 mod gatemate;
+pub use gatemate::root as gatemate_root;
 mod cyclonev;
+pub use cyclonev::router as cyclonev_router;
 pub(crate) use cyclonev::user_pins as cyclonev_pins;
 mod clocked;
 mod distributed_ram;
@@ -136,11 +138,8 @@ pub fn panel_simulator(tc: Option<&NativeToolchain>, program: &str) -> Option<Co
 impl NativeToolchain {
     pub fn detect(repo_root: &Path) -> Option<Self> {
         let mut candidates = Vec::new();
-        if let Ok(env_tc) = std::env::var("FPGAFLOW_TOOLCHAIN") {
-            let p = PathBuf::from(env_tc);
-            if p.is_dir() {
-                candidates.push(p);
-            }
+        if let Some(p) = crate::packs::trusted_env_dir_os(std::env::var_os("FPGAFLOW_TOOLCHAIN")) {
+            candidates.push(p);
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(p) = exe.parent() {

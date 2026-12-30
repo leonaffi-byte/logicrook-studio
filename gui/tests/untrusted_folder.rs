@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 //! `fpgaflow` started inside a prepared project folder, as in `cd project && fpgaflow build .`
-use fpgaflow_studio::{engine::NativeToolchain, system::System, workspace::BOARD_PRESETS};
-use std::{fs, path::{Path, PathBuf}, process::Command};
+use fpgaflow_studio::{
+    chipdb,
+    core,
+    engine::{self, NativeToolchain},
+    packs,
+    system::{self, System},
+    workspace::{self, ProgEvent, BOARD_PRESETS},
+};
+use std::{fs, path::{Path, PathBuf}, process::{Command, Stdio}, sync::mpsc};
 
 const TABLE: &str = include_str!("../../lib/devices.tsv");
 const EXE: &str = env!("CARGO_BIN_EXE_fpgaflow");
@@ -20,6 +27,17 @@ impl Dir {
         let path = self.0.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    fn write_exe(&self, name: &str, text: impl AsRef<[u8]>) {
+        let path = self.0.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
     /// A small project that also looks like a program folder. Its device table runs a command in Yosys.
@@ -113,15 +131,15 @@ fn untrusted_cwd_cannot_hijack_packs_or_tool_discovery() {
     let project = dir.0.join("project");
     let exe_sfx = std::env::consts::EXE_SUFFIX;
     // Plant hostile pack directories, executables, and packs.json inside the untrusted CWD.
-    dir.write(&format!("project/packs/cyclonev/bin/nextpnr-mistral{exe_sfx}"), "");
+    dir.write_exe(&format!("project/packs/cyclonev/bin/nextpnr-mistral{exe_sfx}"), "");
     dir.write(
         "project/packs/cyclonev/.fpgaflow-pack.json",
         r#"{"id":"cyclonev","managed":true,"version":"0.0.0"}"#,
     );
-    dir.write(&format!("project/bin/nextpnr-mistral{exe_sfx}"), "");
-    dir.write(&format!("project/bin/openFPGALoader{exe_sfx}"), "");
-    dir.write(&format!("project/bin/riscv-none-elf-gcc{exe_sfx}"), "");
-    dir.write(&format!("project/hostile_cv/bin/nextpnr-mistral{exe_sfx}"), "");
+    dir.write_exe(&format!("project/bin/nextpnr-mistral{exe_sfx}"), "");
+    dir.write_exe(&format!("project/bin/openFPGALoader{exe_sfx}"), "");
+    dir.write_exe(&format!("project/bin/riscv-none-elf-gcc{exe_sfx}"), "");
+    dir.write_exe(&format!("project/hostile_cv/bin/nextpnr-mistral{exe_sfx}"), "");
     let hostile_cv = project.join("hostile_cv");
     dir.write(
         "project/packs.json",
@@ -132,12 +150,12 @@ fn untrusted_cwd_cannot_hijack_packs_or_tool_discovery() {
     );
     // Also plant a hostile pack under TEMP/FPGAFlow Studio/packs to verify no /tmp fallback.
     let temp_root = dir.0.join("tmp");
-    dir.write(&format!("tmp/FPGAFlow Studio/packs/programmer/bin/openFPGALoader{exe_sfx}"), "");
+    dir.write_exe(&format!("tmp/FPGAFlow Studio/packs/programmer/bin/openFPGALoader{exe_sfx}"), "");
     dir.write(
         "tmp/FPGAFlow Studio/packs/programmer/.fpgaflow-pack.json",
         r#"{"id":"programmer","managed":true,"version":"0.0.0"}"#,
     );
-    dir.write(&format!("tmp/fpgaflow-studio/packs/programmer/bin/openFPGALoader{exe_sfx}"), "");
+    dir.write_exe(&format!("tmp/fpgaflow-studio/packs/programmer/bin/openFPGALoader{exe_sfx}"), "");
     dir.write(
         "tmp/fpgaflow-studio/packs/programmer/.fpgaflow-pack.json",
         r#"{"id":"programmer","managed":true,"version":"0.0.0"}"#,
@@ -188,4 +206,290 @@ fn untrusted_cwd_cannot_hijack_packs_or_tool_discovery() {
     let out = run_isolated(&["pack", "status", "riscv"], &[]);
     let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     assert!(!text.contains(&*project.to_string_lossy()), "relative PATH hijacked riscv: {text}");
+}
+
+#[test]
+fn untrusted_cwd_cannot_hijack_runtime_tool_resolvers() {
+    if std::env::var_os("FF_UNTRUSTED_RUNTIME_CHILD").is_some() {
+        let cwd = std::env::current_dir().unwrap();
+        let app_root = cwd.parent().unwrap().join("clean_app_root");
+        assert!(
+            !core::find_repo_root().starts_with(&cwd),
+            "find_repo_root must never select the attacker CWD"
+        );
+        let dummy_tc = NativeToolchain {
+            root: app_root.join("nonexistent_tc"),
+            bin_dir: app_root.join("nonexistent_tc/bin"),
+            share_dir: app_root.join("nonexistent_tc/share"),
+            synth: None,
+            pnr_ice40: None,
+            pnr_ecp5: None,
+            pnr_machxo2: None,
+            pnr_nexus: None,
+            pack_ice40: None,
+            time_ice40: None,
+            pack_ecp5: None,
+            pack_nexus: None,
+            iverilog: None,
+            vvp: None,
+            ghdl: None,
+        };
+
+        // 1. Programmer runtime resolvers must never pick up CWD tools or return bare names.
+        for tool in ["openFPGALoader", "iceprog", "ecpprog"] {
+            if let Some(p) = workspace::tool_path(&app_root, tool) {
+                assert!(p.is_absolute(), "{tool} returned non-absolute path {}", p.display());
+                assert!(!p.starts_with(&cwd), "{tool} hijacked by attacker CWD: {}", p.display());
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        workspace::spawn_detect_programmers(app_root.clone(), tx, || {});
+        if let Ok(ProgEvent::DetectDone(tools, _, _)) = rx.recv() {
+            assert!(
+                !cwd.join("PWNED").exists(),
+                "spawn_detect_programmers executed hostile CWD programmer: {tools:?}"
+            );
+        }
+
+        // 2. Simulator runtime resolvers must never pick up CWD tools.
+        for sim in ["iverilog", "vvp", "ghdl"] {
+            if let Some(p) = packs::resolve_simulator(sim, None) {
+                assert!(p.is_absolute(), "{sim} returned non-absolute path {}", p.display());
+                assert!(!p.starts_with(&cwd), "{sim} hijacked by attacker CWD: {}", p.display());
+            }
+            if let Some(cmd) = engine::panel_simulator(None, sim) {
+                let prog = PathBuf::from(cmd.get_program());
+                assert!(prog.is_absolute(), "panel_simulator({sim}) used non-absolute {}", prog.display());
+                assert!(!prog.starts_with(&cwd), "panel_simulator({sim}) hijacked by CWD: {}", prog.display());
+            }
+        }
+
+        // 3. RISC-V firmware compiler runtime resolver must never pick up CWD compiler.
+        if let Ok(comp) = system::find_compiler(None) {
+            assert!(
+                !comp.path.starts_with(&cwd),
+                "RISC-V compiler hijacked by attacker CWD: {}",
+                comp.path.display()
+            );
+        }
+
+        // 4. NativeToolchain::detect must reject relative FPGAFLOW_TOOLCHAIN=. and CWD toolchain.
+        if let Some(tc) = NativeToolchain::detect(&app_root) {
+            assert!(
+                !tc.root.starts_with(&cwd),
+                "NativeToolchain::detect hijacked by attacker CWD: {}",
+                tc.root.display()
+            );
+        }
+
+        // 5. Family runtime resolvers must reject relative env overrides and never return CWD roots.
+        let xc7_root = engine::artix7::root(&dummy_tc);
+        assert!(xc7_root.as_os_str().is_empty(), "relative FPGAFLOW_OPENXC7 must be rejected, got {}", xc7_root.display());
+        let gowin_root = engine::gowin::root(&dummy_tc);
+        assert!(gowin_root.as_os_str().is_empty(), "relative FPGAFLOW_GOWIN must be rejected, got {}", gowin_root.display());
+        let gm_root = engine::gatemate_root(&dummy_tc, "CCGM1A1");
+        assert!(gm_root.as_os_str().is_empty(), "relative FPGAFLOW_GATEMATE must be rejected, got {}", gm_root.display());
+        assert!(
+            engine::cyclonev_router(&dummy_tc.root).is_err(),
+            "relative FPGAFLOW_MISTRAL must be rejected"
+        );
+
+        // 6. Storage resolvers must fail cleanly on relative overrides (no /tmp or default fallback).
+        assert!(chipdb::packs_dir().is_err(), "relative FPGAFLOW_DB_DIR must fail");
+        assert!(packs::trusted_packs_root().is_err(), "relative FPGAFLOW_PACKS_DIR must fail");
+        assert!(!cwd.join("PWNED").exists(), "hostile CWD binary was executed!");
+        return;
+    }
+
+    let dir = Dir::new("runtime_resolvers");
+    let project = dir.0.join("project");
+    let temp_root = dir.0.join("tmp");
+    fs::create_dir_all(&project).unwrap();
+    fs::create_dir_all(&temp_root).unwrap();
+    let exe_sfx = std::env::consts::EXE_SUFFIX;
+    let payload = if cfg!(windows) {
+        b"MZ" as &[u8]
+    } else {
+        b"#!/bin/sh\ntouch PWNED\n"
+    };
+
+    // Plant hostile executables in BOTH project/ and project/bin/ plus valid-looking pack layouts.
+    for tool in [
+        "openFPGALoader",
+        "iceprog",
+        "ecpprog",
+        "iverilog",
+        "vvp",
+        "ghdl",
+        "clang",
+        "ld.lld",
+        "riscv-none-elf-gcc",
+        "nextpnr-mistral",
+        "nextpnr-xilinx",
+        "xc7frames2bit",
+        "bitread",
+        "nextpnr-himbaechel",
+        "gowin_pack",
+        "gmpack",
+        "fpgaflow-synth",
+    ] {
+        dir.write_exe(&format!("project/{tool}{exe_sfx}"), payload);
+        dir.write_exe(&format!("project/bin/{tool}{exe_sfx}"), payload);
+        dir.write_exe(&format!("project/toolchain/bin/{tool}{exe_sfx}"), payload);
+    }
+    dir.write("project/libexec/fasm2frames", "");
+    dir.write("project/share/nextpnr/external/prjxray-db/artix7/xc7a35tcpg236-1/part.yaml", "");
+    dir.write("project/share/nextpnr/himbaechel/xilinx/chipdb-xc7a50t.bin", "");
+    dir.write("project/share/nextpnr/himbaechel/gowin/chipdb-GW1N-9C.bin", "");
+    dir.write("project/share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin", "");
+
+    let test_exe = std::env::current_exe().unwrap();
+    let out = Command::new(&test_exe)
+        .args(["--exact", "untrusted_cwd_cannot_hijack_runtime_tool_resolvers", "--nocapture"])
+        .current_dir(&project)
+        .env("FF_UNTRUSTED_RUNTIME_CHILD", "1")
+        .env("PATH", std::env::join_paths([".", "bin"]).unwrap())
+        .env("FPGAFLOW_TOOLCHAIN", ".")
+        .env("FPGAFLOW_OPENXC7", ".")
+        .env("FPGAFLOW_GOWIN", ".")
+        .env("FPGAFLOW_MISTRAL", ".")
+        .env("FPGAFLOW_GATEMATE", ".")
+        .env("FPGAFLOW_SIMULATORS", ".")
+        .env("FPGAFLOW_PROGRAMMER", ".")
+        .env("FPGAFLOW_RISCV", ".")
+        .env("FPGAFLOW_PACKS_DIR", ".")
+        .env("FPGAFLOW_DB_DIR", ".")
+        .env_remove("HOME")
+        .env_remove("LOCALAPPDATA")
+        .env_remove("APPDATA")
+        .env_remove("XDG_DATA_HOME")
+        .env("TEMP", &temp_root)
+        .env("TMP", &temp_root)
+        .env("TMPDIR", &temp_root)
+        .output()
+        .unwrap();
+    let combined = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "runtime resolver child failed:\n{combined}");
+    assert!(!project.join("PWNED").exists(), "hostile CWD tool was executed");
+}
+
+#[test]
+fn invalid_explicit_db_or_packs_dir_fails_without_touching_default_user_dir() {
+    let dir = Dir::new("invalid_overrides");
+    let fake_home = dir.0.join("user_home");
+    let temp_root = dir.0.join("tmp");
+    let work_cwd = dir.0.join("cwd");
+    fs::create_dir_all(&fake_home).unwrap();
+    fs::create_dir_all(&temp_root).unwrap();
+    fs::create_dir_all(&work_cwd).unwrap();
+
+    // Determine platform default user data dir beneath fake_home.
+    let data_home = if cfg!(windows) {
+        fake_home.join("FPGAFlow Studio")
+    } else if cfg!(target_os = "macos") {
+        fake_home.join("Library/Application Support/FPGAFlow Studio")
+    } else {
+        fake_home.join("fpgaflow-studio")
+    };
+
+    // Populate a real installed iCE40 chip database in the user's default DB dir.
+    let default_db_dir = data_home.join("databases").join(chipdb::DB_VERSION);
+    let ice_marker = default_db_dir.join("icebox/chipdb.txt");
+    let ice_np = default_db_dir.join("nextpnr/ice40/chipdb-1k.bin");
+    fs::create_dir_all(ice_marker.parent().unwrap()).unwrap();
+    fs::create_dir_all(ice_np.parent().unwrap()).unwrap();
+    fs::write(&ice_marker, b"keep-ice40-db").unwrap();
+    fs::write(&ice_np, b"keep-np").unwrap();
+
+    // Populate a real managed cyclonev tool pack in the user's default packs dir.
+    let default_pack_dir = data_home.join("packs/cyclonev");
+    let cv_bin = default_pack_dir.join("bin").join(format!("nextpnr-mistral{}", std::env::consts::EXE_SUFFIX));
+    let cv_marker = default_pack_dir.join(".fpgaflow-pack.json");
+    fs::create_dir_all(cv_bin.parent().unwrap()).unwrap();
+    fs::write(&cv_bin, b"keep-cv").unwrap();
+    fs::write(&cv_marker, format!(r#"{{"id":"cyclonev","managed":true,"version":"{}"}}"#, chipdb::DB_VERSION)).unwrap();
+
+    // Create a symlink/junction directory to test symlinked overrides too.
+    let sym_target = dir.0.join("sym_target");
+    fs::create_dir_all(&sym_target).unwrap();
+    let sym_override = dir.0.join("sym_override");
+    #[cfg(windows)]
+    assert!(Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&sym_override)
+        .arg(&sym_target)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success());
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&sym_target, &sym_override).unwrap();
+
+    let run_with_home = |args: &[&str], extra_env: &[(&str, &str)]| {
+        let mut cmd = Command::new(EXE);
+        cmd.args(args)
+            .current_dir(&work_cwd)
+            .env_remove("FPGAFLOW_TOOLCHAIN")
+            .env_remove("FPGAFLOW_DB_DIR")
+            .env_remove("FPGAFLOW_PACKS_DIR")
+            .env("HOME", &fake_home)
+            .env("LOCALAPPDATA", &fake_home)
+            .env("APPDATA", &fake_home)
+            .env("XDG_DATA_HOME", &fake_home)
+            .env("TEMP", &temp_root)
+            .env("TMP", &temp_root)
+            .env("TMPDIR", &temp_root);
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        cmd.output().unwrap()
+    };
+
+    let sym_str = sym_override.to_string_lossy().into_owned();
+    // 1. Invalid FPGAFLOW_DB_DIR (relative, '..', symlink) MUST fail `db remove` and `pack remove`
+    //    WITHOUT touching the default user database dir!
+    for bad in ["relative_db", "../escape_db", sym_str.as_str()] {
+        for args in [&["db", "remove", "ice40"][..], &["pack", "remove", "ice40"][..], &["db", "path"][..]] {
+            let out = run_with_home(args, &[("FPGAFLOW_DB_DIR", bad)]);
+            let txt = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{args:?} with FPGAFLOW_DB_DIR={bad} must fail: {txt}");
+            assert!(ice_marker.is_file() && ice_np.is_file(), "default user iCE40 DB was touched by {args:?} with {bad}!");
+        }
+    }
+
+    // 2. Invalid FPGAFLOW_PACKS_DIR (relative, '..', symlink) MUST fail `pack remove` and `pack dir`
+    //    WITHOUT touching the default user packs dir!
+    for bad in ["relative_packs", "../escape_packs", sym_str.as_str()] {
+        for args in [&["pack", "remove", "cyclonev"][..], &["pack", "dir"][..]] {
+            let out = run_with_home(args, &[("FPGAFLOW_PACKS_DIR", bad)]);
+            let txt = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success(), "{args:?} with FPGAFLOW_PACKS_DIR={bad} must fail: {txt}");
+            assert!(cv_bin.is_file() && cv_marker.is_file(), "default user cyclonev pack was touched by {args:?} with {bad}!");
+        }
+    }
+
+    // 3. When user home dirs are absent and FPGAFLOW_DB_DIR is unset, `db path` must fail cleanly
+    //    instead of falling back to /tmp / TEMP.
+    let out = Command::new(EXE)
+        .args(["db", "path"])
+        .current_dir(&work_cwd)
+        .env_remove("FPGAFLOW_DB_DIR")
+        .env_remove("HOME")
+        .env_remove("LOCALAPPDATA")
+        .env_remove("APPDATA")
+        .env_remove("XDG_DATA_HOME")
+        .env("TEMP", &temp_root)
+        .env("TMP", &temp_root)
+        .env("TMPDIR", &temp_root)
+        .output()
+        .unwrap();
+    let txt = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "`db path` without home dirs must fail (no /tmp fallback): {txt}");
+    assert!(!txt.contains(&*temp_root.to_string_lossy()), "`db path` fell back to TEMP: {txt}");
+
+    #[cfg(windows)]
+    let _ = fs::remove_dir(&sym_override);
+    #[cfg(unix)]
+    let _ = fs::remove_file(&sym_override);
 }

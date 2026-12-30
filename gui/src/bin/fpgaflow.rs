@@ -1544,7 +1544,6 @@ fn cmd_db(rest: &[String]) -> i32 {
     let sub = a.positional.first().map(|s| s.as_str()).unwrap_or("list");
     let names = &a.positional[a.positional.len().min(1)..];
     let bundled = NativeToolchain::detect(&repo_root()).map(|tc| tc.share_dir);
-    let dest = chipdb::packs_dir();
     let families = |names: &[String]| -> Vec<Family> {
         if names.is_empty() {
             usage_error("db", "name a family: ice40, ecp5, machxo, nexus or all");
@@ -1559,8 +1558,12 @@ fn cmd_db(rest: &[String]) -> i32 {
             })
             .collect()
     };
+    let require_db_dir = || chipdb::packs_dir().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
     match sub {
         "list" => {
+            if std::env::var_os("FPGAFLOW_DB_DIR").is_some_and(|v| !v.is_empty()) {
+                let _ = require_db_dir();
+            }
             for fam in Family::ALL {
                 let (st, at) = match chipdb::locate(bundled.as_deref(), fam) {
                     Some(Location::Bundled(p)) => ("bundled", p.display().to_string()),
@@ -1572,10 +1575,12 @@ fn cmd_db(rest: &[String]) -> i32 {
             EXIT_OK
         }
         "path" => {
+            let dest = require_db_dir();
             println!("{}", dest.display());
             EXIT_OK
         }
         "install" => {
+            let dest = require_db_dir();
             if let Some(file) = a.value("--file") {
                 if !names.is_empty() {
                     usage_error("db", "give either families or --file, not both");
@@ -1615,6 +1620,7 @@ fn cmd_db(rest: &[String]) -> i32 {
             EXIT_OK
         }
         "remove" => {
+            let dest = require_db_dir();
             for fam in families(names) {
                 if !chipdb::present_in(&dest, fam, false) {
                     let why = if matches!(chipdb::locate(bundled.as_deref(), fam), Some(Location::Bundled(_))) {
@@ -1783,10 +1789,14 @@ fn cmd_pack(rest: &[String]) -> i32 {
     let tc = NativeToolchain::detect(&repo_root());
     let bundled_share = tc.as_ref().map(|t| t.share_dir.as_path());
     let tc_root = tc.as_ref().map(|t| t.root.as_path());
-    let db_dest = chipdb::packs_dir();
+    let require_db_dir = || chipdb::packs_dir().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
 
     let print_all = || {
-        println!("Lattice chip databases ({}):", db_dest.display());
+        let db_heading = match chipdb::packs_dir() {
+            Ok(p) => p.display().to_string(),
+            Err(e) => format!("unavailable: {e}"),
+        };
+        println!("Lattice chip databases ({db_heading}):");
         for fam in Family::ALL {
             let (st, at) = match chipdb::locate(bundled_share, fam) {
                 Some(Location::Bundled(p)) => ("bundled", p.display().to_string()),
@@ -1868,23 +1878,29 @@ fn cmd_pack(rest: &[String]) -> i32 {
             EXIT_OK
         }
         PackCmd::InstallFile { id, file } => match id {
-            None => match chipdb::install_archive(&file, &db_dest, None) {
-                Ok(fam) => {
-                    println!("Installed the {} chip database in {}", fam.label(), db_dest.display());
-                    EXIT_OK
+            None => {
+                let db_dest = require_db_dir();
+                match chipdb::install_archive(&file, &db_dest, None) {
+                    Ok(fam) => {
+                        println!("Installed the {} chip database in {}", fam.label(), db_dest.display());
+                        EXIT_OK
+                    }
+                    Err(e) => die(
+                        EXIT_FAILED,
+                        &format!("{e} (for optional tool packs, specify the pack ID: fpgaflow pack install <id> --file <archive>)"),
+                    ),
                 }
-                Err(e) => die(
-                    EXIT_FAILED,
-                    &format!("{e} (for optional tool packs, specify the pack ID: fpgaflow pack install <id> --file <archive>)"),
-                ),
-            },
-            Some(PackId::Database(fam)) => match chipdb::install_archive(&file, &db_dest, Some(fam)) {
-                Ok(got) => {
-                    println!("Installed the {} chip database in {}", got.label(), db_dest.display());
-                    EXIT_OK
+            }
+            Some(PackId::Database(fam)) => {
+                let db_dest = require_db_dir();
+                match chipdb::install_archive(&file, &db_dest, Some(fam)) {
+                    Ok(got) => {
+                        println!("Installed the {} chip database in {}", got.label(), db_dest.display());
+                        EXIT_OK
+                    }
+                    Err(e) => die(EXIT_FAILED, &e),
                 }
-                Err(e) => die(EXIT_FAILED, &e),
-            },
+            }
             Some(PackId::Tool(pack)) => match packs::install_archive(pack, &file) {
                 Ok(dest) => {
                     println!("Installed {} ({}) in {}", pack.label(), pack.id(), dest.display());
@@ -1898,6 +1914,7 @@ fn cmd_pack(rest: &[String]) -> i32 {
             for pid in ids {
                 match pid {
                     PackId::Database(fam) => {
+                        let db_dest = require_db_dir();
                         if let Some(Location::Bundled(_)) = chipdb::locate(bundled_share, fam) {
                             println!("{}: bundled with this installation, nothing to do", fam.label());
                             continue;
@@ -1965,6 +1982,7 @@ fn cmd_pack(rest: &[String]) -> i32 {
             for pid in ids {
                 match pid {
                     PackId::Database(fam) => {
+                        let db_dest = require_db_dir();
                         if !chipdb::present_in(&db_dest, fam, false) {
                             let why = if matches!(chipdb::locate(bundled_share, fam), Some(Location::Bundled(_))) {
                                 "it is bundled with this installation"

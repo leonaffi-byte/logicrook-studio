@@ -27,8 +27,8 @@ const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 struct LocationCache {
     bundled: Option<PathBuf>,
-    db_packs: PathBuf,
-    tool_packs: PathBuf,
+    db_packs: Option<PathBuf>,
+    tool_packs: Option<PathBuf>,
     entries: [Option<Location>; 4],
     tool_entries: [PackStatus; 7],
     at: Instant,
@@ -231,8 +231,8 @@ impl DbManager {
     }
 
     fn ensure_cache(&self) {
-        let db_packs = chipdb::packs_dir();
-        let tool_packs = packs::packs_root();
+        let db_packs = chipdb::packs_dir().ok();
+        let tool_packs = packs::trusted_packs_root().ok();
         let mut cache = self.loc_cache.borrow_mut();
         let fresh = cache.as_ref().is_some_and(|c| {
             c.at.elapsed() < LOCATION_CACHE_TTL
@@ -243,11 +243,17 @@ impl DbManager {
         if !fresh {
             let b = self.bundled_share.as_deref();
             let tc_root = self.toolchain_root();
+            let loc_for = |fam| match &db_packs {
+                Some(p) => chipdb::locate_in(b, p, fam),
+                None => b
+                    .filter(|bs| chipdb::present_in(bs, fam, true))
+                    .map(|bs| Location::Bundled(bs.to_path_buf())),
+            };
             let entries = [
-                chipdb::locate_in(b, &db_packs, Family::Ice40),
-                chipdb::locate_in(b, &db_packs, Family::Ecp5),
-                chipdb::locate_in(b, &db_packs, Family::MachXo),
-                chipdb::locate_in(b, &db_packs, Family::Nexus),
+                loc_for(Family::Ice40),
+                loc_for(Family::Ecp5),
+                loc_for(Family::MachXo),
+                loc_for(Family::Nexus),
             ];
             let tool_entries = [
                 packs::detect_status(ToolPack::OpenXc7, tc_root),
@@ -449,7 +455,6 @@ impl DbManager {
         );
         let (tx, c) = (self.tx.clone(), ctx.clone());
         self.start_worker(move || {
-            let dest = chipdb::packs_dir();
             let mut last = Instant::now();
             let mut progress = |ph: Phase| {
                 let urgent = !matches!(ph, Phase::Downloading(..));
@@ -459,7 +464,9 @@ impl DbManager {
                     c.request_repaint();
                 }
             };
-            let res = chipdb::install_download(fam, &dest, &cancel, &mut progress).map(|_| fam);
+            let res = chipdb::packs_dir()
+                .and_then(|dest| chipdb::install_download(fam, &dest, &cancel, &mut progress))
+                .map(|_| fam);
             let _ = tx.send(Msg::Done(Some(fam), res));
             c.request_repaint();
         });
@@ -511,7 +518,8 @@ impl DbManager {
         self.file_job = true;
         let (tx, c) = (self.tx.clone(), ctx.clone());
         self.start_worker(move || {
-            let res = chipdb::install_archive(&file, &chipdb::packs_dir(), expect);
+            let res = chipdb::packs_dir()
+                .and_then(|dest| chipdb::install_archive(&file, &dest, expect));
             let _ = tx.send(Msg::Done(None, res));
             c.request_repaint();
         });
@@ -599,7 +607,7 @@ impl DbManager {
     }
 
     fn remove(&mut self, fam: Family) {
-        match chipdb::remove(&chipdb::packs_dir(), fam) {
+        match chipdb::packs_dir().and_then(|dest| chipdb::remove(&dest, fam)) {
             Ok(()) => {
                 self.invalidate_cache();
                 self.events.push(DbEvent::Removed(fam));
@@ -676,13 +684,14 @@ impl DbManager {
                 ui.horizontal(|ui| {
                     theme::section_label(ui, "Lattice chip databases");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let dir = chipdb::packs_dir();
-                        if theme::ghost_button(ui, icon::FOLDER_OPEN, "Open folder")
-                            .on_hover_text(dir.display().to_string())
-                            .clicked()
-                        {
-                            let _ = std::fs::create_dir_all(&dir);
-                            open_folder(&dir);
+                        if let Ok(dir) = chipdb::packs_dir() {
+                            if theme::ghost_button(ui, icon::FOLDER_OPEN, "Open folder")
+                                .on_hover_text(dir.display().to_string())
+                                .clicked()
+                            {
+                                let _ = std::fs::create_dir_all(&dir);
+                                open_folder(&dir);
+                            }
                         }
                         ui.add_enabled_ui(!self.file_job, |ui| {
                             if theme::ghost_button(ui, icon::FILE_ARROW_UP, "Install from file…")

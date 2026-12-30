@@ -58,9 +58,21 @@ fn probe(path: &Path, argument: &str) -> Option<String> {
 type Probe<'a> = &'a dyn Fn(&Path, &str) -> Option<String>;
 
 /// Checks that a file is a compiler for RISC-V. The error completes "PATH ...".
-fn identify(path: &Path, folders: &[PathBuf], probe: Probe) -> Result<Compiler, &'static str> {
+fn identify(
+    path: &Path,
+    folders: &[PathBuf],
+    probe: Probe,
+    reject_symlinks: bool,
+) -> Result<Compiler, &'static str> {
+    let exe_ok = |p: &Path| {
+        if reject_symlinks {
+            crate::packs::is_real_executable(p)
+        } else {
+            crate::packs::is_executable_following_links(p)
+        }
+    };
     let first_line = |text: String| text.lines().next().unwrap_or("").trim().to_string();
-    if !path.is_file() {
+    if !exe_ok(path) {
         return Err("does not exist.");
     }
     let version = first_line(probe(path, "--version").ok_or("does not run.")?);
@@ -73,7 +85,7 @@ fn identify(path: &Path, folders: &[PathBuf], probe: Probe) -> Result<Compiler, 
         let number = name.trim_end_matches(EXE_SUFFIX).strip_prefix("clang").unwrap_or("").to_string();
         let lld = path.parent().into_iter().map(Path::to_path_buf).chain(folders.iter().cloned())
             .flat_map(|dir| [format!("ld.lld{number}"), "ld.lld".into()].map(|n| dir.join(n + EXE_SUFFIX)))
-            .find(|p| p.is_file()).ok_or("has no linker: ld.lld is missing.")?;
+            .find(|p| exe_ok(p)).ok_or("has no linker: ld.lld is missing.")?;
         CompilerKind::Clang { lld }
     } else if probe(path, "-dumpmachine").is_some_and(|m| m.trim().starts_with("riscv")) {
         CompilerKind::Gcc
@@ -83,17 +95,34 @@ fn identify(path: &Path, folders: &[PathBuf], probe: Probe) -> Result<Compiler, 
     Ok(Compiler { path: path.into(), kind, version })
 }
 
+#[cfg(test)]
 fn find_in(chosen: Option<&Path>, folders: &[PathBuf], probe: Probe) -> Result<Compiler, String> {
+    find_in_mode(chosen, folders, probe, false)
+}
+
+fn find_in_mode(
+    chosen: Option<&Path>,
+    folders: &[PathBuf],
+    probe: Probe,
+    reject_symlinks: bool,
+) -> Result<Compiler, String> {
     if let Some(path) = chosen.filter(|p| !p.as_os_str().is_empty()) {
-        return identify(path, folders, probe)
+        return identify(path, folders, probe, reject_symlinks)
             .map_err(|e| format!("The chosen compiler {} {e}\n{}", path.display(), install_text(env::consts::OS)));
     }
+    let exe_ok = |p: &Path| {
+        if reject_symlinks {
+            crate::packs::is_real_executable(p)
+        } else {
+            crate::packs::is_executable_following_links(p)
+        }
+    };
     let names = std::iter::once("clang".to_string()).chain((12..=40).rev().map(|n| format!("clang-{n}")))
         .chain(GCC_NAMES.iter().map(|n| n.to_string()));
     let mut unusable = String::new();
     for name in names {
-        for path in folders.iter().map(|dir| dir.join(format!("{name}{EXE_SUFFIX}"))).filter(|p| p.is_file()) {
-            match identify(&path, folders, probe) {
+        for path in folders.iter().map(|dir| dir.join(format!("{name}{EXE_SUFFIX}"))).filter(|p| exe_ok(p)) {
+            match identify(&path, folders, probe, reject_symlinks) {
                 Ok(compiler) => return Ok(compiler),
                 Err(e) => { let _ = writeln!(unusable, "{} {e}", path.display()); }
             }
@@ -169,23 +198,29 @@ fn find_compiler_with(
         .filter(|d| d.is_absolute())
         .cloned()
         .collect();
+    let trusted_bins = |dir: &Option<PathBuf>| -> Vec<PathBuf> {
+        dir.as_deref()
+            .and_then(crate::packs::trusted_env_dir_path)
+            .map(|d| crate::packs::riscv_bin_dirs(&d))
+            .unwrap_or_default()
+    };
     if let Some(path) = chosen.filter(|p| !p.as_os_str().is_empty()) {
         let mut all = Vec::new();
-        for dir in [&env_dir, &pack_dir, &bundled_dir].into_iter().flatten() {
-            all.extend(crate::packs::riscv_bin_dirs(dir));
+        for dir in [&env_dir, &pack_dir, &bundled_dir] {
+            all.extend(trusted_bins(dir));
         }
         all.extend(abs_system);
-        return find_in(Some(path), &all, probe);
+        return find_in_mode(Some(path), &all, probe, false);
     }
-    for dir in [env_dir, pack_dir, bundled_dir].into_iter().flatten() {
-        let bins = crate::packs::riscv_bin_dirs(&dir);
+    for dir in [&env_dir, &pack_dir, &bundled_dir] {
+        let bins = trusted_bins(dir);
         if !bins.is_empty() {
-            if let Ok(comp) = find_in(None, &bins, probe) {
+            if let Ok(comp) = find_in_mode(None, &bins, probe, true) {
                 return Ok(comp);
             }
         }
     }
-    find_in(None, &abs_system, probe)
+    find_in_mode(None, &abs_system, probe, false)
 }
 
 /// The compiler at `chosen`, or the first usable one via env/pack/bundled/PATH.
@@ -547,11 +582,16 @@ mod tests {
             Self(crate::engine::test_dir().unwrap())
         }
 
-        /// An empty file in a new folder below this one.
+        /// An empty executable file in a new folder below this one.
         fn fake(&self, folder: &str, name: &str) -> PathBuf {
             let path = self.0.join(folder).join(format!("{name}{EXE_SUFFIX}"));
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(&path, "").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
             path
         }
     }
@@ -673,6 +713,71 @@ mod tests {
         )
         .unwrap();
         assert_eq!(got.path, chosen_gcc);
+    }
+
+    #[test]
+    fn symlinked_higher_priority_compiler_or_linker_falls_back_to_real_candidate() {
+        let f = Folder::new();
+        let target_clang = f.fake("target_llvm/bin", "clang");
+        let target_lld = f.fake("target_llvm/bin", "ld.lld");
+        let pack_gcc = f.fake("valid_pack/bin", "riscv-none-elf-gcc");
+        let bundled_clang = f.fake("valid_bundled/bin", "clang");
+        let bundled_lld = f.fake("valid_bundled/bin", "ld.lld");
+
+        // Higher-priority env_dir has a symlinked bin/ (or symlinked clang + ld.lld on Unix);
+        // lower-priority valid_pack has a real non-symlink compiler -> valid_pack MUST win!
+        let sym_env = f.0.join("sym_env");
+        fs::create_dir_all(&sym_env).unwrap();
+        #[cfg(windows)]
+        {
+            assert!(Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(sym_env.join("bin"))
+                .arg(f.0.join("target_llvm").join("bin"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success());
+            let _ = (&target_clang, &target_lld);
+        }
+        #[cfg(unix)]
+        {
+            fs::create_dir_all(sym_env.join("bin")).unwrap();
+            std::os::unix::fs::symlink(&target_clang, sym_env.join("bin").join(format!("clang{EXE_SUFFIX}"))).unwrap();
+            std::os::unix::fs::symlink(&target_lld, sym_env.join("bin").join(format!("ld.lld{EXE_SUFFIX}"))).unwrap();
+        }
+        let got = find_compiler_with(
+            None,
+            Some(sym_env.clone()),
+            Some(f.0.join("valid_pack")),
+            Some(f.0.join("valid_bundled")),
+            &[],
+            &fake_probe,
+        )
+        .unwrap();
+        assert_eq!(got.path, pack_gcc, "symlinked higher-priority env must not beat real pack");
+
+        // On Unix, real clang + symlinked ld.lld in higher-priority pack must fall back to real bundled clang+ld.lld.
+        #[cfg(unix)]
+        {
+            let sym_lld_pack = f.0.join("sym_lld_pack");
+            f.fake("sym_lld_pack/bin", "clang");
+            std::os::unix::fs::symlink(&target_lld, sym_lld_pack.join("bin").join(format!("ld.lld{EXE_SUFFIX}"))).unwrap();
+            let got = find_compiler_with(
+                None,
+                None,
+                Some(sym_lld_pack),
+                Some(f.0.join("valid_bundled")),
+                &[],
+                &fake_probe,
+            )
+            .unwrap();
+            assert_eq!(got.path, bundled_clang);
+            assert_eq!(got.kind, CompilerKind::Clang { lld: bundled_lld.clone() });
+        }
+        let _ = (&bundled_clang, &bundled_lld);
+        let _ = crate::chipdb::delete(&sym_env.join("bin"));
     }
 
     #[test]
