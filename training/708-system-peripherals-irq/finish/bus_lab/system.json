@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "board": "ulx3s",
+  "clock_hz": 25000000,
+  "memory_kb": 32,
+  "cpu": {
+    "mul_div": false,
+    "fast_shift": false
+  },
+  "peripherals": [
+    {
+      "slot": 1,
+      "name": "leds",
+      "board_leds": "out",
+      "type": "gpio",
+      "width": 8
+    },
+    {
+      "slot": 2,
+      "name": "serial",
+      "type": "uart"
+    },
+    {
+      "slot": 3,
+      "name": "spi",
+      "type": "spi"
+    },
+    {
+      "slot": 4,
+      "name": "i2c",
+      "type": "i2c"
+    }
+  ],
+  "test": [
+    {
+      "expect": "UART OK"
+    },
+    {
+      "expect": "SPI OK"
+    },
+    {
+      "expect": "I2C OK"
+    },
+    {
+      "expect": "IRQ ticks 3"
+    },
+    {
+      "send": "t"
+    },
+    {
+      "expect": "Ticks: "
+    }
+  ]
+}
