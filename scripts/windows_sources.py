@@ -1,5 +1,6 @@
 """Collect matching signed MSYS2 source releases for the Windows simulator bundle."""
 import argparse
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -9,7 +10,10 @@ import tempfile
 from urllib.request import urlopen
 from zipfile import ZipFile, ZIP_STORED
 
+PREFIX = "mingw-w64-x86_64-"
 PACKAGES = {"iverilog": "iverilog", "ghdl-mcode": "ghdl", "readline": "readline", "termcap": "termcap"}
+REQUIRED_PACKAGES = {"iverilog", "ghdl-mcode"}
+OPTIONAL_PACKAGES = {"readline", "termcap"}
 
 
 def download(name, directory):
@@ -35,30 +39,78 @@ def verify(bash, folder, signature, source):
         raise SystemExit(f"Signature on {source} is not from a trusted MSYS2 key: {' '.join(status)}")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("archive", type=Path, help="New source ZIP for the same release")
-    args = parser.parse_args()
-    args.archive.parent.mkdir(parents=True, exist_ok=True)
+def installed_version(pkg):
+    proc = subprocess.run(["pacman", "-Q", pkg], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        return None
+    parts = proc.stdout.strip().split()
+    return parts[1] if len(parts) >= 2 else None
+
+
+def bundled_packages(stage):
+    """Short MSYS2 package names recorded in licenses/msys2/PACKAGES.csv for a staged bundle."""
+    csv_path = stage / "licenses/msys2/PACKAGES.csv"
+    if not csv_path.is_file():
+        raise SystemExit(f"{csv_path} is missing. Run scripts/windows_notices.py --stage {stage} first.")
+    with csv_path.open(encoding="utf-8", newline="") as stream:
+        return {row["package"].removeprefix(PREFIX) for row in csv.DictReader(stream) if row.get("package")}
+
+
+def selected_packages(stage=None):
+    """Resolve [(short, source, pkg, version)] to archive.
+
+    Required simulator packages must always be installed. Optional runtime packages
+    (readline, termcap) are required when bundled in --stage, skipped when not bundled,
+    or included whenever installed if --stage is omitted.
+    """
+    bundled = bundled_packages(stage) if stage is not None else None
+    selected = []
+    for short, source in PACKAGES.items():
+        pkg = PREFIX + short
+        must_include = short in REQUIRED_PACKAGES or (bundled is not None and short in bundled)
+        if bundled is not None and short in OPTIONAL_PACKAGES and short not in bundled:
+            print(f"note: {pkg} is not in the staged bundle; skipping its source archive")
+            continue
+        version = installed_version(pkg)
+        if version is None:
+            if must_include:
+                raise SystemExit(f"Required MSYS2 package {pkg} is not installed")
+            print(f"note: optional MSYS2 package {pkg} is not installed; skipping its source archive")
+            continue
+        selected.append((short, source, pkg, version))
+    return selected
+
+
+def collect_sources(archive, stage=None):
+    archive.parent.mkdir(parents=True, exist_ok=True)
+    chosen = selected_packages(stage)
     index = []
     # A bare "bash" starts the Windows system32 launcher from a native Python.
     bash = subprocess.check_output(["cygpath", "-w", "/usr/bin/bash"], text=True).strip()
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
-        for short, source in PACKAGES.items():
-            pkg = "mingw-w64-x86_64-" + short
-            _, version = subprocess.check_output(["pacman", "-Q", pkg], text=True).split()
+        for _short, source, pkg, version in chosen:
             name = f"mingw-w64-{source}-{version.replace(':', '~')}.src.tar.zst"
             src = download(name, folder)
             signature = download(name + ".sig", folder)
             verify(bash, folder, signature.name, src.name)
             index.append(dict(package=pkg, version=version, source=name,
                               sha256=hashlib.sha256(src.read_bytes()).hexdigest()))
-        with ZipFile(args.archive, "x", compression=ZIP_STORED) as bundle:
+        with ZipFile(archive, "x", compression=ZIP_STORED) as bundle:
             for item in sorted(folder.iterdir()):
                 bundle.write(item, item.name)
             bundle.writestr("SOURCES.json", json.dumps(index, indent=2) + "\n")
-    print("Source packages and signatures saved in", args.archive)
+    print("Source packages and signatures saved in", archive)
+    return index
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path, help="New source ZIP for the same release")
+    parser.add_argument("--stage", type=Path, help="Optional staged Windows bundle to match bundled MSYS2 packages")
+    args = parser.parse_args()
+    stage = args.stage.resolve(strict=True) if args.stage else None
+    collect_sources(args.archive, stage=stage)
 
 
 if __name__ == "__main__":

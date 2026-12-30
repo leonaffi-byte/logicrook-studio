@@ -1,6 +1,6 @@
 # Installing
 
-The quickest way to start is a release bundle for your platform from the [GitHub releases](https://github.com/leonaffi-byte/logicrook-studio/releases). To run the virtual FPGA from source instead, install stable Rust, Icarus Verilog and the native GUI build dependencies. For Ubuntu 24.04, install `build-essential pkg-config libgtk-3-dev libxkbcommon-dev libgl-dev libx11-dev libwayland-dev iverilog ghdl`. Windows needs a linker for your chosen Rust toolchain. On macOS, use the Xcode Command Line Tools. Ensure `iverilog` and `vvp` are available on PATH. Run the [source quick start](../README.md#try-it-without-hardware). Building bitstreams also needs the family tools and matching databases.
+The quickest way to start is a release bundle for your platform from the [GitHub releases](https://github.com/leonaffi-byte/logicrook-studio/releases). To run the virtual FPGA from source instead, install stable Rust, Icarus Verilog and the native GUI build dependencies. For Ubuntu 24.04, install `build-essential pkg-config libxkbcommon-dev libgl-dev libx11-dev libwayland-dev iverilog ghdl`. Windows needs a linker for your chosen Rust toolchain. On macOS, use the Xcode Command Line Tools. Ensure `iverilog` and `vvp` are available on PATH. Run the [source quick start](../README.md#try-it-without-hardware). Building bitstreams also needs the family tools and matching databases.
 
 For a complete build flow, choose one of the following options.
 
@@ -26,9 +26,9 @@ After installation, [build the FIR example](guide/first-build.md) without a boar
 | macOS | open the `.dmg` | `scripts/build_macos_backend.sh --package` |
 
 The Linux bundle is built for Ubuntu 24.04 and uses its libraries. Other distributions need the same versions
-(Boost 1.83, Tcl 8.6, glibc 2.39 or later). Install them together with the simulators:
+(Boost 1.83, glibc 2.39 or later). Install them together with the simulators:
 
-    sudo apt install libboost-filesystem1.83.0 libboost-iostreams1.83.0 libboost-program-options1.83.0 libboost-thread1.83.0 libreadline8t64 libtcl8.6 libffi8 iverilog ghdl
+    sudo apt install libboost-filesystem1.83.0 libboost-iostreams1.83.0 libboost-program-options1.83.0 libboost-thread1.83.0 iverilog ghdl
 
 Each bundle comes without chip databases (`fpgaflow-studio-<version>-<platform>`) and with every family's
 (`...-full`). The chip databases are per family: nextpnr's (`share/nextpnr/<arch>/chipdb-*.bin`) and the bitstream
@@ -56,8 +56,8 @@ and any other directory is refused. `--from-source` builds with the builder of t
 The builders fetch the pinned sources into `~/fpgaflow-src` (`SRC_DIR` or `--src`), apply the patches, build, and stop
 with an error if a source or a step is missing. Prerequisites are listed at the top of each script:
 
-- **Windows** (`build_win64_backend.sh`): MSYS2 with the MinGW64 GCC, CMake, Ninja, Boost, Eigen, Python, readline, Tcl,
-  libffi, zlib, bison, flex and pkgconf packages, plus Rust (`cargo`) on `PATH`. The result is `toolchain/`
+- **Windows** (`build_win64_backend.sh`): MSYS2 with the MinGW64 GCC, CMake, Ninja, Boost, Eigen, Python,
+  zlib, bison, flex and pkgconf packages (plus `readline` when bundling MSYS2 Icarus Verilog), and Rust (`cargo`) on `PATH`. The result is `toolchain/`
   (`fpgaflow-synth.exe`, `fpgaflow-pnr-{ice40,ecp5,machxo2,nexus}.exe`, `fpgaflow-pack-{ice40,ecp5,nexus}.exe`,
   `fpgaflow-time-ice40.exe`, chip databases under `toolchain/share/`, nextpnr's in `toolchain/share/nextpnr/<arch>/`).
   Icarus Verilog and GHDL are copied in when

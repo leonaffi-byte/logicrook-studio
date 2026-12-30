@@ -76,17 +76,26 @@ for f in $FAMILIES; do
     done
 done
 
-verify_stripped_binaries() {
-    local stage_dir="$1" py="" cand py_stage
-    py_stage="$stage_dir"
+find_python3() {
+    local cand
     for cand in python3 python; do
         if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
-            py="$cand"
-            break
+            echo "$cand"
+            return 0
         fi
     done
+    return 1
+}
+
+py_path() {
+    if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s\n' "$1"; fi
+}
+
+verify_stripped_binaries() {
+    local stage_dir="$1" py="" py_stage
+    py="$(find_python3 || true)"
     if [ -n "$py" ]; then
-        if command -v cygpath >/dev/null 2>&1; then py_stage="$(cygpath -m "$stage_dir")"; fi
+        py_stage="$(py_path "$stage_dir")"
         "$py" - "$py_stage" <<'PY'
 import os, struct, sys
 from pathlib import Path
@@ -275,6 +284,140 @@ PY
 
 verify_stripped_binaries "$STAGE"
 
+verify_windows_dlls() {
+    local stage_dir="$1" tc_rel py="" py_tc
+    tc_rel="$(dirname "$SHARE_REL")"
+    py="$(find_python3 || true)"
+    if [ -n "$py" ]; then
+        py_tc="$(py_path "$stage_dir/$tc_rel")"
+        "$py" - "$py_tc" <<'PY'
+import hashlib, sys
+from pathlib import Path
+
+tc = Path(sys.argv[1])
+if not tc.is_dir():
+    sys.exit(f"package_release.sh: missing toolchain directory: {tc}")
+
+bin_dir = tc / "bin"
+dlls = [p for p in tc.rglob("*") if p.is_file() and p.suffix.lower() == ".dll"]
+dlls.sort(key=lambda p: (0 if p.parent == bin_dir else 1, p.relative_to(tc).as_posix().lower()))
+
+seen = {}
+bin_names = {p.name.lower() for p in dlls if p.parent == bin_dir}
+errors = []
+for p in dlls:
+    rel = p.relative_to(tc).as_posix()
+    sha = hashlib.sha256(p.read_bytes()).hexdigest()
+    key = p.name.lower()
+    prev = seen.get(key)
+    if prev is not None and prev[1] != sha:
+        errors.append(
+            f"shadowing DLL mismatch: toolchain/{rel} ({sha[:12]}) differs from "
+            f"toolchain/{prev[0]} ({prev[1][:12]})"
+        )
+    elif p.parent != bin_dir and rel.lower().startswith("lib/ivl/") and key in bin_names:
+        errors.append(
+            f"duplicate MSYS2 DLL under toolchain/{rel} shadows toolchain/bin/{p.name} "
+            "(purge duplicate DLLs from toolchain/lib/ivl/ before packaging)"
+        )
+    seen.setdefault(key, (rel, sha))
+
+if errors:
+    sys.stderr.write("package_release.sh: ERROR: Windows DLL shadowing/hygiene check failed:\n")
+    for err in errors:
+        sys.stderr.write(f"  - {err}\n")
+    sys.exit(1)
+PY
+        return
+    fi
+    local tc_dir="$stage_dir/$tc_rel" bad=0 f base bin_f
+    while IFS= read -r f; do
+        base="$(basename "$f")"
+        bin_f="$(find "$tc_dir/bin" -maxdepth 1 -type f -iname "$base" -print -quit 2>/dev/null || true)"
+        if [ -n "$bin_f" ]; then
+            if [ "$(sha256_of "$f")" != "$(sha256_of "$bin_f")" ]; then
+                echo "package_release.sh: ERROR: shadowing DLL mismatch: $f differs from $bin_f" >&2; bad=1
+            elif [[ "$f" == */lib/ivl/* ]]; then
+                echo "package_release.sh: ERROR: duplicate MSYS2 DLL under $f shadows $bin_f" >&2; bad=1
+            fi
+        fi
+    done < <(find "$tc_dir" -type f -iname '*.dll' ! -path "$tc_dir/bin/*")
+    [ "$bad" = 0 ] || exit 1
+}
+
+drop_unused_linux_libtrellis() {
+    local pkg_dir="$1" tc_rel tc_dir py="" py_tc
+    tc_rel="$(dirname "$SHARE_REL")"
+    tc_dir="$pkg_dir/$tc_rel"
+    [ -d "$tc_dir/lib" ] || return 0
+    find "$tc_dir/lib" -maxdepth 1 -type f -name 'libtrellis.so*' -print -quit | grep -q . || return 0
+    py="$(find_python3 || true)"
+    [ -n "$py" ] || return 0
+    py_tc="$(py_path "$tc_dir")"
+    "$py" - "$py_tc" <<'PY'
+import struct, sys
+from pathlib import Path
+
+tc = Path(sys.argv[1])
+bin_dir = tc / "bin"
+lib_dir = tc / "lib"
+
+def elf_needs_libtrellis(path):
+    b = path.read_bytes()
+    if len(b) < 64 or b[:4] != b"\x7fELF":
+        return False
+    cls, data = b[4], b[5]
+    end = "<" if data == 1 else ">" if data == 2 else None
+    if end is None or cls not in (1, 2):
+        return False
+    if cls == 2:
+        e_shoff = struct.unpack_from(end + "Q", b, 40)[0]
+        e_shentsize, e_shnum = struct.unpack_from(end + "HH", b, 58)
+        sh_fmt, dyn_fmt, dyn_sz_step = end + "IIQQQQIIQQ", end + "qQ", 16
+    else:
+        e_shoff = struct.unpack_from(end + "I", b, 32)[0]
+        e_shentsize, e_shnum = struct.unpack_from(end + "HH", b, 46)
+        sh_fmt, dyn_fmt, dyn_sz_step = end + "IIIIIIIIII", end + "iI", 8
+    if not e_shoff or not e_shnum or e_shoff + e_shentsize * e_shnum > len(b):
+        return False
+    secs = [struct.unpack_from(sh_fmt, b, e_shoff + i * e_shentsize) for i in range(e_shnum)]
+    for s in secs:
+        if s[1] == 6:  # SHT_DYNAMIC
+            dyn_off, dyn_sz, link = s[4], s[5], s[6]
+            if link >= len(secs):
+                continue
+            str_off, str_sz = secs[link][4], secs[link][5]
+            strtab = b[str_off:str_off + str_sz]
+            for pos in range(dyn_off, min(dyn_off + dyn_sz, len(b) - dyn_sz_step + 1), dyn_sz_step):
+                tag, val = struct.unpack_from(dyn_fmt, b, pos)
+                if tag == 0:
+                    break
+                if tag == 1:  # DT_NEEDED
+                    end_z = strtab.find(b"\0", val)
+                    name = strtab[val:end_z if end_z >= 0 else len(strtab)].decode("ascii", "replace")
+                    if name.startswith("libtrellis.so"):
+                        return True
+    return False
+
+used = False
+if bin_dir.is_dir():
+    for p in bin_dir.iterdir():
+        if p.is_file() and not p.is_symlink() and elf_needs_libtrellis(p):
+            used = True
+            break
+
+if not used:
+    for p in sorted(lib_dir.glob("libtrellis.so*")):
+        if p.is_file() or p.is_symlink():
+            p.unlink()
+            print(f"==> Dropped unused toolchain/lib/{p.name} from Linux archive")
+PY
+}
+
+case "$PLATFORM" in
+    windows-*) verify_windows_dlls "$STAGE" ;;
+esac
+
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 TMP_WRAP="$(mktemp -d)"
@@ -289,7 +432,8 @@ archive() {
             if command -v zip >/dev/null 2>&1; then
                 (cd "$TMP_WRAP" && zip -q -r "$out" "$dir")
             else
-                python3 -c "import shutil,sys; shutil.make_archive(sys.argv[1],'zip',sys.argv[2],sys.argv[3])" "$OUT_DIR/$base" "$TMP_WRAP" "$dir"
+                local py; py="$(find_python3)" || { echo "package_release.sh: need zip or python3 for Windows archives" >&2; return 1; }
+                "$py" -c "import shutil,sys; shutil.make_archive(sys.argv[1],'zip',sys.argv[2],sys.argv[3])" "$(py_path "$OUT_DIR/$base")" "$(py_path "$TMP_WRAP")" "$dir"
             fi ;;
         macos-*)
             if command -v hdiutil >/dev/null 2>&1; then
@@ -311,7 +455,7 @@ archive() {
 
 PKG="fpgaflow-studio-${VERSION}-${PLATFORM}"
 
-# full bundle: as staged
+# full bundle: as staged (plus macOS Resources handbook check, standalone Linux installer/udev rules, and unused libtrellis cleanup)
 cp -a "$STAGE" "$TMP_WRAP/$PKG"
 # Ensure macOS .app bundles stay self-contained with the offline handbook inside
 # Contents/Resources (even if staged at the top level before packaging).
@@ -324,6 +468,15 @@ if [[ "$PLATFORM" == macos-* ]] && [ -d "$TMP_WRAP/$PKG/LogicRook Studio.app/Con
         cp -a "$TMP_WRAP/$PKG/Guide.html" "$APP_RES/Guide.html"
     fi
 fi
+case "$PLATFORM" in
+    linux-*)
+        cp -f "$ROOT/scripts/install.sh" "$TMP_WRAP/$PKG/install.sh"
+        chmod 0755 "$TMP_WRAP/$PKG/install.sh"
+        cp -f "$ROOT/scripts/99-logicrook-fpga.rules" "$TMP_WRAP/$PKG/99-logicrook-fpga.rules"
+        chmod 0644 "$TMP_WRAP/$PKG/99-logicrook-fpga.rules"
+        drop_unused_linux_libtrellis "$TMP_WRAP/$PKG"
+        ;;
+esac
 archive "$PKG" "$PKG-full"
 
 # app-only bundle: the same without the chip data

@@ -5,10 +5,9 @@
 # Run from an MSYS2 MINGW64 shell (MSYSTEM=MINGW64) with packages:
 #   pacman -S --needed git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja \
 #     mingw-w64-x86_64-boost mingw-w64-x86_64-eigen3 mingw-w64-x86_64-python \
-#     mingw-w64-x86_64-readline mingw-w64-x86_64-tcl mingw-w64-x86_64-libffi \
 #     mingw-w64-x86_64-zlib bison flex \
 #     mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils
-# plus cargo/rustc on PATH (Project Oxide).
+# plus cargo/rustc on PATH (Project Oxide), and mingw-w64-x86_64-readline if bundling MSYS2 iverilog/vvp.
 #
 # Usage:
 #   ./scripts/build_win64_backend.sh [--no-fetch]
@@ -129,7 +128,8 @@ if [ "$USE_MI" = 1 ]; then link_win64_allocator "$S" yosys; fi
 cmake -G Ninja -S "$S" -B "$S/build" \
     -DCMAKE_BUILD_TYPE=Release "${HEAP_FLAGS[@]}" \
     -DCMAKE_INSTALL_PREFIX="$BUILD_TMP/stage_yosys" \
-    -DYOSYS_ENABLE_UNIT_TESTS=OFF -DBUILD_SHARED_LIBS=OFF -DYOSYS_WITHOUT_SLANG=ON
+    -DYOSYS_ENABLE_UNIT_TESTS=OFF -DBUILD_SHARED_LIBS=OFF -DYOSYS_WITHOUT_SLANG=ON \
+    -DYOSYS_WITHOUT_READLINE=ON -DYOSYS_WITHOUT_EDITLINE=ON -DYOSYS_WITHOUT_LIBFFI=ON -DYOSYS_WITHOUT_TCL=ON
 cmake --build "$S/build" -j"$JOBS"
 # SHA-256 of all four tables from unmodified ABC 6c5104934c90 on Windows x64.
 "$S/build/check_abc.exe" "$S/build/abc-tables.bin"
@@ -141,6 +141,11 @@ if [ "$USE_MI" = 1 ]; then check_win64_allocator "$BUILD_TMP/stage_yosys/bin/yos
 # Keep the staged build intact and omit unneeded COFF symbols in the bundle.
 strip --strip-unneeded -o "$OUT_DIR/bin/fpgaflow-synth.exe" "$BUILD_TMP/stage_yosys/bin/yosys.exe"
 strip --strip-unneeded -o "$OUT_DIR/bin/yosys-abc.exe" "$BUILD_TMP/stage_yosys/bin/yosys-abc.exe"
+# Yosys and ABC must not link readline, editline, libffi, or Tcl (YOSYS_WITHOUT_READLINE also disables ABC_USE_READLINE).
+for bin in "$OUT_DIR/bin/fpgaflow-synth.exe" "$OUT_DIR/bin/yosys-abc.exe"; do
+    bad_dlls="$(objdump -p "$bin" | awk '/DLL Name:/ {print $3}' | grep -iE '^(libreadline|libhistory|libtermcap|libedit|libffi|tcl[0-9])' || true)"
+    [ -z "$bad_dlls" ] || die "$(basename "$bin") unexpectedly links disabled libraries: $bad_dlls"
+done
 cp -f "$S/abc/copyright.txt" "$OUT_DIR/abc-copyright.txt"
 rm -rf "$OUT_DIR/share/yosys" && cp -r "$BUILD_TMP/stage_yosys/share/yosys" "$OUT_DIR/share/yosys"
 rm -rf "$S" "$BUILD_TMP/stage_yosys"
@@ -251,24 +256,43 @@ build_nextpnr machxo2 nextpnr-machxo2 "-DMACHXO2_DEVICES=$MACHXO_DEVICES -DTRELL
 build_nextpnr nexus   nextpnr-nexus   "-DOXIDE_INSTALL_PREFIX=$OXIDE_STAGE"
 rm -rf "$TRELLIS_STAGE" "$OXIDE_STAGE"
 
+# Drop obsolete Yosys runtime DLLs an earlier build may have staged (Yosys/ABC disable Tcl, libffi, and Readline)
+rm -f "$OUT_DIR/bin/libffi-8.dll" "$OUT_DIR/bin/tcl86.dll" "$OUT_DIR/bin/libhistory8.dll"
+
 # Bundle required MinGW64 runtime DLLs (those not installed are skipped; a missing one shows up in `fpgaflow doctor`)
 for dll in \
     libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll \
     libboost_atomic-mt.dll libboost_chrono-mt.dll libboost_filesystem-mt.dll \
     libboost_iostreams-mt.dll libboost_program_options-mt.dll libboost_thread-mt.dll \
-    zlib1.dll libz-1.dll libbz2-1.dll liblzma-5.dll libzstd.dll \
-    libffi-8.dll libreadline8.dll libhistory8.dll libtermcap-0.dll tcl86.dll; do
+    zlib1.dll libz-1.dll libbz2-1.dll liblzma-5.dll libzstd.dll; do
     if [ -f "/mingw64/bin/$dll" ]; then cp -f "/mingw64/bin/$dll" "$OUT_DIR/bin/$dll"; fi
 done
 
 # Simulators from MSYS2 (mingw-w64-x86_64-iverilog, mingw-w64-x86_64-ghdl-mcode), when installed. Copied as they
-# are: scripts/windows_notices.py checks that they are the files of the package whose source is in the release
+# are: scripts/windows_notices.py checks that they are the files of the package whose source is in the release.
 for exe in iverilog vvp ghdl; do
     if [ -f "/mingw64/bin/$exe.exe" ]; then cp -f "/mingw64/bin/$exe.exe" "$OUT_DIR/bin/"; fi
 done
+# MSYS2's vvp.exe still links libreadline8.dll (which links libtermcap-0.dll); stage them only when vvp.exe is bundled.
+if [ -f "$OUT_DIR/bin/vvp.exe" ]; then
+    for dll in libreadline8.dll libtermcap-0.dll; do
+        if [ -f "/mingw64/bin/$dll" ]; then cp -f "/mingw64/bin/$dll" "$OUT_DIR/bin/$dll"; fi
+    done
+else
+    rm -f "$OUT_DIR/bin/libreadline8.dll" "$OUT_DIR/bin/libtermcap-0.dll"
+fi
 for lib in ivl ghdl; do
     if [ -d "/mingw64/lib/$lib" ]; then mkdir -p "$OUT_DIR/lib" && rm -rf "$OUT_DIR/lib/$lib" && cp -r "/mingw64/lib/$lib" "$OUT_DIR/lib/$lib"; fi
 done
+# Purge duplicate MSYS2 runtime DLLs under lib/ivl/ so they cannot shadow toolchain/bin/ or escape notice audits.
+if [ -d "$OUT_DIR/lib/ivl" ]; then
+    while IFS= read -r -d '' dll; do
+        base="$(basename "$dll")"
+        if find "$OUT_DIR/bin" -maxdepth 1 -type f -iname "$base" -print -quit | grep -q .; then
+            rm -f "$dll"
+        fi
+    done < <(find "$OUT_DIR/lib/ivl" -type f -iname '*.dll' -print0)
+fi
 
 echo "==> Done. Build the GUI and the native CLI with:"
 echo "    cargo build --locked --release --manifest-path \"$ROOT/gui/Cargo.toml\" --bins"

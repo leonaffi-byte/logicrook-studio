@@ -76,7 +76,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 - **Boost** is used by nextpnr, Project Trellis and Yosys under the [Boost Software License 1.0](licenses/notices/boost.txt).
 
 ## Windows runtime libraries
-The Windows bundle includes DLLs from MSYS2: the GCC runtime, winpthreads, Boost, Readline, Termcap, Tcl, libffi, zlib, bzip2, xz and Zstandard. The [notices script](scripts/windows_notices.py) copies the license files of their packages, and of the simulators, to `licenses/msys2/`. `PACKAGES.csv` in that folder gives the package, version, license and checksum of each file. The Linux bundle uses the libraries of the system it runs on. The macOS bundle uses system libraries and contains a static Boost.
+The Windows bundle includes DLLs from MSYS2: the GCC runtime, winpthreads, Boost, zlib, bzip2, xz and Zstandard (plus Readline and Termcap when bundling MSYS2 Icarus Verilog). The [notices script](scripts/windows_notices.py) copies the license files of their packages, and of the simulators, to `licenses/msys2/`. `PACKAGES.csv` in that folder gives the package, version, license and checksum of each file. The Linux bundle uses the libraries of the system it runs on. The macOS bundle uses system libraries and contains a static Boost.
 
 ## Windows C++ allocator (MIT License)
 - **mimalloc** v2.3.2, copyright (c) 2018-2025 Microsoft Corporation, Daan Leijen. The Windows builder links it into Yosys and nextpnr by default. The bundle includes the [upstream license](https://github.com/microsoft/mimalloc/blob/v2.3.2/LICENSE) in `toolchain/mimalloc-LICENSE.txt`.

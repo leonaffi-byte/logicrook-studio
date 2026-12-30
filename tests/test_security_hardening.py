@@ -461,3 +461,74 @@ class TestWebAndReleaseHardening:
         assert "VALIDSIG" in wf
         assert "TRUST_FULLY|TRUST_ULTIMATE" in wf
         assert "BADSIG|ERRSIG|EXPSIG|EXPKEYSIG|REVKEYSIG" in wf
+
+    def test_no_unused_libgtk3_and_yosys_minimal_flags(self):
+        lock = (ROOT / "gui/Cargo.lock").read_text(encoding="utf-8")
+        assert not re.search(r'^name = ".*(?:gtk|gdk).*"', lock, re.M)
+        for rel in (
+            ".github/workflows/source.yml",
+            ".github/workflows/release.yml",
+            "scripts/build_linux_backend.sh",
+            "scripts/ci_cache_key.py",
+            "docs/install.md",
+        ):
+            assert "libgtk-3-dev" not in (ROOT / rel).read_text(encoding="utf-8"), rel
+        for rel in ("scripts/build_win64_backend.sh", "scripts/build_linux_backend.sh"):
+            text = (ROOT / rel).read_text(encoding="utf-8")
+            for flag in (
+                "-DYOSYS_WITHOUT_READLINE=ON",
+                "-DYOSYS_WITHOUT_EDITLINE=ON",
+                "-DYOSYS_WITHOUT_LIBFFI=ON",
+                "-DYOSYS_WITHOUT_TCL=ON",
+            ):
+                assert flag in text, (rel, flag)
+
+    def test_windows_notices_nested_dll_and_shadowing_audit(self, tmp_path: Path):
+        import csv
+        import windows_notices as notices
+        import windows_sources as sources
+
+        stage = tmp_path / "stage"
+        prefix = tmp_path / "mingw64"
+        owners = {"zlib1.dll": "zlib", "ghdl.exe": "ghdl-mcode", "libnested.dll": "nested-pkg"}
+        for name, pkg in owners.items():
+            base = (stage / "toolchain/lib/ivl") if name == "libnested.dll" else (stage / "toolchain/bin")
+            pbase = (prefix / "lib/ivl") if name == "libnested.dll" else (prefix / "bin")
+            base.mkdir(parents=True, exist_ok=True)
+            pbase.mkdir(parents=True, exist_ok=True)
+            (base / name).write_text(name, encoding="utf-8")
+            (pbase / name).write_text(name, encoding="utf-8")
+            lic = prefix / "share/licenses" / pkg
+            lic.mkdir(parents=True, exist_ok=True)
+            (lic / "COPYING").write_text(pkg, encoding="utf-8")
+
+        def fake_output(*cmd):
+            if cmd[:2] == ("pacman", "-Qo"):
+                fname = cmd[2].rsplit("/", 1)[1]
+                return f"{cmd[2]} is owned by {notices.PREFIX}{owners[fname]} 1.0-1"
+            return "Licenses        : spdx:Zlib"
+
+        with patch.object(notices, "output", fake_output):
+            notices.collect(stage, prefix)
+            with (stage / "licenses/msys2/PACKAGES.csv").open(encoding="utf-8", newline="") as fh:
+                rows = {r["file"]: r for r in csv.DictReader(fh)}
+            assert {"zlib1.dll", "ghdl.exe", "lib/ivl/libnested.dll"} == set(rows)
+
+            # A mismatched shadowing DLL under toolchain/lib/ivl/ must fail.
+            (stage / "toolchain/lib/ivl/zlib1.dll").write_text("stale shadow", encoding="utf-8")
+            with pytest.raises(SystemExit, match="Shadowing DLL mismatch"):
+                notices.collect(stage, prefix)
+
+        # windows_sources gracefully skips absent optional readline/termcap while keeping them when present.
+        present_min = {f"{sources.PREFIX}iverilog": "1~13.0-2", f"{sources.PREFIX}ghdl-mcode": "6.0.0-3"}
+        with patch.object(sources, "installed_version", side_effect=present_min.get):
+            assert [s[0] for s in sources.selected_packages()] == ["iverilog", "ghdl-mcode"]
+        present_full = {**present_min, f"{sources.PREFIX}readline": "8.3-1", f"{sources.PREFIX}termcap": "1.3.1-7"}
+        with patch.object(sources, "installed_version", side_effect=present_full.get):
+            assert [s[0] for s in sources.selected_packages()] == ["iverilog", "ghdl-mcode", "readline", "termcap"]
+
+    def test_linux_udev_rules_file_coverage(self):
+        rules = (ROOT / "scripts/99-logicrook-fpga.rules").read_text(encoding="utf-8")
+        assert 'TAG+="uaccess"' in rules
+        for token in ('"0403"', '"6001"', '"6010"', '"6011"', '"6014"', '"10c4"', '"1a86"', "CMSIS-DAP", '"1443"'):
+            assert token in rules, token

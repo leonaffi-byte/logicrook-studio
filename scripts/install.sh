@@ -11,18 +11,22 @@
 #                         to it, the archive must match its line there.
 #   --from-source         Build backend + GUI + CLI from source for the current OS
 #   --bin-dir DIR         Directory for CLI symlinks (default: ~/.local/bin)
+#   --udev-hint           Print optional Linux udev setup commands for FPGA programmers / USB-UART and exit
 #   -h, --help            Show this help
-#   Without --from-archive or --from-source: installs the staged build in dist/<platform>/.
+#   Without --from-archive or --from-source: installs from an unpacked release bundle beside this script,
+#   or from a staged build in dist/<platform>/.
 
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 OS="$(uname -s)"
 ARCH="$(uname -m)"
 PREFIX="${PREFIX:-$HOME/.local/fpgaflow}"
 BIN_DIR="${BIN_DIR:-$HOME/.local/bin}"
 ARCHIVE=""
 FROM_SOURCE=0
+UDEV_HINT=0
 MARKER=".fpgaflow-install"
 
 while [ $# -gt 0 ]; do
@@ -31,11 +35,31 @@ while [ $# -gt 0 ]; do
         --from-archive) ARCHIVE="${2-}"; shift ;;
         --from-source)  FROM_SOURCE=1 ;;
         --bin-dir)      BIN_DIR="${2-}"; shift ;;
-        -h|--help)      sed -n '2,17p' "$0"; exit 0 ;;
+        --udev-hint)    UDEV_HINT=1 ;;
+        -h|--help)      sed -n '2,19p' "$0"; exit 0 ;;
         *)              echo "install.sh: unknown option $1" >&2; exit 2 ;;
     esac
     shift
 done
+
+print_udev_hint() {
+    local rules="$1"
+    echo "Optional Linux USB permissions (udev) for FPGA programmers and USB-UART boards:"
+    echo "  sudo cp \"$rules\" /etc/udev/rules.d/70-logicrook-fpga.rules"
+    echo "  sudo udevadm control --reload-rules && sudo udevadm trigger"
+    echo "(Installed with a 70- prefix so TAG+=\"uaccess\" runs before systemd's 73-seat-late.rules; unplug and replug your board afterwards.)"
+}
+
+if [ "$UDEV_HINT" = 1 ]; then
+    rules_path="$PREFIX/99-logicrook-fpga.rules"
+    if [ ! -f "$rules_path" ] && [ -f "$SCRIPT_DIR/99-logicrook-fpga.rules" ]; then
+        rules_path="$SCRIPT_DIR/99-logicrook-fpga.rules"
+    elif [ ! -f "$rules_path" ] && [ -f "$ROOT/scripts/99-logicrook-fpga.rules" ]; then
+        rules_path="$ROOT/scripts/99-logicrook-fpga.rules"
+    fi
+    print_udev_hint "$rules_path"
+    exit 0
+fi
 
 die() { echo "install.sh: $*" >&2; exit 1; }
 
@@ -49,7 +73,9 @@ abs_path() {	# an absolute, normalised path; the directory need not exist
 }
 [ -n "$PREFIX" ] || die "--prefix is empty"
 PREFIX="$(abs_path "$PREFIX")"
-for bad in / "$HOME" "$ROOT" /usr /usr/local /opt /bin /etc /tmp /c /c/Windows "/c/Program Files"; do
+BAD_PREFIXES=(/ "$HOME" "$SCRIPT_DIR" /usr /usr/local /opt /bin /etc /tmp /c /c/Windows "/c/Program Files")
+if [ -f "$ROOT/gui/Cargo.toml" ]; then BAD_PREFIXES+=("$ROOT"); fi
+for bad in "${BAD_PREFIXES[@]}"; do
     [ -d "$bad" ] || continue
     [ "$PREFIX" != "$(cd "$bad" && pwd -P)" ] || die "refusing --prefix $PREFIX: it is $bad itself, not a directory of its own"
 done
@@ -134,17 +160,22 @@ elif [ -n "$ARCHIVE" ]; then
     esac
     install_tree "$X"
 else
-    # Install from an already staged dist/ directory
-    case "$OS" in
-        Linux)  STAGE="$ROOT/dist/linux-$ARCH" ;;
-        Darwin) STAGE="$ROOT/dist/macos-$ARCH" ;;
-        *)      STAGE="$ROOT/dist/windows-x64" ;;
-    esac
+    # Install from an unpacked release bundle beside this script, or from a staged dist/ directory
+    if [ -f "$SCRIPT_DIR/fpgaflow" ] && [ -f "$SCRIPT_DIR/lib/devices.tsv" ]; then
+        STAGE="$SCRIPT_DIR"
+    else
+        case "$OS" in
+            Linux)  STAGE="$ROOT/dist/linux-$ARCH" ;;
+            Darwin) STAGE="$ROOT/dist/macos-$ARCH" ;;
+            *)      STAGE="$ROOT/dist/windows-x64" ;;
+        esac
+    fi
     if [ ! -d "$STAGE" ]; then
         echo "No staged build found at $STAGE."
         echo "Run with --from-source to build locally, or --from-archive <release archive>."
         exit 1
     fi
+    [ "$(abs_path "$STAGE")" != "$PREFIX" ] || die "refusing to install $STAGE into itself ($PREFIX); choose another --prefix"
     clear_prefix
     cp -a "$STAGE/." "$PREFIX/"
     write_marker
@@ -177,6 +208,11 @@ EOF
         echo "==> Installed to $PREFIX"
         echo "    CLI : $BIN_DIR/fpgaflow"
         echo "    IDE : $BIN_DIR/fpgaflow-studio (and desktop application entry)"
+        if [ -f "$PREFIX/99-logicrook-fpga.rules" ]; then
+            echo "    USB : optional udev rules for FPGA boards (run without sudo during install):"
+            echo "          sudo cp \"$PREFIX/99-logicrook-fpga.rules\" /etc/udev/rules.d/70-logicrook-fpga.rules"
+            echo "          sudo udevadm control --reload-rules && sudo udevadm trigger"
+        fi
         ;;
     Darwin)
         ln -sfn "$PREFIX/LogicRook Studio.app/Contents/Resources/toolchain/bin/fpgaflow" "$BIN_DIR/fpgaflow"

@@ -43,6 +43,27 @@ echo stale > "$T/inst/stale"
 bash "$I" --prefix "$T/inst" --from-archive "$T/rel/$P.tar.gz" > "$T/o" 2>&1 || fail "reinstall: exit status $?: $(tail -2 "$T/o")"
 [ -e "$T/inst/stale" ] && fail "reinstall kept a file of the earlier install"
 
+# --udev-hint prints udev instructions without requiring sudo or touching --prefix
+bash "$I" --udev-hint --prefix "$T/udev_unused" > "$T/udev" 2>&1 || fail "--udev-hint failed: $(tail -2 "$T/udev")"
+grep -q "/etc/udev/rules.d/70-logicrook-fpga.rules" "$T/udev" || fail "--udev-hint missing rules destination"
+grep -q "udevadm control --reload-rules" "$T/udev" || fail "--udev-hint missing udevadm reload"
+[ ! -e "$T/udev_unused" ] || fail "--udev-hint created --prefix"
+
+# running a bundled install.sh directly inside an unpacked release directory (without --from-archive)
+U="$T/unpacked"
+mkdir -p "$U/lib"
+printf '#!/bin/sh\necho stand-in\n' > "$U/fpgaflow"; cp "$U/fpgaflow" "$U/fpgaflow-studio"; chmod +x "$U/fpgaflow"*
+echo x > "$U/lib/devices.tsv"
+cp "$ROOT/scripts/install.sh" "$U/install.sh"; chmod +x "$U/install.sh"
+cp "$ROOT/scripts/99-logicrook-fpga.rules" "$U/99-logicrook-fpga.rules"
+bash "$U/install.sh" --prefix "$U" > "$T/o" 2>&1 && fail "bundled install.sh accepted installing into itself"
+[ -f "$U/fpgaflow" ] || fail "refused self-install removed files"
+bash "$U/install.sh" --prefix "$T/inst_unpacked" > "$T/o" 2>&1 || fail "bundled install.sh failed: $(tail -2 "$T/o")"
+[ -x "$T/inst_unpacked/fpgaflow" ] && [ -f "$T/inst_unpacked/99-logicrook-fpga.rules" ] && [ -f "$T/inst_unpacked/.fpgaflow-install" ] || fail "bundled install.sh wrong layout"
+if [ "$(uname -s)" = Linux ]; then
+    grep -q "70-logicrook-fpga.rules" "$T/o" || fail "Linux install did not print udev hint"
+fi
+
 # a changed archive is refused
 echo junk >> "$T/rel/$P.tar.gz"
 bash "$I" --prefix "$T/inst2" --from-archive "$T/rel/$P.tar.gz" > "$T/o" 2>&1 && fail "an archive that does not match SHA256SUMS.txt was installed"

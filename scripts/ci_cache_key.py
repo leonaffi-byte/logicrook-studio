@@ -39,14 +39,10 @@ LINUX_BACKEND_DEBS = (
     "libboost-system-dev",
     "libboost-python-dev",
     "libeigen3-dev",
-    "libreadline-dev",
-    "tcl-dev",
-    "libffi-dev",
     "zlib1g-dev",
 )
 
 LINUX_RUST_DEBS = (
-    "libgtk-3-dev",
     "libxkbcommon-dev",
     "libgl-dev",
     "libx11-dev",
@@ -58,16 +54,14 @@ WINDOWS_REQUIRED_PKGS = (
     "mingw-w64-x86_64-boost",
     "mingw-w64-x86_64-eigen3",
     "mingw-w64-x86_64-python",
-    "mingw-w64-x86_64-readline",
-    "mingw-w64-x86_64-termcap",
-    "mingw-w64-x86_64-tcl",
-    "mingw-w64-x86_64-libffi",
     "mingw-w64-x86_64-zlib",
     "mingw-w64-x86_64-iverilog",
     "mingw-w64-x86_64-ghdl-mcode",
 )
 
 WINDOWS_OPTIONAL_PKGS = (
+    "mingw-w64-x86_64-readline",
+    "mingw-w64-x86_64-termcap",
     "mingw-w64-x86_64-bzip2",
     "mingw-w64-x86_64-xz",
     "mingw-w64-x86_64-zstd",

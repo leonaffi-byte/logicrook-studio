@@ -67,9 +67,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y build-essential cmake ninja-build git pkg-config python3 python3-dev \
             libboost-filesystem-dev libboost-thread-dev libboost-program-options-dev \
-            libboost-iostreams-dev libboost-system-dev libboost-python-dev libeigen3-dev libreadline-dev \
-            tcl-dev libffi-dev zlib1g-dev bison flex iverilog ghdl-mcode \
-            libgtk-3-dev libxkbcommon-dev libgl-dev libx11-dev libwayland-dev
+            libboost-iostreams-dev libboost-system-dev libboost-python-dev libeigen3-dev \
+            zlib1g-dev bison flex iverilog ghdl-mcode \
+            libxkbcommon-dev libgl-dev libx11-dev libwayland-dev
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -184,7 +184,11 @@ jobs:
           set -euo pipefail
           T="$RUNNER_TEMP/app-only"; rm -rf "$T" && mkdir -p "$T"
           tar -C "$T" -xzf "dist/releases/fpgaflow-studio-$VERSION-linux-x86_64.tar.gz"
-          F="$T/fpgaflow-studio-$VERSION-linux-x86_64/fpgaflow"
+          PKG_DIR="$T/fpgaflow-studio-$VERSION-linux-x86_64"
+          [ -x "$PKG_DIR/install.sh" ] || { echo "::error::install.sh missing from Linux archive"; exit 1; }
+          [ -f "$PKG_DIR/99-logicrook-fpga.rules" ] || { echo "::error::99-logicrook-fpga.rules missing from Linux archive"; exit 1; }
+          [ ! -e "$PKG_DIR/toolchain/lib/libtrellis.so" ] || { echo "::error::unused libtrellis.so present in Linux archive"; exit 1; }
+          F="$PKG_DIR/fpgaflow"
           if "$F" build designs/crc8_hx1k --seeds 1 --no-check; then echo "::error::built without a chip database"; exit 1; fi
           "$F" db install --file "dist/releases/fpgaflow-db-ice40-$VERSION.tar.gz"
           "$F" db
@@ -329,11 +333,12 @@ jobs:
           update: true
           # inherit the Windows PATH, so that cargo (installed above, ~/.cargo/bin) is found in the MSYS2 shell
           path-type: inherit
+          # readline is installed only for MSYS2 iverilog/vvp; Yosys/ABC disable readline, libffi, and Tcl.
           install: >-
             git
             mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
             mingw-w64-x86_64-python
-            mingw-w64-x86_64-readline mingw-w64-x86_64-tcl mingw-w64-x86_64-libffi
+            mingw-w64-x86_64-readline
             mingw-w64-x86_64-zlib bison flex
             mingw-w64-x86_64-pkgconf mingw-w64-x86_64-binutils zip make
       - name: Install the simulators, Boost and Eigen
@@ -461,7 +466,7 @@ jobs:
           python3 -B scripts/release_files.py --stage "$STAGE" --src .cache/backend-windows/upstream-licenses --target x86_64-pc-windows-gnu
           python3 -B scripts/windows_notices.py --stage "$STAGE"
           bash ./scripts/package_release.sh --platform windows-x64 --stage "$STAGE"
-          python3 -B scripts/windows_sources.py "dist/releases/fpgaflow-windows-sources-$VERSION.zip"
+          python3 -B scripts/windows_sources.py --stage "$STAGE" "dist/releases/fpgaflow-windows-sources-$VERSION.zip"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: release-windows-x64
