@@ -109,24 +109,43 @@ ph_load = struct.pack("<IIQQQQQQ", 1, 5, 0, base_va, base_va, total, total, 0x10
 ph_dyn = struct.pack("<IIQQQQQQ", 2, 6, dyn_off, base_va + dyn_off, base_va + dyn_off, len(dyn2), len(dyn2), 8)
 (out / "elf_pt_dynamic_only").write_bytes(ehdr2 + ph_load + ph_dyn + dyn2 + dynstr)
 
-# 3. Malformed/header-only ELF64 with neither program headers nor section headers (inconclusive)
+# 3. Valid ELF64 with path-qualified DT_NEEDED ($ORIGIN/../lib/libtrellis.so) via PT_DYNAMIC + SHT_DYNAMIC
+dynstr_pq = b"\0$ORIGIN/../lib/libtrellis.so\0"
+dyn_pq = struct.pack("<qQqQqQqQ", 1, 1, 5, base_va + str_off, 10, len(dynstr_pq), 0, 0)
+total_pq = str_off + len(dynstr_pq)
+ph_load_pq = struct.pack("<IIQQQQQQ", 1, 5, 0, base_va, base_va, total_pq, total_pq, 0x1000)
+ph_dyn_pq = struct.pack("<IIQQQQQQ", 2, 6, dyn_off, base_va + dyn_off, base_va + dyn_off, len(dyn_pq), len(dyn_pq), 8)
+(out / "elf_path_qualified").write_bytes(ehdr2 + ph_load_pq + ph_dyn_pq + dyn_pq + dynstr_pq)
+
+# 4. Malformed/header-only ELF64 with neither program headers nor section headers (inconclusive)
 (out / "elf_inconclusive").write_bytes(b"\x7fELF\x02\x01\x01" + b"\0" * 57)
 PY
 
 	SL1="$T/linux_keep_sht"; cp -a "$S" "$SL1"
 	cp "$T/elf_sht_dynamic.so" "$SL1/toolchain/lib/libhelper.so"
 	bash "$PK" --platform linux-test --stage "$SL1" --version 9.9.6 --out-dir "$T/out_l1" > "$T/log" 2>&1 || fail "linux SHT_DYNAMIC stage refused: $(tail -3 "$T/log")"
-	tar -tzf "$T/out_l1/fpgaflow-studio-9.9.6-linux-test.tar.gz" | grep -q 'toolchain/lib/libtrellis\.so$' || fail "libtrellis.so was dropped despite SHT_DYNAMIC DT_NEEDED in toolchain/lib/libhelper.so"
+	tar -tzf "$T/out_l1/fpgaflow-studio-9.9.6-linux-test.tar.gz" > "$T/l1"
+	grep -q 'toolchain/lib/libtrellis\.so$' "$T/l1" || fail "libtrellis.so was dropped despite SHT_DYNAMIC DT_NEEDED in toolchain/lib/libhelper.so"
 
 	SL2="$T/linux_keep_pt"; cp -a "$S" "$SL2"
 	cp "$T/elf_pt_dynamic_only" "$SL2/toolchain/bin/fpgaflow-pack-ecp5"
 	bash "$PK" --platform linux-test --stage "$SL2" --version 9.9.5 --out-dir "$T/out_l2" > "$T/log" 2>&1 || fail "linux PT_DYNAMIC-only stage refused: $(tail -3 "$T/log")"
-	tar -tzf "$T/out_l2/fpgaflow-studio-9.9.5-linux-test.tar.gz" | grep -q 'toolchain/lib/libtrellis\.so$' || fail "libtrellis.so was dropped despite sectionless PT_DYNAMIC DT_NEEDED"
+	tar -tzf "$T/out_l2/fpgaflow-studio-9.9.5-linux-test.tar.gz" > "$T/l2"
+	grep -q 'toolchain/lib/libtrellis\.so$' "$T/l2" || fail "libtrellis.so was dropped despite sectionless PT_DYNAMIC DT_NEEDED"
+
+	SL_PQ="$T/linux_keep_pq"; cp -a "$S" "$SL_PQ"
+	cp "$T/elf_path_qualified" "$SL_PQ/toolchain/bin/fpgaflow-pack-ecp5"
+	bash "$PK" --platform linux-test --stage "$SL_PQ" --version 9.9.3 --out-dir "$T/out_lpq" > "$T/log" 2>&1 || fail "linux path-qualified DT_NEEDED stage refused: $(tail -3 "$T/log")"
+	tar -tzf "$T/out_lpq/fpgaflow-studio-9.9.3-linux-test.tar.gz" > "$T/lpq_app"
+	tar -tzf "$T/out_lpq/fpgaflow-studio-9.9.3-linux-test-full.tar.gz" > "$T/lpq_full"
+	grep -q 'toolchain/lib/libtrellis\.so$' "$T/lpq_app" || fail "libtrellis.so was dropped from app-only archive despite path-qualified DT_NEEDED"
+	grep -q 'toolchain/lib/libtrellis\.so$' "$T/lpq_full" || fail "libtrellis.so was dropped from full archive despite path-qualified DT_NEEDED"
 
 	SL3="$T/linux_keep_inc"; cp -a "$S" "$SL3"
 	cp "$T/elf_inconclusive" "$SL3/toolchain/bin/bad-elf"
 	bash "$PK" --platform linux-test --stage "$SL3" --version 9.9.4 --out-dir "$T/out_l3" > "$T/log" 2>&1 || fail "linux inconclusive ELF stage refused: $(tail -3 "$T/log")"
-	tar -tzf "$T/out_l3/fpgaflow-studio-9.9.4-linux-test.tar.gz" | grep -q 'toolchain/lib/libtrellis\.so$' || fail "libtrellis.so was dropped despite inconclusive ELF inspection"
+	tar -tzf "$T/out_l3/fpgaflow-studio-9.9.4-linux-test.tar.gz" > "$T/l3"
+	grep -q 'toolchain/lib/libtrellis\.so$' "$T/l3" || fail "libtrellis.so was dropped despite inconclusive ELF inspection"
 fi
 
 # Windows DLL shadowing/hygiene gate

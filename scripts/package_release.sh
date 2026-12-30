@@ -344,11 +344,14 @@ drop_unused_linux_libtrellis() {
     py_tc="$(py_path "$tc_dir")"
     "$py" - "$py_tc" <<'PY'
 import os, shutil, struct, subprocess, sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 tc = Path(sys.argv[1])
 lib_dir = tc / "lib"
 readelf = shutil.which("readelf")
+
+def is_libtrellis_needed(name):
+    return PurePosixPath(name.replace("\\", "/")).name.startswith("libtrellis.so")
 
 def check_elf_bytes(b):
     """Return 'used', 'unused', or 'inconclusive' for libtrellis.so* DT_NEEDED."""
@@ -432,7 +435,7 @@ def check_elf_bytes(b):
                     if end_z < 0:
                         return "inconclusive"
                     name = strtab[off:end_z].decode("ascii", "replace")
-                    if name.startswith("libtrellis.so"):
+                    if is_libtrellis_needed(name):
                         return "used"
 
     # 2. Section headers (SHT_DYNAMIC) -- covers regular and relocatable ELFs.
@@ -461,7 +464,7 @@ def check_elf_bytes(b):
                         if end_z < 0:
                             return "inconclusive"
                         name = strtab[val:end_z].decode("ascii", "replace")
-                        if name.startswith("libtrellis.so"):
+                        if is_libtrellis_needed(name):
                             return "used"
 
     return "unused" if inspected_any else "inconclusive"
@@ -477,7 +480,7 @@ def check_elf(path):
         for line in proc.stdout.splitlines():
             if "(NEEDED)" in line and "[" in line and "]" in line:
                 name = line.split("[", 1)[1].split("]", 1)[0]
-                if name.startswith("libtrellis.so"):
+                if is_libtrellis_needed(name):
                     return "used"
     return res
 

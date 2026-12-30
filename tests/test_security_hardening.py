@@ -548,3 +548,9 @@ class TestWebAndReleaseHardening:
         assert lin_builder.index('if [ "$SKIP_BACKEND" = 0 ]') < lin_builder.index('libtrellis.so')
         pkg_sh = (ROOT / "scripts/package_release.sh").read_text(encoding="utf-8")
         assert 'python3 is required for Windows DLL shadowing audit' in pkg_sh
+        assert 'PurePosixPath(name.replace("\\\\", "/")).name.startswith("libtrellis.so")' in pkg_sh
+        inst_sh = (ROOT / "scripts/install.sh").read_text(encoding="utf-8")
+        assert 'if paths_overlap "$ROOT" "$PREFIX"; then' in inst_sh
+        assert '[ -x "$BUILDER" ]' in inst_sh
+        assert '[ ! -L "$RAW_STAGE" ]' in inst_sh
+        assert 'python3 is required to validate symlinks in bundle' in inst_sh

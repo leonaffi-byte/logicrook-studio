@@ -79,9 +79,50 @@ bash "$T/inst_unpacked/inside_bundle/install.sh" --prefix "$T/inst_unpacked" > "
 bash "$U/install.sh" --from-source --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "--from-source from unpacked bundle succeeded"
 [ -f "$T/inst_unpacked/keep_existing" ] || fail "failed --from-source wiped existing prefix"
 
-# --from-source with missing cargo must also fail BEFORE clear_prefix
-PATH="/usr/bin:/bin" bash "$I" --from-source --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "--from-source without cargo succeeded"
+# Build an isolated temp bin/ directory excluding cargo, python, and python3 for deterministic preflight/no-Python tests
+ISO_BIN="$T/iso_bin"; mkdir -p "$ISO_BIN"
+for tool in bash sh tar gzip awk sed grep find mkdir rm cp mv mktemp dirname basename ls cat head tail tr wc cut chmod ln uname sha256sum shasum env readlink; do
+	p="$(command -v "$tool" 2>/dev/null || true)"
+	if [ -n "$p" ]; then
+		cat > "$ISO_BIN/$tool" <<EOF
+#!/bin/sh
+exec "$p" "\$@"
+EOF
+		chmod +x "$ISO_BIN/$tool"
+	fi
+done
+
+# --from-source with missing cargo (isolated PATH) must fail BEFORE clear_prefix
+PATH="$ISO_BIN" "$ISO_BIN/bash" "$I" --from-source --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "--from-source without cargo succeeded"
 [ -f "$T/inst_unpacked/keep_existing" ] || fail "failed --from-source (missing cargo) wiped existing prefix"
+
+# --from-source with --prefix INSIDE the source checkout must fail BEFORE clear_prefix (bidirectional overlap)
+FR="$T/fake_repo"
+mkdir -p "$FR/gui" "$FR/scripts" "$FR/lib" "$FR/existing_inst"
+echo '[package]' > "$FR/gui/Cargo.toml"
+echo x > "$FR/lib/devices.tsv"
+cp "$ROOT/scripts/install.sh" "$FR/scripts/install.sh"; chmod +x "$FR/scripts/install.sh"
+for b in build_linux_backend.sh build_macos_backend.sh build_win64_backend.sh; do
+	printf '#!/bin/sh\nexit 0\n' > "$FR/scripts/$b"; chmod +x "$FR/scripts/$b"
+done
+echo marker > "$FR/existing_inst/.fpgaflow-install"
+echo keep_in_repo > "$FR/existing_inst/keep_in_repo"
+bash "$FR/scripts/install.sh" --from-source --prefix "$FR/existing_inst" > "$T/o" 2>&1 && fail "--from-source accepted --prefix inside source checkout"
+[ -f "$FR/existing_inst/keep_in_repo" ] || fail "rejected --from-source overlap wiped existing prefix"
+[ -f "$FR/gui/Cargo.toml" ] || fail "rejected --from-source overlap damaged source checkout"
+
+# --from-source with non-executable builder must fail BEFORE clear_prefix
+FR2="$T/fake_repo_nox"
+mkdir -p "$FR2/gui" "$FR2/scripts" "$FR2/lib"
+echo '[package]' > "$FR2/gui/Cargo.toml"
+echo x > "$FR2/lib/devices.tsv"
+cp "$ROOT/scripts/install.sh" "$FR2/scripts/install.sh"; chmod +x "$FR2/scripts/install.sh"
+for b in build_linux_backend.sh build_macos_backend.sh build_win64_backend.sh; do
+	# No #! header and mode 0644 so [ -x ] is false on both POSIX and Windows Git Bash
+	echo "not executable" > "$FR2/scripts/$b"; chmod 0644 "$FR2/scripts/$b"
+done
+bash "$FR2/scripts/install.sh" --from-source --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "--from-source accepted non-executable builder"
+[ -f "$T/inst_unpacked/keep_existing" ] || fail "failed --from-source (non-executable builder) wiped existing prefix"
 
 # archive security: escaping symlinks, absolute symlinks, symlinked top-level dir, and incoming .fpgaflow-install markers
 py_cmd=""
@@ -149,6 +190,14 @@ PY
 		[ -f "$T/inst_unpacked/keep_existing" ] || fail "rejected archive $bad_arc wiped existing prefix"
 		[ "$(cat "$T/victim")" = "untouched" ] || fail "rejected archive $bad_arc modified file outside prefix"
 	done
+	# No-Python fallback: clean archive succeeds, while symlinked archives fail closed without wiping existing prefix
+	PATH="$ISO_BIN" "$ISO_BIN/bash" "$I" --prefix "$T/inst_nopy_ok" --from-archive "$T/rel/$P.tar.gz" > "$T/o" 2>&1 || fail "no-Python clean archive install failed: $(tail -2 "$T/o")"
+	[ -x "$T/inst_nopy_ok/fpgaflow" ] || fail "no-Python clean archive install missing binary"
+	for bad_arc in bad_escape.tar.gz bad_marker_sym.tar.gz; do
+		PATH="$ISO_BIN" "$ISO_BIN/bash" "$I" --prefix "$T/inst_unpacked" --from-archive "$T/$bad_arc" > "$T/o" 2>&1 && fail "no-Python fallback accepted symlink archive $bad_arc"
+		[ -f "$T/inst_unpacked/keep_existing" ] || fail "no-Python fallback rejected $bad_arc but wiped existing prefix"
+		[ "$(cat "$T/victim")" = "untouched" ] || fail "no-Python fallback modified file outside prefix"
+	done
 	# Incoming regular .fpgaflow-install inside an unpacked bundle must also be rejected
 	UB="$T/unpacked_marker"; cp -a "$U" "$UB"
 	echo spoof > "$UB/.fpgaflow-install"
@@ -158,6 +207,10 @@ PY
 	if ln -s "$T/victim" "$T/sym_probe" 2>/dev/null && [ -L "$T/sym_probe" ]; then
 		rm -f "$T/sym_probe"
 		bash "$I" --prefix "$T/inst_good_sym" --from-archive "$T/good_internal_sym.tar.gz" > "$T/o" 2>&1 || fail "archive with valid internal symlink was refused: $(tail -2 "$T/o")"
+		# Invoking bundled install.sh through a symlinked unpacked bundle root must be refused
+		ln -s "$U" "$T/unpacked_root_link"
+		bash "$T/unpacked_root_link/install.sh" --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "symlinked unpacked bundle root was accepted"
+		[ -f "$T/inst_unpacked/keep_existing" ] || fail "rejected symlinked unpacked root wiped existing prefix"
 		# Symlinked .fpgaflow-install inside an existing prefix must be refused without touching target
 		mkdir -p "$T/sym_marker_prefix"
 		ln -s "$T/victim" "$T/sym_marker_prefix/.fpgaflow-install"
@@ -166,11 +219,19 @@ PY
 		# Symlinked --prefix itself must be refused
 		ln -s "$T/inst_unpacked" "$T/sym_prefix"
 		bash "$I" --prefix "$T/sym_prefix" --from-archive "$T/rel/$P.tar.gz" > "$T/o" 2>&1 && fail "symlinked --prefix was accepted"
-		# Unpacked bundle containing an escaping symlink must be refused
+		# Unpacked bundle containing an escaping symlink (and dangling symlink under no-Python fallback) must be refused
 		UE="$T/unpacked_escape"; cp -a "$U" "$UE"
 		ln -s "../victim" "$UE/escape_link"
 		bash "$UE/install.sh" --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "unpacked bundle with escaping symlink was accepted"
 		[ -f "$T/inst_unpacked/keep_existing" ] || fail "rejected escaping-symlink bundle wiped existing prefix"
+		UD="$T/unpacked_dangling"; cp -a "$U" "$UD"
+		ln -s "../nonexistent_outside" "$UD/dangling_link"
+		PATH="$ISO_BIN" "$ISO_BIN/bash" "$UD/install.sh" --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "no-Python fallback accepted dangling symlink in unpacked bundle"
+		[ -f "$T/inst_unpacked/keep_existing" ] || fail "no-Python fallback rejected dangling symlink but wiped existing prefix"
+		UR="$T/unpacked_regsym"; cp -a "$U" "$UR"
+		ln -s "../victim" "$UR/reg_sym"
+		PATH="$ISO_BIN" "$ISO_BIN/bash" "$UR/install.sh" --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "no-Python fallback accepted regular-file symlink in unpacked bundle"
+		[ -f "$T/inst_unpacked/keep_existing" ] || fail "no-Python fallback rejected regular-file symlink but wiped existing prefix"
 	fi
 fi
 
