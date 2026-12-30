@@ -4448,18 +4448,12 @@ impl StudioApp {
 
     pub(crate) fn open_handbook_topic(&self, ctx: &egui::Context, topic: &str) {
         let topic = Some(topic).filter(|t| !t.trim().is_empty());
-        match handbook_open_target(&self.root, std::env::current_exe().ok().as_deref(), topic, cfg!(windows)) {
-            HandbookOpen::WindowsUnc(unc_url) => {
-                #[cfg(windows)]
-                if open_windows_unc_browser_url(&unc_url) {
-                    return;
-                }
-                ctx.open_url(egui::OpenUrl::new_tab(unc_url));
-            }
-            HandbookOpen::Url(url) => {
-                ctx.open_url(egui::OpenUrl::new_tab(url));
-            }
-        }
+        let target = handbook_open_target(&self.root, std::env::current_exe().ok().as_deref(), topic, cfg!(windows));
+        #[cfg(windows)]
+        let launch_unc = open_windows_unc_browser_url;
+        #[cfg(not(windows))]
+        let launch_unc = |_: &str| false;
+        dispatch_handbook_open(ctx, &target, launch_unc);
     }
 }
 
@@ -4506,7 +4500,17 @@ fn offline_handbook_path_with_exe(root: &Path, exe: Option<&Path>) -> Option<Pat
 #[derive(Debug, PartialEq, Eq)]
 enum HandbookOpen {
     Url(String),
-    WindowsUnc(String),
+    WindowsUnc {
+        unc_url: String,
+        fallback_url: String,
+    },
+}
+
+fn online_handbook_url(topic: Option<&str>) -> String {
+    match topic.map(str::trim).map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty()) {
+        Some(t) => format!("https://logicrook.dev/guide/#{t}"),
+        None => "https://logicrook.dev/guide/".into(),
+    }
 }
 
 /// Rewrite a UNC `file://host/share/...` URL to Windows' five-slash `file://///host/share/...`
@@ -4519,17 +4523,35 @@ fn windows_unc_browser_url(url: &str) -> Option<String> {
     Some(format!("file://///{rest}"))
 }
 
-fn open_target_for_url(url: String, windows_target: bool) -> HandbookOpen {
+fn open_target_for_url(url: String, topic: Option<&str>, windows_target: bool) -> HandbookOpen {
     if windows_target {
         if let Some(unc_url) = windows_unc_browser_url(&url) {
-            return HandbookOpen::WindowsUnc(unc_url);
+            return HandbookOpen::WindowsUnc {
+                unc_url,
+                fallback_url: online_handbook_url(topic),
+            };
         }
     }
     HandbookOpen::Url(url)
 }
 
 fn handbook_open_target(root: &Path, exe: Option<&Path>, topic: Option<&str>, windows_target: bool) -> HandbookOpen {
-    open_target_for_url(handbook_url_with_exe(root, exe, topic), windows_target)
+    open_target_for_url(handbook_url_with_exe(root, exe, topic), topic, windows_target)
+}
+
+fn dispatch_handbook_open(ctx: &egui::Context, target: &HandbookOpen, launch_unc: impl FnOnce(&str) -> bool) {
+    match target {
+        HandbookOpen::WindowsUnc { unc_url, fallback_url } => {
+            if launch_unc(unc_url) {
+                return;
+            }
+            // Never pass `file://///...` into egui/webbrowser (`url` collapses the slashes and drops the UNC host).
+            ctx.open_url(egui::OpenUrl::new_tab(fallback_url.clone()));
+        }
+        HandbookOpen::Url(url) => {
+            ctx.open_url(egui::OpenUrl::new_tab(url.clone()));
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -4616,10 +4638,7 @@ fn handbook_url_with_exe(root: &Path, exe: Option<&Path>, topic: Option<&str>) -
         };
         return path_to_file_url(&target, topic);
     }
-    match topic {
-        Some(t) => format!("https://logicrook.dev/guide/#{t}"),
-        None => "https://logicrook.dev/guide/".into(),
-    }
+    online_handbook_url(topic)
 }
 
 fn normalize_slash_path(path: &str) -> String {
@@ -4930,16 +4949,20 @@ mod close_tests {
             windows_unc_browser_url(&unc_url),
             Some("file://///server/share/handbook/docs/guide/index.html#analysis".into())
         );
+        let unc_target = open_target_for_url(unc_url.clone(), Some("analysis"), true);
         assert_eq!(
-            open_target_for_url(unc_url.clone(), true),
-            HandbookOpen::WindowsUnc("file://///server/share/handbook/docs/guide/index.html#analysis".into())
+            unc_target,
+            HandbookOpen::WindowsUnc {
+                unc_url: "file://///server/share/handbook/docs/guide/index.html#analysis".into(),
+                fallback_url: "https://logicrook.dev/guide/#analysis".into(),
+            }
         );
         assert_eq!(
-            open_target_for_url(unc_url, false),
+            open_target_for_url(unc_url, Some("analysis"), false),
             HandbookOpen::Url("file://server/share/handbook/docs/guide/index.html#analysis".into())
         );
         assert_eq!(
-            open_target_for_url("file:///D:/App%20Dir/Guide.html#system".into(), true),
+            open_target_for_url("file:///D:/App%20Dir/Guide.html#system".into(), Some("system"), true),
             HandbookOpen::Url("file:///D:/App%20Dir/Guide.html#system".into())
         );
         assert_eq!(windows_unc_browser_url("https://logicrook.dev/guide/#design"), None);
@@ -4948,8 +4971,32 @@ mod close_tests {
             HandbookOpen::Url("https://logicrook.dev/guide/#delivery".into())
         );
 
-        // End-to-end StudioApp::open_handbook_topic emits the expected egui OpenUrl.
+        // End-to-end dispatch: failed direct Windows UNC launch falls back to online chapter URL (never file://///).
         let ctx = egui::Context::default();
+        let mut launched = String::new();
+        let out_fallback = ctx.run(egui::RawInput::default(), |ctx| {
+            dispatch_handbook_open(ctx, &unc_target, |u| {
+                launched = u.to_string();
+                false
+            });
+        });
+        assert_eq!(launched, "file://///server/share/handbook/docs/guide/index.html#analysis");
+        assert_eq!(
+            out_fallback.platform_output.open_url.as_ref().map(|u| u.url.as_str()),
+            Some("https://logicrook.dev/guide/#analysis")
+        );
+
+        let unc_ok = open_target_for_url(
+            "file://server/share/Guide.html".into(),
+            None,
+            true,
+        );
+        let out_ok = ctx.run(egui::RawInput::default(), |ctx| {
+            dispatch_handbook_open(ctx, &unc_ok, |_| true);
+        });
+        assert!(out_ok.platform_output.open_url.is_none());
+
+        // End-to-end StudioApp::open_handbook_topic emits the expected egui OpenUrl.
         let mut app_online = StudioApp::with_settings(&ctx, StudioSettings::default());
         app_online.root = dir.join("missing_root");
         let out = ctx.run(egui::RawInput::default(), |ctx| {
@@ -4980,18 +5027,38 @@ mod close_tests {
         let frame = ctx.run(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| app_timing.page_timing(ui, ctx));
         });
-        let mut found_empty = false;
-        fn walk(shape: &egui::Shape, found: &mut bool) {
+        let mut labels = Vec::new();
+        fn walk(shape: &egui::Shape, labels: &mut Vec<(String, egui::Rect)>) {
             match shape {
-                egui::Shape::Text(t) if t.galley.text().contains("No timing data") => *found = true,
-                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, found)),
+                egui::Shape::Text(t) if !t.galley.text().is_empty() => {
+                    labels.push((t.galley.text().to_owned(), t.visual_bounding_rect()));
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, labels)),
                 _ => {}
             }
         }
         for s in &frame.shapes {
-            walk(&s.shape, &mut found_empty);
+            walk(&s.shape, &mut labels);
         }
-        assert!(found_empty, "Timing empty state text must remain visible below the ? header bar");
+        let help_rect = labels
+            .iter()
+            .find(|(text, _)| text == icon::QUESTION)
+            .map(|(_, r)| *r)
+            .expect("Timing empty state must render the ? handbook button");
+        let empty_rect = labels
+            .iter()
+            .find(|(text, _)| text.contains("No timing data"))
+            .map(|(_, r)| *r)
+            .expect("Timing empty state text must remain visible below the ? header bar");
+        assert!(
+            help_rect.left() >= 0.0 && help_rect.right() <= size.x + 1.0 && help_rect.top() >= 0.0 && help_rect.bottom() <= size.y + 1.0,
+            "? button out of 900x600 viewport: {help_rect:?}"
+        );
+        assert!(
+            empty_rect.left() >= 0.0 && empty_rect.right() <= size.x + 1.0 && empty_rect.top() >= 0.0 && empty_rect.bottom() <= size.y + 1.0,
+            "Empty state text out of 900x600 viewport: {empty_rect:?}"
+        );
+        assert!(help_rect.bottom() < empty_rect.top(), "expected ? header above empty state: {help_rect:?} vs {empty_rect:?}");
 
         let _ = fs::remove_dir_all(&dir);
     }
