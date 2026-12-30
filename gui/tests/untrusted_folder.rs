@@ -106,3 +106,86 @@ fn generated_files_do_not_go_through_links_at_their_temporary_names() {
     assert!(project.join("demo.pcf").is_file(), "{log}");
     assert_eq!(fs::read_to_string(dir.0.join("mine")).unwrap(), "important");
 }
+
+#[test]
+fn untrusted_cwd_cannot_hijack_packs_or_tool_discovery() {
+    let dir = Dir::new("packs_untrusted");
+    let project = dir.0.join("project");
+    let exe_sfx = std::env::consts::EXE_SUFFIX;
+    // Plant hostile pack directories, executables, and packs.json inside the untrusted CWD.
+    dir.write(&format!("project/packs/cyclonev/bin/nextpnr-mistral{exe_sfx}"), "");
+    dir.write(
+        "project/packs/cyclonev/.fpgaflow-pack.json",
+        r#"{"id":"cyclonev","managed":true,"version":"0.0.0"}"#,
+    );
+    dir.write(&format!("project/bin/nextpnr-mistral{exe_sfx}"), "");
+    dir.write(&format!("project/bin/openFPGALoader{exe_sfx}"), "");
+    dir.write(&format!("project/bin/riscv-none-elf-gcc{exe_sfx}"), "");
+    dir.write(&format!("project/hostile_cv/bin/nextpnr-mistral{exe_sfx}"), "");
+    let hostile_cv = project.join("hostile_cv");
+    dir.write(
+        "project/packs.json",
+        format!(
+            r#"{{"version":1,"links":{{"cyclonev":{}}}}}"#,
+            serde_json::to_string(&hostile_cv.to_string_lossy()).unwrap()
+        ),
+    );
+    // Also plant a hostile pack under TEMP/FPGAFlow Studio/packs to verify no /tmp fallback.
+    let temp_root = dir.0.join("tmp");
+    dir.write(&format!("tmp/FPGAFlow Studio/packs/programmer/bin/openFPGALoader{exe_sfx}"), "");
+    dir.write(
+        "tmp/FPGAFlow Studio/packs/programmer/.fpgaflow-pack.json",
+        r#"{"id":"programmer","managed":true,"version":"0.0.0"}"#,
+    );
+    dir.write(&format!("tmp/fpgaflow-studio/packs/programmer/bin/openFPGALoader{exe_sfx}"), "");
+    dir.write(
+        "tmp/fpgaflow-studio/packs/programmer/.fpgaflow-pack.json",
+        r#"{"id":"programmer","managed":true,"version":"0.0.0"}"#,
+    );
+
+    let run_isolated = |args: &[&str], extra_env: &[(&str, &str)]| {
+        let mut cmd = Command::new(EXE);
+        cmd.args(args)
+            .current_dir(&project)
+            .env_remove("FPGAFLOW_TOOLCHAIN")
+            .env_remove("FPGAFLOW_MISTRAL")
+            .env_remove("FPGAFLOW_PROGRAMMER")
+            .env_remove("FPGAFLOW_RISCV")
+            .env_remove("FPGAFLOW_PACKS_DIR")
+            .env_remove("LOCALAPPDATA")
+            .env_remove("APPDATA")
+            .env_remove("HOME")
+            .env_remove("XDG_DATA_HOME")
+            .env("PATH", std::env::join_paths([".", "bin"]).unwrap())
+            .env("TEMP", &temp_root)
+            .env("TMP", &temp_root)
+            .env("TMPDIR", &temp_root);
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        cmd.output().unwrap()
+    };
+
+    // 1. Relative FPGAFLOW_PACKS_DIR=. must be refused by `pack dir` and must not load CWD packs.json.
+    let out = run_isolated(&["pack", "dir"], &[("FPGAFLOW_PACKS_DIR", ".")]);
+    assert!(!out.status.success(), "relative FPGAFLOW_PACKS_DIR must be refused");
+
+    let out = run_isolated(&["pack", "status", "cyclonev"], &[("FPGAFLOW_PACKS_DIR", ".")]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(!text.contains(&*project.to_string_lossy()), "CWD hijacked cyclonev: {text}");
+
+    let out = run_isolated(&["pack", "status", "cyclonev"], &[("FPGAFLOW_PACKS_DIR", "packs")]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(!text.contains(&*project.to_string_lossy()), "relative packs/ hijacked cyclonev: {text}");
+
+    // 2. Relative PATH (".:bin") and unset user home dirs must not pick up CWD or TEMP programmer tools.
+    let out = run_isolated(&["pack", "status", "programmer"], &[]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(!text.contains(&*project.to_string_lossy()), "relative PATH hijacked programmer: {text}");
+    assert!(!text.contains(&*temp_root.to_string_lossy()), "TEMP fallback hijacked programmer: {text}");
+
+    // 3. Relative PATH must not pick up CWD RISC-V compiler.
+    let out = run_isolated(&["pack", "status", "riscv"], &[]);
+    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    assert!(!text.contains(&*project.to_string_lossy()), "relative PATH hijacked riscv: {text}");
+}

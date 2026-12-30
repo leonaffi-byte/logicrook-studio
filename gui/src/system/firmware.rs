@@ -144,58 +144,60 @@ pub(crate) fn extra_search_folders() -> Vec<PathBuf> {
     list
 }
 
-/// The folders to search: PATH, then where the installers put the compilers.
+/// The folders to search: absolute PATH entries only, then standard OS compiler folders.
 fn search_folders() -> Vec<PathBuf> {
-    let mut list = env::var_os("PATH").map(|p| env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default();
+    let mut list = env::var_os("PATH")
+        .map(|p| env::split_paths(&p).filter(|d| d.is_absolute()).collect::<Vec<_>>())
+        .unwrap_or_default();
     list.extend(extra_search_folders());
     list
 }
 
 /// Resolves a RISC-V compiler with strict precedence:
-/// explicit `chosen` > `FPGAFLOW_RISCV` env var > managed/linked `riscv` pack > `system_folders` (PATH + OS defaults).
+/// explicit `chosen` > `FPGAFLOW_RISCV` env var > managed/linked `riscv` pack > bundled toolchain
+/// > absolute `PATH` + OS defaults (`system_folders`).
 fn find_compiler_with(
     chosen: Option<&Path>,
     env_dir: Option<PathBuf>,
     pack_dir: Option<PathBuf>,
+    bundled_dir: Option<PathBuf>,
     system_folders: &[PathBuf],
     probe: Probe,
 ) -> Result<Compiler, String> {
+    let abs_system: Vec<PathBuf> = system_folders
+        .iter()
+        .filter(|d| d.is_absolute())
+        .cloned()
+        .collect();
     if let Some(path) = chosen.filter(|p| !p.as_os_str().is_empty()) {
         let mut all = Vec::new();
-        if let Some(d) = &env_dir {
-            all.extend(crate::packs::riscv_bin_dirs(d));
+        for dir in [&env_dir, &pack_dir, &bundled_dir].into_iter().flatten() {
+            all.extend(crate::packs::riscv_bin_dirs(dir));
         }
-        if let Some(d) = &pack_dir {
-            all.extend(crate::packs::riscv_bin_dirs(d));
-        }
-        all.extend_from_slice(system_folders);
+        all.extend(abs_system);
         return find_in(Some(path), &all, probe);
     }
-    if let Some(dir) = env_dir {
-        let env_bins = crate::packs::riscv_bin_dirs(&dir);
-        if !env_bins.is_empty() {
-            if let Ok(comp) = find_in(None, &env_bins, probe) {
+    for dir in [env_dir, pack_dir, bundled_dir].into_iter().flatten() {
+        let bins = crate::packs::riscv_bin_dirs(&dir);
+        if !bins.is_empty() {
+            if let Ok(comp) = find_in(None, &bins, probe) {
                 return Ok(comp);
             }
         }
     }
-    if let Some(dir) = pack_dir {
-        let pack_bins = crate::packs::riscv_bin_dirs(&dir);
-        if !pack_bins.is_empty() {
-            if let Ok(comp) = find_in(None, &pack_bins, probe) {
-                return Ok(comp);
-            }
-        }
-    }
-    find_in(None, system_folders, probe)
+    find_in(None, &abs_system, probe)
 }
 
-/// The compiler at `chosen`, or the first usable one via env/pack/PATH. The error says what to install.
+/// The compiler at `chosen`, or the first usable one via env/pack/bundled/PATH.
+/// The error says what to install.
 pub fn find_compiler(chosen: Option<&Path>) -> Result<Compiler, String> {
+    let bundled = crate::engine::NativeToolchain::detect(&crate::core::find_repo_root())
+        .map(|tc| tc.root);
     find_compiler_with(
         chosen,
         crate::packs::env_dir(crate::packs::ToolPack::Riscv),
         crate::packs::resolve_pack_dir(crate::packs::ToolPack::Riscv),
+        bundled,
         &search_folders(),
         &probe,
     )
@@ -624,30 +626,52 @@ mod tests {
     }
 
     #[test]
-    fn compiler_precedence_chosen_over_env_over_pack_over_path() {
+    fn compiler_precedence_chosen_over_env_over_pack_over_bundled_over_path() {
         let f = Folder::new();
-        // PATH has clang + ld.lld; managed/linked pack has riscv-none-elf-gcc; env has its own gcc.
+        // PATH has clang + ld.lld; bundled has gcc; pack has gcc; env has gcc; chosen has gcc.
         let path_clang = f.fake("path_bin", "clang");
         f.fake("path_bin", "ld.lld");
+        let bundled_gcc = f.fake("bundled/bin", "riscv-none-elf-gcc");
         let pack_gcc = f.fake("pack/bin", "riscv-none-elf-gcc");
         let env_gcc = f.fake("env/bin", "riscv-none-elf-gcc");
         let chosen_gcc = f.fake("chosen", "riscv64-unknown-elf-gcc");
-        let sys = vec![f.0.join("path_bin")];
+        let sys = vec![PathBuf::from("relative_untrusted_dir"), f.0.join("path_bin")];
 
-        // Only PATH -> finds clang
-        let got = find_compiler_with(None, None, None, &sys, &fake_probe).unwrap();
+        // Relative PATH entries are ignored; absolute PATH finds clang.
+        assert!(find_compiler_with(None, None, None, None, &[PathBuf::from(".")], &fake_probe).is_err());
+        let got = find_compiler_with(None, None, None, None, &sys, &fake_probe).unwrap();
         assert_eq!(got.path, path_clang);
 
-        // Managed/linked pack wins over PATH (even when pack is GCC and PATH is clang!)
-        let got = find_compiler_with(None, None, Some(f.0.join("pack")), &sys, &fake_probe).unwrap();
+        // Bundled toolchain beats PATH.
+        let got = find_compiler_with(None, None, None, Some(f.0.join("bundled")), &sys, &fake_probe).unwrap();
+        assert_eq!(got.path, bundled_gcc);
+
+        // Managed/linked pack beats bundled and PATH (even when pack is GCC and PATH is clang!).
+        let got = find_compiler_with(None, None, Some(f.0.join("pack")), Some(f.0.join("bundled")), &sys, &fake_probe).unwrap();
         assert_eq!(got.path, pack_gcc);
 
-        // FPGAFLOW_RISCV env var wins over pack and PATH
-        let got = find_compiler_with(None, Some(f.0.join("env")), Some(f.0.join("pack")), &sys, &fake_probe).unwrap();
+        // FPGAFLOW_RISCV env var beats pack, bundled and PATH.
+        let got = find_compiler_with(
+            None,
+            Some(f.0.join("env")),
+            Some(f.0.join("pack")),
+            Some(f.0.join("bundled")),
+            &sys,
+            &fake_probe,
+        )
+        .unwrap();
         assert_eq!(got.path, env_gcc);
 
-        // Explicit chosen compiler wins over everything
-        let got = find_compiler_with(Some(&chosen_gcc), Some(f.0.join("env")), Some(f.0.join("pack")), &sys, &fake_probe).unwrap();
+        // Explicit chosen compiler beats everything.
+        let got = find_compiler_with(
+            Some(&chosen_gcc),
+            Some(f.0.join("env")),
+            Some(f.0.join("pack")),
+            Some(f.0.join("bundled")),
+            &sys,
+            &fake_probe,
+        )
+        .unwrap();
         assert_eq!(got.path, chosen_gcc);
     }
 

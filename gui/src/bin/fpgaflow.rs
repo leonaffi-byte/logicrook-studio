@@ -1796,7 +1796,11 @@ fn cmd_pack(rest: &[String]) -> i32 {
             println!("  {:<12} {:<31} {:<14} {}", fam.id(), fam.label(), st, at);
         }
         println!();
-        println!("Optional family & tool packs ({}):", packs::packs_root().display());
+        let packs_heading = match packs::trusted_packs_root() {
+            Ok(p) => p.display().to_string(),
+            Err(e) => format!("unavailable: {e}"),
+        };
+        println!("Optional family & tool packs ({packs_heading}):");
         for pack in ToolPack::ALL {
             let status = packs::detect_status(pack, tc_root);
             let st_label = match &status {
@@ -1859,7 +1863,8 @@ fn cmd_pack(rest: &[String]) -> i32 {
             }
         }
         PackCmd::Dir => {
-            println!("{}", packs::packs_root().display());
+            let root = packs::trusted_packs_root().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+            println!("{}", root.display());
             EXIT_OK
         }
         PackCmd::InstallFile { id, file } => match id {

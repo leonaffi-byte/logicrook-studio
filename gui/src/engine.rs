@@ -3490,6 +3490,33 @@ fn stage_extra_constraints(
     Ok(())
 }
 
+/// Returns true when building `dir` actually synthesizes at least one VHDL source file,
+/// matching [`gather_sources`]'s exact `SRCS` and non-testbench selection rules.
+pub fn project_needs_vhdl_synth(dir: &Path) -> bool {
+    let cfg = crate::core::parse_cfg(&dir.join("design.cfg"));
+    let srcs: Vec<String> = cfg
+        .get("SRCS")
+        .map(|v| v.split_whitespace().map(|x| x.to_string()).collect())
+        .unwrap_or_default();
+    if !srcs.is_empty() {
+        return srcs.iter().any(|src| {
+            let low = src.to_ascii_lowercase();
+            low.ends_with(".vhd") || low.ends_with(".vhdl")
+        });
+    }
+    let Ok(rd) = fs::read_dir(dir) else {
+        return false;
+    };
+    rd.flatten().any(|e| {
+        let p = e.path();
+        if !p.is_file() {
+            return false;
+        }
+        let low = e.file_name().to_string_lossy().to_ascii_lowercase();
+        (low.ends_with(".vhd") || low.ends_with(".vhdl")) && !is_tb_name(&low)
+    })
+}
+
 fn gather_sources(
     req: &BuildRequest, cfg: &HashMap<String, String>, src_dir: &Path, staging: &mut reuse::Staging,
 ) -> Result<Sources, Stop> {
@@ -8184,5 +8211,27 @@ endmodule
         std::thread::sleep(Duration::from_millis(1500));
         assert!(!dir.join("late").exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn vhdl_synth_detection_honors_srcs_and_ignores_vhdl_testbenches() {
+        let dir = new_run_dir("vhdl_synth_check").unwrap();
+        // Pure Verilog design with a VHDL testbench must NOT require GHDL for synthesis.
+        fs::write(dir.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\n").unwrap();
+        fs::write(dir.join("demo.v"), "module demo(input clk, output reg q); always @(posedge clk) q <= ~q; endmodule\n").unwrap();
+        fs::write(dir.join("tb_demo.vhd"), "entity tb_demo is end entity;\n").unwrap();
+        assert!(!project_needs_vhdl_synth(&dir));
+
+        // Explicit SRCS listing only Verilog ignores an unused VHDL file in the folder.
+        fs::write(dir.join("unused.vhd"), "entity unused is end entity;\n").unwrap();
+        assert!(project_needs_vhdl_synth(&dir), "without SRCS, non-tb VHDL file triggers GHDL");
+        fs::write(dir.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\nSRCS=demo.v\n").unwrap();
+        assert!(!project_needs_vhdl_synth(&dir), "explicit SRCS excluding VHDL must not require GHDL");
+
+        // Explicit SRCS including VHDL requires GHDL.
+        fs::write(dir.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\nSRCS=demo.v unused.vhd\n").unwrap();
+        assert!(project_needs_vhdl_synth(&dir));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

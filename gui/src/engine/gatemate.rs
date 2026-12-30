@@ -391,8 +391,10 @@ mod tests {
         let make = |name: &str| {
             let d = base.join(name);
             std::fs::create_dir_all(d.join("bin")).unwrap();
+            std::fs::create_dir_all(d.join("share/nextpnr/himbaechel/gatemate")).unwrap();
             std::fs::write(d.join(format!("bin/nextpnr-himbaechel{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
             std::fs::write(d.join(format!("bin/gmpack{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+            std::fs::write(d.join("share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin"), b"").unwrap();
             d
         };
         let env_d = make("env");

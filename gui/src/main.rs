@@ -623,15 +623,6 @@ impl StudioApp {
         self.show_settings = true;
     }
 
-    fn project_has_vhdl(&self) -> bool {
-        self.project.as_ref().is_some_and(|p| {
-            p.files.iter().any(|f| {
-                f.extension()
-                    .is_some_and(|e| e.eq_ignore_ascii_case("vhd") || e.eq_ignore_ascii_case("vhdl"))
-            })
-        })
-    }
-
     fn current_device_row(&self) -> Option<&DeviceRow> {
         self.resolve_device(&self.device)
     }
@@ -1020,7 +1011,7 @@ impl StudioApp {
             if !self.db.check_for_build(&self.flow(), &self.device) {
                 return;
             }
-            if self.project_has_vhdl() && !self.db.has_simulator("ghdl") {
+            if engine::project_needs_vhdl_synth(&dir) && !self.db.has_simulator("ghdl") {
                 self.db.prompt_tool_pack(
                     packs::ToolPack::Simulators,
                     "Building VHDL sources requires GHDL (part of the HDL Simulators pack).",
@@ -3684,7 +3675,8 @@ impl StudioApp {
             db_panel::PromptOutcome::Resume(db_panel::ResumeAction::Build) => self.start_build(ctx),
             db_panel::PromptOutcome::Resume(db_panel::ResumeAction::Sim) => self.start_sim(ctx),
             db_panel::PromptOutcome::Resume(db_panel::ResumeAction::Program) => self.start_detect(ctx),
-            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::SystemCompile) => self.run_program(false, ctx),
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::SystemCompile) => self.resume_system_program(false, ctx),
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::SystemLoad) => self.resume_system_program(true, ctx),
             db_panel::PromptOutcome::OpenPackManager(focus) => self.open_pack_manager(focus),
         }
     }

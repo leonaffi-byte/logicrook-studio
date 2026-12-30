@@ -565,7 +565,7 @@ impl StudioApp {
                     self.out_log.push(note);
                 }
                 let hex = result.as_ref().ok().filter(|_| load).cloned();
-                self.finish_compile(result, warnings);
+                self.finish_compile_with_load(result, warnings, load);
                 if let Some(hex) = hex {
                     match self.system.load_blocked(&self.connection) {
                         None => self.connection.send_system(SystemCommand::Load(hex)),
@@ -618,8 +618,28 @@ impl StudioApp {
         self.system.start("Compiling the program…", ctx, move || compile(&dir, &s, chosen.as_deref(), load, &cancel));
     }
 
+    /// Resumes a compile or load after the RISC-V compiler pack arrives; revalidates the hardware
+    /// or virtual board connection before starting a load.
+    pub(super) fn resume_system_program(&mut self, load: bool, ctx: &egui::Context) {
+        if load {
+            if let Some(why) = self.system.load_blocked(&self.connection) {
+                self.system.message = Some((Status::Fail, why));
+                return;
+            }
+        } else if let Some(why) = self.system.blocked() {
+            self.system.message = Some((Status::Fail, why));
+            return;
+        }
+        self.run_program(load, ctx);
+    }
+
     /// Puts the messages of the compiler into the problem list.
+    #[cfg(test)]
     pub(super) fn finish_compile(&mut self, result: Result<Hex, CompileError>, warnings: Vec<Message>) {
+        self.finish_compile_with_load(result, warnings, false);
+    }
+
+    fn finish_compile_with_load(&mut self, result: Result<Hex, CompileError>, warnings: Vec<Message>, load: bool) {
         let mut messages = warnings;
         let mut missing_compiler = false;
         self.system.message = match result {
@@ -646,7 +666,11 @@ impl StudioApp {
             self.db.prompt_tool_pack(
                 packs::ToolPack::Riscv,
                 "Compiling System firmware requires a RISC-V C compiler (clang + ld.lld or riscv-none-elf-gcc).",
-                db_panel::ResumeAction::SystemCompile,
+                if load {
+                    db_panel::ResumeAction::SystemLoad
+                } else {
+                    db_panel::ResumeAction::SystemCompile
+                },
             );
         }
         let list = &mut self.editor.diagnostics;
@@ -873,6 +897,24 @@ mod tests {
         let fp3 = dir_fingerprint(&dir);
         assert_ne!(fp1, fp3);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_compiler_preserves_load_intent_and_revalidates_connection_on_resume() {
+        let ctx = egui::Context::default();
+        let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+        app.finish_compile_with_load(Err(CompileError::NoCompiler("missing cc".into())), vec![], true);
+        assert!(app.db.prompt_open());
+        assert_eq!(
+            app.db.prompt_dialog(&ctx, &[], &[packs::ToolPack::Riscv]),
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::SystemLoad)
+        );
+        // Resuming SystemLoad while disconnected must fail cleanly instead of starting a load job.
+        app.resume_system_program(true, &ctx);
+        assert!(app.system.job.is_none());
+        let (st, msg) = app.system.message.as_ref().expect("revalidation message");
+        assert_eq!(*st, Status::Fail);
+        assert!(msg.contains("Connect"), "{msg}");
     }
 
     #[cfg(unix)]

@@ -1957,11 +1957,25 @@ fn hidden(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Look for programmer tools via FPGAFLOW_PROGRAMMER, managed/linked programmer pack, bundled
-/// toolchain/bin, and finally on PATH.
+fn resolved_toolchain_bin(root: &Path) -> PathBuf {
+    if let Some(tc) = crate::engine::NativeToolchain::detect(root) {
+        return tc.bin_dir;
+    }
+    if let Some(env_tc) = std::env::var_os("FPGAFLOW_TOOLCHAIN").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(env_tc);
+        if p.is_absolute() && !p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            return p.join("bin");
+        }
+    }
+    root.join("toolchain").join("bin")
+}
+
+/// Look for programmer tools via FPGAFLOW_PROGRAMMER, managed/linked programmer pack, the resolved
+/// toolchain bin directory (honoring FPGAFLOW_TOOLCHAIN and bundle layout), and finally on PATH.
 pub fn tool_path(root: &Path, name: &str) -> PathBuf {
+    let bundled_bin = resolved_toolchain_bin(root);
     tool_path_with(
-        root,
+        &bundled_bin,
         name,
         crate::packs::env_dir(crate::packs::ToolPack::Programmer),
         crate::packs::resolve_pack_dir(crate::packs::ToolPack::Programmer),
@@ -1969,7 +1983,7 @@ pub fn tool_path(root: &Path, name: &str) -> PathBuf {
 }
 
 pub(crate) fn tool_path_with(
-    root: &Path,
+    bundled_bin: &Path,
     name: &str,
     env_dir: Option<PathBuf>,
     pack_dir: Option<PathBuf>,
@@ -1985,7 +1999,7 @@ pub(crate) fn tool_path_with(
         }
     }
     let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
-    let local = root.join("toolchain").join("bin").join(&exe);
+    let local = bundled_bin.join(&exe);
     if local.is_file() {
         local
     } else {
@@ -2386,18 +2400,18 @@ mod tests {
         };
         let (env_d, env_f) = make("env");
         let (pack_d, pack_f) = make("pack");
-        let root = base.join("root");
+        let custom_tc_bin = base.join("custom_toolchain/bin");
         // PATH fallback (bare name)
-        assert_eq!(tool_path_with(&root, "openFPGALoader", None, None), PathBuf::from("openFPGALoader"));
-        // Bundled toolchain/bin
-        let bundled_f = root.join("toolchain/bin").join(exe);
-        fs::create_dir_all(bundled_f.parent().unwrap()).unwrap();
+        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", None, None), PathBuf::from("openFPGALoader"));
+        // Resolved toolchain bin dir (e.g. from FPGAFLOW_TOOLCHAIN / bundle layout)
+        let bundled_f = custom_tc_bin.join(exe);
+        fs::create_dir_all(&custom_tc_bin).unwrap();
         fs::write(&bundled_f, b"").unwrap();
-        assert_eq!(tool_path_with(&root, "openFPGALoader", None, None), bundled_f);
+        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", None, None), bundled_f);
         // Managed/linked pack beats bundled
-        assert_eq!(tool_path_with(&root, "openFPGALoader", None, Some(pack_d.clone())), pack_f);
+        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", None, Some(pack_d.clone())), pack_f);
         // Env var beats pack and bundled
-        assert_eq!(tool_path_with(&root, "openFPGALoader", Some(env_d), Some(pack_d)), env_f);
+        assert_eq!(tool_path_with(&custom_tc_bin, "openFPGALoader", Some(env_d), Some(pack_d)), env_f);
         let _ = fs::remove_dir_all(&base);
     }
 

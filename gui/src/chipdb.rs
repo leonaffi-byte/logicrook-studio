@@ -149,32 +149,57 @@ pub fn present_in(share: &Path, fam: Family, bundled: bool) -> bool {
     dir_has_files(&np) || (bundled && !np.exists())
 }
 
-/// Where installed packs go: `FPGAFLOW_DB_DIR` when set, else a per-user data folder, one per
-/// database version.
+/// Where installed packs go: `FPGAFLOW_DB_DIR` when set to a safe absolute path, else a per-user
+/// data folder, one per database version.
 pub fn packs_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("FPGAFLOW_DB_DIR").filter(|d| !d.is_empty()) {
-        return PathBuf::from(d);
+        let p = PathBuf::from(d);
+        if is_trusted_absolute_env_path(&p) {
+            return p;
+        }
     }
     data_home().join("databases").join(DB_VERSION)
 }
 
-pub(crate) fn data_home() -> PathBuf {
-    let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-    if cfg!(windows) {
-        std::env::var_os("LOCALAPPDATA")
-            .or_else(|| std::env::var_os("APPDATA"))
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join("FPGAFlow Studio")
-    } else if cfg!(target_os = "macos") {
-        home().join("Library").join("Application Support").join("FPGAFlow Studio")
-    } else {
-        std::env::var_os("XDG_DATA_HOME")
+pub(crate) fn is_trusted_absolute_env_path(p: &Path) -> bool {
+    let raw = p.to_string_lossy();
+    !raw.trim().is_empty()
+        && !raw.contains('\0')
+        && !raw.chars().any(|c| c.is_control())
+        && p.is_absolute()
+        && !p.components().any(|c| matches!(c, Component::ParentDir))
+}
+
+/// Per-user data folder, returning `None` if no trusted absolute user home/data env var is set.
+/// Unlike [`data_home`], this never falls back to a shared temp directory (`/tmp`).
+pub(crate) fn trusted_data_home() -> Option<PathBuf> {
+    let env_dir = |name: &str| {
+        std::env::var_os(name)
             .filter(|d| !d.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| home().join(".local").join("share"))
-            .join("fpgaflow-studio")
+            .filter(|p| is_trusted_absolute_env_path(p))
+    };
+    if cfg!(windows) {
+        env_dir("LOCALAPPDATA")
+            .or_else(|| env_dir("APPDATA"))
+            .map(|p| p.join("FPGAFlow Studio"))
+    } else if cfg!(target_os = "macos") {
+        env_dir("HOME").map(|h| h.join("Library").join("Application Support").join("FPGAFlow Studio"))
+    } else {
+        env_dir("XDG_DATA_HOME")
+            .or_else(|| env_dir("HOME").map(|h| h.join(".local").join("share")))
+            .map(|p| p.join("fpgaflow-studio"))
     }
+}
+
+pub(crate) fn data_home() -> PathBuf {
+    trusted_data_home().unwrap_or_else(|| {
+        if cfg!(windows) || cfg!(target_os = "macos") {
+            std::env::temp_dir().join("FPGAFlow Studio")
+        } else {
+            std::env::temp_dir().join("fpgaflow-studio")
+        }
+    })
 }
 
 /// Where a family's data is: the bundled share folder first, then the installed packs.
@@ -695,11 +720,11 @@ impl TarExtractor {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if let Ok(mode) = parse_tar_octal_or_base256(&hdr[100..108]) {
-                // Preserve execute bits for tool binaries while stripping setuid/setgid/sticky/world-write.
-                let safe_mode = ((mode as u32) & 0o755) | 0o600;
-                let _ = file.set_permissions(fs::Permissions::from_mode(safe_mode));
-            }
+            let mode = parse_tar_octal_or_base256(&hdr[100..108])?;
+            // Preserve execute bits for tool binaries while stripping setuid/setgid/sticky/world-write.
+            let safe_mode = ((mode as u32) & 0o755) | 0o600;
+            file.set_permissions(fs::Permissions::from_mode(safe_mode))
+                .map_err(|e| format!("cannot set permissions on extracted file '{}': {e}", raw_path))?;
         }
         if size > 0 {
             self.state = TarState::FileData {

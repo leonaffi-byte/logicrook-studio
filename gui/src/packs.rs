@@ -14,8 +14,9 @@ use std::sync::atomic::AtomicBool;
 
 /// Maximum downloaded archive size for optional tool packs (2 GiB; covers OSS CAD Suite / OpenXC7).
 const MAX_TOOL_DOWNLOAD_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-/// Optional metadata file inside a tool pack archive or managed install.
+/// Optional metadata file inside a tool pack archive identifying its pack ID.
 pub const PACK_META_FILE: &str = "fpgaflow-pack.json";
+/// Ownership marker written exclusively by LogicRook into managed pack directories.
 const INSTALLED_MARKER: &str = ".fpgaflow-pack.json";
 const REGISTRY_FILE: &str = "packs.json";
 const REGISTRY_VERSION: u32 = 1;
@@ -85,10 +86,10 @@ impl ToolPack {
     /// Subtitle describing the included tools.
     pub fn description(self) -> &'static str {
         match self {
-            ToolPack::OpenXc7 => "Artix-7, Spartan-7, Kintex-7, Zynq-7000 PL: nextpnr-xilinx, prjxray-db, bitread",
-            ToolPack::Gowin => "Gowin GW1N/GW2A/GW5A: nextpnr-himbaechel, gowin_pack (OSS CAD Suite)",
+            ToolPack::OpenXc7 => "Artix-7, Spartan-7, Kintex-7, Zynq-7000 PL: nextpnr-xilinx, xc7frames2bit, prjxray-db, bitread",
+            ToolPack::Gowin => "Gowin GW1N/GW2A/GW5A: nextpnr-himbaechel, gowin_pack, chipdbs (OSS CAD Suite)",
             ToolPack::CycloneV => "Intel Cyclone V preview: nextpnr-mistral",
-            ToolPack::GateMate => "GateMate CCGM1A1/A2: nextpnr-himbaechel, gmpack (OSS CAD Suite)",
+            ToolPack::GateMate => "GateMate CCGM1A1/A2: nextpnr-himbaechel, gmpack, chipdbs (OSS CAD Suite)",
             ToolPack::Simulators => "Verilog/SystemVerilog (iverilog, vvp) and VHDL-2008 (ghdl)",
             ToolPack::Programmer => "USB hardware loaders: openFPGALoader, iceprog, ecpprog",
             ToolPack::Riscv => "C compiler for System firmware: clang + ld.lld or riscv-none-elf-gcc",
@@ -98,10 +99,16 @@ impl ToolPack {
     /// Short description of expected files when linking a local folder.
     pub fn expected_summary(self) -> &'static str {
         match self {
-            ToolPack::OpenXc7 => "bin/nextpnr-xilinx, bin/bitread, and share/nextpnr/external/prjxray-db",
-            ToolPack::Gowin => "nextpnr-himbaechel and gowin_pack (e.g. OSS CAD Suite root)",
+            ToolPack::OpenXc7 => {
+                "bin/nextpnr-xilinx, bin/xc7frames2bit, bin/bitread, libexec/fasm2frames, and share/nextpnr/external/prjxray-db"
+            }
+            ToolPack::Gowin => {
+                "bin/nextpnr-himbaechel, bin/gowin_pack, and share/nextpnr/himbaechel/gowin/chipdb-*.bin"
+            }
             ToolPack::CycloneV => "nextpnr-mistral (in bin/ or folder root)",
-            ToolPack::GateMate => "nextpnr-himbaechel and gmpack (e.g. OSS CAD Suite root)",
+            ToolPack::GateMate => {
+                "bin/nextpnr-himbaechel, bin/gmpack, and share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A*.bin"
+            }
             ToolPack::Simulators => "iverilog + vvp and/or ghdl",
             ToolPack::Programmer => "openFPGALoader, iceprog, or ecpprog",
             ToolPack::Riscv => "clang + ld.lld, riscv-none-elf-gcc, or riscv64-unknown-elf-gcc",
@@ -272,12 +279,49 @@ impl PackStatus {
 
 // ---------------------------------------------------------------------------- storage & registry
 
-/// Managed storage root for optional tool packs: `FPGAFLOW_PACKS_DIR` if set, else `<data_dir>/packs`.
-pub fn packs_root() -> PathBuf {
+/// Resolves the trusted absolute root for managed optional tool packs.
+/// Rejects relative `FPGAFLOW_PACKS_DIR`, `..` traversal, symlinks, and never falls back to `/tmp`.
+pub fn trusted_packs_root() -> Result<PathBuf, String> {
     if let Some(d) = std::env::var_os("FPGAFLOW_PACKS_DIR").filter(|d| !d.is_empty()) {
-        return PathBuf::from(d);
+        let p = PathBuf::from(d);
+        if !chipdb::is_trusted_absolute_env_path(&p) {
+            return Err("FPGAFLOW_PACKS_DIR must be an absolute path without '..' or control characters".into());
+        }
+        check_no_symlinks_on_existing_prefixes(&p)?;
+        return Ok(p);
     }
-    chipdb::data_home().join("packs")
+    let home = chipdb::trusted_data_home().ok_or(
+        "cannot determine a trusted per-user data directory for tool packs (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
+    )?;
+    let p = home.join("packs");
+    check_no_symlinks_on_existing_prefixes(&p)?;
+    Ok(p)
+}
+
+/// Resolves the trusted absolute path to `packs.json`.
+/// Lives at `<data_dir>/packs.json` by default, or `<FPGAFLOW_PACKS_DIR>/packs.json` when overridden
+/// so isolated environments and tests never mutate the user's global registry.
+pub fn trusted_registry_path() -> Result<PathBuf, String> {
+    if let Some(d) = std::env::var_os("FPGAFLOW_PACKS_DIR").filter(|d| !d.is_empty()) {
+        let p = PathBuf::from(d);
+        if !chipdb::is_trusted_absolute_env_path(&p) {
+            return Err("FPGAFLOW_PACKS_DIR must be an absolute path without '..' or control characters".into());
+        }
+        let reg = p.join(REGISTRY_FILE);
+        check_no_symlinks_on_existing_prefixes(&reg)?;
+        return Ok(reg);
+    }
+    let home = chipdb::trusted_data_home().ok_or(
+        "cannot determine a trusted per-user data directory for pack registry (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
+    )?;
+    let reg = home.join(REGISTRY_FILE);
+    check_no_symlinks_on_existing_prefixes(&reg)?;
+    Ok(reg)
+}
+
+/// Managed storage root for optional tool packs (returns empty PathBuf if no trusted root exists).
+pub fn packs_root() -> PathBuf {
+    trusted_packs_root().unwrap_or_default()
 }
 
 /// Managed directory for one optional pack: `<packs_root>/<id>`.
@@ -285,14 +329,9 @@ pub fn managed_dir(pack: ToolPack) -> PathBuf {
     packs_root().join(pack.id())
 }
 
-/// Path to `packs.json` holding linked local folders.
-/// Lives at `<data_dir>/packs.json` by default, or `<FPGAFLOW_PACKS_DIR>/packs.json` when overridden
-/// so isolated environments and tests never mutate the user's global registry.
+/// Path to `packs.json` holding linked local folders (empty PathBuf if no trusted root exists).
 pub fn registry_path() -> PathBuf {
-    if let Some(d) = std::env::var_os("FPGAFLOW_PACKS_DIR").filter(|d| !d.is_empty()) {
-        return PathBuf::from(d).join(REGISTRY_FILE);
-    }
-    chipdb::data_home().join(REGISTRY_FILE)
+    trusted_registry_path().unwrap_or_default()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -317,54 +356,108 @@ impl Default for Registry {
 }
 
 pub fn load_registry() -> Registry {
-    load_registry_from(&registry_path())
-}
-
-pub fn load_registry_from(path: &Path) -> Registry {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|txt| serde_json::from_str::<Registry>(&txt).ok())
+    trusted_registry_path()
+        .map(|p| load_registry_from(&p))
         .unwrap_or_default()
 }
 
-pub fn save_registry_to(path: &Path, reg: &Registry) -> Result<(), String> {
-    if let Ok(meta) = fs::symlink_metadata(path) {
-        if meta.file_type().is_symlink() {
-            return Err(format!(
-                "refusing to write pack registry through symbolic link {}",
-                path.display()
-            ));
-        }
+/// Reads `packs.json` after verifying neither the file nor any existing parent is a symlink.
+pub fn load_registry_checked(path: &Path) -> Result<Registry, String> {
+    check_registry_path_safe(path)?;
+    match fs::read_to_string(path) {
+        Ok(txt) => serde_json::from_str::<Registry>(&txt)
+            .map_err(|e| format!("invalid pack registry {}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Registry::default()),
+        Err(e) => Err(format!("cannot read {}: {e}", path.display())),
     }
-    let json = serde_json::to_string_pretty(reg).map_err(|e| format!("cannot serialize packs.json: {e}"))?;
+}
+
+pub fn load_registry_from(path: &Path) -> Registry {
+    load_registry_checked(path).unwrap_or_default()
+}
+
+pub fn save_registry_to(path: &Path, reg: &Registry) -> Result<(), String> {
+    check_registry_path_safe(path)?;
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+    }
+    // Re-check after creating missing parent directories to guard against symlinks.
+    check_registry_path_safe(path)?;
+    let json = serde_json::to_string_pretty(reg)
+        .map_err(|e| format!("cannot serialize packs.json: {e}"))?;
     crate::core::replace_file(path, json + "\n")
         .map_err(|e| format!("cannot save {}: {e}", path.display()))
 }
 
 // ---------------------------------------------------------------------------- path safety & validation
 
-/// Validates that `dir` is an existing, safe, non-root directory and returns its normalized
-/// canonical absolute path.
-pub fn validate_safe_dir(dir: &Path) -> Result<PathBuf, String> {
-    let raw = dir.to_string_lossy();
-    if raw.trim().is_empty() {
-        return Err("folder path is empty".into());
+fn is_macos_system_root_symlink(prefix: &Path) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        matches!(
+            prefix.to_str(),
+            Some("/var" | "/tmp" | "/etc")
+        )
     }
-    if raw.contains('\0') || raw.chars().any(|c| c.is_control()) {
-        return Err("folder path contains invalid control characters".into());
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = prefix;
+        false
     }
-    #[cfg(windows)]
-    if raw.starts_with(r"\\.\") {
-        return Err("Windows device paths cannot be linked as tool packs".into());
+}
+
+/// Walks every existing prefix of `path` and rejects any symbolic link (except macOS root `/var`,
+/// `/tmp`, `/etc`). Runs BEFORE `fs::canonicalize` so symlinks are refused instead of followed.
+fn check_no_symlinks_on_existing_prefixes(path: &Path) -> Result<(), String> {
+    let mut prefix = PathBuf::new();
+    for comp in path.components() {
+        if matches!(comp, Component::ParentDir) {
+            return Err(format!("path {} contains parent traversal ('..')", path.display()));
+        }
+        prefix.push(comp);
+        if matches!(comp, Component::Prefix(_) | Component::RootDir) {
+            continue;
+        }
+        if is_macos_system_root_symlink(&prefix) {
+            continue;
+        }
+        match fs::symlink_metadata(&prefix) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "refusing to use symbolic link {} in path {}",
+                    prefix.display(),
+                    path.display()
+                ));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+            Err(e) => return Err(format!("cannot inspect {}: {e}", prefix.display())),
+        }
     }
-    let meta = fs::metadata(dir)
-        .map_err(|e| format!("cannot access folder {}: {e}", dir.display()))?;
-    if !meta.is_dir() {
-        return Err(format!("{} is not a directory", dir.display()));
+    Ok(())
+}
+
+fn check_registry_path_safe(path: &Path) -> Result<(), String> {
+    if !chipdb::is_trusted_absolute_env_path(path) {
+        return Err(format!(
+            "pack registry path {} must be an absolute path without '..'",
+            path.display()
+        ));
     }
-    let canonical = fs::canonicalize(dir)
-        .map_err(|e| format!("cannot resolve canonical path for {}: {e}", dir.display()))?;
-    normalize_canonical(canonical)
+    check_no_symlinks_on_existing_prefixes(path)?;
+    if let Ok(meta) = fs::symlink_metadata(path) {
+        if meta.file_type().is_symlink() {
+            return Err(format!(
+                "refusing to access pack registry through symbolic link {}",
+                path.display()
+            ));
+        }
+        if !meta.is_file() {
+            return Err(format!("pack registry {} is not a regular file", path.display()));
+        }
+    }
+    Ok(())
 }
 
 fn normalize_canonical(canonical: PathBuf) -> Result<PathBuf, String> {
@@ -399,8 +492,119 @@ fn normalize_canonical(canonical: PathBuf) -> Result<PathBuf, String> {
     Ok(canonical)
 }
 
+/// Validates that `dir` is an existing, safe, non-root, non-symlink directory without raw `..`
+/// traversal, and returns its normalized canonical absolute path.
+pub fn validate_safe_dir(dir: &Path) -> Result<PathBuf, String> {
+    let raw = dir.to_string_lossy();
+    if raw.trim().is_empty() {
+        return Err("folder path is empty".into());
+    }
+    if raw.contains('\0') || raw.chars().any(|c| c.is_control()) {
+        return Err("folder path contains invalid control characters".into());
+    }
+    #[cfg(windows)]
+    if raw.starts_with(r"\\.\") {
+        return Err("Windows device paths cannot be linked as tool packs".into());
+    }
+    // Reject raw '..' traversal BEFORE canonicalizing.
+    if dir.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!(
+            "folder path {} must not contain parent traversal ('..')",
+            dir.display()
+        ));
+    }
+    let abs = if dir.is_absolute() {
+        dir.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("cannot determine current directory: {e}"))?
+            .join(dir)
+    };
+    // Reject symlinks anywhere along the path BEFORE canonicalizing.
+    check_no_symlinks_on_existing_prefixes(&abs)?;
+    let meta = fs::symlink_metadata(&abs)
+        .map_err(|e| format!("cannot access folder {}: {e}", abs.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!(
+            "refusing to link symbolic link {} as a tool pack",
+            abs.display()
+        ));
+    }
+    if !meta.is_dir() {
+        return Err(format!("{} is not a directory", abs.display()));
+    }
+    let canonical = fs::canonicalize(&abs)
+        .map_err(|e| format!("cannot resolve canonical path for {}: {e}", abs.display()))?;
+    normalize_canonical(canonical)
+}
+
+/// Resolves a possibly-nonexistent path (such as `packs_root` before first install) to a physical
+/// path by canonicalizing its deepest existing ancestor and re-appending remaining components.
+fn resolve_physical_path(path: &Path) -> Result<PathBuf, String> {
+    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir)) {
+        return Err(format!("path {} must be absolute without '..'", path.display()));
+    }
+    let mut existing = path.to_path_buf();
+    let mut tail = Vec::new();
+    while !existing.exists() {
+        let Some(name) = existing.file_name().map(|n| n.to_os_string()) else {
+            break;
+        };
+        tail.push(name);
+        let Some(parent) = existing.parent() else {
+            break;
+        };
+        existing = parent.to_path_buf();
+    }
+    let mut resolved = if existing.exists() {
+        let c = fs::canonicalize(&existing)
+            .map_err(|e| format!("cannot resolve {}: {e}", existing.display()))?;
+        #[cfg(windows)]
+        let c = {
+            let s = c.to_string_lossy();
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                let b = rest.as_bytes();
+                if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+                    PathBuf::from(rest)
+                } else if let Some(unc) = rest.strip_prefix(r"UNC\") {
+                    PathBuf::from(format!(r"\\{unc}"))
+                } else {
+                    c
+                }
+            } else {
+                c
+            }
+        };
+        c
+    } else {
+        existing
+    };
+    for part in tail.into_iter().rev() {
+        resolved.push(part);
+    }
+    Ok(resolved)
+}
+
+fn comparable_path(p: &Path) -> PathBuf {
+    #[cfg(windows)]
+    {
+        PathBuf::from(p.to_string_lossy().to_ascii_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        p.to_path_buf()
+    }
+}
+
+/// True when two physical paths are equal or either contains the other.
+fn paths_overlap(a: &Path, b: &Path) -> bool {
+    let a = comparable_path(a);
+    let b = comparable_path(b);
+    a == b || a.starts_with(&b) || b.starts_with(&a)
+}
+
 /// Validates a path string loaded from `packs.json` before trusting it.
-fn validate_stored_link_path(raw: &str) -> Result<PathBuf, String> {
+fn validate_stored_link_path_against(raw: &str, managed_root: &Path) -> Result<PathBuf, String> {
     if raw.trim().is_empty() || raw.contains('\0') || raw.chars().any(|c| c.is_control()) {
         return Err("invalid stored pack path".into());
     }
@@ -408,44 +612,107 @@ fn validate_stored_link_path(raw: &str) -> Result<PathBuf, String> {
     if !p.is_absolute() || p.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err("stored pack path must be an absolute canonical path".into());
     }
-    validate_safe_dir(p)
+    let canon = validate_safe_dir(p)?;
+    if let Ok(root_phys) = resolve_physical_path(managed_root) {
+        if paths_overlap(&canon, &root_phys) {
+            return Err("stored pack link overlaps managed packs directory".into());
+        }
+    }
+    Ok(canon)
 }
 
-/// Looks for executable `name` inside `dir/bin/` first, then directly in `dir/`.
+/// Checks that `path` is a real regular file (not a symbolic link).
+fn is_real_file(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
+}
+
+/// Checks that `path` is a real directory (not a symbolic link).
+fn is_real_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+}
+
+/// Checks that every directory segment of `rel` beneath `root` is a real non-symlink directory.
+fn is_real_dir_chain(root: &Path, rel: &str) -> bool {
+    let mut cur = root.to_path_buf();
+    for seg in rel.split('/').filter(|s| !s.is_empty()) {
+        cur.push(seg);
+        if !is_real_dir(&cur) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Checks that a relative file `rel` beneath `root` has non-symlink parent dirs and is a non-symlink file.
+fn is_real_rel_file(root: &Path, rel: &str) -> bool {
+    let parts: Vec<&str> = rel.split('/').filter(|s| !s.is_empty()).collect();
+    let Some((file, dirs)) = parts.split_last() else {
+        return false;
+    };
+    let mut cur = root.to_path_buf();
+    for d in dirs {
+        cur.push(d);
+        if !is_real_dir(&cur) {
+            return false;
+        }
+    }
+    cur.push(file);
+    is_real_file(&cur)
+}
+
+/// Looks for a real (non-symlink) executable strictly inside `dir/bin/`.
+pub fn find_bin_exe_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
+    let bin = dir.join("bin");
+    if !is_real_dir(&bin) {
+        return None;
+    }
+    let cand = bin.join(format!("{name}{EXE_SUFFIX}"));
+    is_real_file(&cand).then_some(cand)
+}
+
+/// Looks for a real (non-symlink) executable inside `dir/bin/` first, then directly in `dir/`.
 pub fn find_tool_in_dir(dir: &Path, name: &str) -> Option<PathBuf> {
-    let exe_name = format!("{name}{EXE_SUFFIX}");
-    let in_bin = dir.join("bin").join(&exe_name);
-    if in_bin.is_file() {
+    if let Some(in_bin) = find_bin_exe_in_dir(dir, name) {
         return Some(in_bin);
     }
-    let direct = dir.join(&exe_name);
-    if direct.is_file() {
-        return Some(direct);
-    }
-    None
+    let direct = dir.join(format!("{name}{EXE_SUFFIX}"));
+    is_real_file(&direct).then_some(direct)
 }
 
-/// Candidate binary subdirectories for a RISC-V toolchain root (handles LLVM, GCC, and xPack layouts).
+/// Candidate non-symlink binary subdirectories for a RISC-V toolchain root (handles LLVM, GCC, and xPack layouts).
 pub fn riscv_bin_dirs(root: &Path) -> Vec<PathBuf> {
-    [
-        root.join("bin"),
-        root.join(".content").join("bin"),
-        root.to_path_buf(),
-    ]
-    .into_iter()
-    .filter(|d| d.is_dir())
-    .collect()
+    let mut out = Vec::new();
+    if is_real_dir_chain(root, "bin") {
+        out.push(root.join("bin"));
+    }
+    if is_real_dir_chain(root, ".content/bin") {
+        out.push(root.join(".content").join("bin"));
+    }
+    if is_real_dir(root) {
+        out.push(root.to_path_buf());
+    }
+    out
 }
 
-fn find_clang_and_lld_in(dirs: &[PathBuf]) -> Option<(String, String)> {
+fn find_clang_and_lld_in(dirs: &[PathBuf], reject_symlinks: bool) -> Option<(String, String)> {
+    let check_file = |p: &Path| {
+        if reject_symlinks {
+            is_real_file(p)
+        } else {
+            p.is_file()
+        }
+    };
     let mut clang_names: Vec<String> = vec!["clang".into()];
     clang_names.extend((12..=40).rev().map(|n| format!("clang-{n}")));
     for cname in &clang_names {
         let suffix = cname.strip_prefix("clang").unwrap_or("");
         for dir in dirs {
-            if dir.join(format!("{cname}{EXE_SUFFIX}")).is_file() {
+            if check_file(&dir.join(format!("{cname}{EXE_SUFFIX}"))) {
                 for lld_name in [format!("ld.lld{suffix}"), "ld.lld".to_string()] {
-                    if dirs.iter().any(|d| d.join(format!("{lld_name}{EXE_SUFFIX}")).is_file()) {
+                    if dirs
+                        .iter()
+                        .any(|d| check_file(&d.join(format!("{lld_name}{EXE_SUFFIX}"))))
+                    {
                         return Some((cname.clone(), lld_name));
                     }
                 }
@@ -455,23 +722,44 @@ fn find_clang_and_lld_in(dirs: &[PathBuf]) -> Option<(String, String)> {
     None
 }
 
-/// Validates that `dir` actually contains the expected tool(s) for `pack`.
-/// Returns the names of detected components on success, or an actionable error on failure.
+fn dir_has_real_chipdb(dir: &Path, prefix: &str) -> bool {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return false;
+    };
+    rd.flatten().any(|e| {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        name.starts_with(prefix) && name.ends_with(".bin") && is_real_file(&e.path())
+    })
+}
+
+/// Validates that `dir` matches the EXACT runtime layout and required files for `pack` (and that
+/// none of the validated directory/executable entries is a symlink).
 pub fn validate_pack_dir(pack: ToolPack, dir: &Path) -> Result<Vec<String>, String> {
-    if !dir.is_dir() {
-        return Err(format!("{} is not a directory", dir.display()));
+    if !is_real_dir(dir) {
+        return Err(format!("{} is not a real directory", dir.display()));
     }
     match pack {
         ToolPack::OpenXc7 => {
             let mut missing = Vec::new();
-            if find_tool_in_dir(dir, "nextpnr-xilinx").is_none() {
+            if find_bin_exe_in_dir(dir, "nextpnr-xilinx").is_none() {
                 missing.push("bin/nextpnr-xilinx");
             }
-            if find_tool_in_dir(dir, "bitread").is_none() {
+            if find_bin_exe_in_dir(dir, "xc7frames2bit").is_none() {
+                missing.push("bin/xc7frames2bit");
+            }
+            if find_bin_exe_in_dir(dir, "bitread").is_none() {
                 missing.push("bin/bitread");
             }
-            if !dir.join("share/nextpnr/external/prjxray-db").is_dir() {
-                missing.push("share/nextpnr/external/prjxray-db");
+            if !is_real_rel_file(dir, "libexec/fasm2frames") {
+                missing.push("libexec/fasm2frames");
+            }
+            let has_db = is_real_dir_chain(dir, "share/nextpnr/external/prjxray-db")
+                && ["artix7", "spartan7", "kintex7", "zynq7"].iter().any(|fam| {
+                    is_real_dir(&dir.join("share/nextpnr/external/prjxray-db").join(fam))
+                });
+            if !has_db {
+                missing.push("share/nextpnr/external/prjxray-db/{artix7,spartan7,kintex7,zynq7}");
             }
             if !missing.is_empty() {
                 return Err(format!(
@@ -481,21 +769,28 @@ pub fn validate_pack_dir(pack: ToolPack, dir: &Path) -> Result<Vec<String>, Stri
                     pack.expected_summary()
                 ));
             }
-            Ok(vec!["nextpnr-xilinx".into(), "bitread".into(), "prjxray-db".into()])
+            Ok(vec![
+                "nextpnr-xilinx".into(),
+                "xc7frames2bit".into(),
+                "bitread".into(),
+                "fasm2frames".into(),
+                "prjxray-db".into(),
+            ])
         }
         ToolPack::Gowin => {
-            let has_pnr = find_tool_in_dir(dir, "nextpnr-himbaechel").is_some();
-            let has_pack = find_tool_in_dir(dir, "gowin_pack").is_some()
-                || dir.join("bin/gowin_pack-script.py").is_file()
-                || dir.join("gowin-pack/apycula/gowin_pack.py").is_file();
-            if !has_pnr || !has_pack {
-                let mut missing = Vec::new();
-                if !has_pnr {
-                    missing.push("nextpnr-himbaechel");
-                }
-                if !has_pack {
-                    missing.push("gowin_pack");
-                }
+            let mut missing = Vec::new();
+            if find_bin_exe_in_dir(dir, "nextpnr-himbaechel").is_none() {
+                missing.push("bin/nextpnr-himbaechel");
+            }
+            if find_bin_exe_in_dir(dir, "gowin_pack").is_none() {
+                missing.push("bin/gowin_pack");
+            }
+            let has_chipdb = is_real_dir_chain(dir, "share/nextpnr/himbaechel/gowin")
+                && dir_has_real_chipdb(&dir.join("share/nextpnr/himbaechel/gowin"), "chipdb-");
+            if !has_chipdb {
+                missing.push("share/nextpnr/himbaechel/gowin/chipdb-*.bin");
+            }
+            if !missing.is_empty() {
                 return Err(format!(
                     "{} is not a valid Gowin folder (missing: {}). Expected {}.",
                     dir.display(),
@@ -503,7 +798,11 @@ pub fn validate_pack_dir(pack: ToolPack, dir: &Path) -> Result<Vec<String>, Stri
                     pack.expected_summary()
                 ));
             }
-            Ok(vec!["nextpnr-himbaechel".into(), "gowin_pack".into()])
+            Ok(vec![
+                "nextpnr-himbaechel".into(),
+                "gowin_pack".into(),
+                "gowin chipdb".into(),
+            ])
         }
         ToolPack::CycloneV => {
             if find_tool_in_dir(dir, "nextpnr-mistral").is_none() {
@@ -516,16 +815,21 @@ pub fn validate_pack_dir(pack: ToolPack, dir: &Path) -> Result<Vec<String>, Stri
             Ok(vec!["nextpnr-mistral".into()])
         }
         ToolPack::GateMate => {
-            let has_pnr = find_tool_in_dir(dir, "nextpnr-himbaechel").is_some();
-            let has_pack = find_tool_in_dir(dir, "gmpack").is_some();
-            if !has_pnr || !has_pack {
-                let mut missing = Vec::new();
-                if !has_pnr {
-                    missing.push("nextpnr-himbaechel");
-                }
-                if !has_pack {
-                    missing.push("gmpack");
-                }
+            let mut missing = Vec::new();
+            if find_bin_exe_in_dir(dir, "nextpnr-himbaechel").is_none() {
+                missing.push("bin/nextpnr-himbaechel");
+            }
+            if find_bin_exe_in_dir(dir, "gmpack").is_none() {
+                missing.push("bin/gmpack");
+            }
+            let has_chipdb = is_real_dir_chain(dir, "share/nextpnr/himbaechel/gatemate")
+                && ["chipdb-CCGM1A1.bin", "chipdb-CCGM1A2.bin"].iter().any(|f| {
+                    is_real_file(&dir.join("share/nextpnr/himbaechel/gatemate").join(f))
+                });
+            if !has_chipdb {
+                missing.push("share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A{1,2}.bin");
+            }
+            if !missing.is_empty() {
                 return Err(format!(
                     "{} is not a valid GateMate folder (missing: {}). Expected {}.",
                     dir.display(),
@@ -533,7 +837,11 @@ pub fn validate_pack_dir(pack: ToolPack, dir: &Path) -> Result<Vec<String>, Stri
                     pack.expected_summary()
                 ));
             }
-            Ok(vec!["nextpnr-himbaechel".into(), "gmpack".into()])
+            Ok(vec![
+                "nextpnr-himbaechel".into(),
+                "gmpack".into(),
+                "gatemate chipdb".into(),
+            ])
         }
         ToolPack::Simulators => {
             let mut found = Vec::new();
@@ -574,12 +882,15 @@ pub fn validate_pack_dir(pack: ToolPack, dir: &Path) -> Result<Vec<String>, Stri
         ToolPack::Riscv => {
             let dirs = riscv_bin_dirs(dir);
             let mut found = Vec::new();
-            if let Some((c, l)) = find_clang_and_lld_in(&dirs) {
+            if let Some((c, l)) = find_clang_and_lld_in(&dirs, true) {
                 found.push(c);
                 found.push(l);
             }
             for gcc in ["riscv-none-elf-gcc", "riscv64-unknown-elf-gcc"] {
-                if dirs.iter().any(|d| d.join(format!("{gcc}{EXE_SUFFIX}")).is_file()) {
+                if dirs
+                    .iter()
+                    .any(|d| is_real_file(&d.join(format!("{gcc}{EXE_SUFFIX}"))))
+                {
                     found.push(gcc.into());
                 }
             }
@@ -595,18 +906,54 @@ pub fn validate_pack_dir(pack: ToolPack, dir: &Path) -> Result<Vec<String>, Stri
     }
 }
 
-// ---------------------------------------------------------------------------- link / unlink / remove
+// ---------------------------------------------------------------------------- ownership, link / unlink / remove
+
+/// Verifies that `dest` is a real non-symlink directory carrying LogicRook's managed ownership
+/// marker for `pack` (never a symlink or unowned user folder).
+fn is_managed_install_dir(dest: &Path, pack: ToolPack) -> bool {
+    if !is_real_dir(dest) {
+        return false;
+    }
+    let marker = dest.join(INSTALLED_MARKER);
+    if !is_real_file(&marker) {
+        return false;
+    }
+    let Ok(txt) = fs::read_to_string(&marker) else {
+        return false;
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) else {
+        return false;
+    };
+    v.get("id").and_then(|x| x.as_str()) == Some(pack.id())
+        && v.get("managed").and_then(|x| x.as_bool()) == Some(true)
+}
 
 /// Validates `dir` and links it as the local folder for `pack` in `packs.json`.
 pub fn link(pack: ToolPack, dir: &Path) -> Result<PathBuf, String> {
-    link_in(pack, dir, &registry_path())
+    let root = trusted_packs_root()?;
+    let reg = trusted_registry_path()?;
+    link_in(pack, dir, &root, &reg)
 }
 
-pub fn link_in(pack: ToolPack, dir: &Path, reg_path: &Path) -> Result<PathBuf, String> {
+pub fn link_in(
+    pack: ToolPack,
+    dir: &Path,
+    managed_root: &Path,
+    reg_path: &Path,
+) -> Result<PathBuf, String> {
     let canonical = validate_safe_dir(dir)?;
+    let managed_phys = resolve_physical_path(managed_root)?;
+    if paths_overlap(&canonical, &managed_phys) {
+        return Err(format!(
+            "refusing to link {}: linked folders cannot equal, contain, or lie inside the managed packs folder {}",
+            canonical.display(),
+            managed_phys.display()
+        ));
+    }
     validate_pack_dir(pack, &canonical)?;
-    let mut reg = load_registry_from(reg_path);
-    reg.links.insert(pack.id().to_string(), canonical.to_string_lossy().into_owned());
+    let mut reg = load_registry_checked(reg_path)?;
+    reg.links
+        .insert(pack.id().to_string(), canonical.to_string_lossy().into_owned());
     save_registry_to(reg_path, &reg)?;
     Ok(canonical)
 }
@@ -614,11 +961,12 @@ pub fn link_in(pack: ToolPack, dir: &Path, reg_path: &Path) -> Result<PathBuf, S
 /// Removes a linked folder entry from `packs.json` without touching the user's files on disk.
 /// Returns `Ok(true)` if a link existed and was removed, `Ok(false)` if none was linked.
 pub fn unlink(pack: ToolPack) -> Result<bool, String> {
-    unlink_in(pack, &registry_path())
+    let reg = trusted_registry_path()?;
+    unlink_in(pack, &reg)
 }
 
 pub fn unlink_in(pack: ToolPack, reg_path: &Path) -> Result<bool, String> {
-    let mut reg = load_registry_from(reg_path);
+    let mut reg = load_registry_checked(reg_path)?;
     let existed = reg.links.remove(pack.id()).is_some();
     if existed {
         save_registry_to(reg_path, &reg)?;
@@ -626,16 +974,25 @@ pub fn unlink_in(pack: ToolPack, reg_path: &Path) -> Result<bool, String> {
     Ok(existed)
 }
 
-/// Deletes a managed pack installation under `<packs_root>/<id>`. Never deletes linked folders.
-/// Returns `Ok(true)` if a managed installation existed and was removed.
+/// Deletes a managed pack installation under `<packs_root>/<id>` ONLY if it carries a valid
+/// LogicRook managed ownership marker. Never deletes unowned or linked folders.
 pub fn remove(pack: ToolPack) -> Result<bool, String> {
-    remove_in(pack, &packs_root())
+    let root = trusted_packs_root()?;
+    remove_in(pack, &root)
 }
 
 pub fn remove_in(pack: ToolPack, root: &Path) -> Result<bool, String> {
+    check_no_symlinks_on_existing_prefixes(root)?;
     let dest = root.join(pack.id());
     if fs::symlink_metadata(&dest).is_err() {
         return Ok(false);
+    }
+    if !is_managed_install_dir(&dest, pack) {
+        return Err(format!(
+            "refusing to remove {}: it is not a managed LogicRook {} pack installation (missing ownership marker)",
+            dest.display(),
+            pack.id()
+        ));
     }
     chipdb::delete(&dest).map_err(|e| format!("cannot remove {}: {e}", dest.display()))?;
     Ok(true)
@@ -645,7 +1002,9 @@ pub fn remove_in(pack: ToolPack, root: &Path) -> Result<bool, String> {
 
 /// Installs a local `.tar.gz` (or `.tar`) archive as a managed pack for `pack`.
 pub fn install_archive(pack: ToolPack, archive: &Path) -> Result<PathBuf, String> {
-    install_archive_verified_in(pack, archive, None, &packs_root(), &registry_path())
+    let root = trusted_packs_root()?;
+    let reg = trusted_registry_path()?;
+    install_archive_verified_in(pack, archive, None, &root, &reg)
 }
 
 pub fn install_archive_in(
@@ -667,9 +1026,12 @@ pub fn install_archive_verified_in(
     if !archive.is_file() {
         return Err(format!("{} was not found", archive.display()));
     }
+    check_no_symlinks_on_existing_prefixes(root)?;
+    check_registry_path_safe(reg_path)?;
     if let Some(expected) = expected_sha256 {
         let want = expected.trim().to_ascii_lowercase();
-        let got = chipdb::sha256_file(archive).map_err(|e| format!("cannot hash {}: {e}", archive.display()))?;
+        let got = chipdb::sha256_file(archive)
+            .map_err(|e| format!("cannot hash {}: {e}", archive.display()))?;
         if got != want {
             return Err(format!(
                 "{} is damaged (SHA-256 mismatch: expected {want}, got {got})",
@@ -678,6 +1040,7 @@ pub fn install_archive_verified_in(
         }
     }
     fs::create_dir_all(root).map_err(|e| format!("cannot create {}: {e}", root.display()))?;
+    check_no_symlinks_on_existing_prefixes(root)?;
     chipdb::remove_leftovers(root);
     let tmp = chipdb::unique_tmp(root, "unpack");
     fs::create_dir_all(&tmp).map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
@@ -687,7 +1050,11 @@ pub fn install_archive_verified_in(
 }
 
 fn read_pack_meta_id(dir: &Path) -> Option<String> {
-    let txt = fs::read_to_string(dir.join(PACK_META_FILE)).ok()?;
+    let p = dir.join(PACK_META_FILE);
+    if !is_real_file(&p) {
+        return None;
+    }
+    let txt = fs::read_to_string(&p).ok()?;
     let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
     v.get("id")
         .or_else(|| v.get("pack"))
@@ -696,6 +1063,11 @@ fn read_pack_meta_id(dir: &Path) -> Option<String> {
 }
 
 fn check_pack_meta_match(pack: ToolPack, dir: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(dir.join(INSTALLED_MARKER)).is_ok() {
+        return Err(format!(
+            "archive must not contain reserved ownership marker {INSTALLED_MARKER}"
+        ));
+    }
     if let Some(meta_id) = read_pack_meta_id(dir) {
         if ToolPack::parse(&meta_id) != Some(pack) {
             return Err(format!(
@@ -724,7 +1096,7 @@ fn install_unpacked(
             .ok()?
             .flatten()
             .map(|e| e.path())
-            .filter(|p| p.is_dir())
+            .filter(|p| is_real_dir(p))
             .collect();
         (dirs.len() == 1).then(|| dirs[0].clone())
     };
@@ -746,6 +1118,13 @@ fn install_unpacked(
     let backup = chipdb::unique_tmp(root, "backup");
     let had_old = fs::symlink_metadata(&dest).is_ok();
     if had_old {
+        if !is_managed_install_dir(&dest, pack) {
+            return Err(format!(
+                "refusing to overwrite {}: existing path is not a managed LogicRook {} pack installation",
+                dest.display(),
+                pack.id()
+            ));
+        }
         fs::rename(&dest, &backup)
             .map_err(|e| format!("cannot replace existing installation {}: {e}", dest.display()))?;
     }
@@ -758,14 +1137,21 @@ fn install_unpacked(
         }
         return Err(e);
     }
+    let marker = serde_json::json!({
+        "id": pack.id(),
+        "managed": true,
+        "version": DB_VERSION,
+    });
+    if let Err(e) = crate::core::replace_file(&dest.join(INSTALLED_MARKER), format!("{marker}\n")) {
+        let _ = chipdb::delete(&dest);
+        if had_old {
+            let _ = fs::rename(&backup, &dest);
+        }
+        return Err(format!("cannot write managed pack ownership marker: {e}"));
+    }
     if had_old {
         let _ = chipdb::delete(&backup);
     }
-    let marker = serde_json::json!({
-        "id": pack.id(),
-        "version": DB_VERSION,
-    });
-    let _ = fs::write(dest.join(INSTALLED_MARKER), format!("{marker}\n"));
     // Clear any prior linked path so the newly installed managed pack becomes active immediately.
     let _ = unlink_in(pack, reg_path);
     Ok(dest)
@@ -832,7 +1218,11 @@ impl CatalogIndex {
     }
 }
 
-fn platform_matches(os_field: Option<&str>, arch_field: Option<&str>, platform_field: Option<&str>) -> bool {
+fn platform_matches(
+    os_field: Option<&str>,
+    arch_field: Option<&str>,
+    platform_field: Option<&str>,
+) -> bool {
     let cur_os = std::env::consts::OS;
     let cur_arch = std::env::consts::ARCH;
     let arch_eq = |a: &str| {
@@ -934,7 +1324,9 @@ pub fn parse_catalog_index(text: &str) -> Result<CatalogIndex, String> {
     let mut index = CatalogIndex::default();
 
     if let Some(packs_val) = v.get("packs") {
-        let packs = packs_val.as_array().ok_or("the pack list 'packs' field is not an array")?;
+        let packs = packs_val
+            .as_array()
+            .ok_or("the pack list 'packs' field is not an array")?;
         for p in packs {
             if let Some(fam) = p.get("family").and_then(|x| x.as_str()).and_then(Family::parse) {
                 let (Some(file), Some(sha)) = (
@@ -959,7 +1351,9 @@ pub fn parse_catalog_index(text: &str) -> Result<CatalogIndex, String> {
     }
 
     if let Some(tp_val) = v.get("tool_packs") {
-        let list = tp_val.as_array().ok_or("the pack list 'tool_packs' field is not an array")?;
+        let list = tp_val
+            .as_array()
+            .ok_or("the pack list 'tool_packs' field is not an array")?;
         for p in list {
             if let Some(tp) = parse_tool_pack_entry(p) {
                 if !index.tool_packs.iter().any(|existing| existing.pack == tp.pack) {
@@ -997,7 +1391,9 @@ pub fn install_download(
     let base = chipdb::download_base().ok_or(
         "this build has no download address for packs; use Install from file or Locate folder",
     )?;
-    install_download_from(pack, &base, &packs_root(), &registry_path(), cancel, progress)
+    let root = trusted_packs_root()?;
+    let reg = trusted_registry_path()?;
+    install_download_from(pack, &base, &root, &reg, cancel, progress)
 }
 
 pub fn install_download_from(
@@ -1008,6 +1404,8 @@ pub fn install_download_from(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Phase),
 ) -> Result<PathBuf, String> {
+    check_no_symlinks_on_existing_prefixes(root)?;
+    check_registry_path_safe(reg_path)?;
     let index = fetch_catalog_index(base)?;
     let info = index.tool_pack(pack).ok_or_else(|| {
         format!(
@@ -1041,17 +1439,20 @@ pub fn install_download_from(
 
 // ---------------------------------------------------------------------------- discovery & status
 
-/// Reads the environment variable override for `pack`, if set and non-empty.
+/// Reads the environment variable override for `pack`, accepting only safe absolute paths without `..`.
 pub fn env_dir(pack: ToolPack) -> Option<PathBuf> {
     std::env::var_os(pack.env_var())
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
+        .filter(|p| chipdb::is_trusted_absolute_env_path(p))
 }
 
 /// Resolves a linked or managed directory for `pack` (never env vars or system PATH).
 /// Linked folders in `packs.json` are checked first, then managed installs in `<packs_root>/<id>`.
 pub fn resolve_pack_dir(pack: ToolPack) -> Option<PathBuf> {
-    resolve_pack_dir_in(pack, &packs_root(), &registry_path())
+    let root = trusted_packs_root().ok()?;
+    let reg = trusted_registry_path().ok()?;
+    resolve_pack_dir_in(pack, &root, &reg)
 }
 
 pub fn resolve_pack_dir_in(pack: ToolPack, root: &Path, reg_path: &Path) -> Option<PathBuf> {
@@ -1059,16 +1460,20 @@ pub fn resolve_pack_dir_in(pack: ToolPack, root: &Path, reg_path: &Path) -> Opti
 }
 
 pub fn resolve_pack_source_in(pack: ToolPack, root: &Path, reg_path: &Path) -> Option<PackStatus> {
-    let reg = load_registry_from(reg_path);
-    if let Some(raw) = reg.links.get(pack.id()) {
-        if let Ok(canon) = validate_stored_link_path(raw) {
-            if validate_pack_dir(pack, &canon).is_ok() {
-                return Some(PackStatus::Linked(canon));
+    if check_no_symlinks_on_existing_prefixes(root).is_err() {
+        return None;
+    }
+    if let Ok(reg) = load_registry_checked(reg_path) {
+        if let Some(raw) = reg.links.get(pack.id()) {
+            if let Ok(canon) = validate_stored_link_path_against(raw, root) {
+                if validate_pack_dir(pack, &canon).is_ok() {
+                    return Some(PackStatus::Linked(canon));
+                }
             }
         }
     }
     let managed = root.join(pack.id());
-    if managed.is_dir() && validate_pack_dir(pack, &managed).is_ok() {
+    if is_managed_install_dir(&managed, pack) && validate_pack_dir(pack, &managed).is_ok() {
         return Some(PackStatus::Installed(managed));
     }
     None
@@ -1076,7 +1481,9 @@ pub fn resolve_pack_source_in(pack: ToolPack, root: &Path, reg_path: &Path) -> O
 
 /// Resolves a specific executable inside a managed or linked pack.
 pub fn resolve_tool(pack: ToolPack, name: &str) -> Option<PathBuf> {
-    resolve_tool_in(pack, name, &packs_root(), &registry_path())
+    let root = trusted_packs_root().ok()?;
+    let reg = trusted_registry_path().ok()?;
+    resolve_tool_in(pack, name, &root, &reg)
 }
 
 pub fn resolve_tool_in(
@@ -1108,7 +1515,7 @@ pub fn system_path_dirs() -> Vec<PathBuf> {
 /// Finds an executable in a list of directories.
 pub fn find_in_path_dirs(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let exe_name = format!("{name}{EXE_SUFFIX}");
-    for dir in dirs {
+    for dir in dirs.iter().filter(|d| d.is_absolute()) {
         let cand = dir.join(&exe_name);
         if cand.is_file() {
             return Some(cand);
@@ -1130,7 +1537,7 @@ pub fn find_prefix_in_path_dirs(
     extra_check: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
     let exe_name = format!("{primary_exe}{EXE_SUFFIX}");
-    for dir in dirs {
+    for dir in dirs.iter().filter(|d| d.is_absolute()) {
         if dir.join(&exe_name).is_file() {
             if let Some(prefix) = dir.parent() {
                 if extra_check(prefix) {
@@ -1152,21 +1559,51 @@ pub fn detect_status(pack: ToolPack, tc_root: Option<&Path>) -> PackStatus {
     if pack == ToolPack::Riscv {
         dirs.extend(crate::system::firmware::extra_search_folders());
     }
-    let st = detect_status_in(
-        pack,
-        std::env::var_os(pack.env_var()),
-        &packs_root(),
-        &registry_path(),
-        tc_root,
-        &dirs,
-    );
+    let st = match (trusted_packs_root(), trusted_registry_path()) {
+        (Ok(root), Ok(reg)) => detect_status_in(
+            pack,
+            std::env::var_os(pack.env_var()),
+            &root,
+            &reg,
+            tc_root,
+            &dirs,
+        ),
+        _ => detect_status_without_storage(pack, std::env::var_os(pack.env_var()), tc_root, &dirs),
+    };
     if matches!(st, PackStatus::NotInstalled) && pack == ToolPack::OpenXc7 {
         let legacy = crate::workspace::config_dir().join("openxc7");
-        if validate_pack_dir(ToolPack::OpenXc7, &legacy).is_ok() {
+        if chipdb::is_trusted_absolute_env_path(&legacy)
+            && check_no_symlinks_on_existing_prefixes(&legacy).is_ok()
+            && validate_pack_dir(ToolPack::OpenXc7, &legacy).is_ok()
+        {
             return PackStatus::Installed(legacy);
         }
     }
     st
+}
+
+fn detect_status_without_storage(
+    pack: ToolPack,
+    env_val: Option<OsString>,
+    tc_root: Option<&Path>,
+    path_dirs: &[PathBuf],
+) -> PackStatus {
+    if let Some(val) = env_val.filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(val);
+        if chipdb::is_trusted_absolute_env_path(&p) && validate_pack_dir(pack, &p).is_ok() {
+            return PackStatus::EnvVar {
+                var: pack.env_var(),
+                path: p,
+            };
+        }
+        if pack.is_family() {
+            return PackStatus::NotInstalled;
+        }
+    }
+    if let Some(bundled) = detect_bundled(pack, tc_root) {
+        return PackStatus::Bundled(bundled);
+    }
+    detect_on_path_or_legacy(pack, tc_root, path_dirs)
 }
 
 pub fn detect_status_in(
@@ -1180,7 +1617,7 @@ pub fn detect_status_in(
     // 1. Explicit environment variable override (highest priority)
     if let Some(val) = env_val.filter(|v| !v.is_empty()) {
         let p = PathBuf::from(val);
-        if p.is_dir() && validate_pack_dir(pack, &p).is_ok() {
+        if chipdb::is_trusted_absolute_env_path(&p) && validate_pack_dir(pack, &p).is_ok() {
             return PackStatus::EnvVar {
                 var: pack.env_var(),
                 path: p,
@@ -1203,12 +1640,20 @@ pub fn detect_status_in(
     }
 
     // 4. Legacy user-local locations & system PATH
+    detect_on_path_or_legacy(pack, tc_root, path_dirs)
+}
+
+fn detect_on_path_or_legacy(
+    pack: ToolPack,
+    tc_root: Option<&Path>,
+    path_dirs: &[PathBuf],
+) -> PackStatus {
     match pack {
         ToolPack::OpenXc7 => {
             if let Some(tc) = tc_root {
                 if let Ok(cfg) = fs::read_to_string(tc.join("openxc7.path")) {
                     let p = PathBuf::from(cfg.trim());
-                    if p.is_absolute() && validate_pack_dir(pack, &p).is_ok() {
+                    if chipdb::is_trusted_absolute_env_path(&p) && validate_pack_dir(pack, &p).is_ok() {
                         return PackStatus::Linked(p);
                     }
                 }
@@ -1224,7 +1669,7 @@ pub fn detect_status_in(
             if let Some(tc) = tc_root {
                 if let Ok(cfg) = fs::read_to_string(tc.join("gowin.path")) {
                     let p = PathBuf::from(cfg.trim());
-                    if p.is_dir() && validate_pack_dir(pack, &p).is_ok() {
+                    if chipdb::is_trusted_absolute_env_path(&p) && validate_pack_dir(pack, &p).is_ok() {
                         return PackStatus::Linked(p);
                     }
                 }
@@ -1271,13 +1716,14 @@ pub fn detect_status_in(
             PackStatus::NotInstalled
         }
         ToolPack::Riscv => {
-            if let Some((c, _)) = find_clang_and_lld_in(path_dirs) {
-                if let Some(exe) = find_in_path_dirs(&c, path_dirs) {
+            let abs_dirs: Vec<PathBuf> = path_dirs.iter().filter(|d| d.is_absolute()).cloned().collect();
+            if let Some((c, _)) = find_clang_and_lld_in(&abs_dirs, false) {
+                if let Some(exe) = find_in_path_dirs(&c, &abs_dirs) {
                     return PackStatus::OnPath(exe);
                 }
             }
             for gcc in ["riscv-none-elf-gcc", "riscv64-unknown-elf-gcc"] {
-                if let Some(exe) = find_in_path_dirs(gcc, path_dirs) {
+                if let Some(exe) = find_in_path_dirs(gcc, &abs_dirs) {
                     return PackStatus::OnPath(exe);
                 }
             }
@@ -1298,7 +1744,7 @@ fn detect_bundled(pack: ToolPack, tc_root: Option<&Path>) -> Option<PathBuf> {
                 .join("gowin-router")
                 .join(format!("fpgaflow-gowin{EXE_SUFFIX}"));
             let native_pack = tc.join("gowin-pack/apycula/gowin_pack.py");
-            if native_router.is_file() && native_pack.is_file() {
+            if is_real_file(&native_router) && is_real_file(&native_pack) {
                 return Some(tc.to_path_buf());
             }
             let local = tc.join("oss-cad-suite");
@@ -1317,16 +1763,16 @@ fn detect_bundled(pack: ToolPack, tc_root: Option<&Path>) -> Option<PathBuf> {
         }
         ToolPack::Simulators => {
             let bin = tc.join("bin");
-            let has_iv = bin.join(format!("iverilog{EXE_SUFFIX}")).is_file()
-                && bin.join(format!("vvp{EXE_SUFFIX}")).is_file();
-            let has_ghdl = bin.join(format!("ghdl{EXE_SUFFIX}")).is_file();
+            let has_iv = is_real_file(&bin.join(format!("iverilog{EXE_SUFFIX}")))
+                && is_real_file(&bin.join(format!("vvp{EXE_SUFFIX}")));
+            let has_ghdl = is_real_file(&bin.join(format!("ghdl{EXE_SUFFIX}")));
             (has_iv || has_ghdl).then_some(bin)
         }
         ToolPack::Programmer => {
             let bin = tc.join("bin");
             ["openFPGALoader", "iceprog", "ecpprog"]
                 .iter()
-                .any(|t| bin.join(format!("{t}{EXE_SUFFIX}")).is_file())
+                .any(|t| is_real_file(&bin.join(format!("{t}{EXE_SUFFIX}"))))
                 .then_some(bin)
         }
         ToolPack::Riscv => validate_pack_dir(pack, tc).ok().map(|_| tc.to_path_buf()),
@@ -1353,8 +1799,11 @@ pub fn resolve_simulator_with(
     path_dirs: &[PathBuf],
 ) -> Option<PathBuf> {
     if let Some(env) = env_val.filter(|v| !v.is_empty()) {
-        if let Some(exe) = find_tool_in_dir(&PathBuf::from(env), name) {
-            return Some(exe);
+        let p = PathBuf::from(env);
+        if chipdb::is_trusted_absolute_env_path(&p) {
+            if let Some(exe) = find_tool_in_dir(&p, name) {
+                return Some(exe);
+            }
         }
     }
     if let Some(pack) = pack_dir {
@@ -1387,6 +1836,7 @@ pub fn simulators_detail(tc_bin: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Command, Stdio};
     use std::sync::atomic::AtomicUsize;
 
     fn temp_dir(label: &str) -> PathBuf {
@@ -1411,16 +1861,35 @@ mod tests {
         format!("{name}{EXE_SUFFIX}")
     }
 
+    /// Creates a folder link (junction on Windows so no admin privileges are required, symlink on Unix).
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(windows)]
+        assert!(Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+    }
+
     fn make_valid_dir(root: &Path, pack: ToolPack) {
         match pack {
             ToolPack::OpenXc7 => {
                 touch(&root.join("bin").join(exe("nextpnr-xilinx")));
+                touch(&root.join("bin").join(exe("xc7frames2bit")));
                 touch(&root.join("bin").join(exe("bitread")));
+                touch(&root.join("libexec/fasm2frames"));
                 fs::create_dir_all(root.join("share/nextpnr/external/prjxray-db/artix7")).unwrap();
             }
             ToolPack::Gowin => {
                 touch(&root.join("bin").join(exe("nextpnr-himbaechel")));
                 touch(&root.join("bin").join(exe("gowin_pack")));
+                touch(&root.join("share/nextpnr/himbaechel/gowin/chipdb-GW1N-9C.bin"));
             }
             ToolPack::CycloneV => {
                 touch(&root.join("bin").join(exe("nextpnr-mistral")));
@@ -1428,6 +1897,7 @@ mod tests {
             ToolPack::GateMate => {
                 touch(&root.join("bin").join(exe("nextpnr-himbaechel")));
                 touch(&root.join("bin").join(exe("gmpack")));
+                touch(&root.join("share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin"));
             }
             ToolPack::Simulators => {
                 touch(&root.join("bin").join(exe("iverilog")));
@@ -1544,16 +2014,210 @@ mod tests {
         assert_eq!(unified.tool_packs.len(), 3);
         assert_eq!(unified.tool_pack(ToolPack::OpenXc7).unwrap().sha256, "abcd");
         assert_eq!(
-            unified.tool_pack(ToolPack::Gowin).unwrap().resolve_url("https://unused").unwrap(),
+            unified
+                .tool_pack(ToolPack::Gowin)
+                .unwrap()
+                .resolve_url("https://unused")
+                .unwrap(),
             "https://example.com/gowin.tar.gz"
         );
-        assert!(unified.tool_pack(ToolPack::CycloneV).is_none(), "insecure http URL must be rejected");
-        assert!(unified.tool_pack(ToolPack::GateMate).is_none(), "traversal filename must be rejected");
-        assert!(unified.tool_pack(ToolPack::Riscv).is_none(), "non-matching OS entry must be skipped");
+        assert!(unified.tool_pack(ToolPack::CycloneV).is_none());
+        assert!(unified.tool_pack(ToolPack::GateMate).is_none());
+        assert!(unified.tool_pack(ToolPack::Riscv).is_none());
         assert_eq!(unified.tool_pack(ToolPack::Programmer).unwrap().size, 42);
 
         // 4. Version mismatch still rejected
         assert!(parse_catalog_index(r#"{"version":"0.0.0","packs":[]}"#).is_err());
+    }
+
+    #[test]
+    fn runtime_layout_validation_rejects_incomplete_or_wrong_layouts() {
+        let base = temp_dir("runtime_layout");
+
+        // OpenXC7: missing xc7frames2bit or libexec/fasm2frames or root-level exe must fail.
+        let xc7_missing = base.join("xc7_missing");
+        touch(&xc7_missing.join("bin").join(exe("nextpnr-xilinx")));
+        touch(&xc7_missing.join("bin").join(exe("bitread")));
+        fs::create_dir_all(xc7_missing.join("share/nextpnr/external/prjxray-db/artix7")).unwrap();
+        assert!(validate_pack_dir(ToolPack::OpenXc7, &xc7_missing).is_err());
+        touch(&xc7_missing.join("bin").join(exe("xc7frames2bit")));
+        assert!(validate_pack_dir(ToolPack::OpenXc7, &xc7_missing).is_err());
+        touch(&xc7_missing.join("libexec/fasm2frames"));
+        assert!(validate_pack_dir(ToolPack::OpenXc7, &xc7_missing).is_ok());
+
+        // Gowin: script-only packer or missing chipdb or root-level binaries must fail.
+        let gw_script_only = base.join("gw_script_only");
+        touch(&gw_script_only.join("bin").join(exe("nextpnr-himbaechel")));
+        touch(&gw_script_only.join("bin/gowin_pack-script.py"));
+        touch(&gw_script_only.join("share/nextpnr/himbaechel/gowin/chipdb-GW1N-9C.bin"));
+        assert!(validate_pack_dir(ToolPack::Gowin, &gw_script_only).is_err());
+
+        let gw_no_db = base.join("gw_no_db");
+        touch(&gw_no_db.join("bin").join(exe("nextpnr-himbaechel")));
+        touch(&gw_no_db.join("bin").join(exe("gowin_pack")));
+        assert!(validate_pack_dir(ToolPack::Gowin, &gw_no_db).is_err());
+
+        let gw_root_exes = base.join("gw_root");
+        touch(&gw_root_exes.join(exe("nextpnr-himbaechel")));
+        touch(&gw_root_exes.join(exe("gowin_pack")));
+        touch(&gw_root_exes.join("share/nextpnr/himbaechel/gowin/chipdb-GW1N-9C.bin"));
+        assert!(validate_pack_dir(ToolPack::Gowin, &gw_root_exes).is_err());
+
+        // GateMate: missing chipdb or root-level binaries must fail.
+        let gm_no_db = base.join("gm_no_db");
+        touch(&gm_no_db.join("bin").join(exe("nextpnr-himbaechel")));
+        touch(&gm_no_db.join("bin").join(exe("gmpack")));
+        assert!(validate_pack_dir(ToolPack::GateMate, &gm_no_db).is_err());
+        touch(&gm_no_db.join("share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin"));
+        assert!(validate_pack_dir(ToolPack::GateMate, &gm_no_db).is_ok());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn managed_ownership_and_overlap_guards_protect_user_folders() {
+        let base = temp_dir("ownership_overlap");
+        let packs = base.join("packs");
+        let reg = base.join("packs.json");
+        fs::create_dir_all(&packs).unwrap();
+
+        // 1. Linking inside managed packs/ (both same-pack and cross-pack) or containing packs/ is refused.
+        let inside_same = packs.join("cyclonev");
+        make_valid_dir(&inside_same, ToolPack::CycloneV);
+        assert!(link_in(ToolPack::CycloneV, &inside_same, &packs, &reg)
+            .unwrap_err()
+            .contains("managed packs"));
+
+        let inside_other = packs.join("gowin");
+        make_valid_dir(&inside_other, ToolPack::Gowin);
+        // Cross-pack overlap: linking packs/gowin as gatemate (after adding gmpack+db) must be refused!
+        touch(&inside_other.join("bin").join(exe("gmpack")));
+        touch(&inside_other.join("share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin"));
+        assert!(link_in(ToolPack::GateMate, &inside_other, &packs, &reg)
+            .unwrap_err()
+            .contains("managed packs"));
+
+        // Linking parent containing packs/ must be refused!
+        touch(&base.join("bin").join(exe("nextpnr-mistral")));
+        assert!(link_in(ToolPack::CycloneV, &base, &packs, &reg)
+            .unwrap_err()
+            .contains("managed packs"));
+
+        // 2. Unowned directory at packs/<id> (missing .fpgaflow-pack.json marker) cannot be removed or overwritten.
+        let keep_file = inside_same.join("user_data.txt");
+        fs::write(&keep_file, b"precious").unwrap();
+        assert!(remove_in(ToolPack::CycloneV, &packs)
+            .unwrap_err()
+            .contains("ownership marker"));
+        assert!(keep_file.is_file(), "unowned directory must not be deleted");
+
+        // Archive install must also refuse to overwrite an unowned directory.
+        let src = base.join("src").join("cv");
+        make_valid_dir(&src, ToolPack::CycloneV);
+        let archive = base.join("cv.tar.gz");
+        assert!(chipdb::system_tool("tar")
+            .arg("-czf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(base.join("src"))
+            .arg("cv")
+            .status()
+            .unwrap()
+            .success());
+        assert!(install_archive_in(ToolPack::CycloneV, &archive, &packs, &reg)
+            .unwrap_err()
+            .contains("refusing to overwrite"));
+        assert!(keep_file.is_file(), "unowned directory must survive refused install");
+
+        // 3. Archive attempting to forge .fpgaflow-pack.json is refused.
+        let forged = base.join("forged.tar");
+        write_tar(
+            &forged,
+            &[
+                make_tar_entry("pkg/.fpgaflow-pack.json", b'0', "", br#"{"id":"cyclonev","managed":true}"#),
+                make_tar_entry(&format!("pkg/bin/{}", exe("nextpnr-mistral")), b'0', "", b"bin"),
+            ],
+        );
+        let clean_packs = base.join("clean_packs");
+        assert!(install_archive_in(ToolPack::CycloneV, &forged, &clean_packs, &reg)
+            .unwrap_err()
+            .contains("ownership marker"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn raw_traversal_and_symlinks_rejected_before_canonicalizing_and_on_registry() {
+        let base = temp_dir("symlink_traversal");
+        let packs = base.join("packs");
+        let reg = base.join("packs.json");
+        let real_cv = base.join("real_cv");
+        make_valid_dir(&real_cv, ToolPack::CycloneV);
+
+        // 1. Raw '..' path pointing back to a valid dir must be rejected BEFORE canonicalizing.
+        let with_dotdot = real_cv.join("bin").join("..").join("..").join("real_cv");
+        assert!(link_in(ToolPack::CycloneV, &with_dotdot, &packs, &reg)
+            .unwrap_err()
+            .contains("parent traversal"));
+
+        // 2. Symlinked/junction folder must be rejected BEFORE canonicalizing.
+        let linked_dir = base.join("sym_cv");
+        link_folder(&real_cv, &linked_dir);
+        assert!(link_in(ToolPack::CycloneV, &linked_dir, &packs, &reg)
+            .unwrap_err()
+            .contains("symbolic link"));
+
+        // 3. Folder containing a symlinked/junction bin/ subdirectory must be rejected.
+        let sneaky = base.join("sneaky_cv");
+        fs::create_dir_all(&sneaky).unwrap();
+        link_folder(&real_cv.join("bin"), &sneaky.join("bin"));
+        assert!(link_in(ToolPack::CycloneV, &sneaky, &packs, &reg).is_err());
+
+        // 4. Symlinked parent directory for packs.json must be refused on BOTH read and write.
+        let real_reg_parent = base.join("real_reg_dir");
+        fs::create_dir_all(&real_reg_parent).unwrap();
+        fs::write(
+            real_reg_parent.join("packs.json"),
+            format!(
+                r#"{{"version":1,"links":{{"cyclonev":{}}}}}"#,
+                serde_json::to_string(&real_cv.to_string_lossy()).unwrap()
+            ),
+        )
+        .unwrap();
+        let sym_reg_parent = base.join("sym_reg_dir");
+        link_folder(&real_reg_parent, &sym_reg_parent);
+        let sym_reg_path = sym_reg_parent.join("packs.json");
+        assert!(load_registry_checked(&sym_reg_path).is_err());
+        assert!(load_registry_from(&sym_reg_path).links.is_empty());
+        assert!(save_registry_to(&sym_reg_path, &Registry::default()).is_err());
+        assert_eq!(
+            resolve_pack_source_in(ToolPack::CycloneV, &packs, &sym_reg_path),
+            None
+        );
+
+        let _ = chipdb::delete(&linked_dir);
+        let _ = chipdb::delete(&sneaky.join("bin"));
+        let _ = chipdb::delete(&sym_reg_parent);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn link_creates_missing_parent_directory_for_fresh_packs_json() {
+        let base = temp_dir("fresh_link");
+        let fresh_parent = base.join("brand_new_data_dir");
+        let fresh_packs = fresh_parent.join("packs");
+        let fresh_reg = fresh_parent.join("packs.json");
+        assert!(!fresh_parent.exists());
+
+        let local_cv = base.join("local_cv");
+        make_valid_dir(&local_cv, ToolPack::CycloneV);
+        let linked = link_in(ToolPack::CycloneV, &local_cv, &fresh_packs, &fresh_reg).unwrap();
+        assert!(fresh_reg.is_file());
+        assert_eq!(
+            resolve_pack_source_in(ToolPack::CycloneV, &fresh_packs, &fresh_reg),
+            Some(PackStatus::Linked(linked))
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -1589,11 +2253,12 @@ mod tests {
         assert!(err.contains("SHA-256"), "{err}");
         assert!(!packs.join("cyclonev").exists());
 
-        // Matching SHA-256 installs cleanly and becomes discoverable.
+        // Matching SHA-256 installs cleanly, writes ownership marker, and becomes discoverable.
         let installed =
             install_archive_verified_in(ToolPack::CycloneV, &archive, Some(&good_sha), &packs, &reg)
                 .unwrap();
         assert_eq!(installed, packs.join("cyclonev"));
+        assert!(is_managed_install_dir(&installed, ToolPack::CycloneV));
         assert!(find_tool_in_dir(&installed, "nextpnr-mistral").is_some());
         assert_eq!(
             resolve_pack_source_in(ToolPack::CycloneV, &packs, &reg),
@@ -1603,7 +2268,7 @@ mod tests {
         // Wrong pack type must be rejected (Cyclone V archive cannot install as GateMate).
         assert!(install_archive_in(ToolPack::GateMate, &archive, &packs, &reg).is_err());
 
-        // Malicious traversal and symlink archives must be rejected by hardened extractor.
+        // Malicious traversal, symlink, hardlink, and absolute-path archives must be rejected.
         let bad_trav = base.join("trav.tar");
         write_tar(
             &bad_trav,
@@ -1656,7 +2321,7 @@ mod tests {
         // Installing a managed archive clears any earlier linked folder so the managed install wins.
         let local_cv = base.join("local_cv");
         make_valid_dir(&local_cv, ToolPack::CycloneV);
-        link_in(ToolPack::CycloneV, &local_cv, &reg).unwrap();
+        link_in(ToolPack::CycloneV, &local_cv, &packs, &reg).unwrap();
         assert!(matches!(
             resolve_pack_source_in(ToolPack::CycloneV, &packs, &reg),
             Some(PackStatus::Linked(_))
@@ -1707,6 +2372,11 @@ mod tests {
                 &path_dirs
             ),
             Some(env_f)
+        );
+        // Relative env path must be ignored.
+        assert_eq!(
+            resolve_simulator_with("ghdl", Some(OsString::from("relative_sim")), None, None, &[]),
+            None
         );
         let _ = fs::remove_dir_all(&base);
     }
@@ -1807,7 +2477,7 @@ mod tests {
         let empty = base.join("empty");
         fs::create_dir_all(&empty).unwrap();
         for p in ToolPack::ALL {
-            assert!(link_in(p, &empty, &reg).is_err(), "{:?} accepted empty dir", p);
+            assert!(link_in(p, &empty, &packs, &reg).is_err(), "{:?} accepted empty dir", p);
         }
         assert!(!reg.exists());
 
@@ -1819,7 +2489,7 @@ mod tests {
         for p in ToolPack::ALL {
             let folder = base.join(format!("local_{}", p.id()));
             make_valid_dir(&folder, p);
-            let linked = link_in(p, &folder, &reg).unwrap();
+            let linked = link_in(p, &folder, &packs, &reg).unwrap();
             assert!(linked.is_absolute());
             assert_eq!(
                 resolve_pack_source_in(p, &packs, &reg),
@@ -1865,7 +2535,7 @@ mod tests {
             assert!(matches!(st_path, PackStatus::OnPath(_)), "{p:?}: {st_path:?}");
 
             // Link pack -> Linked beats PATH
-            link_in(p, &link_d, &reg).unwrap();
+            link_in(p, &link_d, &packs, &reg).unwrap();
             let st_link = detect_status_in(p, None, &packs, &reg, Some(&tc), &path_dirs);
             assert!(matches!(st_link, PackStatus::Linked(_)), "{p:?}: {st_link:?}");
 

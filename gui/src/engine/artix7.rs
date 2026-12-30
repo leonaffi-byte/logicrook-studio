@@ -935,9 +935,12 @@ mod tests {
         let make = |name: &str| {
             let d = base.join(name);
             fs::create_dir_all(d.join("bin")).unwrap();
+            fs::create_dir_all(d.join("libexec")).unwrap();
             fs::create_dir_all(d.join("share/nextpnr/external/prjxray-db/artix7")).unwrap();
             fs::write(d.join(format!("bin/nextpnr-xilinx{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+            fs::write(d.join(format!("bin/xc7frames2bit{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
             fs::write(d.join(format!("bin/bitread{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+            fs::write(d.join("libexec/fasm2frames"), b"").unwrap();
             d
         };
         let env_d = make("env");

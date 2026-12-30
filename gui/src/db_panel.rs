@@ -75,6 +75,7 @@ pub enum ResumeAction {
     Sim,
     Program,
     SystemCompile,
+    SystemLoad,
 }
 
 /// Result returned by [`DbManager::prompt_dialog`].
@@ -778,13 +779,14 @@ impl DbManager {
                 ui.horizontal(|ui| {
                     theme::section_label(ui, "Optional families & tool packs");
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let dir = packs::packs_root();
-                        if theme::ghost_button(ui, icon::FOLDER_OPEN, "Open packs folder")
-                            .on_hover_text(dir.display().to_string())
-                            .clicked()
-                        {
-                            let _ = std::fs::create_dir_all(&dir);
-                            open_folder(&dir);
+                        if let Ok(dir) = packs::trusted_packs_root() {
+                            if theme::ghost_button(ui, icon::FOLDER_OPEN, "Open packs folder")
+                                .on_hover_text(dir.display().to_string())
+                                .clicked()
+                            {
+                                let _ = std::fs::create_dir_all(&dir);
+                                open_folder(&dir);
+                            }
                         }
                         if theme::ghost_button(ui, icon::ARROWS_CLOCKWISE, "Rescan").clicked() {
                             self.invalidate_cache();
@@ -1158,6 +1160,13 @@ mod tests {
         assert_eq!(
             mgr.prompt_dialog(&ctx, &[], &[ToolPack::OpenXc7]),
             PromptOutcome::Resume(ResumeAction::Build)
+        );
+        assert!(!mgr.prompt_open());
+
+        mgr.prompt_tool_pack(ToolPack::Riscv, "Needs RISC-V compiler", ResumeAction::SystemLoad);
+        assert_eq!(
+            mgr.prompt_dialog(&ctx, &[], &[ToolPack::Riscv]),
+            PromptOutcome::Resume(ResumeAction::SystemLoad)
         );
         assert!(!mgr.prompt_open());
 

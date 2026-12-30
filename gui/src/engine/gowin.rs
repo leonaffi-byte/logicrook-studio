@@ -789,8 +789,10 @@ mod tests {
         let make = |name: &str| {
             let d = base.join(name);
             fs::create_dir_all(d.join("bin")).unwrap();
+            fs::create_dir_all(d.join("share/nextpnr/himbaechel/gowin")).unwrap();
             fs::write(d.join(format!("bin/nextpnr-himbaechel{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
             fs::write(d.join(format!("bin/gowin_pack{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+            fs::write(d.join("share/nextpnr/himbaechel/gowin/chipdb-GW1N-9C.bin"), b"").unwrap();
             d
         };
         let env_d = make("env");
