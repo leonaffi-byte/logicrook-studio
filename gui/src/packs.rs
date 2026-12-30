@@ -279,16 +279,30 @@ impl PackStatus {
 
 // ---------------------------------------------------------------------------- storage & registry
 
-/// Checks that `p` has no symlinked prefixes and, if it already exists on disk, is a real
-/// directory (rejecting existing regular files or non-directories).
+/// Checks that `p` has no symlinked or non-directory prefixes and, if `p` already exists on disk,
+/// is a real directory (rejecting existing regular files, trailing-separator file paths, and
+/// non-`NotFound` metadata errors such as `ENOTDIR`).
 pub(crate) fn check_storage_dir_safe(p: &Path, label: &str) -> Result<(), String> {
     check_no_symlinks_on_existing_prefixes(p)?;
-    if let Ok(meta) = fs::symlink_metadata(p) {
-        if meta.file_type().is_symlink() {
-            return Err(format!("refusing to use symbolic link {} for {label}", p.display()));
-        }
-        if !meta.is_dir() {
-            return Err(format!("{label} {} exists and is not a directory", p.display()));
+    // Walk normalized components (which strips trailing separators) so `/path/to/file/` is also
+    // inspected directly as `/path/to/file` on every OS, then inspect `p` verbatim.
+    let mut normalized = PathBuf::new();
+    for comp in p.components() {
+        normalized.push(comp);
+    }
+    for candidate in [normalized.as_path(), p] {
+        match fs::symlink_metadata(candidate) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!("refusing to use symbolic link {} for {label}", p.display()));
+            }
+            Ok(meta) if !meta.is_dir() => {
+                return Err(format!("{label} {} exists and is not a directory", p.display()));
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                return Err(format!("cannot inspect {label} {}: {e}", p.display()));
+            }
         }
     }
     Ok(())
@@ -428,10 +442,13 @@ fn is_macos_system_root_symlink(prefix: &Path) -> bool {
 }
 
 /// Walks every existing prefix of `path` and rejects any symbolic link (except macOS root `/var`,
-/// `/tmp`, `/etc`). Runs BEFORE `fs::canonicalize` so symlinks are refused instead of followed.
+/// `/tmp`, `/etc`) as well as any non-directory ancestor prefix before the final component.
+/// Runs BEFORE `fs::canonicalize` so symlinks are refused instead of followed.
 pub(crate) fn check_no_symlinks_on_existing_prefixes(path: &Path) -> Result<(), String> {
+    let comps: Vec<Component<'_>> = path.components().collect();
+    let last_idx = comps.len().saturating_sub(1);
     let mut prefix = PathBuf::new();
-    for comp in path.components() {
+    for (i, comp) in comps.into_iter().enumerate() {
         if matches!(comp, Component::ParentDir) {
             return Err(format!("path {} contains parent traversal ('..')", path.display()));
         }
@@ -446,6 +463,13 @@ pub(crate) fn check_no_symlinks_on_existing_prefixes(path: &Path) -> Result<(), 
             Ok(meta) if meta.file_type().is_symlink() => {
                 return Err(format!(
                     "refusing to use symbolic link {} in path {}",
+                    prefix.display(),
+                    path.display()
+                ));
+            }
+            Ok(meta) if i < last_idx && !meta.is_dir() => {
+                return Err(format!(
+                    "ancestor {} in path {} is not a directory",
                     prefix.display(),
                     path.display()
                 ));
@@ -466,18 +490,18 @@ fn check_registry_path_safe(path: &Path) -> Result<(), String> {
         ));
     }
     check_no_symlinks_on_existing_prefixes(path)?;
-    if let Ok(meta) = fs::symlink_metadata(path) {
-        if meta.file_type().is_symlink() {
-            return Err(format!(
-                "refusing to access pack registry through symbolic link {}",
-                path.display()
-            ));
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!(
+            "refusing to access pack registry through symbolic link {}",
+            path.display()
+        )),
+        Ok(meta) if !meta.is_file() => {
+            Err(format!("pack registry {} is not a regular file", path.display()))
         }
-        if !meta.is_file() {
-            return Err(format!("pack registry {} is not a regular file", path.display()));
-        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("cannot inspect pack registry {}: {e}", path.display())),
     }
-    Ok(())
 }
 
 fn normalize_canonical(canonical: PathBuf) -> Result<PathBuf, String> {
@@ -2655,17 +2679,20 @@ mod tests {
         let old_time = std::time::SystemTime::now() - std::time::Duration::from_secs(48 * 3600);
         #[cfg(unix)]
         {
-            let _ = fs::File::open(recovery_parent).and_then(|f| f.set_modified(old_time));
+            fs::File::open(recovery_parent)
+                .and_then(|f| f.set_modified(old_time))
+                .expect("backdating recovery dir mtime should succeed");
         }
         #[cfg(windows)]
         {
             use std::os::windows::fs::OpenOptionsExt;
             const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-            let _ = fs::OpenOptions::new()
+            fs::OpenOptions::new()
                 .write(true)
                 .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
                 .open(recovery_parent)
-                .and_then(|f| f.set_modified(old_time));
+                .and_then(|f| f.set_modified(old_time))
+                .expect("backdating recovery dir mtime should succeed");
         }
         chipdb::remove_leftovers(&rb_packs);
         assert!(

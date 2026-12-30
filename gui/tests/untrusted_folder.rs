@@ -556,12 +556,22 @@ fn invalid_explicit_db_or_packs_dir_fails_without_touching_default_user_dir() {
     fs::write(&dummy_archive, b"not-a-tar").unwrap();
     let dummy_archive_str = dummy_archive.to_string_lossy().into_owned();
 
-    // 1. Invalid FPGAFLOW_DB_DIR (relative, '..', symlink, or existing regular file) MUST fail with
-    //    exact EXIT_REFUSED (2) WITHOUT touching the default user database dir or any tool pack!
+    // 1. Invalid FPGAFLOW_DB_DIR (relative, '..', symlink, regular file, trailing-separator file,
+    //    or child beneath regular file) MUST fail with exact EXIT_REFUSED (2) WITHOUT touching the
+    //    default user database dir or any tool pack!
     let file_as_dir = dir.0.join("not_a_directory.txt");
     fs::write(&file_as_dir, b"regular-file").unwrap();
     let file_as_dir_str = file_as_dir.to_string_lossy().into_owned();
-    for bad in ["relative_db", "../escape_db", sym_str.as_str(), file_as_dir_str.as_str()] {
+    let file_as_dir_trailing = format!("{}/", file_as_dir.display());
+    let file_as_dir_child = file_as_dir.join("child").to_string_lossy().into_owned();
+    for bad in [
+        "relative_db",
+        "../escape_db",
+        sym_str.as_str(),
+        file_as_dir_str.as_str(),
+        file_as_dir_trailing.as_str(),
+        file_as_dir_child.as_str(),
+    ] {
         for args in [
             &["db", "remove", "ice40"][..],
             &["pack", "remove", "ice40"][..],
@@ -586,10 +596,17 @@ fn invalid_explicit_db_or_packs_dir_fails_without_touching_default_user_dir() {
         }
     }
 
-    // 2. Invalid FPGAFLOW_PACKS_DIR (relative, '..', symlink, or existing regular file) MUST fail
-    //    with exact EXIT_REFUSED (2) across remove, dir, link, unlink, install, and mixed DB+tool
-    //    remove WITHOUT touching either the default user packs dir OR the default user iCE40 DB!
-    for bad in ["relative_packs", "../escape_packs", sym_str.as_str(), file_as_dir_str.as_str()] {
+    // 2. Invalid FPGAFLOW_PACKS_DIR (relative, '..', symlink, regular file, trailing-separator file,
+    //    or child beneath regular file) MUST fail with exact EXIT_REFUSED (2) across remove, dir,
+    //    link, unlink, install, and mixed DB+tool remove WITHOUT touching either default user dir!
+    for bad in [
+        "relative_packs",
+        "../escape_packs",
+        sym_str.as_str(),
+        file_as_dir_str.as_str(),
+        file_as_dir_trailing.as_str(),
+        file_as_dir_child.as_str(),
+    ] {
         for args in [
             &["pack", "remove", "cyclonev"][..],
             &["pack", "remove", "ice40", "cyclonev"][..],
