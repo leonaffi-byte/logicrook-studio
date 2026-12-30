@@ -124,6 +124,18 @@ done
 bash "$FR2/scripts/install.sh" --from-source --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "--from-source accepted non-executable builder"
 [ -f "$T/inst_unpacked/keep_existing" ] || fail "failed --from-source (non-executable builder) wiped existing prefix"
 
+# --from-source with an executable directory at the builder path must fail BEFORE clear_prefix
+FR3="$T/fake_repo_dirbuilder"
+mkdir -p "$FR3/gui" "$FR3/scripts" "$FR3/lib"
+echo '[package]' > "$FR3/gui/Cargo.toml"
+echo x > "$FR3/lib/devices.tsv"
+cp "$ROOT/scripts/install.sh" "$FR3/scripts/install.sh"; chmod +x "$FR3/scripts/install.sh"
+for b in build_linux_backend.sh build_macos_backend.sh build_win64_backend.sh; do
+	mkdir -p "$FR3/scripts/$b"
+done
+bash "$FR3/scripts/install.sh" --from-source --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "--from-source accepted directory at builder path"
+[ -f "$T/inst_unpacked/keep_existing" ] || fail "failed --from-source (directory builder) wiped existing prefix"
+
 # archive security: escaping symlinks, absolute symlinks, symlinked top-level dir, and incoming .fpgaflow-install markers
 py_cmd=""
 for cand in python3 python; do
@@ -158,6 +170,10 @@ def make_tar(name, items):
                 ti.type = tarfile.SYMTYPE
                 ti.linkname = payload
                 tf.addfile(ti)
+            elif kind == "lnk":
+                ti.type = tarfile.LNKTYPE
+                ti.linkname = payload
+                tf.addfile(ti)
 
 make_tar("bad_escape.tar.gz", [
     ("pkg", "dir", ""),
@@ -184,17 +200,31 @@ make_tar("good_internal_sym.tar.gz", [
     ("pkg/fpgaflow", "sym", "bin/fpgaflow"),
     ("pkg/fpgaflow-studio", "file", "#!/bin/sh\necho ok\n"),
 ])
+# Large archives (~4,000 entries + early symlink / early hardlink) to catch SIGPIPE in no-Python grep fallback
+large_pad = [(f"pkg/pad/file_{idx:04d}.txt", "file", "x") for idx in range(4000)]
+make_tar("bad_large_escape.tar.gz", [
+    ("pkg", "dir", ""),
+    ("pkg/early_escape", "sym", "../victim"),
+    ("pkg/fpgaflow", "file", "#!/bin/sh\necho x\n"),
+    *large_pad,
+])
+make_tar("bad_large_hardlink.tar.gz", [
+    ("pkg", "dir", ""),
+    ("pkg/fpgaflow", "file", "#!/bin/sh\necho x\n"),
+    ("pkg/early_hardlink", "lnk", "pkg/fpgaflow"),
+    *large_pad,
+])
 PY
 	for bad_arc in bad_escape.tar.gz bad_abs.tar.gz bad_marker_sym.tar.gz bad_top_sym.tar.gz; do
 		bash "$I" --prefix "$T/inst_unpacked" --from-archive "$T/$bad_arc" > "$T/o" 2>&1 && fail "malicious archive $bad_arc was accepted"
 		[ -f "$T/inst_unpacked/keep_existing" ] || fail "rejected archive $bad_arc wiped existing prefix"
 		[ "$(cat "$T/victim")" = "untouched" ] || fail "rejected archive $bad_arc modified file outside prefix"
 	done
-	# No-Python fallback: clean archive succeeds, while symlinked archives fail closed without wiping existing prefix
+	# No-Python fallback: clean archive succeeds, while small and 4,000-entry symlink/hardlink archives fail closed without wiping existing prefix
 	PATH="$ISO_BIN" "$ISO_BIN/bash" "$I" --prefix "$T/inst_nopy_ok" --from-archive "$T/rel/$P.tar.gz" > "$T/o" 2>&1 || fail "no-Python clean archive install failed: $(tail -2 "$T/o")"
 	[ -x "$T/inst_nopy_ok/fpgaflow" ] || fail "no-Python clean archive install missing binary"
-	for bad_arc in bad_escape.tar.gz bad_marker_sym.tar.gz; do
-		PATH="$ISO_BIN" "$ISO_BIN/bash" "$I" --prefix "$T/inst_unpacked" --from-archive "$T/$bad_arc" > "$T/o" 2>&1 && fail "no-Python fallback accepted symlink archive $bad_arc"
+	for bad_arc in bad_escape.tar.gz bad_marker_sym.tar.gz bad_large_escape.tar.gz bad_large_hardlink.tar.gz; do
+		PATH="$ISO_BIN" "$ISO_BIN/bash" "$I" --prefix "$T/inst_unpacked" --from-archive "$T/$bad_arc" > "$T/o" 2>&1 && fail "no-Python fallback accepted symlink/hardlink archive $bad_arc"
 		[ -f "$T/inst_unpacked/keep_existing" ] || fail "no-Python fallback rejected $bad_arc but wiped existing prefix"
 		[ "$(cat "$T/victim")" = "untouched" ] || fail "no-Python fallback modified file outside prefix"
 	done
@@ -207,10 +237,12 @@ PY
 	if ln -s "$T/victim" "$T/sym_probe" 2>/dev/null && [ -L "$T/sym_probe" ]; then
 		rm -f "$T/sym_probe"
 		bash "$I" --prefix "$T/inst_good_sym" --from-archive "$T/good_internal_sym.tar.gz" > "$T/o" 2>&1 || fail "archive with valid internal symlink was refused: $(tail -2 "$T/o")"
-		# Invoking bundled install.sh through a symlinked unpacked bundle root must be refused
+		# Invoking bundled install.sh through a symlinked unpacked bundle root (including ./ spelling) must be refused
 		ln -s "$U" "$T/unpacked_root_link"
 		bash "$T/unpacked_root_link/install.sh" --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "symlinked unpacked bundle root was accepted"
 		[ -f "$T/inst_unpacked/keep_existing" ] || fail "rejected symlinked unpacked root wiped existing prefix"
+		bash "$T/unpacked_root_link/./install.sh" --prefix "$T/inst_unpacked" > "$T/o" 2>&1 && fail "symlinked unpacked bundle root (./ spelling) was accepted"
+		[ -f "$T/inst_unpacked/keep_existing" ] || fail "rejected symlinked unpacked root (./ spelling) wiped existing prefix"
 		# Symlinked .fpgaflow-install inside an existing prefix must be refused without touching target
 		mkdir -p "$T/sym_marker_prefix"
 		ln -s "$T/victim" "$T/sym_marker_prefix/.fpgaflow-install"

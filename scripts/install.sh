@@ -267,30 +267,48 @@ PY
         return
     fi
     # Fallback without Python 3: fail closed on traversal, absolute paths, incoming markers, and any symlink/hardlink/special node.
-    local list_out detail_out
+    # Redirect to temp files instead of piping into grep -qE so large listings never trigger SIGPIPE under pipefail.
+    local tmp_list tmp_detail
+    tmp_list="$(mktemp)"
+    tmp_detail="$(mktemp)"
     case "$archive" in
         *.tar.gz|*.tgz)
-            list_out="$(tar -tzf "$archive")" || die "could not list archive: $archive"
-            detail_out="$(tar -tvzf "$archive")" || die "could not inspect archive entries: $archive"
-            if printf '%s\n' "$detail_out" | grep -qE '^[lhcbp]'; then
+            if ! tar -tzf "$archive" > "$tmp_list"; then
+                rm -f "$tmp_list" "$tmp_detail"; die "could not list archive: $archive"
+            fi
+            if ! tar -tvzf "$archive" > "$tmp_detail"; then
+                rm -f "$tmp_list" "$tmp_detail"; die "could not inspect archive entries: $archive"
+            fi
+            if grep -qE '^[lhcbp]' "$tmp_detail"; then
+                rm -f "$tmp_list" "$tmp_detail"
                 die "python3 is required to validate symlinks, hardlinks, or special entries in archive: $archive"
             fi
             ;;
         *.zip)
-            command -v unzip >/dev/null 2>&1 || die "unzip is not installed"
-            list_out="$(unzip -Z1 "$archive")" || die "could not list archive: $archive"
-            detail_out="$(unzip -Zl "$archive")" || die "could not inspect archive entries: $archive"
-            if printf '%s\n' "$detail_out" | grep -qE '^l'; then
+            if ! command -v unzip >/dev/null 2>&1; then
+                rm -f "$tmp_list" "$tmp_detail"; die "unzip is not installed"
+            fi
+            if ! unzip -Z1 "$archive" > "$tmp_list"; then
+                rm -f "$tmp_list" "$tmp_detail"; die "could not list archive: $archive"
+            fi
+            if ! unzip -Zl "$archive" > "$tmp_detail"; then
+                rm -f "$tmp_list" "$tmp_detail"; die "could not inspect archive entries: $archive"
+            fi
+            if grep -qE '^l' "$tmp_detail"; then
+                rm -f "$tmp_list" "$tmp_detail"
                 die "python3 is required to validate symlinks in archive: $archive"
             fi
             ;;
         *)
+            rm -f "$tmp_list" "$tmp_detail"
             die "unsupported archive format: $archive"
             ;;
     esac
-    if printf '%s\n' "$list_out" | grep -qE '(^/|\\|^[A-Za-z]:|^\.\./|/\.\./|/\.\.$|^\.\.$|(^|/)\.fpgaflow-install$)'; then
+    if grep -qE '(^/|\\|^[A-Za-z]:|^\.\./|/\.\./|/\.\.$|^\.\.$|(^|/)\.fpgaflow-install$)' "$tmp_list"; then
+        rm -f "$tmp_list" "$tmp_detail"
         die "refusing unsafe path or incoming $MARKER in archive: $archive"
     fi
+    rm -f "$tmp_list" "$tmp_detail"
 }
 
 validate_install_tree() {
@@ -327,11 +345,11 @@ for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
 PY
         return
     fi
-    if find "$src" -name "$MARKER" -print -quit | grep -q .; then
+    if [ -n "$(find "$src" -name "$MARKER" -print -quit)" ]; then
         die "refusing incoming $MARKER marker in bundle: $src"
     fi
     # Without Python 3, fail closed on any symlink (regular-file, directory, or dangling) rather than guessing resolution.
-    if find "$src" -type l -print -quit | grep -q .; then
+    if [ -n "$(find "$src" -type l -print -quit)" ]; then
         die "python3 is required to validate symlinks in bundle: $src"
     fi
 }
@@ -370,15 +388,15 @@ if [ "$FROM_SOURCE" = 1 ]; then
     case "$OS" in
         Linux)
             BUILDER="$ROOT/scripts/build_linux_backend.sh"
-            [ -x "$BUILDER" ] || die "missing or non-executable Linux builder script: $BUILDER"
+            [ -f "$BUILDER" ] && [ -x "$BUILDER" ] || die "missing or non-executable Linux builder script: $BUILDER"
             ;;
         Darwin)
             BUILDER="$ROOT/scripts/build_macos_backend.sh"
-            [ -x "$BUILDER" ] || die "missing or non-executable macOS builder script: $BUILDER"
+            [ -f "$BUILDER" ] && [ -x "$BUILDER" ] || die "missing or non-executable macOS builder script: $BUILDER"
             ;;
         MINGW*|MSYS*|CYGWIN*)
             BUILDER="$ROOT/scripts/build_win64_backend.sh"
-            [ -x "$BUILDER" ] || die "missing or non-executable Windows builder script: $BUILDER"
+            [ -f "$BUILDER" ] && [ -x "$BUILDER" ] || die "missing or non-executable Windows builder script: $BUILDER"
             [ -f "$ROOT/lib/devices.tsv" ] || die "missing $ROOT/lib/devices.tsv"
             ;;
         *)
@@ -429,14 +447,8 @@ elif [ -n "$ARCHIVE" ]; then
 else
     # Install from an unpacked release bundle beside this script, or from a staged dist/ directory
     if [ -f "$SCRIPT_DIR/fpgaflow" ] && [ -f "$SCRIPT_DIR/lib/devices.tsv" ]; then
-        RAW_STAGE="$RAW_SCRIPT_DIR"
-        case "$RAW_STAGE" in
-            .) RAW_STAGE="$PWD" ;;
-            /*|[A-Za-z]:[\\/]*) ;;
-            *) RAW_STAGE="$PWD/$RAW_STAGE" ;;
-        esac
-        while [ "$RAW_STAGE" != "/" ] && [ "${RAW_STAGE%/}" != "$RAW_STAGE" ]; do RAW_STAGE="${RAW_STAGE%/}"; done
-        [ ! -L "$RAW_STAGE" ] || die "refusing symlinked unpacked bundle root: $RAW_STAGE"
+        LOGICAL_STAGE="$(cd -L "$RAW_SCRIPT_DIR" && pwd -L)"
+        [ ! -L "$LOGICAL_STAGE" ] || die "refusing symlinked unpacked bundle root: $LOGICAL_STAGE"
         [ ! -L "$0" ] || die "refusing symlinked installer in unpacked bundle: $0"
         STAGE="$SCRIPT_DIR"
     else
