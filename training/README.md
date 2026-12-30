@@ -146,3 +146,20 @@ Tang Nano, older CPLDs and other Lattice families.
 | [Build for a Tang Nano 9K](1002-tang-nano/README.md) | Use OSS CAD Suite to create and build a Gowin project | 1:15 |
 | [Build for an older CPLD](1003-older-chips/README.md) | Fit a Verilog design to an XC9572XL and inspect the JEDEC output | 1:10 |
 | [MachXO2 and Nexus chips](1004-machxo-nexus/README.md) | Build one design for both families and see what differs | 1:34 |
+
+## Planned & Scripted Next Batch (10 P0 Lessons — Ready to Record)
+
+Complete recording scripts and verified project kits ready for the next batch of course videos. These lessons are not yet rendered or published in `website/src/videos/lessons.json`.
+
+| Lesson | What you do | Files | Target |
+|---|---|---|---|
+| [LogicRook Studio in two minutes](001-overview/README.md) | Channel overview: virtual boards, simulation, verified builds, System Builder and analyzer | Script only | 2:00 |
+| [Install LogicRook Studio on Windows](002-install-windows/README.md) | Verify full or app-only ZIP with `Get-FileHash`, run `fpgaflow.exe doctor` and add optional LLVM | Script only | 1:45 |
+| [Install LogicRook Studio on Linux and macOS](003-install-linux-macos/README.md) | Install via `scripts/install.sh --from-archive` on Linux or `.dmg` + Homebrew on macOS | Script only | 1:55 |
+| [Add UART, SPI, I2C and timer interrupts](708-system-peripherals-irq/README.md) | Extend a ULX3S RISC-V system with UART, SPI, I2C, `on_interrupt` and automated `system.json` tests | `start/` + `finish/` | 1:55 |
+| [Portable 8-probe logic analyzer (`ff_scope`)](804-portable-scope/README.md) | Customize `ff_scope` probes and bit-mask trigger on Basys 3 and verify the 267-byte `FFS1` packet | `start/` + `finish/` | 1:45 |
+| [Build for a Basys 3 (Artix-7 with OpenXC7)](1101-basys3-artix7/README.md) | Install OpenXC7, check UG471 bank voltages, add XDC `DRIVE`/`SLEW` and build with `fast-build` | `start/` + `finish/` | 1:55 |
+| [Spartan-7, Zynq-7000 PL and Kintex-7](1102-series7-families/README.md) | Inspect package pins with `fpgaflow devices --pins` and retarget Arty S7-50 to PYNQ-Z2 | `start/` + `finish/` | 1:50 |
+| [Optimize Gowin designs (`Minimum area` and `Fast build`)](1201-gowin-optimize/README.md) | Compare Gowin objectives and arithmetic/DSP packing on a Tang Nano 20K 4-tap signed FIR filter | `start/` + `finish/` | 1:50 |
+| [Build for Intel Cyclone V (DE10-Nano and DE1-SoC with Mistral)](1202-cyclonev-mistral/README.md) | Build `nextpnr-mistral`, apply QSF location-only rules and retarget PWM from DE10-Nano to DE1-SoC | `start/` + `finish/` | 1:55 |
+| [Compare synthesis across 51 FPGA families](1301-cross-vendor-synth/README.md) | Compare cross-vendor LUT, ALM and DSP mapping on a portable MAC + FSM with `fpgaflow synth` | `start/` + `finish/` | 1:50 |
