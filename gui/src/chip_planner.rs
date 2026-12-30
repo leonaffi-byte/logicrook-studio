@@ -1296,12 +1296,37 @@ impl PortDir {
     }
 }
 
+/// Statically known or unresolved width of an HDL port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortWidth {
+    /// Declared without a vector range (e.g. `input wire clk`, `std_logic`).
+    Scalar,
+    /// Declared with a statically evaluated range; stores the true bit count even above 1024.
+    Known(u64),
+    /// Declared with a vector range (e.g. `[WIDTH-1:0]`) whose bounds could not be evaluated.
+    Unresolved,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct HdlPort {
     pub name: String,
     pub dir: PortDir,
-    /// `Some((msb, lsb))` for vectors.
+    /// `Some((msb, lsb))` for vectors with statically evaluated bounds.
     pub range: Option<(i64, i64)>,
+    /// True when a vector range was present in source but could not be statically evaluated.
+    pub unresolved_range: bool,
+}
+
+impl HdlPort {
+    pub fn width_info(&self) -> PortWidth {
+        if self.unresolved_range {
+            PortWidth::Unresolved
+        } else if let Some((a, b)) = self.range {
+            PortWidth::Known(a.abs_diff(b).saturating_add(1))
+        } else {
+            PortWidth::Scalar
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1526,10 +1551,20 @@ pub fn parse_verilog_modules(src: &str) -> Vec<HdlModule> {
         }
         let ports = raw
             .into_iter()
-            .map(|(n, dir, r)| HdlPort {
-                name: n,
-                dir,
-                range: r.and_then(|(a, b)| Some((eval_tokens(&a, &params, &defines)?, eval_tokens(&b, &params, &defines)?))),
+            .map(|(n, dir, r)| {
+                let (range, unresolved_range) = match r {
+                    Some((a, b)) => match (eval_tokens(&a, &params, &defines), eval_tokens(&b, &params, &defines)) {
+                        (Some(va), Some(vb)) => (Some((va, vb)), false),
+                        _ => (None, true),
+                    },
+                    None => (None, false),
+                };
+                HdlPort {
+                    name: n,
+                    dir,
+                    range,
+                    unresolved_range,
+                }
             })
             .collect();
         out.push(HdlModule { name, ports, instances });
@@ -1604,6 +1639,7 @@ pub fn parse_vhdl_entities(src: &str) -> Vec<HdlModule> {
                     let Some(Tok::Id(d)) = rhs.first() else { continue };
                     let Some(dir) = PortDir::from_kw(d) else { continue };
                     let mut range = None;
+                    let mut unresolved_range = false;
                     if let Some(lp) = rhs.iter().position(|x| x.is_p('(')) {
                         if let Some(rp) = matching(rhs, lp) {
                             let inner = &rhs[lp + 1..rp];
@@ -1613,12 +1649,19 @@ pub fn parse_vhdl_entities(src: &str) -> Vec<HdlModule> {
                                     eval_tokens(&inner[k + 1..], &params, &defines),
                                 ) {
                                     range = Some((a, b));
+                                } else {
+                                    unresolved_range = true;
                                 }
                             }
                         }
                     }
                     for n in names {
-                        ports.push(HdlPort { name: n, dir, range });
+                        ports.push(HdlPort {
+                            name: n,
+                            dir,
+                            range,
+                            unresolved_range,
+                        });
                     }
                 }
                 i = close + 1;
@@ -3663,6 +3706,11 @@ pub struct PinPlanner {
     /// Native constraint file name(s) that currently own each port assignment, so saving never
     /// duplicates rows across split constraint files.
     port_owners: HashMap<String, Vec<String>>,
+    /// Snapshot of `(site, iostd)` loaded during the last sync so `Apply` only merges ports
+    /// actually edited by the user and never overwrites external disk updates on untouched pins.
+    loaded_values: HashMap<String, (String, String)>,
+    /// Cached project-membership filter avoiding per-frame `is_dir`/`canonicalize` syscalls.
+    tab_filter: ProjectTabFilter,
     /// Throttled filesystem change-detection cache for `sync_from_editor`.
     cached_disk_hash: u64,
     cached_disk_dir: Option<PathBuf>,
@@ -3722,19 +3770,87 @@ fn paths_match(a: &Path, b: &Path) -> bool {
     }
 }
 
-fn path_in_project_dir(path: &Path, dir: &Path) -> bool {
-    let Ok(canon_dir) = fs::canonicalize(dir) else {
-        return path.starts_with(dir);
+fn path_is_direct_child_of(path: &Path, dir: &Path, canon_dir: Option<&Path>) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
     };
-    if let Ok(canon_path) = fs::canonicalize(path) {
-        return canon_path.starts_with(&canon_dir);
+    if parent == dir {
+        return true;
     }
-    if let Some(parent) = path.parent() {
-        if let Ok(canon_parent) = fs::canonicalize(parent) {
-            return canon_parent.starts_with(&canon_dir);
-        }
+    if let (Some(cd), Ok(cp)) = (canon_dir, fs::canonicalize(parent)) {
+        return cp == cd;
     }
     false
+}
+
+/// Caches whether open editor tabs are immediate children of `project_dir` so per-frame change
+/// checks (`editor_sources_hash_cached`) perform zero `is_dir`/`canonicalize` syscalls.
+#[derive(Default)]
+pub struct ProjectTabFilter {
+    project_dir: Option<PathBuf>,
+    dir_exists: bool,
+    canon_dir: Option<PathBuf>,
+    membership: HashMap<PathBuf, bool>,
+    fs_checks: usize,
+}
+
+impl ProjectTabFilter {
+    /// Number of filesystem metadata/canonicalize checks performed by this filter.
+    pub fn fs_check_count(&self) -> usize {
+        self.fs_checks
+    }
+
+    /// Synchronizes cached directory state when `project_dir` changes (or on explicit refresh).
+    pub fn sync_dir(&mut self, project_dir: Option<&Path>, force: bool) {
+        let target = project_dir.map(Path::to_path_buf);
+        if !force && self.project_dir == target {
+            return;
+        }
+        self.project_dir = target;
+        self.membership.clear();
+        if let Some(dir) = project_dir {
+            self.fs_checks += 1;
+            self.dir_exists = dir.is_dir();
+            self.canon_dir = if self.dir_exists {
+                self.fs_checks += 1;
+                fs::canonicalize(dir).ok()
+            } else {
+                None
+            };
+        } else {
+            self.dir_exists = false;
+            self.canon_dir = None;
+        }
+    }
+
+    /// Returns whether `tab` belongs directly to the active `project_dir` (immediate child or
+    /// unsaved buffer), caching per-path filesystem checks across frames.
+    pub fn tab_belongs(&mut self, tab: &crate::editor::EditorTab) -> bool {
+        if !self.dir_exists {
+            return self.project_dir.is_none();
+        }
+        let Some(tp) = tab.path.as_deref() else {
+            return true;
+        };
+        if let Some(&cached) = self.membership.get(tp) {
+            return cached;
+        }
+        let Some(dir) = self.project_dir.as_deref() else {
+            return true;
+        };
+        let belongs = if tp.parent() == Some(dir) {
+            true
+        } else {
+            self.fs_checks += 1;
+            path_is_direct_child_of(tp, dir, self.canon_dir.as_deref())
+        };
+        self.membership.insert(tp.to_path_buf(), belongs);
+        belongs
+    }
+
+    pub fn has_active_dir(&self) -> bool {
+        self.dir_exists
+    }
 }
 
 fn tab_belongs_to_project(tab: &crate::editor::EditorTab, project_dir: Option<&Path>) -> bool {
@@ -3742,7 +3858,10 @@ fn tab_belongs_to_project(tab: &crate::editor::EditorTab, project_dir: Option<&P
         return true;
     };
     match tab.path.as_deref() {
-        Some(tp) => path_in_project_dir(tp, dir),
+        Some(tp) => {
+            let canon_dir = fs::canonicalize(dir).ok();
+            path_is_direct_child_of(tp, dir, canon_dir.as_deref())
+        }
         // Unsaved in-memory buffers belong to the active workspace when no disk file conflicts.
         None => true,
     }
@@ -3943,6 +4062,7 @@ pub fn project_top_ports(
         .map(|p| crate::wizards::WizardPort {
             name: p.name.clone(),
             range: p.range,
+            unresolved_range: p.unresolved_range,
             is_input: p.dir == PortDir::In,
         })
         .collect()
@@ -3977,18 +4097,24 @@ pub fn project_disk_hash(project_dir: Option<&Path>) -> u64 {
     h.finish()
 }
 
-/// In-memory fingerprint of open editor tabs relevant to `project_dir` (zero filesystem calls).
-pub fn editor_sources_hash(project_dir: Option<&Path>, editor: &CodeEditor) -> u64 {
+/// In-memory fingerprint of open editor tabs relevant to `project_dir` using cached project
+/// membership so repeated frames perform zero `is_dir`/`canonicalize` filesystem calls.
+pub fn editor_sources_hash_cached(
+    filter: &mut ProjectTabFilter,
+    project_dir: Option<&Path>,
+    editor: &CodeEditor,
+) -> u64 {
+    filter.sync_dir(project_dir, false);
     let mut h = DefaultHasher::new();
     editor.revision.hash(&mut h);
-    let active_dir = project_dir.filter(|d| d.is_dir());
+    let active_dir = filter.has_active_dir();
     for t in &editor.tabs {
-        if !t.unreadable && is_relevant_project_file(&t.name) && tab_belongs_to_project(t, active_dir) {
+        if !t.unreadable && is_relevant_project_file(&t.name) && filter.tab_belongs(t) {
             t.id.hash(&mut h);
             t.name.hash(&mut h);
             t.path.hash(&mut h);
             t.dirty.hash(&mut h);
-            if t.dirty || active_dir.is_none() || t.path.is_none() {
+            if t.dirty || !active_dir || t.path.is_none() {
                 t.content.hash(&mut h);
             }
         }
@@ -3998,8 +4124,8 @@ pub fn editor_sources_hash(project_dir: Option<&Path>, editor: &CodeEditor) -> u
 
 impl PinPlanner {
     /// Rebuild the port table from the project's HDL and constraint files on disk, overlaid with
-    /// any dirty or unsaved open editor buffers belonging to `project_dir`. Cheap when nothing
-    /// changed: filesystem checks are throttled between explicit rescans and applies.
+    /// any dirty or unsaved open editor buffers belonging directly to `project_dir`. Cheap when
+    /// nothing changed: filesystem checks are throttled between explicit rescans and applies.
     /// Edits made in the table and not yet applied are kept across rescans. Files for another family, which stay in
     /// the project after a change of the chip, name pins that mean nothing here.
     pub fn sync_from_editor(
@@ -4017,6 +4143,7 @@ impl PinPlanner {
             || self.cached_disk_dir != dir_buf
             || self.last_disk_check.is_none_or(|t| t.elapsed() >= DISK_CHECK_INTERVAL);
         if disk_stale {
+            self.tab_filter.sync_dir(project_dir, true);
             self.cached_disk_hash = project_disk_hash(project_dir);
             self.cached_disk_dir = dir_buf;
             self.last_disk_check = Some(Instant::now());
@@ -4029,7 +4156,7 @@ impl PinPlanner {
         package.hash(&mut h);
         self.apply_gen.hash(&mut h);
         self.cached_disk_hash.hash(&mut h);
-        editor_sources_hash(project_dir, editor).hash(&mut h);
+        editor_sources_hash_cached(&mut self.tab_filter, project_dir, editor).hash(&mut h);
         let key = format!("{:016x}", h.finish());
         if !force && key == self.last_sync_key {
             return;
@@ -4077,15 +4204,27 @@ impl PinPlanner {
             .collect();
         let mut rows: Vec<PinAssignment> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
-        let mk = |port: String, dir: String, old: &HashMap<String, (String, String)>, pending: &HashSet<String>| {
+        let mut loaded_values: HashMap<String, (String, String)> = HashMap::new();
+        let mk = |port: String,
+                  dir: String,
+                  old: &HashMap<String, (String, String)>,
+                  pending: &HashSet<String>,
+                  loaded_values: &mut HashMap<String, (String, String)>| {
             let from_cs = site_map.get(&port).cloned();
-            let (site, iostd) = if pending.contains(&port) {
-                old.get(&port).cloned().unwrap_or_default()
+            let (disk_site, disk_io_raw) = match from_cs {
+                Some((s, io)) => (s, io.unwrap_or_default()),
+                None => (String::new(), String::new()),
+            };
+            let disk_io = if disk_io_raw.is_empty() {
+                "LVCMOS33".to_string()
             } else {
-                match from_cs {
-                    Some((s, io)) => (s, io.unwrap_or_default()),
-                    None => (String::new(), String::new()),
-                }
+                disk_io_raw
+            };
+            loaded_values.insert(port.clone(), (disk_site.clone(), disk_io.clone()));
+            let (site, iostd) = if pending.contains(&port) {
+                old.get(&port).cloned().unwrap_or((disk_site, disk_io))
+            } else {
+                (disk_site, disk_io)
             };
             PinAssignment {
                 port,
@@ -4096,16 +4235,17 @@ impl PinPlanner {
         };
         for (port, dir) in ports {
             if seen.insert(port.clone()) {
-                rows.push(mk(port, dir.label().to_string(), &old, &self.pending));
+                rows.push(mk(port, dir.label().to_string(), &old, &self.pending, &mut loaded_values));
             }
         }
         for port in site_map.keys() {
             if !seen.contains(port) && !site_map[port].0.is_empty() {
                 seen.insert(port.clone());
-                rows.push(mk(port.clone(), String::new(), &old, &self.pending));
+                rows.push(mk(port.clone(), String::new(), &old, &self.pending, &mut loaded_values));
             }
         }
         self.pending.retain(|p| seen.contains(p));
+        self.loaded_values = loaded_values;
         self.rows = rows;
         self.row_keys = self.rows.iter().map(|r| r.port.to_lowercase()).collect();
         self.selected_row = sel_port.and_then(|sp| self.rows.iter().position(|r| r.port == sp));
@@ -4246,6 +4386,30 @@ impl PinPlanner {
                         .map(|t| t.name.clone())
                 });
 
+            // Re-read immediate project-directory native constraint files immediately before
+            // merging (bypassing the 2-second sync throttle) so external disk edits on untouched
+            // pins are never overwritten and split-file ownership reflects live disk state.
+            let fresh_files = collect_project_files(Some(dir), editor);
+            let mut fresh_owners: HashMap<String, Vec<String>> = HashMap::new();
+            let mut fresh_sites: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+            for f in &fresh_files {
+                if let Some(c_fmt) = constraint_fmt_for(&f.name).filter(|c_fmt| *c_fmt == fmt) {
+                    for (port, (site, io)) in parse_pin_constraints(c_fmt, &f.content) {
+                        let owners = fresh_owners.entry(port.clone()).or_default();
+                        if !owners.iter().any(|o| o.eq_ignore_ascii_case(&f.name)) {
+                            owners.push(f.name.clone());
+                        }
+                        let e = fresh_sites.entry(port).or_insert((String::new(), None));
+                        if !site.is_empty() {
+                            e.0 = site;
+                        }
+                        if io.is_some() {
+                            e.1 = io;
+                        }
+                    }
+                }
+            }
+
             let (default_fname, default_creating) = match existing_name {
                 Some(name) => (name, false),
                 None if assigned == 0 && skipped.is_some() => {
@@ -4263,13 +4427,45 @@ impl PinPlanner {
                 }
             };
 
-            // Route each port strictly to the native constraint file(s) that own it; only newly
-            // assigned ports without an existing owner go to `default_fname`. This prevents split
-            // constraint files (e.g. `clock.pcf` + `leds.pcf`) from duplicating each other's rows.
+            // Merge ONLY rows the user actually edited (or all assigned rows when creating a brand
+            // new constraint file). Untouched ports keep whatever is currently on disk.
+            let is_edited = |r: &PinAssignment| {
+                self.pending.contains(&r.port)
+                    || self
+                        .loaded_values
+                        .get(&r.port)
+                        .is_none_or(|(s, io)| s != &r.site || io != &r.iostd)
+            };
+            let mut external_conflicts: Vec<String> = Vec::new();
+            let rows_to_write: Vec<PinAssignment> = if default_creating {
+                rows.iter().filter(|r| !r.site.trim().is_empty()).cloned().collect()
+            } else {
+                rows.iter()
+                    .filter(|r| is_edited(r))
+                    .inspect(|r| {
+                        let loaded_site = self
+                            .loaded_values
+                            .get(&r.port)
+                            .map_or("", |(s, _)| s.as_str());
+                        let disk_site = fresh_sites
+                            .get(&r.port)
+                            .map_or("", |(s, _)| s.as_str());
+                        if !disk_site.is_empty()
+                            && disk_site != loaded_site
+                            && disk_site != r.site.trim()
+                        {
+                            external_conflicts.push(format!("{} (disk had {disk_site})", r.port));
+                        }
+                    })
+                    .cloned()
+                    .collect()
+            };
+
+            // Route each edited port strictly to the immediate project-dir native constraint
+            // file(s) that own it; only newly assigned unowned ports go to `default_fname`.
             let mut per_file: BTreeMap<String, Vec<PinAssignment>> = BTreeMap::new();
-            for row in &rows {
-                let owners: Vec<String> = self
-                    .port_owners
+            for row in &rows_to_write {
+                let owners: Vec<String> = fresh_owners
                     .get(&row.port)
                     .into_iter()
                     .flatten()
@@ -4307,6 +4503,7 @@ impl PinPlanner {
                 disk_crlf: Option<bool>,
                 disk_bom: Option<bool>,
                 changed: bool,
+                ports: Vec<String>,
             }
             let mut prepared: Vec<PreparedWrite> = Vec::new();
             for (fname, file_rows) in per_file {
@@ -4346,8 +4543,13 @@ impl PinPlanner {
                     } else {
                         (String::new(), None, None)
                     };
-                let merged = merge_constraints(fmt, &existing_text, &file_rows);
+                let merged = if file_rows.is_empty() && existed_on_disk {
+                    existing_text.clone()
+                } else {
+                    merge_constraints(fmt, &existing_text, &file_rows)
+                };
                 let changed = !(existed_on_disk && !open_dirty && merged == existing_text);
+                let ports = file_rows.iter().map(|r| r.port.clone()).collect();
                 prepared.push(PreparedWrite {
                     fname,
                     creating: !existed_on_disk,
@@ -4355,10 +4557,12 @@ impl PinPlanner {
                     disk_crlf,
                     disk_bom,
                     changed,
+                    ports,
                 });
             }
 
             let mut saved_names: Vec<String> = Vec::new();
+            let mut saved_ports: HashSet<String> = HashSet::new();
             let mut any_created = false;
             for item in prepared {
                 if !item.changed {
@@ -4374,14 +4578,56 @@ impl PinPlanner {
                     Ok(_) => {
                         any_created |= item.creating;
                         saved_names.push(item.fname);
+                        saved_ports.extend(item.ports);
                     }
                     Err(e) => {
-                        self.set_status(format!("Could not save {}: {e}", item.fname), true);
+                        if !saved_names.is_empty() {
+                            self.pending.retain(|port| !saved_ports.contains(port));
+                            self.keep_status = true;
+                            self.apply_gen = self.apply_gen.wrapping_add(1);
+                            self.last_disk_check = None;
+                            self.set_status(
+                                format!(
+                                    "Saved {}, but could not save {}: {e}",
+                                    saved_names.join(", "),
+                                    item.fname
+                                ),
+                                true,
+                            );
+                        } else {
+                            self.set_status(format!("Could not save {}: {e}", item.fname), true);
+                        }
                         return;
                     }
                 }
             }
 
+            // Reconcile untouched rows with any fresh external disk updates immediately.
+            let edited_set: HashSet<&str> = rows_to_write.iter().map(|r| r.port.as_str()).collect();
+            for row in &mut self.rows {
+                if edited_set.contains(row.port.as_str()) {
+                    if !wrong.iter().any(|w| w.port == row.port) {
+                        self.loaded_values
+                            .insert(row.port.clone(), (row.site.clone(), row.iostd.clone()));
+                    }
+                } else if let Some((disk_site, disk_io)) = fresh_sites.get(&row.port) {
+                    let io = disk_io
+                        .clone()
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| "LVCMOS33".into());
+                    row.site = disk_site.clone();
+                    row.iostd = io.clone();
+                    self.loaded_values
+                        .insert(row.port.clone(), (disk_site.clone(), io));
+                }
+            }
+            self.port_owners = fresh_owners;
+
+            let total_assigned = self
+                .rows
+                .iter()
+                .filter(|r| !r.site.trim().is_empty() && !lacks_pin(info, &r.site))
+                .count();
             if saved_names.is_empty() {
                 self.set_status(format!("{default_fname} is already up to date."), false);
             } else {
@@ -4394,11 +4640,22 @@ impl PinPlanner {
                     "Saved"
                 };
                 self.set_status(
-                    format!("{verb} {} with {}.", saved_names.join(", "), pin_count(assigned)),
+                    format!("{verb} {} with {}.", saved_names.join(", "), pin_count(total_assigned)),
                     false,
                 );
             }
             self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+            if !external_conflicts.is_empty() {
+                self.set_status(
+                    format!(
+                        "{} Updated ports that also changed on disk: {}.",
+                        self.status_msg,
+                        external_conflicts.join(", ")
+                    )
+                    .trim_start(),
+                    false,
+                );
+            }
             if let Some(why) = skipped {
                 self.set_status(format!("{} {why}", self.status_msg).trim_start(), true);
             }
@@ -6186,7 +6443,117 @@ mod tests {
         // External file untouched.
         assert_eq!(fs::read_to_string(&ext_pcf).unwrap(), "set_io led[1] 42\nset_io stray 43\n");
 
+        // Nested subdirectory constraint file (`backup/pins.pcf`) opened in editor must be ignored!
+        let backup_dir = dir.join("backup");
+        fs::create_dir_all(&backup_dir).unwrap();
+        let nested_pcf = backup_dir.join("pins.pcf");
+        fs::write(&nested_pcf, "set_io clk 42\nset_io nested_only 43\n").unwrap();
+        ed.open_file(&nested_pcf);
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        assert_eq!(
+            sites(&planner),
+            [("clk", "35"), ("led[0]", "37"), ("led[1]", "39")],
+            "nested backup/pins.pcf must never contaminate root PinPlanner"
+        );
+        assert!(!planner.port_owners.values().flatten().any(|o| o.eq_ignore_ascii_case("pins.pcf")));
+
         let _ = fs::remove_dir_all(&dir);
         let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn pin_planner_apply_preserves_external_disk_edits_and_reports_partial_split_failure() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_ext_edit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(
+            dir.join("top.v"),
+            "module top(input clk, output [1:0] led); endmodule\n",
+        )
+        .unwrap();
+        let pcf = dir.join("top.pcf");
+        fs::write(&pcf, "set_io clk 35\n").unwrap();
+
+        let pins = ["35", "36", "11", "37"].map(|name| PackagePin {
+            name: name.into(),
+            ..Default::default()
+        });
+        let info = PackageInfo::new("sg48", pins.into());
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+
+        // Sync loads clk=35 and arms the 2-second disk throttle.
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        assert_eq!(sites(&planner), [("clk", "35"), ("led[0]", ""), ("led[1]", "")]);
+
+        // External tool updates clk from 35 -> 36 on disk while user only edits led[0] = 11.
+        fs::write(&pcf, "set_io clk 36\n").unwrap();
+        planner.rows[1].site = "11".into();
+        planner.pending.insert("led[0]".into());
+
+        // Apply must re-read disk immediately, merge ONLY led[0]=11, and preserve clk=36!
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert!(!planner.status_error, "{}", planner.status_msg);
+        let saved = fs::read_to_string(&pcf).unwrap();
+        assert!(saved.contains("set_io clk 36"), "external disk edit clk=36 was lost: {saved}");
+        assert!(!saved.contains("set_io clk 35"), "stale clk=35 overwrote external edit: {saved}");
+        assert!(saved.contains("set_io led[0] 11"), "{saved}");
+        assert_eq!(planner.rows[0].site, "36", "untouched row should reconcile to fresh disk value");
+
+        // Partial split-file write failure: when a_clock.pcf succeeds and z_leds.pcf fails,
+        // status_msg accurately reports which file succeeded and which failed.
+        let split_dir = std::env::temp_dir().join(format!("fpgaflow_partial_split_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&split_dir);
+        fs::create_dir_all(&split_dir).unwrap();
+        fs::write(split_dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        fs::write(split_dir.join("a_clock.pcf"), "set_io clk 35\n").unwrap();
+        fs::create_dir_all(split_dir.join("z_leds.pcf")).unwrap(); // Directory blocks atomic replace!
+        let mut ed2 = CodeEditor::default();
+        ed2.close_all();
+        ed2.new_tab("z_leds.pcf", "set_io led 11\n", Lang::Pcf);
+        let mut p2 = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(PackageInfo::new(
+                "sg48",
+                ["35", "36", "11", "37"].map(|n| PackagePin { name: n.into(), ..Default::default() }).into(),
+            )))),
+            ..Default::default()
+        };
+        p2.sync_from_editor(&ed2, Some(&split_dir), "ice40", "iCE40UP5K", "sg48", true);
+        p2.rows[0].site = "36".into();
+        p2.rows[1].site = "37".into();
+        p2.pending.insert("clk".into());
+        p2.pending.insert("led".into());
+        p2.apply(&mut ed2, Some(&split_dir), "ice40");
+        assert!(p2.status_error);
+        assert!(
+            p2.status_msg.contains("Saved a_clock.pcf, but could not save z_leds.pcf"),
+            "partial split failure must report both succeeded and failed files: {}",
+            p2.status_msg
+        );
+        assert!(fs::read_to_string(split_dir.join("a_clock.pcf")).unwrap().contains("set_io clk 36"));
+        assert!(!p2.pending.contains("clk"), "succeeded port pending flag should clear");
+        assert!(p2.pending.contains("led"), "failed port pending flag should remain");
+        let _ = fs::remove_dir_all(&split_dir);
+
+        // Oversized (>1024) and parameterized ranges stay distinct from 1-bit scalars.
+        let parsed_v = parse_verilog_modules(
+            "module m #(parameter W = 8) (input clk, input [2047:0] huge, input [W-1:0] dyn_bus, input [U-1:0] unknown_bus); endmodule",
+        );
+        assert_eq!(parsed_v[0].ports[0].width_info(), PortWidth::Scalar);
+        assert_eq!(parsed_v[0].ports[1].width_info(), PortWidth::Known(2048));
+        assert_eq!(parsed_v[0].ports[2].width_info(), PortWidth::Known(8));
+        assert_eq!(parsed_v[0].ports[3].width_info(), PortWidth::Unresolved);
+        let parsed_vhdl = parse_vhdl_entities(
+            "entity e is port (clk : in std_logic; bus : in std_logic_vector(WIDTH-1 downto 0)); end entity;",
+        );
+        assert_eq!(parsed_vhdl[0].ports[0].width_info(), PortWidth::Scalar);
+        assert_eq!(parsed_vhdl[0].ports[1].width_info(), PortWidth::Unresolved);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

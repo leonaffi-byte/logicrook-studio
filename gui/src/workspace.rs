@@ -2183,9 +2183,9 @@ fn parsed_openfpgaloader_flags(extra_args: &str) -> (Vec<String>, Option<String>
             }
         } else if let Some(val) = w.strip_prefix("--cable=") {
             cable = Some(val.to_string());
-        } else if w == "-f" || w == "--write-flash" {
+        } else if w == "-f" || w == "--write-flash" || w == "--flash" {
             has_flash = true;
-        } else if w == "-m" || w == "--write-sram" {
+        } else if w == "-m" || w == "--write-sram" || w == "--sram" {
             has_sram = true;
         }
         i += 1;
@@ -2193,23 +2193,33 @@ fn parsed_openfpgaloader_flags(extra_args: &str) -> (Vec<String>, Option<String>
     (words, board, cable, has_flash, has_sram)
 }
 
+/// Whether the configured `(flow, board_id)` is a USB DFU board whose built-in bootloader writes
+/// flash directly instead of volatile SRAM.
+pub fn is_dfu_board(flow: &str, board_id: Option<&str>) -> bool {
+    let Some(id) = board_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    if let Some(profile) = openfpgaloader_board_for_flow(flow, id) {
+        return is_dfu_board_profile(profile);
+    }
+    flow == "ice40" && is_dfu_board_profile(id)
+}
+
 /// Whether `openFPGALoader` will use a USB DFU target for this `(flow, board_id, extra_args)`.
+/// Honors the configured `board_id` whenever `extra_args` does not explicitly override `-b` or
+/// select a non-DFU `-c` cable (so options like `-v` on Fomu/OrangeCrab still enforce DFU rules).
 pub fn is_dfu_openfpgaloader(flow: &str, board_id: Option<&str>, extra_args: &str) -> bool {
-    let (words, board_flag, cable_flag, _, _) = parsed_openfpgaloader_flags(extra_args);
+    let (_words, board_flag, cable_flag, _, _) = parsed_openfpgaloader_flags(extra_args);
     if cable_flag.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("dfu")) {
         return true;
     }
     if let Some(b) = board_flag.as_deref() {
         return is_dfu_board_profile(b);
     }
-    if words.is_empty() {
-        if let Some(id) = board_id.map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some(profile) = openfpgaloader_board_for_flow(flow, id) {
-                return is_dfu_board_profile(profile);
-            }
-        }
+    if cable_flag.is_some() {
+        return false;
     }
-    false
+    is_dfu_board(flow, board_id)
 }
 
 /// Whether volatile SRAM-only loading is supported for this `(tool, flow, board_id, extra_args)`.
@@ -2218,12 +2228,31 @@ pub fn sram_supported(tool: &str, flow: &str, board_id: Option<&str>, extra_args
         return Err("Programming is unavailable for this target.");
     }
     if tool == "openFPGALoader" {
+        let (_, _, _, has_flash, has_sram) = parsed_openfpgaloader_flags(extra_args);
+        if has_flash && has_sram {
+            return Err("Programmer options cannot combine flash (-f) and SRAM (-m) flags.");
+        }
         if is_dfu_openfpgaloader(flow, board_id, extra_args) {
             return Err("This board uses a USB DFU bootloader, which writes flash directly and does not support volatile SRAM loading. Use Flash instead.");
         }
-        let (_, _, _, has_flash, _) = parsed_openfpgaloader_flags(extra_args);
         if has_flash {
             return Err("Programmer options request flash writing (-f / --write-flash), so SRAM loading is unavailable.");
+        }
+    }
+    Ok(())
+}
+
+/// Whether flash programming is supported for this `(tool, flow, extra_args)` combination,
+/// rejecting contradictory SRAM-only flags (such as `-m` / `--sram`) in programmer options.
+pub fn flash_supported_with_args(tool: &str, flow: &str, extra_args: &str) -> Result<(), &'static str> {
+    flash_supported(flow)?;
+    if tool == "openFPGALoader" {
+        let (_, _, _, has_flash, has_sram) = parsed_openfpgaloader_flags(extra_args);
+        if has_flash && has_sram {
+            return Err("Programmer options cannot combine flash (-f) and SRAM (-m) flags.");
+        }
+        if has_sram {
+            return Err("Programmer options request SRAM loading (-m / --sram), which conflicts with Flash programming.");
         }
     }
     Ok(())
@@ -2265,6 +2294,21 @@ pub fn tools_for_flow(flow: &str) -> &'static [&'static str] {
         "ice40" => &["iceprog", "openFPGALoader"],
         "ecp5" => &["ecpprog", "openFPGALoader"],
         _ => &["openFPGALoader"],
+    }
+}
+
+/// Programmer tools in preference order for `(flow, board_id)`. On USB DFU boards (Fomu,
+/// OrangeCrab), `openFPGALoader` is preferred first so DFU transport rules apply by default even
+/// when `iceprog` or `ecpprog` is also installed.
+pub fn preferred_tools_for_target(flow: &str, board_id: Option<&str>) -> &'static [&'static str] {
+    if is_dfu_board(flow, board_id) {
+        match flow {
+            "ice40" => &["openFPGALoader", "iceprog"],
+            "ecp5" => &["openFPGALoader", "ecpprog"],
+            _ => tools_for_flow(flow),
+        }
+    } else {
+        tools_for_flow(flow)
     }
 }
 
@@ -2361,7 +2405,7 @@ pub fn build_prog_command_with_board(
     extra_args: &str,
 ) -> Result<Vec<String>, String> {
     if flash {
-        flash_supported(flow).map_err(str::to_string)?;
+        flash_supported_with_args(tool, flow, extra_args).map_err(str::to_string)?;
     } else {
         sram_supported(tool, flow, board_id, extra_args).map_err(str::to_string)?;
     }
@@ -2381,12 +2425,13 @@ pub fn build_prog_command_with_board(
         }
         "openFPGALoader" => {
             let extra = split_shell_words(extra_args)?;
-            let (_, _, _, has_flash_flag, has_sram_flag) = parsed_openfpgaloader_flags(extra_args);
-            if extra.is_empty() {
+            let (_, board_flag, cable_flag, has_flash_flag, has_sram_flag) =
+                parsed_openfpgaloader_flags(extra_args);
+            if board_flag.is_none() && cable_flag.is_none() {
                 let default_args = default_openfpgaloader_args(flow, board_id);
                 if !default_args.is_empty() {
                     v.extend(default_args.split_whitespace().map(str::to_string));
-                } else if flow == "ice40" {
+                } else if extra.is_empty() && flow == "ice40" {
                     v.push("-b".into());
                     v.push("ice40_generic".into());
                 }
@@ -2810,10 +2855,27 @@ mod tests {
             assert_eq!(flash_cmd, vec!["openFPGALoader", "-b", profile, "-f", bit]);
         }
         // Explicit DFU options in extra_args also disable SRAM even without BOARD=.
-        for opts in ["-b fomu", "-b orangeCrab", "--board=orangecrab", "-c dfu", "--cable=dfu", "-f -b ulx3s"] {
+        for opts in ["-b fomu", "-b orangeCrab", "--board=orangecrab", "-c dfu", "--cable=dfu", "-f -b ulx3s", "--flash"] {
             assert!(sram_supported("openFPGALoader", "ecp5", None, opts).is_err(), "{opts}");
             assert!(build_prog_command_with_board(root, "openFPGALoader", "ecp5", None, Path::new("d.bit"), false, opts).is_err(), "{opts}");
         }
+        // Non-transport options like `-v` on Fomu/OrangeCrab STILL enforce DFU flash-only and preserve `-b <profile>`.
+        assert!(is_dfu_openfpgaloader("ice40", Some("fomu"), "-v"));
+        assert!(sram_supported("openFPGALoader", "ice40", Some("fomu"), "-v").is_err());
+        assert!(build_prog_command_with_board(root, "openFPGALoader", "ice40", Some("fomu"), Path::new("d.bin"), false, "-v").is_err());
+        assert_eq!(
+            build_prog_command_with_board(root, "openFPGALoader", "ice40", Some("fomu"), Path::new("d.bin"), true, "-v").unwrap(),
+            vec!["openFPGALoader", "-b", "fomu", "-f", "-v", "d.bin"]
+        );
+        // Contradictory destination flags (e.g. `-b fomu -m` or `--sram` under Flash) are rejected cleanly.
+        for bad_flash in ["-b fomu -m", "--sram", "--write-sram", "-f -m"] {
+            assert!(flash_supported_with_args("openFPGALoader", "ice40", bad_flash).is_err(), "{bad_flash}");
+            assert!(build_prog_command_with_board(root, "openFPGALoader", "ice40", Some("fomu"), Path::new("d.bin"), true, bad_flash).is_err(), "{bad_flash}");
+        }
+        // DFU boards prefer openFPGALoader ahead of iceprog/ecpprog when both are installed.
+        assert_eq!(preferred_tools_for_target("ice40", Some("fomu")), &["openFPGALoader", "iceprog"]);
+        assert_eq!(preferred_tools_for_target("ecp5", Some("orangecrab")), &["openFPGALoader", "ecpprog"]);
+        assert_eq!(preferred_tools_for_target("ice40", Some("icestick")), &["iceprog", "openFPGALoader"]);
         // External JTAG cable override on OrangeCrab allows volatile SRAM loading.
         assert!(sram_supported("openFPGALoader", "ecp5", Some("orangecrab"), "-c ft2232").is_ok());
         // MachXO2 refuses flash (no JEDEC) while allowing SRAM.

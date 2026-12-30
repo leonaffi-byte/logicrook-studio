@@ -205,12 +205,27 @@ fn stage_session_files(
         }
     }
 
-    // 3. Resolve dependency files against dirty overlays, surfacing missing files cleanly.
+    // 3. Resolve dependency files: prefer preload-time snapshots (coherent clean + dirty),
+    // then dirty project overlays, then disk files (surfacing missing files cleanly).
+    let snapshot_root = dir.join("snapshot");
     let canon_proj = adapter
         .project_dir
         .as_ref()
         .and_then(|p| fs::canonicalize(p).ok());
-    let resolve_dep = |path: &Path| -> Result<PathBuf, String> {
+    let resolve_dep = |idx: usize, path: &Path| -> Result<PathBuf, String> {
+        if let Some(text) = adapter.dep_snapshots.get(path) {
+            fs::create_dir_all(&snapshot_root)
+                .map_err(|e| format!("Cannot create snapshot directory: {e}"))?;
+            let fname = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| format!("dep_{idx}.v"));
+            let dst = snapshot_root.join(format!("{idx}_{fname}"));
+            fs::write(&dst, text.replace("\r\n", "\n").as_bytes())
+                .map_err(|e| format!("Cannot stage snapshot for {}: {e}", path.display()))?;
+            return Ok(dst);
+        }
         if let Some(proj) = adapter.project_dir.as_ref() {
             let rel_opt = path
                 .strip_prefix(proj)
@@ -235,8 +250,12 @@ fn stage_session_files(
 
     let mut vhdl_deps: Vec<PathBuf> = Vec::new();
     let mut verilog_files: Vec<PathBuf> = Vec::new();
-    for path in &adapter.files {
-        let resolved = resolve_dep(path)?;
+    let mut orig_dep_parents: Vec<PathBuf> = Vec::new();
+    for (idx, path) in adapter.files.iter().enumerate() {
+        let resolved = resolve_dep(idx, path)?;
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            push_unique_dir(&mut orig_dep_parents, parent.to_path_buf());
+        }
         if Adapter::is_vhdl(&resolved) {
             vhdl_deps.push(resolved);
         } else {
@@ -281,6 +300,9 @@ fn stage_session_files(
         if let Some(folder) = path.parent() {
             push_unique_dir(&mut include_dirs, folder.to_path_buf());
         }
+    }
+    for parent in orig_dep_parents {
+        push_unique_dir(&mut include_dirs, parent);
     }
 
     Ok(StagedSession {
@@ -495,6 +517,7 @@ pub(super) struct ProjectVirtualLoad {
     pub top_text: String,
     pub top_module: chip_planner::HdlModule,
     pub dep_files: Vec<PathBuf>,
+    pub dep_snapshots: std::collections::BTreeMap<PathBuf, String>,
     pub overlays: std::collections::BTreeMap<PathBuf, String>,
     pub board: Option<workspace::BoardPreset>,
     pub freq_mhz: f64,
@@ -1114,6 +1137,21 @@ impl VirtualFpga {
     #[cfg(test)]
     pub(super) fn test_overlays(&self) -> &std::collections::BTreeMap<PathBuf, String> {
         &self.adapter.overlays
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_dep_snapshots(&self) -> &std::collections::BTreeMap<PathBuf, String> {
+        &self.adapter.dep_snapshots
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_stage_into(&self, dir: &Path) -> Result<(), String> {
+        let bench = if self.adapter.custom {
+            self.adapter.bench(&self.layout, false)?
+        } else {
+            self.layout.instrument(None, self.uart_enabled(), false)
+        };
+        stage_session_files(dir, &self.source, &bench, &self.adapter).map(|_| ())
     }
 
     #[cfg(test)]

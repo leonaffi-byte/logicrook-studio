@@ -21,33 +21,42 @@ use std::time::{Duration, Instant};
 pub struct WizardPort {
     pub name: String,
     /// Declared vector bounds `(msb, lsb)` (e.g. `Some((15, 8))` for `[15:8]`,
-    /// `Some((0, 7))` for `(0 to 7)`), or `None` for scalar ports.
+    /// `Some((0, 7))` for `(0 to 7)`), or `None` for scalar or unresolved-width ports.
     pub range: Option<(i64, i64)>,
+    /// True when a vector range was declared (e.g. `[WIDTH-1:0]`) but could not be evaluated
+    /// statically; prevents collapsing parameterized buses into 1-bit scalars.
+    pub unresolved_range: bool,
     pub is_input: bool,
 }
 
 impl WizardPort {
     pub fn scalar(name: impl Into<String>, is_input: bool) -> Self {
-        Self { name: name.into(), range: None, is_input }
+        Self { name: name.into(), range: None, unresolved_range: false, is_input }
     }
 
     pub fn vector(name: impl Into<String>, msb: i64, lsb: i64, is_input: bool) -> Self {
-        Self { name: name.into(), range: Some((msb, lsb)), is_input }
+        Self { name: name.into(), range: Some((msb, lsb)), unresolved_range: false, is_input }
     }
 
-    pub fn width(&self) -> usize {
+    /// True width in bits when statically known, or `None` for unresolved parameterized widths.
+    /// Does not collapse oversized spans (> 1024) to 1.
+    pub fn width(&self) -> Option<u64> {
+        if self.unresolved_range {
+            return None;
+        }
         match self.range {
-            Some((a, b)) => {
-                let span = a.abs_diff(b);
-                if span > 1023 { 1 } else { span as usize + 1 }
-            }
-            None => 1,
+            Some((a, b)) => Some(a.abs_diff(b).saturating_add(1)),
+            None => Some(1),
         }
     }
 
     /// Expands this port into per-bit constraint names, preserving declared bit indices
-    /// (e.g. `[15:8]` -> `port[15]`, `port[14]`, ..., `port[8]`).
+    /// (e.g. `[15:8]` -> `port[15]`, `port[14]`, ..., `port[8]`). Unresolved or oversized
+    /// (> 1024 bits) vectors stay as a single unexpanded port name.
     pub fn bit_names(&self) -> Vec<String> {
+        if self.unresolved_range {
+            return vec![self.name.clone()];
+        }
         match self.range {
             Some((msb, lsb)) => {
                 if msb.abs_diff(lsb) > 1023 {
@@ -4205,7 +4214,7 @@ impl WizardsHub {
                     .ctx
                     .top_ports
                     .iter()
-                    .find(|p| p.is_input && p.width() == 1 && p.name.to_ascii_lowercase().contains("clk") && !self.cons.clocks.iter().any(|c| c.port == p.name))
+                    .find(|p| p.is_input && p.width() == Some(1) && p.name.to_ascii_lowercase().contains("clk") && !self.cons.clocks.iter().any(|c| c.port == p.name))
                     .map(|p| p.name.clone())
                     .unwrap_or_default();
                 self.cons.clocks.push(ClockRow { port: guess, mhz: 0.0 });

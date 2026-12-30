@@ -332,7 +332,9 @@ struct WizardPortsCache {
     editor_sig: u64,
     disk_sig: u64,
     last_fs_check: Option<Instant>,
+    tab_filter: chip_planner::ProjectTabFilter,
     ports: Vec<wizards::WizardPort>,
+    constraints_file: Option<String>,
     #[cfg(test)]
     fs_scans: usize,
 }
@@ -789,6 +791,13 @@ impl StudioApp {
                 (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
             );
         }
+        if workspace::is_dfu_board(
+            &new_flow,
+            (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+        ) && self.programmer.tools.iter().any(|(t, _)| t == "openFPGALoader")
+        {
+            self.prog_tool = "openFPGALoader".into();
+        }
         if workspace::is_dfu_openfpgaloader(
             &new_flow,
             (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
@@ -847,6 +856,7 @@ impl StudioApp {
         self.fs_rev = self.fs_rev.wrapping_add(1);
         self.board_id.clear();
         self.programmer = ProgrammerState::default();
+        self.prog_tool.clear();
         self.reports_tab = ReportsTab::Summary;
         self.constraints_tab = ConstraintsTab::PinPlanner;
         self.console_tab = ConsoleTab::Output;
@@ -1533,8 +1543,14 @@ impl StudioApp {
                         self.programmer.log_lines.extend(logs);
                         self.programmer.busy = false;
                         let flow = self.flow();
-                        if !self.programmer.tools.iter().any(|(t, _)| *t == self.prog_tool) {
-                            self.prog_tool = workspace::tools_for_flow(&flow)
+                        let board_opt = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+                        let preferred = workspace::preferred_tools_for_target(&flow, board_opt);
+                        let prefer_dfu_ofl = workspace::is_dfu_board(&flow, board_opt)
+                            && self.programmer.tools.iter().any(|(x, _)| x == "openFPGALoader");
+                        if prefer_dfu_ofl
+                            || !self.programmer.tools.iter().any(|(t, _)| *t == self.prog_tool)
+                        {
+                            self.prog_tool = preferred
                                 .iter()
                                 .find(|t| self.programmer.tools.iter().any(|(x, _)| x == *t))
                                 .map(|t| t.to_string())
@@ -1987,10 +2003,9 @@ impl StudioApp {
         self.native_ghdl
     }
 
-    fn active_top_ports(&mut self) -> Vec<wizards::WizardPort> {
+    fn active_wizard_project_info(&mut self) -> (Vec<wizards::WizardPort>, Option<String>) {
         const DISK_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
         let dir = self.project_dir();
-        let editor_sig = chip_planner::editor_sources_hash(dir.as_deref(), &self.editor);
         let need_fs_scan = self.wizard_ports_cache.project_dir != dir
             || self.wizard_ports_cache.fs_rev != self.fs_rev
             || self
@@ -2002,11 +2017,22 @@ impl StudioApp {
             {
                 self.wizard_ports_cache.fs_scans += 1;
             }
+            self.wizard_ports_cache
+                .tab_filter
+                .sync_dir(dir.as_deref(), true);
             self.wizard_ports_cache.last_fs_check = Some(Instant::now());
+            self.wizard_ports_cache.constraints_file = dir
+                .as_deref()
+                .and_then(workspace::find_constraints_file);
             chip_planner::project_disk_hash(dir.as_deref())
         } else {
             self.wizard_ports_cache.disk_sig
         };
+        let editor_sig = chip_planner::editor_sources_hash_cached(
+            &mut self.wizard_ports_cache.tab_filter,
+            dir.as_deref(),
+            &self.editor,
+        );
         let changed = self.wizard_ports_cache.project_dir != dir
             || self.wizard_ports_cache.top_module != self.top_module
             || self.wizard_ports_cache.editor_sig != editor_sig
@@ -2023,13 +2049,21 @@ impl StudioApp {
         } else {
             self.wizard_ports_cache.fs_rev = self.fs_rev;
         }
-        self.wizard_ports_cache.ports.clone()
+        (
+            self.wizard_ports_cache.ports.clone(),
+            self.wizard_ports_cache.constraints_file.clone(),
+        )
+    }
+
+    #[cfg(test)]
+    fn active_top_ports(&mut self) -> Vec<wizards::WizardPort> {
+        self.active_wizard_project_info().0
     }
 
     fn open_project_in_virtual_fpga(&mut self) {
-        let board_id = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
-        let board = workspace::match_virtual_board(board_id, &self.device, &self.package);
         let Some(dir) = self.project_dir() else {
+            let board_id = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+            let board = workspace::match_virtual_board(board_id, &self.device, &self.package);
             self.virtual_fpga.open_demo(board);
             return;
         };
@@ -2071,7 +2105,7 @@ impl StudioApp {
                 })
         };
 
-        // Capture ALL dirty project-local editor buffers (top, child modules, includes, memory files).
+        // 1. Capture ALL dirty project-local editor buffers (including dirty design.cfg FIRST).
         let mut overlays: std::collections::BTreeMap<PathBuf, String> =
             std::collections::BTreeMap::new();
         let mut dirty_cfg_text: Option<String> = None;
@@ -2101,7 +2135,27 @@ impl StudioApp {
             }
         }
 
-        // Read effective design.cfg (preferring dirty editor buffer if open).
+        // Snapshot clean top-level header includes so they also stay coherent across Open -> Run.
+        if let Ok(rd) = fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if !p.is_file() {
+                    continue;
+                }
+                let name = e.file_name().to_string_lossy().to_string();
+                let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase());
+                if matches!(ext.as_deref(), Some("vh" | "svh" | "inc")) {
+                    let rel = PathBuf::from(&name);
+                    if !overlays.contains_key(&rel) {
+                        if let Ok((txt, _, _)) = editor::read_text_file(&p) {
+                            overlays.insert(rel, txt);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Read effective design.cfg (preferring dirty editor buffer) BEFORE selecting the board.
         let cfg_map = if let Some(ref txt) = dirty_cfg_text {
             core::parse_cfg_text(txt.strip_prefix('\u{FEFF}').unwrap_or(txt))
         } else {
@@ -2109,6 +2163,44 @@ impl StudioApp {
                 .map(|(txt, _, _)| core::parse_cfg_text(&txt))
                 .unwrap_or_default()
         };
+        let effective_board_id: Option<String> = if dirty_cfg_text.is_some() {
+            cfg_map
+                .get("BOARD")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        } else {
+            (!self.board_id.trim().is_empty())
+                .then(|| self.board_id.trim().to_string())
+                .or_else(|| {
+                    cfg_map
+                        .get("BOARD")
+                        .map(|v| v.trim().to_string())
+                        .filter(|v| !v.is_empty())
+                })
+        };
+        let effective_device: String = if dirty_cfg_text.is_some() {
+            cfg_map
+                .get("DEVICE")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| self.device.clone())
+        } else {
+            self.device.clone()
+        };
+        let effective_package: String = if dirty_cfg_text.is_some() {
+            cfg_map
+                .get("PACKAGE")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| self.package.clone())
+        } else {
+            self.package.clone()
+        };
+        let board = workspace::match_virtual_board(
+            effective_board_id.as_deref(),
+            &effective_device,
+            &effective_package,
+        );
         let effective_freq = cfg_map
             .get("FREQ")
             .and_then(|v| v.parse::<f64>().ok())
@@ -2135,11 +2227,12 @@ impl StudioApp {
             .map(|v| v.split_whitespace().map(str::to_string).collect())
             .unwrap_or_default();
 
-        // Assemble the exact candidate HDL source set (honoring `SRCS` in design.cfg when present).
+        // 3. Assemble candidate HDL sources, honoring read-only `SRCS` via `engine::resolve_source_path`
+        // (supporting shared sources such as `../common/acc.v` while refusing unsafe names/UNC/ADS).
         let mut hdl_candidates: Vec<(String, PathBuf, String)> = Vec::new();
         if !srcs.is_empty() {
             for src in &srcs {
-                let full = match core::project_file(&dir, src) {
+                let full = match engine::resolve_source_path(&dir, src) {
                     Ok(p) => p,
                     Err(why) => {
                         self.toasts.error(format!("design.cfg SRCS ({src}): {why}"));
@@ -2152,9 +2245,26 @@ impl StudioApp {
                     ));
                     return;
                 }
-                let rel = rel_inside_project(&full).unwrap_or_else(|| PathBuf::from(src));
-                let content = if let Some(ov) = overlays.get(&rel) {
-                    ov.clone()
+                let content = if let Some(rel) = rel_inside_project(&full) {
+                    if let Some(ov) = overlays.get(&rel) {
+                        ov.clone()
+                    } else {
+                        match editor::read_text_file(&full) {
+                            Ok((txt, _, _)) => txt,
+                            Err(e) => {
+                                self.toasts.error(format!(
+                                    "design.cfg lists {src}, which could not be read: {e}"
+                                ));
+                                return;
+                            }
+                        }
+                    }
+                } else if let Some(tab_i) = self
+                    .editor
+                    .find_tab_by_path(&full)
+                    .filter(|&i| self.editor.tabs[i].dirty && !self.editor.tabs[i].unreadable)
+                {
+                    self.editor.tabs[tab_i].content.clone()
                 } else {
                     match editor::read_text_file(&full) {
                         Ok((txt, _, _)) => txt,
@@ -2184,44 +2294,79 @@ impl StudioApp {
             }
         }
 
-        let pairs: Vec<(&str, &str)> = hdl_candidates
-            .iter()
-            .map(|(n, _, c)| (n.as_str(), c.as_str()))
-            .collect();
-        let Some(top_mod) = chip_planner::find_top_module(&pairs, effective_top.as_deref()) else {
-            self.virtual_fpga.open_demo(board);
-            self.toasts
-                .info("No HDL top module found in this project. Opened Virtual FPGA demo.");
-            return;
-        };
-        let Some(top_idx) = hdl_candidates.iter().position(|(name, _, content)| {
-            if engine::is_tb_name(&name.to_ascii_lowercase()) {
-                return false;
+        // 4. Resolve top module. If `TOP=` is explicitly set in design.cfg and cannot be found,
+        // surface a clear error instead of silently opening an unrelated module.
+        let (top_mod, top_idx) = if let Some(ref explicit_top) = effective_top {
+            let found = hdl_candidates.iter().enumerate().find_map(|(idx, (name, _, content))| {
+                let lo = name.to_ascii_lowercase();
+                if engine::is_tb_name(&lo) {
+                    return None;
+                }
+                if lo.ends_with(".v") || lo.ends_with(".sv") {
+                    chip_planner::parse_verilog_modules(content)
+                        .into_iter()
+                        .find(|m| m.name.eq_ignore_ascii_case(explicit_top))
+                        .map(|m| (m, idx))
+                } else if lo.ends_with(".vhd") || lo.ends_with(".vhdl") {
+                    chip_planner::parse_vhdl_entities(content)
+                        .into_iter()
+                        .find(|m| m.name.eq_ignore_ascii_case(explicit_top))
+                        .map(|m| (m, idx))
+                } else {
+                    None
+                }
+            });
+            match found {
+                Some(pair) => pair,
+                None => {
+                    self.toasts.error(format!(
+                        "Top module \"{explicit_top}\" (from design.cfg) was not found in the project HDL sources."
+                    ));
+                    return;
+                }
             }
-            let lo = name.to_ascii_lowercase();
-            if lo.ends_with(".v") || lo.ends_with(".sv") {
-                chip_planner::parse_verilog_modules(content)
-                    .iter()
-                    .any(|m| m.name.eq_ignore_ascii_case(&top_mod.name))
-            } else if lo.ends_with(".vhd") || lo.ends_with(".vhdl") {
-                chip_planner::parse_vhdl_entities(content)
-                    .iter()
-                    .any(|m| m.name.eq_ignore_ascii_case(&top_mod.name))
-            } else {
-                false
-            }
-        }) else {
-            self.virtual_fpga.open_demo(board);
-            self.toasts
-                .info("No HDL top module found in this project. Opened Virtual FPGA demo.");
-            return;
+        } else {
+            let pairs: Vec<(&str, &str)> = hdl_candidates
+                .iter()
+                .map(|(n, _, c)| (n.as_str(), c.as_str()))
+                .collect();
+            let Some(top_mod) = chip_planner::find_top_module(&pairs, None) else {
+                self.virtual_fpga.open_demo(board);
+                self.toasts
+                    .info("No HDL top module found in this project. Opened Virtual FPGA demo.");
+                return;
+            };
+            let Some(top_idx) = hdl_candidates.iter().position(|(name, _, content)| {
+                let lo = name.to_ascii_lowercase();
+                if engine::is_tb_name(&lo) {
+                    return false;
+                }
+                if lo.ends_with(".v") || lo.ends_with(".sv") {
+                    chip_planner::parse_verilog_modules(content)
+                        .iter()
+                        .any(|m| m.name.eq_ignore_ascii_case(&top_mod.name))
+                } else if lo.ends_with(".vhd") || lo.ends_with(".vhdl") {
+                    chip_planner::parse_vhdl_entities(content)
+                        .iter()
+                        .any(|m| m.name.eq_ignore_ascii_case(&top_mod.name))
+                } else {
+                    false
+                }
+            }) else {
+                self.virtual_fpga.open_demo(board);
+                self.toasts
+                    .info("No HDL top module found in this project. Opened Virtual FPGA demo.");
+                return;
+            };
+            (top_mod, top_idx)
         };
 
         let (_, top_path, top_text) = hdl_candidates[top_idx].clone();
         let top_is_vhdl = is_vhdl_path(&top_path);
         let top_canon = fs::canonicalize(&top_path).ok();
         let mut dep_files = Vec::new();
-        for (i, (name, path, _)) in hdl_candidates.into_iter().enumerate() {
+        let mut dep_snapshots = std::collections::BTreeMap::new();
+        for (i, (name, path, content)) in hdl_candidates.into_iter().enumerate() {
             if i == top_idx || path == top_path {
                 continue;
             }
@@ -2235,11 +2380,15 @@ impl StudioApp {
                 path.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
                 Some("vh" | "svh" | "inc")
             ) {
+                if let Some(rel) = rel_inside_project(&path) {
+                    overlays.entry(rel).or_insert(content);
+                }
                 continue;
             }
             if !top_is_vhdl && (lower.ends_with(".vhd") || lower.ends_with(".vhdl")) {
                 continue;
             }
+            dep_snapshots.insert(path.clone(), content);
             dep_files.push(path);
         }
         self.virtual_fpga.load_project_design(
@@ -2248,6 +2397,7 @@ impl StudioApp {
             top_text,
             &top_mod,
             dep_files,
+            dep_snapshots,
             overlays,
             board,
             effective_freq,
@@ -3451,13 +3601,13 @@ impl StudioApp {
     }
 
     fn page_ip(&mut self, ui: &mut egui::Ui) {
-        let top_ports = self.active_top_ports();
+        let (top_ports, constraints_file) = self.active_wizard_project_info();
         let ctx = WizardContext {
             flow: self.flow(),
             device: self.current_device_row().map_or_else(|| self.device.clone(), |row| row.device.clone()),
             package: self.package.clone(),
             project_dir: self.project_dir(),
-            constraints_file: self.project_dir().and_then(|d| workspace::find_constraints_file(&d)),
+            constraints_file,
             top_ports,
         };
         self.wizards.set_context(ctx);
@@ -3903,7 +4053,8 @@ impl StudioApp {
                         }
                     },
                     |ui| {
-                        let usable: Vec<String> = workspace::tools_for_flow(&flow)
+                        let board_opt = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+                        let usable: Vec<String> = workspace::preferred_tools_for_target(&flow, board_opt)
                             .iter()
                             .filter(|t| self.programmer.tools.iter().any(|(x, _)| x == *t))
                             .map(|t| t.to_string())
@@ -3953,7 +4104,7 @@ impl StudioApp {
                                 } else {
                                     ""
                                 };
-                                let flash_ok = workspace::flash_supported(&flow);
+                                let flash_ok = workspace::flash_supported_with_args(&self.prog_tool, &flow, extra_for_check);
                                 let sram_ok = workspace::sram_supported(&self.prog_tool, &flow, board_opt, extra_for_check);
                                 let mut flash = self.programmer.flash_mode;
                                 if sram_ok.is_err() && flash_ok.is_ok() {
@@ -4039,7 +4190,7 @@ impl StudioApp {
                             } else {
                                 ""
                             };
-                            let flash_ok_now = workspace::flash_supported(&flow);
+                            let flash_ok_now = workspace::flash_supported_with_args(&self.prog_tool, &flow, extra_now);
                             let sram_ok_now = workspace::sram_supported(&self.prog_tool, &flow, board_opt, extra_now);
                             if sram_ok_now.is_err() && flash_ok_now.is_ok() {
                                 self.programmer.flash_mode = true;
@@ -4293,7 +4444,7 @@ impl StudioApp {
                     }
                 });
                 theme::hline(ui);
-                egui::ScrollArea::vertical().id_salt(("dev_rows", &q, self.picker_family as u8)).max_height((ctx.screen_rect().height()-325.0).clamp(92.0,330.0)).auto_shrink([false, false]).show_rows(ui, 32.0, rows.len(), |ui, range| {
+                egui::ScrollArea::vertical().id_salt(("dev_rows", &q, self.picker_family as u8)).max_height((ctx.screen_rect().height()-390.0).clamp(92.0,330.0)).auto_shrink([false, false]).show_rows(ui, 32.0, rows.len(), |ui, range| {
                     for d in &rows[range] {
                         let blocked = d.status == "blocked";
                         let sel = self.picker_device == d.device;

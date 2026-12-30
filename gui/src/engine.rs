@@ -1061,6 +1061,13 @@ fn quotable(name: &str) -> bool {
     !name.contains(|c: char| c == '"' || c.is_control())
 }
 
+/// Resolves a read-only source file named in `design.cfg` (`SRCS=`). Shared relative sources
+/// such as `../common/acc.v` are allowed, while unquotable names, alternate data streams, and
+/// network shares are rejected.
+pub fn resolve_source_path(project: &Path, name: &str) -> Result<PathBuf, String> {
+    project_file(project, name)
+}
+
 /// A file that a project names. It may lie outside of the project, which shared sources do: `..`, an absolute path and a
 /// link all work. Refuses what a tool script cannot quote, another data stream of a file, and a network share, because
 /// just looking for the file there signs in to a server.

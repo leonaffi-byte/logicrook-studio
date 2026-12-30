@@ -20,6 +20,9 @@ pub(super) struct Adapter {
     /// Dirty project-local buffers (project-relative path -> content) overlaid on top of disk
     /// files when compiling the Virtual FPGA session.
     pub overlays: std::collections::BTreeMap<PathBuf, String>,
+    /// Preload-time snapshots of project dependency files (both clean and dirty, including
+    /// read-only shared `SRCS` entries) so clean children cannot drift mid-session.
+    pub dep_snapshots: std::collections::BTreeMap<PathBuf, String>,
     /// Non-fatal diagnostics from `auto_match_ports` (e.g., unbound inputs or oversized buses).
     pub warnings: Vec<String>,
     pub system: Option<SystemPart>,
@@ -182,13 +185,11 @@ impl Adapter {
     }
 }
 
-fn hdl_port_width(p: &chip_planner::HdlPort) -> usize {
-    match p.range {
-        Some((a, b)) => {
-            let span = a.abs_diff(b);
-            if span > 1023 { 1 } else { span as usize + 1 }
-        }
-        None => 1,
+fn port_exact_width(p: &chip_planner::HdlPort) -> Option<usize> {
+    match p.width_info() {
+        chip_planner::PortWidth::Scalar => Some(1),
+        chip_planner::PortWidth::Known(w) => usize::try_from(w).ok(),
+        chip_planner::PortWidth::Unresolved => None,
     }
 }
 
@@ -350,7 +351,7 @@ pub(super) fn auto_match_ports(
             if let Some((idx, _)) = ports.iter().enumerate().find(|(i, p)| {
                 !claimed.contains(i)
                     && dir_ok(p.dir)
-                    && hdl_port_width(p) == exact_w
+                    && port_exact_width(p) == Some(exact_w)
                     && p.name.eq_ignore_ascii_case(alias)
             }) {
                 return Some(idx);
@@ -378,7 +379,7 @@ pub(super) fn auto_match_ports(
             .filter_map(|(i, p)| {
                 (!claimed.contains(&i)
                     && p.dir == PortDir::In
-                    && hdl_port_width(p) == 1
+                    && port_exact_width(p) == Some(1)
                     && is_fallback_clock_name(&p.name))
                 .then_some(i)
             })
@@ -408,7 +409,7 @@ pub(super) fn auto_match_ports(
             .filter_map(|(j, p)| {
                 (!claimed.contains(&j)
                     && p.dir == PortDir::In
-                    && hdl_port_width(p) == 1
+                    && port_exact_width(p) == Some(1)
                     && expected_neg.iter().any(|cand| p.name.eq_ignore_ascii_case(cand)))
                 .then_some(j)
             })
@@ -446,20 +447,31 @@ pub(super) fn auto_match_ports(
         push_binding(&mut bindings, "rst", &fmt_port(&ports[i].name));
     }
 
-    // 4. Switches & buttons (only when present on panel AND DUT width fits `1..=panel_width`)
+    // 4. Switches & buttons (only when present on panel AND statically known width fits `1..=panel_width`)
     if !layout.switches.is_empty() {
         if let Some(i) = find_exact_name(&["sw", "switches", "sw_i", "i_sw", "sw_in"], is_in, &claimed) {
-            let w = hdl_port_width(&ports[i]);
-            if w >= 1 && w <= layout.switches.len() {
-                claimed.insert(i);
-                widths.insert("sw".into(), w);
-                push_binding(&mut bindings, "sw", &fmt_port(&ports[i].name));
-            } else {
-                warnings.push(format!(
-                    "Port '{}' ({w} bits) is wider than this panel's {} switches; left unbound.",
-                    ports[i].name,
-                    layout.switches.len()
-                ));
+            match ports[i].width_info() {
+                chip_planner::PortWidth::Unresolved => {
+                    warnings.push(format!(
+                        "Port '{}' has an unresolved parameterized width; left unbound.",
+                        ports[i].name
+                    ));
+                }
+                _ => match port_exact_width(&ports[i]) {
+                    Some(w) if w >= 1 && w <= layout.switches.len() => {
+                        claimed.insert(i);
+                        widths.insert("sw".into(), w);
+                        push_binding(&mut bindings, "sw", &fmt_port(&ports[i].name));
+                    }
+                    other => {
+                        let w = other.map_or_else(|| "oversized".to_string(), |n| format!("{n} bits"));
+                        warnings.push(format!(
+                            "Port '{}' ({w}) is wider than this panel's {} switches; left unbound.",
+                            ports[i].name,
+                            layout.switches.len()
+                        ));
+                    }
+                },
             }
         }
     }
@@ -469,42 +481,65 @@ pub(super) fn auto_match_ports(
             is_in,
             &claimed,
         ) {
-            let w = hdl_port_width(&ports[i]);
-            if w >= 1 && w <= layout.buttons.len() {
-                claimed.insert(i);
-                widths.insert("btn".into(), w);
-                push_binding(&mut bindings, "btn", &fmt_port(&ports[i].name));
-            } else {
-                warnings.push(format!(
-                    "Port '{}' ({w} bits) is wider than this panel's {} buttons; left unbound.",
-                    ports[i].name,
-                    layout.buttons.len()
-                ));
+            match ports[i].width_info() {
+                chip_planner::PortWidth::Unresolved => {
+                    warnings.push(format!(
+                        "Port '{}' has an unresolved parameterized width; left unbound.",
+                        ports[i].name
+                    ));
+                }
+                _ => match port_exact_width(&ports[i]) {
+                    Some(w) if w >= 1 && w <= layout.buttons.len() => {
+                        claimed.insert(i);
+                        widths.insert("btn".into(), w);
+                        push_binding(&mut bindings, "btn", &fmt_port(&ports[i].name));
+                    }
+                    other => {
+                        let w = other.map_or_else(|| "oversized".to_string(), |n| format!("{n} bits"));
+                        warnings.push(format!(
+                            "Port '{}' ({w}) is wider than this panel's {} buttons; left unbound.",
+                            ports[i].name,
+                            layout.buttons.len()
+                        ));
+                    }
+                },
             }
         }
     }
 
-    // 5. LEDs (must be `Out` and fit `1..=layout.leds.len()`)
+    // 5. LEDs (must be `Out` and statically known width fits `1..=layout.leds.len()`)
     if !layout.leds.is_empty() {
         if let Some(i) = find_exact_name(&["led", "leds", "led_o", "o_led", "led_out", "lights"], is_out, &claimed) {
-            let w = hdl_port_width(&ports[i]);
-            if w >= 1 && w <= layout.leds.len() {
-                claimed.insert(i);
-                widths.insert("led".into(), w);
-                push_binding(&mut bindings, "led", &fmt_port(&ports[i].name));
-            } else {
-                warnings.push(format!(
-                    "Port '{}' ({w} bits) is wider than this panel's {} LEDs; left unbound.",
-                    ports[i].name,
-                    layout.leds.len()
-                ));
+            match ports[i].width_info() {
+                chip_planner::PortWidth::Unresolved => {
+                    warnings.push(format!(
+                        "Port '{}' has an unresolved parameterized width; left unbound.",
+                        ports[i].name
+                    ));
+                }
+                _ => match port_exact_width(&ports[i]) {
+                    Some(w) if w >= 1 && w <= layout.leds.len() => {
+                        claimed.insert(i);
+                        widths.insert("led".into(), w);
+                        push_binding(&mut bindings, "led", &fmt_port(&ports[i].name));
+                    }
+                    other => {
+                        let w = other.map_or_else(|| "oversized".to_string(), |n| format!("{n} bits"));
+                        warnings.push(format!(
+                            "Port '{}' ({w}) is wider than this panel's {} LEDs; left unbound.",
+                            ports[i].name,
+                            layout.leds.len()
+                        ));
+                    }
+                },
             }
         } else if let Some(i) = find_exact_name(&["q"], is_out, &claimed) {
-            let w = hdl_port_width(&ports[i]);
-            if w >= 1 && w <= layout.leds.len() {
-                claimed.insert(i);
-                widths.insert("led".into(), w);
-                push_binding(&mut bindings, "led", &fmt_port(&ports[i].name));
+            if let Some(w) = port_exact_width(&ports[i]) {
+                if w >= 1 && w <= layout.leds.len() {
+                    claimed.insert(i);
+                    widths.insert("led".into(), w);
+                    push_binding(&mut bindings, "led", &fmt_port(&ports[i].name));
+                }
             }
         }
     }
@@ -555,27 +590,43 @@ pub(super) fn auto_match_ports(
 
     // 8. Expansion GPIO (panel wires are fixed 8-bit buses; require exact 8-bit DUT ports)
     if let Some(i) = find_exact_name(&["gpio_in", "i_gpio", "gpio_i"], is_in, &claimed) {
-        let w = hdl_port_width(&ports[i]);
-        if w == 8 {
-            claimed.insert(i);
-            push_binding(&mut bindings, "gpio_in", &fmt_port(&ports[i].name));
-        } else {
-            warnings.push(format!(
-                "Port '{}' ({w} bits) does not match the 8-bit gpio_in panel bus; left unbound.",
-                ports[i].name
-            ));
+        match port_exact_width(&ports[i]) {
+            Some(8) => {
+                claimed.insert(i);
+                push_binding(&mut bindings, "gpio_in", &fmt_port(&ports[i].name));
+            }
+            Some(w) => {
+                warnings.push(format!(
+                    "Port '{}' ({w} bits) does not match the 8-bit gpio_in panel bus; left unbound.",
+                    ports[i].name
+                ));
+            }
+            None => {
+                warnings.push(format!(
+                    "Port '{}' has an unresolved parameterized width; left unbound.",
+                    ports[i].name
+                ));
+            }
         }
     }
     if let Some(i) = find_exact_name(&["gpio_out", "o_gpio", "gpio_o"], is_out, &claimed) {
-        let w = hdl_port_width(&ports[i]);
-        if w == 8 {
-            claimed.insert(i);
-            push_binding(&mut bindings, "gpio_out", &fmt_port(&ports[i].name));
-        } else {
-            warnings.push(format!(
-                "Port '{}' ({w} bits) does not match the 8-bit gpio_out panel bus; left unbound.",
-                ports[i].name
-            ));
+        match port_exact_width(&ports[i]) {
+            Some(8) => {
+                claimed.insert(i);
+                push_binding(&mut bindings, "gpio_out", &fmt_port(&ports[i].name));
+            }
+            Some(w) => {
+                warnings.push(format!(
+                    "Port '{}' ({w} bits) does not match the 8-bit gpio_out panel bus; left unbound.",
+                    ports[i].name
+                ));
+            }
+            None => {
+                warnings.push(format!(
+                    "Port '{}' has an unresolved parameterized width; left unbound.",
+                    ports[i].name
+                ));
+            }
         }
     }
 
@@ -660,6 +711,7 @@ impl VirtualFpga {
         top_text: String,
         top_module: &chip_planner::HdlModule,
         dep_files: Vec<PathBuf>,
+        dep_snapshots: std::collections::BTreeMap<PathBuf, String>,
         overlays: std::collections::BTreeMap<PathBuf, String>,
         board: Option<workspace::BoardPreset>,
         freq_mhz: f64,
@@ -670,6 +722,7 @@ impl VirtualFpga {
             top_text,
             top_module: top_module.clone(),
             dep_files,
+            dep_snapshots,
             overlays,
             board,
             freq_mhz,
@@ -750,6 +803,7 @@ impl VirtualFpga {
             widths: matched.widths,
             project_dir: Some(req.project_dir),
             overlays: req.overlays,
+            dep_snapshots: req.dep_snapshots,
             warnings: matched.warnings,
             system: None,
         };
@@ -1187,6 +1241,34 @@ mod tests {
         let m = &chip_planner::parse_verilog_modules(bad_ram)[0];
         let res = auto_match_ports(&m.ports, &generic, false);
         assert_eq!(res.ports, "clk", "16-bit ram_addr must not bind 8-bit ff_panel_ram: {}", res.ports);
+
+        // 6. Oversized >1024-bit vectors and unresolved parameterized widths MUST NOT collapse to 1-bit scalars!
+        let huge_clk = "module hc(input [2047:0] clk, input [2047:0] sw, output [2047:0] led); endmodule";
+        let m = &chip_planner::parse_verilog_modules(huge_clk)[0];
+        let res = auto_match_ports(&m.ports, &generic, false);
+        assert!(res.ports.is_empty(), "[2047:0] clk/sw/led must never bind: {:?}", res.ports);
+        for needle in ["clk", "sw", "led", "2048"] {
+            assert!(
+                res.warnings.iter().any(|w| w.contains(needle)),
+                "expected warning mentioning {needle}: {:?}",
+                res.warnings
+            );
+        }
+
+        let param_ports = "module pp(input clk, input [WIDTH-1:0] sw, output [WIDTH-1:0] led); endmodule";
+        let m = &chip_planner::parse_verilog_modules(param_ports)[0];
+        let res = auto_match_ports(&m.ports, &generic, false);
+        assert_eq!(res.ports, "clk", "unresolved [WIDTH-1:0] sw/led must not bind: {:?}", res.ports);
+        assert!(
+            res.warnings.iter().any(|w| w.contains("sw") && w.contains("unresolved")),
+            "{:?}",
+            res.warnings
+        );
+        assert!(
+            res.warnings.iter().any(|w| w.contains("led") && w.contains("unresolved")),
+            "{:?}",
+            res.warnings
+        );
     }
 
     #[test]
@@ -1300,7 +1382,9 @@ mod tests {
         fs::write(&sub_file, "module sub(output wire [7:0] y); assign y = 8'b0000_1111; endmodule\n").unwrap();
 
         let top_mod = &chip_planner::parse_verilog_modules(top_src)[0];
-        let run_leds = |overlays: std::collections::BTreeMap<PathBuf, String>| -> [u8; 8] {
+        let run_leds = |dep_snaps: std::collections::BTreeMap<PathBuf, String>,
+                        overlays: std::collections::BTreeMap<PathBuf, String>|
+         -> [u8; 8] {
             let mut sim = VirtualFpga::default();
             sim.load_project_design(
                 &dir,
@@ -1308,6 +1392,7 @@ mod tests {
                 top_src.into(),
                 top_mod,
                 vec![sub_file.clone()],
+                dep_snaps,
                 overlays,
                 None,
                 100.0,
@@ -1318,8 +1403,17 @@ mod tests {
             frame[8..16].try_into().unwrap()
         };
 
-        // Clean disk sub.v drives 0x0F.
-        assert_eq!(&run_leds(std::collections::BTreeMap::new()), b"00001111");
+        // Clean disk sub.v drives 0x0F; snapshotted clean sub.v stays coherent even if disk later changes!
+        let mut clean_snap = std::collections::BTreeMap::new();
+        clean_snap.insert(sub_file.clone(), fs::read_to_string(&sub_file).unwrap());
+        fs::write(&sub_file, "module sub(output wire [7:0] y); assign y = 8'b1111_0000; endmodule\n").unwrap();
+        assert_eq!(
+            &run_leds(clean_snap, std::collections::BTreeMap::new()),
+            b"00001111",
+            "preload-time clean snapshot must not drift when disk sub.v changes mid-session"
+        );
+        // Restore disk to 0x0F for dirty overlay test.
+        fs::write(&sub_file, "module sub(output wire [7:0] y); assign y = 8'b0000_1111; endmodule\n").unwrap();
 
         // Unsaved dirty edit in sub.v (NOT written to disk!) changes simulated LED output to 0xA5.
         let mut dirty = std::collections::BTreeMap::new();
@@ -1327,7 +1421,7 @@ mod tests {
             PathBuf::from("sub.v"),
             "module sub(output wire [7:0] y); assign y = 8'b1010_0101; endmodule\n".into(),
         );
-        assert_eq!(&run_leds(dirty), b"10100101");
+        assert_eq!(&run_leds(std::collections::BTreeMap::new(), dirty), b"10100101");
         assert!(fs::read_to_string(&sub_file).unwrap().contains("8'b0000_1111"));
 
         let _ = fs::remove_dir_all(&dir);
