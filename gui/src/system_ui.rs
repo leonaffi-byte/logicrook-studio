@@ -518,6 +518,7 @@ enum Request {
     Pins,
     ChooseCompiler,
     FindCompiler,
+    Help,
 }
 
 impl StudioApp {
@@ -661,7 +662,14 @@ impl StudioApp {
             self.system.show(ui, &mut self.connection, image.as_ref(), self.building, &mut requests);
         } else if let Some(Err(e)) = &self.system.facts.system {
             theme::page_frame().show(ui, |ui| {
-                ui.label(theme::page_title("System"));
+                ui.horizontal(|ui| {
+                    ui.label(theme::page_title("System"));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open System chapter in handbook").clicked() {
+                            requests.push(Request::Help);
+                        }
+                    });
+                });
                 ui.add_space(8.0);
                 ui.label(RichText::new(e).color(pal().danger));
                 ui.add_space(10.0);
@@ -752,6 +760,7 @@ impl StudioApp {
                 }
             }
             Request::FindCompiler => self.set_compiler(None),
+            Request::Help => self.open_handbook_topic(ctx, "system"),
         }
     }
 

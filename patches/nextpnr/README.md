@@ -37,27 +37,27 @@ for p in /path/to/ice40opt/patches/nextpnr/00*.patch; do git apply "$p"; done
 Patch 0031 accelerates the optional iCE40 timing optimizer used by Studio and
 the native CLI with `--opt-timing`. It keeps the same number of refinement
 rounds, reuses timing data until a cell moves and avoids duplicate visits
-in the placement search. The [Windows comparison](../../docs/performance.md#ice40-placement-and-routing-trials-on-windows)
+in the placement search. The [Windows comparison](../../results/build-performance/log.md#ice40-placement-and-routing-trials-on-windows)
 covers exact configuration replays and the separate changes to routing options.
 Common patch 0018 adjusts selected HeAP refinement trials on fixed-pin
 Ultra designs without DSP cells. Common patch 0019 uses the iCE40 switch
-binding to check for routing conflicts. See the [paired builds](../../docs/performance.md#fixed-pin-ultra-placement-and-ice40-routing-on-windows)
+binding to check for routing conflicts. See the [paired builds](../../results/build-performance/log.md#fixed-pin-ultra-placement-and-ice40-routing-on-windows)
 for the clock estimates and remaining timing misses.
 Common patch 0020 reuses Nexus routing endpoints and allocates wire tables
-in pages. See the [Nexus measurements](../../docs/performance.md#nexus-routing-and-multiplier-verification-on-windows)
+in pages. See the [Nexus measurements](../../results/build-performance/log.md#nexus-routing-and-multiplier-verification-on-windows)
 for per-worker memory and timing results.
 Common patch 0021 reuses HeAP equation buffers and indexes each net’s pins
-once. The [four-family comparison](../../docs/performance.md#analytical-placement-on-windows)
+once. The [four-family comparison](../../results/build-performance/log.md#analytical-placement-on-windows)
 checks every routed seed and measures the solver separately from the full build.
 
 Common patch 0022 calculates wire length directly for nets with up to eight
 sinks. It reads each pin after all cells in the proposed move are placed.
-See the [placement measurements](../../docs/performance.md#scoring-small-nets-on-windows)
+See the [placement measurements](../../results/build-performance/log.md#scoring-small-nets-on-windows)
 for the timing comparison and checks against full wire lengths.
 
 Common patch 0023 changes the timing weights and number of placement
 sweeps on selected intermediate-temperature Nexus trials. The
-[Nexus comparison](../../docs/performance.md#nexus-placement-refinement-on-windows)
+[Nexus comparison](../../results/build-performance/log.md#nexus-placement-refinement-on-windows)
 covers the clocks, trial budgets and full verification results.
 
 Patches 0008-0014 are hard IP support, tested by `tests/hardip/` (`results/ice40-hardip.md`). Patches 0020-0026 add the LM parts and package tables and correct their tables, tested by `tests/parts/` (`results/ice40-parts.md`). 0027 is hard IP again (`tests/hardip/`).

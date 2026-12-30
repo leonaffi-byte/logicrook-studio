@@ -894,6 +894,7 @@ pub struct AnalysisView {
     sig: Option<LoadSig>,
     last_check: Option<Instant>,
     netlist_file: String,
+    help_requested: bool,
 }
 
 impl Default for AnalysisView {
@@ -932,7 +933,12 @@ impl AnalysisView {
             sig: None,
             last_check: None,
             netlist_file: String::new(),
+            help_requested: false,
         }
+    }
+
+    pub fn take_help_request(&mut self) -> bool {
+        std::mem::take(&mut self.help_requested)
     }
 
     /// A direct timing link should show the result, even if the last visit
@@ -1130,6 +1136,9 @@ impl AnalysisView {
                         self.schem_pan = Vec2::ZERO;
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open Timing chapter in handbook").clicked() {
+                            self.help_requested = true;
+                        }
                         if theme::icon_button(ui, icon::ARROWS_CLOCKWISE, "Reload build results").clicked() {
                             self.reload();
                         }

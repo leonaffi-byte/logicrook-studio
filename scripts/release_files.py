@@ -22,6 +22,16 @@ def copy(source, destination):
     shutil.copyfile(source, destination)
 
 
+def _write_guide_redirect(destination, target):
+    destination.write_text(
+        '<!doctype html><meta charset="utf-8"><title>LogicRook handbook</title>'
+        f'<meta http-equiv="refresh" content="0;url={target}">'
+        f'<script>location.replace({json.dumps(target)} + location.hash);</script>'
+        f'<a href="{target}">Open the LogicRook handbook</a>\n',
+        encoding="utf-8",
+    )
+
+
 def include_handbook(stage):
     guide = ROOT / "docs/guide"
     # These are relative links from the offline reader. Its images, example
@@ -85,16 +95,29 @@ def include_handbook(stage):
     # resolves to an example with local build products.
     listed = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
     public = set(listed)
+    app_resources = stage / "LogicRook Studio.app" / "Contents" / "Resources"
+    handbook_root = app_resources if app_resources.is_dir() else stage
     for p in paths:
         relative = p.relative_to(ROOT)
         if relative.as_posix() not in public:
             raise ValueError(f"Handbook needs a tracked input {relative}")
-        copy(p, stage / "handbook" / relative)
-    (stage / "Guide.html").write_text(
-        '<!doctype html><meta charset="utf-8"><title>LogicRook handbook</title>'
-        '<meta http-equiv="refresh" content="0;url=handbook/docs/guide/index.html">'
-        '<a href="handbook/docs/guide/index.html">Open the LogicRook handbook</a>\n',
-        encoding="utf-8")
+        copy(p, handbook_root / "handbook" / relative)
+    _write_guide_redirect(handbook_root / "Guide.html", "handbook/docs/guide/index.html")
+    if handbook_root != stage:
+        # Keep top-level Guide.html working at the DMG/archive root while
+        # keeping the real handbook inside LogicRook Studio.app/Contents/Resources/
+        # so dragging the .app to /Applications keeps offline help self-contained.
+        _write_guide_redirect(
+            stage / "Guide.html",
+            "LogicRook%20Studio.app/Contents/Resources/handbook/docs/guide/index.html",
+        )
+        top_handbook = stage / "handbook"
+        if top_handbook.is_symlink():
+            top_handbook.unlink()
+        elif top_handbook.is_dir():
+            shutil.rmtree(top_handbook)
+        if os.name != "nt":
+            top_handbook.symlink_to("LogicRook Studio.app/Contents/Resources/handbook")
 
 
 def rust_notices(stage, metadata):

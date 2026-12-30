@@ -313,6 +313,17 @@ PKG="fpgaflow-studio-${VERSION}-${PLATFORM}"
 
 # full bundle: as staged
 cp -a "$STAGE" "$TMP_WRAP/$PKG"
+# Ensure macOS .app bundles stay self-contained with the offline handbook inside
+# Contents/Resources (even if staged at the top level before packaging).
+if [[ "$PLATFORM" == macos-* ]] && [ -d "$TMP_WRAP/$PKG/LogicRook Studio.app/Contents/Resources" ]; then
+    APP_RES="$TMP_WRAP/$PKG/LogicRook Studio.app/Contents/Resources"
+    if [ ! -e "$APP_RES/handbook" ] && [ -d "$TMP_WRAP/$PKG/handbook" ] && [ ! -L "$TMP_WRAP/$PKG/handbook" ]; then
+        cp -a "$TMP_WRAP/$PKG/handbook" "$APP_RES/handbook"
+    fi
+    if [ ! -e "$APP_RES/Guide.html" ] && [ -f "$TMP_WRAP/$PKG/Guide.html" ]; then
+        cp -a "$TMP_WRAP/$PKG/Guide.html" "$APP_RES/Guide.html"
+    fi
+fi
 archive "$PKG" "$PKG-full"
 
 # app-only bundle: the same without the chip data

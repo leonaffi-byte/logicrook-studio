@@ -111,7 +111,7 @@ function show(){
   }
   document.title=active.querySelector('h1').textContent+' · LogicRook Studio'
   menu(false);clearSearch()
-  if(target.tagName==='H2')target.scrollIntoView()
+  if(/^H[2-6]$/.test(target.tagName))target.scrollIntoView()
   else $('main').scrollTo(0,0)
   const current=$('nav [aria-current]')
   if(current.offsetTop+current.clientHeight>nav.scrollTop+nav.clientHeight||current.offsetTop<nav.scrollTop)nav.scrollTop=current.offsetTop-70
@@ -121,7 +121,7 @@ const index=[]
 for(const article of chapters){
   const title=article.querySelector('h1').textContent
   for(const part of article.querySelectorAll('.copy > *')){
-    if(part.matches('h1,h2'))index.push({title,heading:part.textContent,id:part.id,text:''})
+    if(part.matches('h1,h2,h3'))index.push({title,heading:part.textContent,id:part.id,text:''})
     else if(!part.matches('footer,.eyebrow'))index.at(-1).text+=' '+part.textContent.replace(/\s+/g,' ')
   }
 }

@@ -1,7 +1,8 @@
 # Getting started
 
-For the desktop app and native release CLI, see the [Studio handbook](guide/README.md)
-or [follow the illustrated FIR tutorial](guide/first-build.md). This page covers the Linux/WSL command.
+For the desktop app and native release CLI (`fpgaflow` in platform archives), see the [Studio handbook](guide/README.md),
+the [native CLI reference](guide/cli.md), or [follow the illustrated FIR tutorial](guide/first-build.md).
+This page covers `bin/fpgaflow`, the Linux/WSL Python command in a source checkout.
 
 `bin/fpgaflow` is the one command. It takes Verilog and a pin file and gives a bitstream, a timing figure and a check result. It runs on Linux; WSL works.
 Install the tools first: [install.md](install.md). All paths below are relative to this tree; put `bin` on your `PATH` if you like.
@@ -56,8 +57,9 @@ Useful options:
 | `--top T`, `--clock C`, `--freq MHZ` | when they cannot be read from the design or the constraints |
 | `--auto-pins` | choose pins without a pin file across all 4 families (for a trial build: it knows nothing about your board) |
 | `--allow-unconstrained` | allow ports without pin constraints (for quick timing/area trials) |
-| `--sim auto\|verilator\|iverilog` | functional check simulator (`auto` uses Verilator 5+ on large non-tristate netlists, with `iverilog` fallback) |
+| `--sim auto\|verilator\|iverilog` | functional check simulator (`auto` uses compiled replay for eligible synchronous logic and Verilator on large supported netlists, with `iverilog` fallback) |
 | `--allow-overcap` | warn instead of failing if an aliased smaller part (e.g. `LP640`, `UL640`, `UP3K`, `LFE5U-12F`) exceeds its LUT limit |
+| `--rebuild` | rerun all requested stages, including synthesis |
 | `--no-check`, `--no-formal` | skip them. The build says so and exits 3 |
 | `--strict-constraints` | refuse if any constraint cannot be applied |
 

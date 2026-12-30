@@ -66,7 +66,7 @@ Commands:
   lint         check HDL sources for errors and warnings
   scope        list signals, or capture them from a board with the live analyzer
   system       generate a small RISC-V computer from system.json
-  constraints  translate pin/clock constraints between PCF, LPF, PDC and SDC
+  constraints  translate pin/clock constraints between PCF, LPF, PDC, SDC, XDC, CST, CCF and QSF
   devices      list the supported FPGA families and devices
   doctor       check the installed tools and databases
   db           list, install and remove the chip databases of each device family
@@ -1636,7 +1636,9 @@ fn cmd_doctor(rest: &[String]) -> i32 {
             println!("  {:<22} {:<8} {}", "toolchain", "OK", tc.root.display());
             let rep = tc.doctor();
             for it in &rep.items {
-                let optional = it.name.starts_with("GHDL") || it.name == engine::artix7::KIT_NAME;
+                let optional = it.name.starts_with("GHDL")
+                    || it.name == engine::artix7::KIT_NAME
+                    || it.name.ends_with("(optional)");
                 let st = if it.ok {
                     "OK"
                 } else if engine::is_db_item(&it.name) {
@@ -1761,7 +1763,10 @@ mod tests {
 
     #[test]
     fn every_command_has_help() {
-        for c in ["", "build", "sim", "lint", "constraints", "devices", "doctor", "version", "help"] {
+        for c in [
+            "", "boards", "ip", "graph", "synth", "bitstream", "build", "sim", "lint",
+            "scope", "system", "constraints", "devices", "doctor", "db", "version", "help",
+        ] {
             assert!(help_text(c).is_some(), "{}", c);
         }
         assert!(help_text("nope").is_none());

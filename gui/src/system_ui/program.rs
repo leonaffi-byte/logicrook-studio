@@ -15,7 +15,17 @@ impl SystemPage {
         let p = pal();
         egui::Frame::none().fill(p.panel).inner_margin(Margin::symmetric(14.0, 8.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal_wrapped(|ui| self.buttons(ui, link, building, requests));
+            ui.horizontal(|ui| {
+                let avail = (ui.available_width() - 34.0).max(120.0);
+                ui.allocate_ui_with_layout(Vec2::new(avail, 0.0), Layout::left_to_right(Align::Center), |ui| {
+                    ui.horizontal_wrapped(|ui| self.buttons(ui, link, building, requests));
+                });
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    if theme::icon_button(ui, icon::QUESTION, "Open System chapter in handbook").clicked() {
+                        requests.push(Request::Help);
+                    }
+                });
+            });
             ui.add_space(4.0);
             self.message_line(ui, link);
             self.files_line(ui, requests);

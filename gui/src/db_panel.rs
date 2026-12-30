@@ -78,10 +78,10 @@ pub struct DbManager {
 
 fn family_devices(f: Family) -> &'static str {
     match f {
-        Family::Ice40 => "iCE40 LP, HX, UltraLite, UltraPlus and LM",
+        Family::Ice40 => "iCE40 LP, HX, LM, iCE5LP, UltraLite and UltraPlus",
         Family::Ecp5 => "ECP5 and ECP5-5G",
         Family::MachXo => "MachXO2, MachXO3 and MachXO3D",
-        Family::Nexus => "Nexus LIFCL (CrossLink-NX)",
+        Family::Nexus => "CrossLink-NX (LIFCL) and Certus-NX (LFD2NX)",
     }
 }
 

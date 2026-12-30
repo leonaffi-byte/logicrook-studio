@@ -58,5 +58,30 @@ rm -rf "$SH/oxide"
 bash "$PK" --platform linux-test --stage "$S" --version 9.9.8 --out-dir "$T/out2" > "$T/log" 2>&1 && fail "a bundle without the Nexus data was packaged"
 grep -q "oxide is missing" "$T/log" || fail "no reason given for the refused bundle: $(tail -1 "$T/log")"
 
+# a macOS .app stage keeps Guide.html and handbook/ inside LogicRook Studio.app/Contents/Resources
+MS="$T/macos-stage"; MRES="$MS/LogicRook Studio.app/Contents/Resources"; MSH="$MRES/toolchain/share"
+mkdir -p "$MS/LogicRook Studio.app/Contents/MacOS" "$MRES/toolchain/bin" "$MSH/yosys" "$MS/handbook/docs/guide"
+echo app > "$MS/LogicRook Studio.app/Contents/MacOS/fpgaflow-studio"
+echo tool > "$MRES/toolchain/bin/fpgaflow-synth"; echo y > "$MSH/yosys/cells.v"
+echo guide > "$MS/Guide.html"; echo index > "$MS/handbook/docs/guide/index.html"
+for p in icebox/chipdb-1k.txt nextpnr/ice40/chipdb-1k.bin trellis/database/ECP5/LFE5U-25F/tilegrid.json trellis/database/devices.json \
+	trellis/database/COPYING trellis/database/README.md nextpnr/ecp5/chipdb-25k.bin trellis/database/MachXO/LCMXO256/tilegrid.json \
+	trellis/database/MachXO2/LCMXO2-1200/tilegrid.json trellis/database/MachXO3/LCMXO3-1300/tilegrid.json \
+	trellis/database/MachXO3D/LCMXO3D-4300/tilegrid.json nextpnr/machxo2/chipdb-1200.bin oxide/LIFCL/LIFCL-40/tilegrid.json nextpnr/nexus/chipdb-LIFCL.bin; do
+	mkdir -p "$MSH/$(dirname "$p")"; echo "$p" > "$MSH/$p"
+done
+MO="$T/macos-out"
+bash "$PK" --platform macos-test --stage "$MS" --version 9.9.9 --out-dir "$MO" > "$T/mlog" 2>&1 || fail "package_release.sh (macos): exit status $?: $(tail -2 "$T/mlog")"
+MA="$MO/fpgaflow-studio-9.9.9-macos-test.tar.gz"; MF="$MO/fpgaflow-studio-9.9.9-macos-test-full.tar.gz"
+if [ -f "$MA" ] && [ -f "$MF" ]; then
+	for arc in "$MA" "$MF"; do
+		tar -tzf "$arc" > "$T/m"
+		grep -q 'LogicRook Studio.app/Contents/Resources/Guide.html$' "$T/m" || fail "$(basename "$arc") lacks .app Resources Guide.html"
+		grep -q 'LogicRook Studio.app/Contents/Resources/handbook/docs/guide/index.html$' "$T/m" || fail "$(basename "$arc") lacks .app Resources handbook"
+	done
+elif ! command -v hdiutil > /dev/null 2>&1; then
+	fail "missing macOS archives in $MO"
+fi
+
 if [ $fails = 0 ]; then echo "package_release: all checks passed"; exit 0; fi
 echo "package_release: $fails failed"; exit 1

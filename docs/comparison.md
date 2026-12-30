@@ -2,7 +2,7 @@
 
 A first LED, a design that needs to fit a smaller chip and a board built around a vendor processor subsystem call for different tools. Start with the [exact device and board revision](../results/boards/README.md), then decide where you want to spend your time.
 
-**LogicRook Studio** brings HDL editing, 88 virtual panels, [100 reusable IP cores](../results/ip/README.md), waveforms, constraints and build reports into one desktop application. Use the same engine from the command line when you want to repeat a build. The beta supports [specific devices and packages](../README.md#optional-native-toolchains) at different levels. A virtual panel demonstrates logic in simulation. Studio programming is disabled and the project has yet to validate its builds on physical boards.
+**LogicRook Studio** brings HDL editing, 88 virtual panels, [100 reusable IP cores](../results/ip/README.md), waveforms, constraints and build reports into one desktop application. Use the same engine from the command line when you want to repeat a build. The beta supports [specific devices and packages](../README.md#optional-native-toolchains) at different levels. A virtual panel demonstrates logic in simulation. Studio's **Program** page can invoke external Lattice programmers on `PATH` (programming is disabled for experimental families), and the project has yet to validate its builds on physical boards.
 
 ## Open-source tools
 

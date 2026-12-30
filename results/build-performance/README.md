@@ -2,6 +2,8 @@
 
 The same Rust engine serves Studio and `fpgaflow build`. These measurements cover eight installed targets. OpenXC7 was absent, so the Artix-7 case is recorded as skipped. All images are **unverified on hardware**. The Gowin counter uses trial pins and must not be loaded on a board.
 
+For the user-facing overview of optimization objectives, multi-seed effort and build caching, see [docs/performance.md](../../docs/performance.md). For the full chronological patch-by-patch engineering benchmark log, see [log.md](log.md).
+
 ## Results
 
 Each entry shows **before / after**. Times are medians of five forced builds per version, in seconds. Wins count paired rounds with a shorter wall time. Peak is the largest sampled number of simultaneous processes across five runs. The frequency estimates, utilization and bitstream SHA-256 matched across all ten builds for each target. All 80 builds met their timing targets and passed both checks, with identical comparison counts and no mismatches. The [raw trials](trials.csv) include per-resource usage, seed duration, CPU time, image digests and verification counts.

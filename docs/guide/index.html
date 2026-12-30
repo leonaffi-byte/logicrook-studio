@@ -116,7 +116,7 @@ table{display:block;overflow-x:auto;overflow-wrap:normal}td,th{min-width:113px;p
 <p>LogicRook Studio brings HDL editing, simulation, IP, verification and FPGA implementation into one workspace. <a href="../comparison.md">Compare Studio with other FPGA tools</a> to choose a workflow for your board.</p>
 <p>Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series and Gowin devices. GateMate A1 and A2 and 417 Cyclone V order codes also have preview builds. See <a href="#cli/build-with-open-tools">additional builds with open tools</a> for exact packages and required software. For other families, <a href="#cli/synthesize-for-a-device">map your design to a netlist</a> or <a href="#cli/build-a-bitstream-with-external-tools">build a bitstream with external tools</a>. You can run the simulator and export a bitstream for a build preset without connecting hardware.</p>
 <p><strong><a href="#first-build">Start the FIR walkthrough</a></strong> for a complete first run. For a new design, try <a href="#projects">creating a project and writing a self-checking test</a>. Open <a href="#README">the offline handbook</a> from disk for full-text search, page navigation and full-size screenshots. On GitHub, follow the Markdown links below.</p>
-<p><img src="images/projects.png" alt="Projects with four built-in examples and the toolchain status" /></p>
+<p><img src="images/projects.png" alt="Projects with five built-in examples and the toolchain status" /></p>
 <p><em>Begin with the Toolchain panel on the right. Choose an editable example on the left. The number of examples depends on whether you have a release bundle or a source checkout.</em></p>
 <h2 id="README/find-a-task">Find a task</h2>
 <table>
@@ -264,7 +264,7 @@ fpgaflow db list
 fpgaflow db path
 fpgaflow db install ecp5
 </code></pre>
-<p>The last command is only needed for a missing pack and a configured download source. With a file use <code>fpgaflow db install --file fpgaflow-db-ecp5-1.0.0.tar.gz</code> for version 1.0.0. Reopen the list after installation. The family needs part and routing data even when synthesis works. Use <strong>Settings → Toolchain</strong> to recheck tools or run the family test before debugging your project.</p>
+<p>The last command is only needed for a missing pack and a configured download source. With a file use <code>fpgaflow db install --file fpgaflow-db-ecp5-&lt;version&gt;.tar.gz</code>, where <code>&lt;version&gt;</code> matches <code>fpgaflow version</code> (for example <code>1.0.0-beta.5</code>). Reopen the list after installation. The family needs part and routing data even when synthesis works. Use <strong>Settings → Toolchain</strong> to recheck tools or run the family test before debugging your project.</p>
 <p><code>FPGAFLOW_TOOLCHAIN</code> selects a native toolchain root containing <code>bin</code> and <code>share</code>. <code>FPGAFLOW_DB_DIR</code> overrides the per-user pack directory and <code>FPGAFLOW_DB_URL</code> selects the release pack source. Use a trusted source. The address can be an <code>https://</code> server, a folder such as <code>file:///D:/packs</code>, or an <code>http://</code> server on this computer (<code>localhost</code>, <code>127.0.0.1</code> or <code>[::1]</code>). Write a space as <code>%20</code>. LogicRook refuses other <code>http://</code> addresses, because someone on the network could change the files on the way, and never follows a redirect to one. See <a href="../install.md">installation details</a> for platform paths, versions and pack checks.</p>
 <h2 id="setup/choose-a-supported-part">Choose a supported part</h2>
 <p>Open a project and click the device beside its name in the top bar. Search for the device, filter by family, select the row, choose a <strong>Package</strong> and check the status before <strong>Use device</strong>. The package changes the available pins. Revisit constraints after changing any target. <strong>Show unsupported</strong> is useful for understanding limits.</p>
@@ -419,7 +419,7 @@ create_clock -period 10 [get_ports {clk}]
 <p>For example, <code>set_property -dict {DRIVE 4 SLEW SLOW} [get_ports {led[0]}]</code> sets two properties on one output. The number after <code>DRIVE</code> is in mA. Use these properties with the LVCMOS and LVTTL standards in the table. Check external loads independently. Converting XDC to a different constraint format omits these settings and issues a warning.</p>
 <p><strong>Bank voltages.</strong> All pins of a bank share one supply. LogicRook stops when two ports of a bank need different voltages, and names both. This covers every output, LVCMOS and LVTTL inputs, and inputs with internal termination (DCI). LVDS, LVDS_25 and TMDS_33 inputs and SSTL and HSTL inputs without DCI accept any supply, as in <a href="https://docs.amd.com/v/u/en-US/ug471_7Series_SelectIO">AMD UG471</a>. The SSTL and HSTL inputs of a bank must agree on one reference voltage. LogicRook does not know the supply of your board, so compare it with the schematic. Trial pins get the LVCMOS standard that fits the ports already placed in the bank.</p>
 <p><strong>Large designs.</strong> Rebuild the optional router with patches 0016 and 0017 for timing on more registered multipliers and <a href="#build/choose-an-artix-7-objective">size-dependent Fast build placement</a>. The CLI and Studio check the router record before sending the new option. Older binaries continue with the generic placement settings. The timing estimate covers selected data paths. Chip speed grades, control signals and hold margins still need independent checks.</p>
-<p><strong>IP and memory.</strong> The Artix-7 IP page can add a clock enable, an input synchronizer or a registered signed multiplier to a Verilog project. Instantiate the generated module in your own top. Use the <a href="../../results/artix7/README.md#storage-and-io">storage tests</a> for examples of inferred shift registers, distributed memory and synchronous block RAM. The <a href="../../results/artix7/README.md#picorv32">PicoRV32 test</a> also exercises the register file, firmware memory and dedicated multiplexers. The verifier supports the following single-port block RAM configurations.</p>
+<p><strong>IP and memory.</strong> In <strong>IP catalog → Library</strong>, you can add <code>clock_enable</code>, <code>sync_level</code> or <code>signed_product</code> (along with the other portable cores) to a Verilog project. Instantiate the generated module in your own top. Use the <a href="../../results/artix7/README.md#storage-and-io">storage tests</a> for examples of inferred shift registers, distributed memory and synchronous block RAM. The <a href="../../results/artix7/README.md#picorv32">PicoRV32 test</a> also exercises the register file, firmware memory and dedicated multiplexers. The verifier supports the following single-port block RAM configurations.</p>
 <table>
 <thead>
 <tr>
@@ -1112,8 +1112,8 @@ endmodule
 <td>Next match · previous match · go to line</td>
 </tr>
 <tr>
-<td>F12 · Ctrl+Space · Ctrl+/</td>
-<td>Definition · completion · toggle comment</td>
+<td>F12 · Ctrl+Space · Ctrl+/ · Ctrl+D</td>
+<td>Definition · completion · toggle comment · duplicate line</td>
 </tr>
 <tr>
 <td>Ctrl+Z · Ctrl+Y · Alt+Z</td>
@@ -1132,8 +1132,12 @@ endmodule
 <td>Build · force rebuild</td>
 </tr>
 <tr>
-<td>Ctrl+F in Chip view</td>
-<td>Find a cell or net</td>
+<td>F · + / − · ← / → · Ctrl+← / Ctrl+→ · Esc</td>
+<td>Waveform: fit · zoom · pan · prev/next change · clear cursor B</td>
+</tr>
+<tr>
+<td>Ctrl+F · Enter / Shift+Enter · F · + / −</td>
+<td>Chip view: find cell or net · next/previous match · fit · zoom</td>
 </tr>
 </tbody>
 </table>
@@ -1183,7 +1187,7 @@ endmodule
 </table>
 <p>These rules apply to Verilog sources. The <a href="../../results/native/README.md#high-impedance-values">additional open routes</a> have a few more limits.</p>
 <h2 id="design/translate-a-constraint-file">Translate a constraint file</h2>
-<p><strong>Constraints → Format converter</strong> accepts PCF, LPF, PDC, XDC, CST or SDC as input. Choose the source format or load the project's file. Pick PCF, LPF, PDC, CST or XDC as the destination, paste or review the input, click <strong>Convert</strong> and inspect the messages. Copy the output into a separate file. The native CLI also lists SDC output in its help.</p>
+<p><strong>Constraints → Format converter</strong> accepts PCF, LPF, PDC, SDC, XDC, CST, CCF or QSF as input. Choose the source format or load the project's file. Pick PCF, LPF, PDC, XDC, CST, CCF or QSF as the destination, paste or review the input, click <strong>Convert</strong> and inspect the messages. Copy the output into a separate file. The native CLI also accepts SDC as a destination (<code>fpgaflow constraints --to sdc</code>).</p>
 <p>For example, the FIR project uses LPF. One port has these statements.</p>
 <pre><code class="language-text">LOCATE COMP &quot;clk&quot; SITE &quot;A2&quot;;
 IOBUF PORT &quot;clk&quot; IO_TYPE=LVCMOS33;
@@ -2296,7 +2300,7 @@ try {
 <li>Larger seed budgets may keep earlier measurements and try new seeds. Reducing the budget can preserve a result if the winning seed remains eligible. Check the report for which work actually ran.</li>
 <li>A Verilog edit triggers synthesis. When the resulting circuit and routing inputs still match, the engine may reuse the implementation and proof while simulating the edited RTL again.</li>
 </ul>
-<p>Use <strong>Ctrl+Shift+B</strong> or <code>--rebuild</code> for a fresh run of requested stages. Enabling a previously skipped check and forcing a rebuild is a useful diagnostic. An unchanged exported file can keep its timestamp. Inspect the current report before inferring that a stage was skipped. For repeatable comparisons record device, package, tools, HDL revision, clock, checks, objective, effort, seeds and reuse state. See <a href="../performance.md">performance notes</a> for engineering measurements.</p>
+<p>Use <strong>Ctrl+Shift+B</strong> or <code>--rebuild</code> for a fresh run of requested stages. Enabling a previously skipped check and forcing a rebuild is a useful diagnostic. An unchanged exported file can keep its timestamp. Inspect the current report before inferring that a stage was skipped. For repeatable comparisons record device, package, tools, HDL revision, clock, checks, objective, effort, seeds and reuse state. See <a href="../performance.md">performance, objectives and build caching</a> for measurements and eligibility rules.</p>
 <footer><a href="#simulation">← Simulation and waveforms</a><a href="#analysis">Reports, timing and chip →</a></footer></div><aside><h2>On this page</h2><a href="#build/follow-the-stages">Follow the stages</a><a href="#build/set-effort-and-seeds">Set effort and seeds</a><a href="#build/choose-an-ecp5-objective">Choose an ECP5 objective</a><a href="#build/choose-a-gowin-objective">Choose a Gowin objective</a><a href="#build/try-gw5a-output-registers-without-timing">Try GW5A output registers without timing</a><a href="#build/choose-an-artix-7-objective">Choose an Artix-7 objective</a><a href="#build/compare-registered-products">Compare registered products</a><a href="#build/understand-a-reused-result">Understand a reused result</a></aside></article>
 <article data-page="analysis"><div class="copy"><div class="eyebrow">Implementation &nbsp; / &nbsp; 10 of 15</div><h1 id="analysis">Reports, timing and chip view</h1>
 <p>Start at <strong>Reports → Summary</strong>. Confirm project, device, package and age. A report describes the last build. After editing, rebuild before using it to make a decision.</p>
@@ -2434,10 +2438,34 @@ See the <a href="../../results/clocked/README.md">paired measurements</a> and th
 <h2 id="delivery/hardware-workflow-and-limits">Hardware workflow and limits</h2>
 <p>This section describes the controls. Hardware operation remains untested in this project. Use a board-specific reviewed design, its actual schematic and the appropriate cable and tool documentation. Stop if the target, oscillator, I/O standards, bank voltage or pinout is uncertain. Never program the trial counter or tutorial benchmark.</p>
 <ul>
-<li><strong>Detect</strong> looks for tools and available cable information. Tool choices depend on the family. Studio can use <code>iceprog</code> for iCE40, <code>ecpprog</code> for ECP5 or <code>openFPGALoader</code> where supported. Check that the selected tool supports the specific board, connection and image type.</li>
+<li><strong>Detect</strong> looks for tools and available cable information. Tool choices depend on the family. Studio can use <code>iceprog</code> for iCE40, <code>ecpprog</code> for ECP5 or <code>openFPGALoader</code> where supported (programming is disabled in Studio for Xilinx 7-series, Gowin, GateMate and Cyclone V). Check that the selected tool supports the specific board, connection and image type.</li>
 <li><strong>SRAM (until power-off)</strong> is temporary. <strong>Flash (permanent)</strong> requests a persistent write and may overwrite an existing boot image. MachXO flash is unavailable in this flow because it needs a JEDEC file. Verify recovery and preserve any existing image before a persistent change.</li>
 <li>Review the proposed tool, arguments, target, file and checksum in the confirmation dialog. Cancel on any mismatch. Read the programmer log afterward. Tool success alone does not establish correct circuit behavior.</li>
 </ul>
+<h3 id="delivery/usb-drivers-and-serial-ports">USB drivers and serial ports</h3>
+<p>Studio does not bundle USB programmers or OS drivers. Install <code>openFPGALoader</code>, <code>iceprog</code> or <code>ecpprog</code> separately and place it on <code>PATH</code> (or inside <code>toolchain/bin</code>). The general OS notes below apply to external programmer tools and USB serial ports used by <strong>Analyzer</strong> and <strong>System</strong>:</p>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>Programmer and USB serial notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td>FTDI JTAG programmers (<code>openFPGALoader</code>, <code>iceprog</code>, <code>ecpprog</code>) commonly need a WinUSB driver (for example via Zadig) on the JTAG interface, while UART features (<strong>Analyzer</strong> and <strong>System</strong>) need the standard COM port driver (<code>COMx</code>). On dual-channel FT2232H boards, only replace the JTAG interface driver so the UART channel keeps its COM port.</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>USB programmers usually require udev rules (shipped with <code>openFPGALoader</code> or IceStorm) and group membership such as <code>plugdev</code>. Serial ports (<code>/dev/ttyUSB*</code>, <code>/dev/ttyACM*</code>) usually require adding your user to <code>dialout</code> (Debian/Ubuntu) or <code>uucp</code> (Arch), then logging out and back in.</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>Install <code>openFPGALoader</code> via Homebrew if needed. USB serial ports appear under <code>/dev/cu.usb*</code>. Close any other serial terminal holding the port before connecting in <strong>Analyzer</strong> or <strong>System</strong>.</td>
+</tr>
+</tbody>
+</table>
 <footer><a href="#analysis">← Reports, timing and chip</a><a href="#cli">Command line →</a></footer></div><aside><h2>On this page</h2><a href="#delivery/save-a-build">Save a build</a><a href="#delivery/inspect-the-image-without-a-board">Inspect the image without a board</a><a href="#delivery/hardware-workflow-and-limits">Hardware workflow and limits</a></aside></article>
 <article data-page="cli"><div class="copy"><div class="eyebrow">Reference &nbsp; / &nbsp; 12 of 15</div><h1 id="cli">Command line</h1>
 <p>Use the command line for repeatable builds, regression tests and artifacts that other tools can read. You can use the same project folder in Studio and the native CLI.</p>
@@ -2622,7 +2650,7 @@ fpgaflow build fir_ecp5 --objective balanced --effort default -o out
 </table>
 <h2 id="cli/run-a-specific-simulation">Run a specific simulation</h2>
 <p>For <a href="#projects/write-a-self-checking-test">the counter exercise</a> use <code>fpgaflow sim counter --vcd count.vcd</code> from the parent folder. Automatic discovery finds the single testbench. Check for <code>PASS</code> and that the VCD exists. A generated-stimulus run can exit successfully without validating any expected value.</p>
-<p>When using <code>--tb</code>, pass the design source files separately and give an absolute path to a testbench outside that list. In this version a relative explicit testbench can fail in the simulation working directory. Naming a directory and also naming a testbench it contains can compile the same module twice.</p>
+<p>When using <code>--tb</code>, pass the design source files separately and give a relative or absolute path to a testbench outside that list. Naming a directory and also passing a testbench inside that same directory with <code>--tb</code> can compile the same module twice.</p>
 <p>For VHDL use <code>--vhdl --top-tb ENTITY --stop 100us</code>. For a routed Verilog model use <code>--post BUILD_DIR</code> with a working directory containing <code>post_pnr.v</code>. <code>--timeout S</code> limits wall time, default 600 seconds. Zero removes that limit. <code>--vcd FILE</code> copies a waveform when available. Verify the destination independently in automation.</p>
 <h2 id="cli/capture-with-the-live-analyzer">Capture with the live analyzer</h2>
 <p>List the signals, describe the probes in <a href="#simulation/edit-the-settings-as-text">scope.json</a> and make a debug build. Replace COM5 with your port. The analyzer has not been tested on a physical board.</p>
@@ -2751,6 +2779,10 @@ fpgaflow system load lab-system --port COM5 --console
 </thead>
 <tbody>
 <tr>
+<td>Security warning on first launch</td>
+<td>Release binaries are currently unsigned. On Windows SmartScreen choose <strong>More info → Run anyway</strong>; on macOS allow the app in Privacy &amp; Security after verifying the archive against <code>SHA256SUMS.txt</code>.</td>
+</tr>
+<tr>
 <td>Toolchain missing</td>
 <td>Run <code>fpgaflow doctor</code>. Check <strong>Settings → Toolchain</strong>, the sibling tool folder and any <code>FPGAFLOW_TOOLCHAIN</code> override.</td>
 </tr>
@@ -2823,7 +2855,11 @@ fpgaflow system load lab-system --port COM5 --console
 </tr>
 <tr>
 <td>Objective disabled</td>
-<td>Confirm ECP5 or Artix-7 and the native toolchain. Effort changes placement trials independently.</td>
+<td>Confirm ECP5, Xilinx 7-series (Artix-7, Spartan-7, Kintex-7, Zynq-7000 PL) or Gowin and the native toolchain. Effort changes placement trials independently.</td>
+</tr>
+<tr>
+<td>Simulation check skipped on Windows</td>
+<td>Icarus Verilog 13 (bundled on Windows) requires signals to be declared before use. Declare wires/regs above their first reference and rebuild.</td>
 </tr>
 <tr>
 <td>Timing missed</td>
@@ -2836,6 +2872,10 @@ fpgaflow system load lab-system --port COM5 --console
 <tr>
 <td>Unexpectedly short build</td>
 <td>Look for restored or reused stages. Force a fresh build with Ctrl+Shift+B.</td>
+</tr>
+<tr>
+<td>Programmer or serial port not detected</td>
+<td>Install <code>openFPGALoader</code>, <code>iceprog</code> or <code>ecpprog</code> on <code>PATH</code>, close other serial terminals and check OS <a href="#delivery/usb-drivers-and-serial-ports">USB drivers and serial ports</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -2858,6 +2898,22 @@ fpgaflow system load lab-system --port COM5 --console
 <tr>
 <td>Top</td>
 <td>The module or entity that forms the outside of the design.</td>
+</tr>
+<tr>
+<td>Synthesis</td>
+<td>Translating HDL into device primitives (LUTs, flip-flops, RAMs, DSPs) connected in a netlist.</td>
+</tr>
+<tr>
+<td>Place &amp; route (PnR)</td>
+<td>Assigning each synthesized primitive to a physical site on the chip and wiring the connections between them.</td>
+</tr>
+<tr>
+<td>Constraints</td>
+<td>Files (PCF, LPF, PDC, XDC, CST, CCF, QSF, SDC) that bind top-level ports to physical pins, I/O voltages and clock frequencies.</td>
+</tr>
+<tr>
+<td>Testbench</td>
+<td>A non-synthesizable HDL module that drives inputs into your design during simulation and checks the outputs.</td>
 </tr>
 <tr>
 <td>LUT / FF</td>
@@ -2886,6 +2942,14 @@ fpgaflow system load lab-system --port COM5 --console
 <tr>
 <td>Fmax / slack</td>
 <td>Estimated maximum clock frequency / time left before a requirement is missed.</td>
+</tr>
+<tr>
+<td>Hold violation</td>
+<td>Data arriving at a capturing register too soon after the active clock edge. Lowering the clock frequency alone does not fix it.</td>
+</tr>
+<tr>
+<td>Tri-state (<code>z</code>)</td>
+<td>High-impedance output state where a pin floats instead of driving 0 or 1, used for bidirectional or shared buses.</td>
 </tr>
 <tr>
 <td>VCD</td>
@@ -2925,7 +2989,7 @@ python docs/guide/tools/build.py --check
 </ol>
 <h2 id="maintain/capture-real-screens">Capture real screens</h2>
 <p>Run <code>python docs/guide/tools/capture.py</code> on a graphical desktop with Rust, the locked Cargo dependencies, a working native bundle and the ECP5 database. Use the same Rust toolchain and linker environment as for a release build. On Windows use the 64-bit MinGW tools first on PATH when building the GNU target. Keep temporary space available and use a temporary path without spaces. The capture expects the standard <code>gui/target/release/toolchain</code> or an explicit <code>FPGAFLOW_TOOLCHAIN</code>. Use a full bundle for the screens shown here.</p>
-<p>The capture script temporarily creates an exclusive Cargo example and removes its own source afterward. It compiles the Studio application modules with a separate entry point in <code>tools/capture.rs</code>. It uses a temporary profile, the four built-in samples and a new FIR copy. It selects Balanced, starts a real simulation and native build, and saves the viewport pixels losslessly. It never selects a programming operation. The separate window may appear during capture. Let it finish.</p>
+<p>The capture script temporarily creates an exclusive Cargo example and removes its own source afterward. It compiles the Studio application modules with a separate entry point in <code>tools/capture.rs</code>. It uses a temporary profile, the five built-in samples and a new FIR copy. It selects Balanced, starts a real simulation and native build, and saves the viewport pixels losslessly. It never selects a programming operation. The separate window may appear during capture. Let it finish.</p>
 <p>Inspect the output at full size before committing. Check for local paths, stale state, unreadable text or blank panels. Verify that the FIR waveform contains signals, the Summary verdict and measurements agree with the text, and the project, package and seed settings match. If the working directory or toolchain changes, rerun both the capture and the <a href="#cli/repeat-the-fir-build">CLI exercise</a>. The generator checks file references. It cannot tell whether a pictured value changed.</p>
 <h2 id="maintain/release-checks">Release checks</h2>
 <ul>
@@ -3464,7 +3528,7 @@ function show(){
   }
   document.title=active.querySelector('h1').textContent+' · LogicRook Studio'
   menu(false);clearSearch()
-  if(target.tagName==='H2')target.scrollIntoView()
+  if(/^H[2-6]$/.test(target.tagName))target.scrollIntoView()
   else $('main').scrollTo(0,0)
   const current=$('nav [aria-current]')
   if(current.offsetTop+current.clientHeight>nav.scrollTop+nav.clientHeight||current.offsetTop<nav.scrollTop)nav.scrollTop=current.offsetTop-70
@@ -3474,7 +3538,7 @@ const index=[]
 for(const article of chapters){
   const title=article.querySelector('h1').textContent
   for(const part of article.querySelectorAll('.copy > *')){
-    if(part.matches('h1,h2'))index.push({title,heading:part.textContent,id:part.id,text:''})
+    if(part.matches('h1,h2,h3'))index.push({title,heading:part.textContent,id:part.id,text:''})
     else if(!part.matches('footer,.eyebrow'))index.at(-1).text+=' '+part.textContent.replace(/\s+/g,' ')
   }
 }

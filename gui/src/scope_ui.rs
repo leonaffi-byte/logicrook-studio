@@ -89,6 +89,7 @@ enum Request {
     Connect,
     ShowBoard,
     Program,
+    Help,
 }
 
 pub(super) struct Analyzer {
@@ -522,6 +523,7 @@ impl StudioApp {
                 Request::Connect => self.connect_analyzer(ctx),
                 Request::ShowBoard => self.virtual_fpga.open = true,
                 Request::Program => self.page = Page::Program,
+                Request::Help => self.open_handbook_topic(ctx, "simulation"),
             }
         }
     }

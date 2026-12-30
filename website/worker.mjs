@@ -5,7 +5,7 @@ const origin = 'https://logicrook.dev';
 // Cloudflare adds its visitor statistics to the pages: a script of its own that reports to /cdn-cgi/ on this site.
 const csp = [
   "default-src 'none'",
-  "script-src 'self' 'sha256-DXm7kK0gBHzbvDvy8y1voYpjDpEoC8O4g96ThRbsBL4=' 'sha256-3zVuAKX83C8TCCoI47UbDC6wFPJ8QuJrOWG+YYTxyx8=' https://static.cloudflareinsights.com",
+  "script-src 'self' 'sha256-DXm7kK0gBHzbvDvy8y1voYpjDpEoC8O4g96ThRbsBL4=' 'sha256-f3fCGxKxE3RV0c9nxAl9sAinQCdo0X5jZMX92d4/yA0=' https://static.cloudflareinsights.com",
   "connect-src 'self'",
   "script-src-attr 'unsafe-hashes' 'sha256-Ul1RMxNBbPGH9E+ofhdT7m0RVSwiCXU33cMrTtNPpo8='",
   "style-src 'self' 'unsafe-inline'",

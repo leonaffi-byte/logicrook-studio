@@ -158,7 +158,7 @@ Open `fir.vcd` in Studio. For the implementation check `out/flow.json`, `out/des
 
 For [the counter exercise](projects.md#write-a-self-checking-test) use `fpgaflow sim counter --vcd count.vcd` from the parent folder. Automatic discovery finds the single testbench. Check for `PASS` and that the VCD exists. A generated-stimulus run can exit successfully without validating any expected value.
 
-When using `--tb`, pass the design source files separately and give an absolute path to a testbench outside that list. In this version a relative explicit testbench can fail in the simulation working directory. Naming a directory and also naming a testbench it contains can compile the same module twice.
+When using `--tb`, pass the design source files separately and give a relative or absolute path to a testbench outside that list. Naming a directory and also passing a testbench inside that same directory with `--tb` can compile the same module twice.
 
 For VHDL use `--vhdl --top-tb ENTITY --stop 100us`. For a routed Verilog model use `--post BUILD_DIR` with a working directory containing `post_pnr.v`. `--timeout S` limits wall time, default 600 seconds. Zero removes that limit. `--vcd FILE` copies a waveform when available. Verify the destination independently in automation.
 

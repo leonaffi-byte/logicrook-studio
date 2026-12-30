@@ -6,7 +6,7 @@ Start with a virtual board, or build for supported Lattice, AMD/Xilinx 7-series 
 
 **[Start the FIR walkthrough](first-build.md)** for a complete first run. For a new design, try [creating a project and writing a self-checking test](projects.md). Open [the offline handbook](index.html) from disk for full-text search, page navigation and full-size screenshots. On GitHub, follow the Markdown links below.
 
-![Projects with four built-in examples and the toolchain status](images/projects.png)
+![Projects with five built-in examples and the toolchain status](images/projects.png)
 
 *Begin with the Toolchain panel on the right. Choose an editable example on the left. The number of examples depends on whether you have a release bundle or a source checkout.*
 

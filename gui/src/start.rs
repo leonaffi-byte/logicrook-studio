@@ -361,18 +361,20 @@ impl StudioApp {
         theme::hline(ui);
         ui.add_space(14.0);
         ui.label(theme::title("Quick access"));
-        for (ic, title, key) in [
-            (icon::MAGNIFYING_GLASS, "Find commands", "Ctrl+K"),
-            (icon::WAVEFORM, "Open VCD waveform…", ""),
-            (icon::BOOK_OPEN, "Getting started", "F1"),
-            (icon::GEAR_SIX, "Settings", "Ctrl+,"),
+        for (ic, title, key, tip, id) in [
+            (icon::MAGNIFYING_GLASS, "Find commands", "Ctrl+K", "Search commands, views and project files", "cmd"),
+            (icon::WAVEFORM, "Open VCD waveform…", "", "Open a .vcd waveform or .ffs logic analyzer capture", "vcd"),
+            (icon::BOOK_OPEN, "Getting started", "F1", "Quick-start steps and keyboard shortcuts", "help"),
+            (icon::BOOK_OPEN, "Open handbook", "", "Open the offline handbook (or logicrook.dev/guide/)", "guide"),
+            (icon::GEAR_SIX, "Settings", "Ctrl+,", "Appearance, toolchain, chip databases and About", "settings"),
         ] {
             ui.horizontal(|ui| {
-                if theme::ghost_button(ui, ic, title).clicked() {
-                    match key {
-                        "F1" => self.show_help = true,
-                        "Ctrl+K" => self.commands.show(),
-                        "" => self.open_waveform(),
+                if theme::ghost_button(ui, ic, title).on_hover_text(tip).clicked() {
+                    match id {
+                        "help" => self.show_help = true,
+                        "cmd" => self.commands.show(),
+                        "vcd" => self.open_waveform(),
+                        "guide" => self.open_handbook_topic(ui.ctx(), ""),
                         _ => self.show_settings = true,
                     }
                 }
