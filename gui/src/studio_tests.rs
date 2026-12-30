@@ -1368,3 +1368,30 @@ fn copy_verilog_stays_visible_when_the_memory_file_exists() {
     }
     assert!((at("Add to project").center().y - at("Copy Verilog").center().y).abs() < 2.0);
 }
+
+#[test]
+fn verilog_build_with_vhdl_testbench_does_not_prompt_for_ghdl() {
+    let ctx = egui::Context::default();
+    let scratch = Scratch::new();
+    let proj = scratch.0.join("proj");
+    fs::create_dir_all(&proj).unwrap();
+    fs::write(proj.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\nFREQ=12\n").unwrap();
+    fs::write(proj.join("demo.v"), "module demo(input clk, output reg q); always @(posedge clk) q <= ~q; endmodule\n").unwrap();
+    fs::write(proj.join("tb_demo.vhd"), "entity tb_demo is end entity;\n").unwrap();
+
+    // Fake bundled share containing icebox (so iCE40 DB is satisfied) with no ghdl binary.
+    let fake_share = scratch.0.join("tc/share");
+    fs::create_dir_all(fake_share.join("icebox")).unwrap();
+
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.root = scratch.0.join("empty_root");
+    app.wsl_distro = None;
+    app.db = db_panel::DbManager::new(Some(fake_share));
+    app.do_open_project(&proj, &ctx);
+    assert!(app.project.as_ref().unwrap().files.iter().any(|p| p.ends_with("tb_demo.vhd")));
+
+    app.build_at_effort(&ctx, false, Effort::Default, None);
+    assert!(!app.db.prompt_open(), "tb_demo.vhd must not trigger the GHDL prompt on a Verilog build");
+    assert!(app.building);
+    app.cancel_build();
+}

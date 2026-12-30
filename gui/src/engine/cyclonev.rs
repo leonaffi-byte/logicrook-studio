@@ -6,19 +6,45 @@ pub(super) mod pad;
 mod parts;
 #[cfg(test)]
 mod faults;
-use super::{find_exe, CheckPorts, ParsedConstraints, PartChoice};
+use super::{CheckPorts, ParsedConstraints, PartChoice};
 use crate::core::DeviceRow;
 use crate::workspace::{BoardPreset, BOARD_PRESETS};
 use std::{collections::BTreeSet, path::PathBuf};
 
 pub fn router(toolchain: &std::path::Path) -> Result<PathBuf, String> {
-    let root = std::env::var_os("FPGAFLOW_MISTRAL")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| toolchain.join("mistral"));
-    find_exe(&root.join("bin"), &["nextpnr-mistral"])
-        .or_else(|| find_exe(&root, &["nextpnr-mistral"]))
-        .ok_or_else(|| "Install nextpnr-mistral in toolchain/mistral or set FPGAFLOW_MISTRAL. See results/cyclonev/README.md.".into())
+    router_with(
+        toolchain,
+        std::env::var_os("FPGAFLOW_MISTRAL"),
+        crate::packs::resolve_pack_dir(crate::packs::ToolPack::CycloneV),
+        &crate::packs::system_path_dirs(),
+    )
+}
+
+pub(crate) fn router_with(
+    toolchain: &std::path::Path,
+    env_val: Option<std::ffi::OsString>,
+    pack_dir: Option<PathBuf>,
+    path_dirs: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let missing = || {
+        "Install or link the cyclonev pack (`fpgaflow pack link cyclonev <dir>`), install nextpnr-mistral in toolchain/mistral, or set FPGAFLOW_MISTRAL.".into()
+    };
+    if let Some(val) = env_val.filter(|v| !v.is_empty()) {
+        let root = crate::packs::trusted_env_dir_path(&PathBuf::from(val)).ok_or_else(missing)?;
+        return crate::packs::find_tool_in_dir(&root, "nextpnr-mistral").ok_or_else(missing);
+    }
+    if let Some(pack) = pack_dir.and_then(|p| crate::packs::trusted_env_dir_path(&p)) {
+        if let Some(exe) = crate::packs::find_tool_in_dir(&pack, "nextpnr-mistral") {
+            return Ok(exe);
+        }
+    }
+    let bundled = toolchain.join("mistral");
+    if let Some(valid) = crate::packs::trusted_env_dir_path(&bundled) {
+        if let Some(exe) = crate::packs::find_tool_in_dir(&valid, "nextpnr-mistral") {
+            return Ok(exe);
+        }
+    }
+    crate::packs::find_in_path_dirs("nextpnr-mistral", path_dirs).ok_or_else(missing)
 }
 
 /// The exact order code selects the die, package and image ID.
@@ -361,5 +387,76 @@ mod tests {
         check_routed("5CEBA2F23C8", build(9430).as_bytes(), &c).unwrap();
         assert!(check_routed("5CEBA2F23C8", build(9431).as_bytes(), &c).unwrap_err().contains("9430"));
         check_routed("5CEBA4F23C8", build(9431).as_bytes(), &c).unwrap();
+    }
+
+    #[test]
+    fn router_discovery_precedence_env_over_pack_over_bundled_over_path() {
+        let base = super::super::new_run_dir("cv_prec").unwrap();
+        let exe_name = format!("nextpnr-mistral{}", std::env::consts::EXE_SUFFIX);
+        let write_exe = |p: &std::path::Path| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
+        let make = |name: &str| {
+            let d = base.join(name);
+            let f = d.join("bin").join(&exe_name);
+            write_exe(&f);
+            (d, f)
+        };
+        let (env_d, env_exe) = make("env");
+        let (pack_d, pack_exe) = make("pack");
+        let (path_d, path_exe) = make("path");
+        let tc = base.join("tc");
+        std::fs::create_dir_all(&tc).unwrap();
+        let path_dirs = vec![path_d.join("bin")];
+
+        assert_eq!(router_with(&tc, None, None, &path_dirs).unwrap(), path_exe);
+        let (_, bundled_exe) = make("tc/mistral");
+        assert_eq!(router_with(&tc, None, None, &path_dirs).unwrap(), bundled_exe);
+        assert_eq!(router_with(&tc, None, Some(pack_d.clone()), &path_dirs).unwrap(), pack_exe);
+        assert_eq!(
+            router_with(&tc, Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), &path_dirs).unwrap(),
+            env_exe
+        );
+        // Relative or '..' FPGAFLOW_MISTRAL must be refused (never fall back or execute relative path).
+        assert!(router_with(&tc, Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), &path_dirs).is_err());
+        assert!(router_with(&tc, Some(env_d.join("..").join("env").into_os_string()), Some(pack_d), &path_dirs).is_err());
+
+        // Symlinked higher-priority candidate must be rejected in favor of a valid non-symlink fallback.
+        let sym_pack = base.join("sym_pack");
+        std::fs::create_dir_all(&sym_pack).unwrap();
+        #[cfg(windows)]
+        {
+            assert!(std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(sym_pack.join("bin"))
+                .arg(env_d.join("bin"))
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success());
+        }
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(sym_pack.join("bin")).unwrap();
+            std::os::unix::fs::symlink(&env_exe, sym_pack.join("bin").join(&exe_name)).unwrap();
+        }
+        // Higher-priority sym_pack has a symlinked bin/nextpnr-mistral; lower-priority bundled_exe must win!
+        assert_eq!(router_with(&tc, None, Some(sym_pack.clone()), &path_dirs).unwrap(), bundled_exe);
+        // Inside the same env dir, symlinked bin/nextpnr-mistral is skipped in favor of real root nextpnr-mistral!
+        let root_fallback = sym_pack.join(&exe_name);
+        write_exe(&root_fallback);
+        assert_eq!(
+            router_with(&tc, Some(sym_pack.as_os_str().to_os_string()), None, &path_dirs).unwrap(),
+            root_fallback
+        );
+        let _ = crate::chipdb::delete(&sym_pack.join("bin"));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -192,7 +192,7 @@ impl StudioApp {
             Settings(SettingsTab::Toolchain),
         );
         add(
-            "Manage chip databases",
+            "Manage databases & tool packs",
             icon::DATABASE,
             "Settings",
             Settings(SettingsTab::Databases),

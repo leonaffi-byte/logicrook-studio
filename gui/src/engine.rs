@@ -3,7 +3,9 @@ pub mod artix7;
 pub mod gowin;
 pub mod lattice_parts;
 mod gatemate;
+pub use gatemate::root as gatemate_root;
 mod cyclonev;
+pub use cyclonev::router as cyclonev_router;
 pub(crate) use cyclonev::user_pins as cyclonev_pins;
 mod clocked;
 mod distributed_ram;
@@ -16,6 +18,8 @@ mod parity;
 mod primitives;
 mod reuse;
 pub use reuse::copy_build_outputs;
+#[doc(hidden)]
+pub use reuse::installation_key as reuse_installation_key;
 #[cfg(windows)]
 pub use reuse::prepare_existing_export;
 mod routing;
@@ -97,22 +101,7 @@ fn find_exe(bin_dir: &Path, names: &[&str]) -> Option<PathBuf> {
 }
 
 fn find_in_system_path(name: &str) -> Option<PathBuf> {
-    if let Some(paths) = std::env::var_os("PATH") {
-        // A panel compiles in a scratch directory. Only use absolute program paths.
-        for dir in std::env::split_paths(&paths).filter(|p| p.is_absolute()) {
-            if let Some(exe) = find_exe(&dir, &[name]) {
-                return Some(exe);
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        let cand = Path::new(extra).join(name);
-        if cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
+    crate::packs::find_in_path(name)
 }
 
 /// The interactive panel can run from a source checkout with just the simulators.
@@ -128,25 +117,31 @@ pub fn panel_simulator(tc: Option<&NativeToolchain>, program: &str) -> Option<Co
     if let (Some(tc), Some(path)) = (tc, bundled) {
         return Some(tc.cmd(path));
     }
-    let exe = find_in_system_path(program)?;
-    #[cfg(windows)]
-    {
-        let mut cmd = Command::new(exe);
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        Some(cmd)
+    let exe = crate::packs::resolve_simulator(program, None)?;
+    let mut cmd = Command::new(&exe);
+    if let Some(parent) = exe.parent() {
+        let cur = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(joined) = std::env::join_paths(
+            std::iter::once(parent.to_path_buf()).chain(std::env::split_paths(&cur)),
+        ) {
+            cmd.env("PATH", joined);
+        }
+        if program == "ghdl" {
+            if let Some(ghdl_lib) = parent.parent().map(|r| r.join("lib/ghdl")).filter(|p| p.is_dir()) {
+                cmd.env("GHDL_PREFIX", ghdl_lib);
+            }
+        }
     }
-    #[cfg(not(windows))]
-    Some(Command::new(exe))
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    Some(cmd)
 }
 
 impl NativeToolchain {
     pub fn detect(repo_root: &Path) -> Option<Self> {
         let mut candidates = Vec::new();
-        if let Ok(env_tc) = std::env::var("FPGAFLOW_TOOLCHAIN") {
-            let p = PathBuf::from(env_tc);
-            if p.is_dir() {
-                candidates.push(p);
-            }
+        if let Some(p) = crate::packs::trusted_env_dir_os(std::env::var_os("FPGAFLOW_TOOLCHAIN")) {
+            candidates.push(p);
         }
         if let Ok(exe) = std::env::current_exe() {
             if let Some(p) = exe.parent() {
@@ -171,24 +166,9 @@ impl NativeToolchain {
             let synth = find_exe(&bin_dir, &["fpgaflow-synth", "yosys"]);
             if synth.is_some() {
                 let share_dir = root.join("share");
-                #[allow(unused_mut)]
-                let mut iverilog = find_exe(&bin_dir, &["iverilog"]);
-                #[allow(unused_mut)]
-                let mut vvp = find_exe(&bin_dir, &["vvp"]);
-                #[allow(unused_mut)]
-                let mut ghdl = find_exe(&bin_dir, &["ghdl"]);
-                #[cfg(not(windows))]
-                {
-                    if iverilog.is_none() {
-                        iverilog = find_in_system_path("iverilog");
-                    }
-                    if vvp.is_none() {
-                        vvp = find_in_system_path("vvp");
-                    }
-                    if ghdl.is_none() {
-                        ghdl = find_in_system_path("ghdl");
-                    }
-                }
+                let iverilog = crate::packs::resolve_simulator("iverilog", Some(&bin_dir));
+                let vvp = crate::packs::resolve_simulator("vvp", Some(&bin_dir));
+                let ghdl = crate::packs::resolve_simulator("ghdl", Some(&bin_dir));
                 return Some(Self {
                     root: root.clone(),
                     bin_dir: bin_dir.clone(),
@@ -213,12 +193,16 @@ impl NativeToolchain {
 
     pub fn cmd(&self, exe: &Path) -> Command {
         let mut c = Command::new(exe);
-        let cur_path = std::env::var("PATH").unwrap_or_default();
-        #[cfg(windows)]
-        let sep = ";";
-        #[cfg(not(windows))]
-        let sep = ":";
-        c.env("PATH", format!("{}{}{}", self.bin_dir.display(), sep, cur_path));
+        let cur_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut path_entries: Vec<PathBuf> = Vec::new();
+        if let Some(parent) = exe.parent().filter(|p| !p.as_os_str().is_empty() && *p != self.bin_dir) {
+            path_entries.push(parent.to_path_buf());
+        }
+        path_entries.push(self.bin_dir.clone());
+        path_entries.extend(std::env::split_paths(&cur_path));
+        if let Ok(joined) = std::env::join_paths(&path_entries) {
+            c.env("PATH", joined);
+        }
         #[cfg(target_os = "linux")]
         {
             let lib_dir = self.root.join("lib");
@@ -261,7 +245,12 @@ impl NativeToolchain {
                 c.env("NEXTPNR_CHIPDB_PATH", v);
             }
         }
-        let ghdl_lib = self.root.join("lib").join("ghdl");
+        let ghdl_lib = exe
+            .parent()
+            .and_then(Path::parent)
+            .map(|r| r.join("lib").join("ghdl"))
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| self.root.join("lib").join("ghdl"));
         if ghdl_lib.is_dir() {
             c.env("GHDL_PREFIX", &ghdl_lib);
         }
@@ -3500,6 +3489,33 @@ fn stage_extra_constraints(
         classify_source(&rel, fp, s);
     }
     Ok(())
+}
+
+/// Returns true when building `dir` actually synthesizes at least one VHDL source file,
+/// matching [`gather_sources`]'s exact `SRCS` and non-testbench selection rules.
+pub fn project_needs_vhdl_synth(dir: &Path) -> bool {
+    let cfg = crate::core::parse_cfg(&dir.join("design.cfg"));
+    let srcs: Vec<String> = cfg
+        .get("SRCS")
+        .map(|v| v.split_whitespace().map(|x| x.to_string()).collect())
+        .unwrap_or_default();
+    if !srcs.is_empty() {
+        return srcs.iter().any(|src| {
+            let low = src.to_ascii_lowercase();
+            low.ends_with(".vhd") || low.ends_with(".vhdl")
+        });
+    }
+    let Ok(rd) = fs::read_dir(dir) else {
+        return false;
+    };
+    rd.flatten().any(|e| {
+        let p = e.path();
+        if !p.is_file() {
+            return false;
+        }
+        let low = e.file_name().to_string_lossy().to_ascii_lowercase();
+        (low.ends_with(".vhd") || low.ends_with(".vhdl")) && !is_tb_name(&low)
+    })
 }
 
 fn gather_sources(
@@ -8196,5 +8212,27 @@ endmodule
         std::thread::sleep(Duration::from_millis(1500));
         assert!(!dir.join("late").exists());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn vhdl_synth_detection_honors_srcs_and_ignores_vhdl_testbenches() {
+        let dir = new_run_dir("vhdl_synth_check").unwrap();
+        // Pure Verilog design with a VHDL testbench must NOT require GHDL for synthesis.
+        fs::write(dir.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\n").unwrap();
+        fs::write(dir.join("demo.v"), "module demo(input clk, output reg q); always @(posedge clk) q <= ~q; endmodule\n").unwrap();
+        fs::write(dir.join("tb_demo.vhd"), "entity tb_demo is end entity;\n").unwrap();
+        assert!(!project_needs_vhdl_synth(&dir));
+
+        // Explicit SRCS listing only Verilog ignores an unused VHDL file in the folder.
+        fs::write(dir.join("unused.vhd"), "entity unused is end entity;\n").unwrap();
+        assert!(project_needs_vhdl_synth(&dir), "without SRCS, non-tb VHDL file triggers GHDL");
+        fs::write(dir.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\nSRCS=demo.v\n").unwrap();
+        assert!(!project_needs_vhdl_synth(&dir), "explicit SRCS excluding VHDL must not require GHDL");
+
+        // Explicit SRCS including VHDL requires GHDL.
+        fs::write(dir.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\nSRCS=demo.v unused.vhd\n").unwrap();
+        assert!(project_needs_vhdl_synth(&dir));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

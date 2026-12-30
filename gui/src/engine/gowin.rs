@@ -28,27 +28,49 @@ pub struct Tools {
     native: bool,
 }
 
-pub fn root(tc: &NativeToolchain) -> PathBuf {
-    std::env::var_os("FPGAFLOW_GOWIN")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
+pub fn root(tc: &NativeToolchain) -> Option<PathBuf> {
+    root_with(
+        std::env::var_os("FPGAFLOW_GOWIN"),
+        crate::packs::resolve_pack_dir(crate::packs::ToolPack::Gowin),
+        &tc.root,
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        &crate::packs::system_path_dirs(),
+    )
+}
+
+pub(crate) fn root_with(
+    env_val: Option<std::ffi::OsString>,
+    pack_dir: Option<PathBuf>,
+    tc_root: &Path,
+    local_app_data: Option<PathBuf>,
+    path_dirs: &[PathBuf],
+) -> Option<PathBuf> {
+    if let Some(v) = env_val.filter(|v| !v.is_empty()) {
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(v));
+    }
+    pack_dir
+        .and_then(|p| crate::packs::trusted_env_dir_path(&p))
         .or_else(|| {
-            fs::read_to_string(tc.root.join("gowin.path"))
+            fs::read_to_string(tc_root.join("gowin.path"))
                 .ok()
                 .filter(|s| !s.trim().is_empty())
                 .map(|s| PathBuf::from(s.trim()))
-                .filter(|p| p.is_dir())
+                .and_then(|p| crate::packs::trusted_env_dir_path(&p))
         })
         .or_else(|| {
-            let local = tc.root.join("oss-cad-suite");
-            local.is_dir().then_some(local)
+            let local = tc_root.join("oss-cad-suite");
+            crate::packs::trusted_env_dir_path(&local)
         })
         .or_else(|| {
-            let path = PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
-                .join("LogicRook/OSS-2026-12-13/oss-cad-suite");
-            path.is_dir().then_some(path)
+            let base = local_app_data.filter(|p| crate::chipdb::is_trusted_absolute_env_path(p))?;
+            let path = base.join("LogicRook/OSS-2026-12-13/oss-cad-suite");
+            crate::packs::trusted_env_dir_path(&path)
         })
-        .unwrap_or_else(|| tc.root.join("oss-cad-suite"))
+        .or_else(|| {
+            crate::packs::find_prefix_in_path_dirs("nextpnr-himbaechel", path_dirs, |p| {
+                crate::packs::validate_pack_dir(crate::packs::ToolPack::Gowin, p).is_ok()
+            })
+        })
 }
 
 pub(super) fn exact_grade_router(base: &Path) -> Option<PathBuf> {
@@ -164,6 +186,7 @@ impl Tools {
         // suite and reference requests still select the original path.
         let force = std::env::var("FPGAFLOW_GOWIN_NATIVE").as_deref() == Ok("1");
         let explicit = std::env::var_os("FPGAFLOW_GOWIN").is_some_and(|s| !s.is_empty())
+            || crate::packs::resolve_pack_dir(crate::packs::ToolPack::Gowin).is_some()
             || std::env::var("FPGAFLOW_GOWIN_PACKER").as_deref() == Ok("reference");
         if force || !explicit {
             let local = Self::native(tc, die);
@@ -171,7 +194,9 @@ impl Tools {
                 return local;
             }
         }
-        let root = root(tc);
+        let root = root(tc).ok_or_else(|| {
+            "Missing Gowin toolchain. Install or link the gowin pack (`fpgaflow pack link gowin <dir>`) or set FPGAFLOW_GOWIN.".to_string()
+        })?;
         let bin = root.join("bin");
         let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         let pnr = exe("nextpnr-himbaechel");
@@ -187,7 +212,7 @@ impl Tools {
         for path in [&pnr, &pack, &chip] {
             if !path.is_file() {
                 return Err(format!(
-                    "Missing {}. Set FPGAFLOW_GOWIN to your OSS CAD Suite directory.",
+                    "Missing {}. Install or link the gowin pack (`fpgaflow pack link gowin <dir>`) or set FPGAFLOW_GOWIN.",
                     path.display()
                 ));
             }
@@ -759,5 +784,52 @@ mod tests {
             assert!(!pins(p.model, p.package).is_empty());
             assert!(resolve(d, &suffix, Some("BAD".into()), "").is_err());
         }
+    }
+
+    #[test]
+    fn root_discovery_precedence_env_over_pack_over_bundled_over_path() {
+        let base = new_run_dir("gowin_prec").unwrap();
+        let write_exe = |p: PathBuf| {
+            fs::write(&p, b"").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
+        let make = |name: &str| {
+            let d = base.join(name);
+            fs::create_dir_all(d.join("bin")).unwrap();
+            fs::create_dir_all(d.join("share/nextpnr/himbaechel/gowin")).unwrap();
+            write_exe(d.join(format!("bin/nextpnr-himbaechel{}", std::env::consts::EXE_SUFFIX)));
+            write_exe(d.join(format!("bin/gowin_pack{}", std::env::consts::EXE_SUFFIX)));
+            fs::write(d.join("share/nextpnr/himbaechel/gowin/chipdb-GW1N-9C.bin"), b"").unwrap();
+            d
+        };
+        let env_d = make("env");
+        let pack_d = make("pack");
+        let path_d = make("path");
+        let tc = base.join("tc");
+        fs::create_dir_all(&tc).unwrap();
+        let path_dirs = vec![path_d.join("bin")];
+
+        assert_eq!(root_with(None, None, &tc, None, &path_dirs), Some(path_d));
+        let bundled = make("tc/oss-cad-suite");
+        assert_eq!(root_with(None, None, &tc, None, &path_dirs), Some(bundled));
+        assert_eq!(root_with(None, Some(pack_d.clone()), &tc, None, &path_dirs), Some(pack_d.clone()));
+        assert_eq!(
+            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), &tc, None, &path_dirs),
+            Some(env_d.clone())
+        );
+        // Relative or '..' env overrides return None (never PathBuf::new()).
+        assert_eq!(
+            root_with(Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), &tc, None, &path_dirs),
+            None
+        );
+        assert_eq!(
+            root_with(Some(env_d.join("..").join("env").into_os_string()), Some(pack_d), &tc, None, &path_dirs),
+            None
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }

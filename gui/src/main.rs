@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // SPDX-License-Identifier: MPL-2.0
 
-use fpgaflow_studio::{analysis, chip_planner, chipdb, core, db_panel, editor, engine, scope, theme, waveform, widgets, wizards, workspace};
+use fpgaflow_studio::{analysis, chip_planner, chipdb, core, db_panel, editor, engine, packs, scope, theme, waveform, widgets, wizards, workspace};
 
 mod start;
 #[cfg(test)]
@@ -397,10 +397,12 @@ struct StudioApp {
     // Toolchain
     doctor: DoctorReport,
     doctor_rx: Option<Receiver<DoctorReport>>,
-    /// Chip database packs: the Settings tab, installs, and the prompt a build shows when one is missing.
+    /// Unified Databases & Tool Packs manager: Settings tab, installs, and missing-pack prompts.
     db: db_panel::DbManager,
-    /// Families installed during this frame (a waiting build starts when its family arrives).
+    /// Lattice families installed during this frame (a waiting build starts when its family arrives).
     db_installed_now: Vec<chipdb::Family>,
+    /// Optional tool packs installed or linked during this frame.
+    pack_ready_now: Vec<packs::ToolPack>,
     smoke_family: &'static str,
     smoke_running: bool,
     smoke_rx: Option<Receiver<BuildEvent>>,
@@ -560,6 +562,7 @@ impl StudioApp {
             doctor_rx: None,
             db: db_panel::DbManager::new(bundled_share),
             db_installed_now: Vec::new(),
+            pack_ready_now: Vec::new(),
             smoke_family: "ice40",
             smoke_running: false,
             smoke_rx: None,
@@ -612,6 +615,12 @@ impl StudioApp {
             ui_scale_draft: ui_scale,
             last_title: String::new(),
         }
+    }
+
+    fn open_pack_manager(&mut self, focus: Option<packs::ToolPack>) {
+        self.db.focus_pack(focus);
+        self.settings_tab = SettingsTab::Databases;
+        self.show_settings = true;
     }
 
     fn current_device_row(&self) -> Option<&DeviceRow> {
@@ -998,8 +1007,18 @@ impl StudioApp {
             self.open_device_picker();
             return;
         }
-        if self.db.bundled_share.is_some() && !self.db.check_for_build(&self.flow(), &self.device) {
-            return;
+        if self.db.bundled_share.is_some() {
+            if !self.db.check_for_build(&self.flow(), &self.device) {
+                return;
+            }
+            if engine::project_needs_vhdl_synth(&dir) && !self.db.has_simulator("ghdl") {
+                self.db.prompt_tool_pack(
+                    packs::ToolPack::Simulators,
+                    "Building VHDL sources requires GHDL (part of the HDL Simulators pack).",
+                    db_panel::ResumeAction::Build,
+                );
+                return;
+            }
         }
         self.out_log.clear();
         self.out_log.push(format!(
@@ -1098,6 +1117,26 @@ impl StudioApp {
             .unwrap_or(false);
         if vhdl_project && !verilog_project && self.sim_mode == SimMode::Rtl {
             self.sim_mode = SimMode::Vhdl;
+        }
+        if self.db.bundled_share.is_some() {
+            if self.sim_mode == SimMode::Vhdl && !self.db.has_simulator("ghdl") {
+                self.db.prompt_tool_pack(
+                    packs::ToolPack::Simulators,
+                    "VHDL-2008 simulation requires GHDL (part of the HDL Simulators pack).",
+                    db_panel::ResumeAction::Sim,
+                );
+                return;
+            }
+            if matches!(self.sim_mode, SimMode::Rtl | SimMode::PostPnr | SimMode::Both)
+                && (!self.db.has_simulator("iverilog") || !self.db.has_simulator("vvp"))
+            {
+                self.db.prompt_tool_pack(
+                    packs::ToolPack::Simulators,
+                    "Verilog simulation requires Icarus Verilog (iverilog and vvp, part of the HDL Simulators pack).",
+                    db_panel::ResumeAction::Sim,
+                );
+                return;
+            }
         }
         self.page = Page::Simulation;
         self.waveform.begin_simulation();
@@ -1265,6 +1304,27 @@ impl StudioApp {
                 }
                 db_panel::DbEvent::Removed(f) => self.toasts.info(format!("{} chip database removed", f.label())),
                 db_panel::DbEvent::Failed(_, e) => self.toasts.error(format!("Chip database: {e}")),
+                db_panel::DbEvent::PackInstalled(pack) => {
+                    self.toasts.success(format!("{} pack installed", pack.label()));
+                    self.pack_ready_now.push(pack);
+                    self.on_tool_pack_changed(pack);
+                }
+                db_panel::DbEvent::PackLinked(pack, _) => {
+                    self.toasts.success(format!("{} pack linked", pack.label()));
+                    self.pack_ready_now.push(pack);
+                    self.on_tool_pack_changed(pack);
+                }
+                db_panel::DbEvent::PackUnlinked(pack) => {
+                    self.toasts.info(format!("{} pack unlinked", pack.label()));
+                    self.on_tool_pack_changed(pack);
+                }
+                db_panel::DbEvent::PackRemoved(pack) => {
+                    self.toasts.info(format!("{} pack removed", pack.label()));
+                    self.on_tool_pack_changed(pack);
+                }
+                db_panel::DbEvent::PackFailed(pack, e) => {
+                    self.toasts.error(format!("{}: {e}", pack.short_label()));
+                }
             }
         }
         if db_changed && self.doctor_rx.is_none() {
@@ -1458,6 +1518,18 @@ impl StudioApp {
 
         if self.building || self.sim_running || self.smoke_running || self.programmer.busy || self.lint_running {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    fn on_tool_pack_changed(&mut self, pack: packs::ToolPack) {
+        match pack {
+            packs::ToolPack::Programmer => {
+                self.programmer.detected = false;
+            }
+            packs::ToolPack::Riscv => {
+                self.system.reset_compiler_cache();
+            }
+            _ => {}
         }
     }
 
@@ -3417,7 +3489,7 @@ impl StudioApp {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new(icon::INFO).color(p.info));
                                 ui.label(theme::muted(format!(
-                                    "No programmer for {} devices was found. Install openFPGALoader{} and make sure it is on your PATH.",
+                                    "No programmer for {} devices was found. Install or link openFPGALoader{} in the Pack Manager.",
                                     theme::family_label(&flow),
                                     match flow.as_str() {
                                         "ice40" => " or iceprog",
@@ -3426,6 +3498,10 @@ impl StudioApp {
                                     }
                                 )));
                             });
+                            ui.add_space(6.0);
+                            if theme::primary_button(ui, icon::DATABASE, "Install / Locate Programmer Pack…").clicked() {
+                                self.open_pack_manager(Some(packs::ToolPack::Programmer));
+                            }
                         } else {
                             if !usable.contains(&self.prog_tool) {
                                 self.prog_tool = usable[0].clone();
@@ -3472,15 +3548,23 @@ impl StudioApp {
                             let r = ui.add_enabled_ui(can, |ui| theme::primary_button(ui, icon::LIGHTNING, label)).inner;
                             if r.on_disabled_hover_text("Build for the current target first").clicked() {
                                 if let Some(b) = &bit {
-                                    let extra = if self.prog_tool == "openFPGALoader" {
-                                        self.programmer.extra_args.as_str()
+                                    if workspace::tool_path(&self.root, &self.prog_tool).is_none() {
+                                        self.db.prompt_tool_pack(
+                                            packs::ToolPack::Programmer,
+                                            format!("Programming requires {} (or another hardware programmer).", self.prog_tool),
+                                            db_panel::ResumeAction::Program,
+                                        );
                                     } else {
-                                        ""
-                                    };
-                                    self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, extra);
-                                    self.programmer.pending_bitstream = b.to_string_lossy().to_string();
-                                    self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
-                                    self.programmer.confirm_open = true;
+                                        let extra = if self.prog_tool == "openFPGALoader" {
+                                            self.programmer.extra_args.as_str()
+                                        } else {
+                                            ""
+                                        };
+                                        self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, extra);
+                                        self.programmer.pending_bitstream = b.to_string_lossy().to_string();
+                                        self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
+                                        self.programmer.confirm_open = true;
+                                    }
                                 }
                             }
                             if let Some(ok) = self.programmer.last_result {
@@ -3593,8 +3677,15 @@ impl StudioApp {
         self.system_dialogs(ctx);
         self.program_confirm_dialog(ctx);
         let arrived = std::mem::take(&mut self.db_installed_now);
-        if self.db.prompt_dialog(ctx, &arrived) {
-            self.start_build(ctx);
+        let ready_packs = std::mem::take(&mut self.pack_ready_now);
+        match self.db.prompt_dialog(ctx, &arrived, &ready_packs) {
+            db_panel::PromptOutcome::None => {}
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::Build) => self.start_build(ctx),
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::Sim) => self.start_sim(ctx),
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::Program) => self.start_detect(ctx),
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::SystemCompile) => self.resume_system_program(false, ctx),
+            db_panel::PromptOutcome::Resume(db_panel::ResumeAction::SystemLoad) => self.resume_system_program(true, ctx),
+            db_panel::PromptOutcome::OpenPackManager(focus) => self.open_pack_manager(focus),
         }
     }
 
@@ -3962,9 +4053,9 @@ impl StudioApp {
 
     fn settings_dialog(&mut self, ctx: &egui::Context) {
         let mut open = self.show_settings;
-        theme::modal(ctx, "settings", "Settings", 680.0, &mut open, |ui| {
+        theme::modal(ctx, "settings", "Settings", 720.0, &mut open, |ui| {
             let p = pal();
-            theme::tabs(ui, &mut self.settings_tab, &[(SettingsTab::Appearance, "Appearance"), (SettingsTab::Toolchain, "Toolchain"), (SettingsTab::Databases, "Chip databases"), (SettingsTab::About, "About")]);
+            theme::tabs(ui, &mut self.settings_tab, &[(SettingsTab::Appearance, "Appearance"), (SettingsTab::Toolchain, "Toolchain"), (SettingsTab::Databases, "Databases & Packs"), (SettingsTab::About, "About")]);
             theme::hline(ui);
             ui.add_space(8.0);
             ui.set_min_height(330.0);
@@ -4069,7 +4160,7 @@ impl StudioApp {
                                     let optional = engine::is_db_item(&it.name)
                                         || it.name.starts_with("GHDL")
                                         || it.name == engine::artix7::KIT_NAME
-                                        || it.name.ends_with("(optional)");
+                                        || it.name.contains("(optional)");
                                     let st = if it.ok {
                                         Status::Pass
                                     } else if optional {

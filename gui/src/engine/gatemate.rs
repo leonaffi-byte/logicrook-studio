@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! GateMate EVB A1 and dual-die A2 using the open OSS CAD Suite.
 pub(super) mod netlist;
-use super::{find_exe, NativeToolchain, ParsedConstraints};
+use super::{NativeToolchain, ParsedConstraints};
 use crate::core::UtilItem;
 use std::{collections::BTreeSet, path::PathBuf};
 
@@ -9,6 +9,50 @@ pub struct Tools {
     pub pnr: PathBuf,
     root: PathBuf,
     pub pack: PathBuf,
+}
+
+pub fn root(tc: &NativeToolchain, device: &str) -> Option<PathBuf> {
+    let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{device}.bin");
+    root_with(
+        std::env::var_os("FPGAFLOW_GATEMATE"),
+        crate::packs::resolve_pack_dir(crate::packs::ToolPack::GateMate),
+        std::env::var_os("FPGAFLOW_GOWIN"),
+        &tc.root,
+        super::gowin::root(tc),
+        &db,
+        &crate::packs::system_path_dirs(),
+    )
+}
+
+pub(crate) fn root_with(
+    env_gatemate: Option<std::ffi::OsString>,
+    pack_dir: Option<PathBuf>,
+    env_gowin: Option<std::ffi::OsString>,
+    tc_root: &std::path::Path,
+    gowin_fallback: Option<PathBuf>,
+    db_rel: &str,
+    path_dirs: &[PathBuf],
+) -> Option<PathBuf> {
+    if let Some(v) = env_gatemate.filter(|s| !s.is_empty()) {
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(v));
+    }
+    if let Some(pack) = pack_dir.and_then(|p| crate::packs::trusted_env_dir_path(&p)) {
+        return Some(pack);
+    }
+    if let Some(v) = env_gowin.filter(|s| !s.is_empty()) {
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(v));
+    }
+    if crate::packs::trusted_env_dir_path(tc_root).is_some() && tc_root.join(db_rel).is_file() {
+        return Some(tc_root.to_path_buf());
+    }
+    if let Some(gw) = gowin_fallback.and_then(|p| crate::packs::trusted_env_dir_path(&p)) {
+        if gw.join(db_rel).is_file() {
+            return Some(gw);
+        }
+    }
+    crate::packs::find_prefix_in_path_dirs("nextpnr-himbaechel", path_dirs, |p| {
+        crate::packs::validate_pack_dir(crate::packs::ToolPack::GateMate, p).is_ok()
+    })
 }
 
 impl Tools {
@@ -26,27 +70,17 @@ impl Tools {
 
     pub fn find(tc: &NativeToolchain, device: &str) -> Result<Self, String> {
         let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{device}.bin");
-        let root = std::env::var_os("FPGAFLOW_GATEMATE")
-            .or_else(|| std::env::var_os("FPGAFLOW_GOWIN"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                if tc.root.join(&db).is_file() {
-                    tc.root.clone()
-                } else {
-                    super::gowin::root(tc)
-                }
-            });
-        let bin = root.join("bin");
         let missing = || {
-            format!("Set FPGAFLOW_GATEMATE to the OSS CAD Suite directory containing nextpnr-himbaechel, the {device} chip database and gmpack.")
+            format!("Install or link the gatemate pack (`fpgaflow pack link gatemate <dir>`) or set FPGAFLOW_GATEMATE to the OSS CAD Suite directory containing nextpnr-himbaechel, the {device} chip database and gmpack.")
         };
+        let root = root(tc, device).ok_or_else(missing)?;
         if !root.join(db).is_file() {
             return Err(missing());
         }
         Ok(Self {
+            pnr: crate::packs::find_bin_exe_in_dir(&root, "nextpnr-himbaechel").ok_or_else(missing)?,
+            pack: crate::packs::find_bin_exe_in_dir(&root, "gmpack").ok_or_else(missing)?,
             root,
-            pnr: find_exe(&bin, &["nextpnr-himbaechel"]).ok_or_else(missing)?,
-            pack: find_exe(&bin, &["gmpack"]).ok_or_else(missing)?,
         })
     }
 }
@@ -347,6 +381,52 @@ mod tests {
         ] {
             assert!(!parse(&bad).notes.is_empty());
         }
+    }
+
+    #[test]
+    fn root_discovery_precedence_env_over_pack_over_path() {
+        let base = super::super::new_run_dir("gm_prec").unwrap();
+        let write_exe = |p: PathBuf| {
+            std::fs::write(&p, b"").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
+        let make = |name: &str| {
+            let d = base.join(name);
+            std::fs::create_dir_all(d.join("bin")).unwrap();
+            std::fs::create_dir_all(d.join("share/nextpnr/himbaechel/gatemate")).unwrap();
+            write_exe(d.join(format!("bin/nextpnr-himbaechel{}", std::env::consts::EXE_SUFFIX)));
+            write_exe(d.join(format!("bin/gmpack{}", std::env::consts::EXE_SUFFIX)));
+            std::fs::write(d.join("share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin"), b"").unwrap();
+            d
+        };
+        let env_d = make("env");
+        let pack_d = make("pack");
+        let path_d = make("path");
+        let tc = base.join("tc");
+        let gowin_d = base.join("gowin_none");
+        let db = "share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin";
+        let path_dirs = vec![path_d.join("bin")];
+
+        assert_eq!(root_with(None, None, None, &tc, Some(gowin_d.clone()), db, &path_dirs), Some(path_d));
+        assert_eq!(root_with(None, Some(pack_d.clone()), None, &tc, Some(gowin_d.clone()), db, &path_dirs), Some(pack_d.clone()));
+        assert_eq!(
+            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), None, &tc, Some(gowin_d.clone()), db, &path_dirs),
+            Some(env_d)
+        );
+        // Relative or '..' env overrides return None (never PathBuf::new()).
+        assert_eq!(
+            root_with(Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), None, &tc, Some(gowin_d.clone()), db, &path_dirs),
+            None
+        );
+        assert_eq!(
+            root_with(None, None, Some(std::ffi::OsString::from("relative_gowin")), &tc, Some(gowin_d), db, &path_dirs),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
 

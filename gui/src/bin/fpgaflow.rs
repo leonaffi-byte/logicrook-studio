@@ -70,6 +70,7 @@ Commands:
   devices      list the supported FPGA families and devices
   doctor       check the installed tools and databases
   db           list, install and remove the chip databases of each device family
+  pack         manage chip databases and optional family & tool packs (alias: packs)
   version      print the version
   help         show help for a command (fpgaflow help build)
 
@@ -173,6 +174,40 @@ and Nexus (nexus). A full bundle has them all; otherwise install the ones you us
 downloads the pack of this release and checks its SHA-256; `--file` installs a pack you
 downloaded (fpgaflow-db-<family>-<version>.tar.gz). Packs go in a per-user folder (`db path`;
 FPGAFLOW_DB_DIR overrides it). FPGAFLOW_DB_URL sets the address packs are downloaded from.
+";
+
+const PACK_HELP: &str = "\
+Usage: fpgaflow pack [list]
+       fpgaflow pack status [ID]
+       fpgaflow pack install <ID...>
+       fpgaflow pack install [ID] --file ARCHIVE.tar.gz
+       fpgaflow pack link <ID> <DIR>
+       fpgaflow pack unlink <ID>
+       fpgaflow pack remove <ID...>
+       fpgaflow pack dir
+
+Unified manager for core Lattice chip databases and optional family & tool packs.
+Alias: `fpgaflow packs ...`.
+
+Core Lattice chip databases:
+  ice40, ecp5, machxo, nexus
+
+Optional family & tool packs:
+  openxc7      AMD/Xilinx 7-Series (nextpnr-xilinx, prjxray-db, bitread; env: FPGAFLOW_OPENXC7)
+  gowin        Gowin OSS CAD Suite (nextpnr-himbaechel, gowin_pack; env: FPGAFLOW_GOWIN)
+  cyclonev     Intel Cyclone V (nextpnr-mistral; env: FPGAFLOW_MISTRAL)
+  gatemate     Cologne Chip GateMate (nextpnr-himbaechel, gmpack; env: FPGAFLOW_GATEMATE)
+  simulators   HDL Simulators (iverilog/vvp, ghdl; env: FPGAFLOW_SIMULATORS)
+  programmer   Hardware Programmers (openFPGALoader, iceprog, ecpprog; env: FPGAFLOW_PROGRAMMER)
+  riscv        RISC-V Firmware Compiler (clang+ld.lld or riscv-none-elf-gcc; env: FPGAFLOW_RISCV)
+
+Precedence: explicit environment variables always take highest priority, followed by linked
+folders (`packs.json`), managed installs (`pack dir`; FPGAFLOW_PACKS_DIR overrides it),
+bundled toolchain tools, and system PATH.
+
+`link` validates that DIR contains the expected tools and saves its canonical path without
+copying files; `unlink` removes the link without deleting DIR. `remove` deletes only managed
+installs. `status <ID>` exits 0 if available, 1 if not installed.
 ";
 
 const DOCTOR_HELP: &str = "\
@@ -725,6 +760,7 @@ fn main() {
         "devices" => cmd_devices(rest),
         "doctor" => cmd_doctor(rest),
         "db" => cmd_db(rest),
+        "pack" | "packs" => cmd_pack(rest),
         other => {
             eprintln!("fpgaflow: unknown command '{}'", other);
             eprintln!("Try 'fpgaflow help'.");
@@ -751,6 +787,7 @@ fn help_text(topic: &str) -> Option<&'static str> {
         "devices" => DEVICES_HELP,
         "doctor" => DOCTOR_HELP,
         "db" => DB_HELP,
+        "pack" | "packs" => PACK_HELP,
         "version" => "Usage: fpgaflow version\n",
         "help" => "Usage: fpgaflow help [command]\n",
         _ => return None,
@@ -1507,7 +1544,6 @@ fn cmd_db(rest: &[String]) -> i32 {
     let sub = a.positional.first().map(|s| s.as_str()).unwrap_or("list");
     let names = &a.positional[a.positional.len().min(1)..];
     let bundled = NativeToolchain::detect(&repo_root()).map(|tc| tc.share_dir);
-    let dest = chipdb::packs_dir();
     let families = |names: &[String]| -> Vec<Family> {
         if names.is_empty() {
             usage_error("db", "name a family: ice40, ecp5, machxo, nexus or all");
@@ -1522,8 +1558,12 @@ fn cmd_db(rest: &[String]) -> i32 {
             })
             .collect()
     };
+    let require_db_dir = || chipdb::packs_dir().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
     match sub {
         "list" => {
+            if std::env::var_os("FPGAFLOW_DB_DIR").is_some_and(|v| !v.is_empty()) {
+                let _ = require_db_dir();
+            }
             for fam in Family::ALL {
                 let (st, at) = match chipdb::locate(bundled.as_deref(), fam) {
                     Some(Location::Bundled(p)) => ("bundled", p.display().to_string()),
@@ -1535,10 +1575,12 @@ fn cmd_db(rest: &[String]) -> i32 {
             EXIT_OK
         }
         "path" => {
+            let dest = require_db_dir();
             println!("{}", dest.display());
             EXIT_OK
         }
         "install" => {
+            let dest = require_db_dir();
             if let Some(file) = a.value("--file") {
                 if !names.is_empty() {
                     usage_error("db", "give either families or --file, not both");
@@ -1578,6 +1620,7 @@ fn cmd_db(rest: &[String]) -> i32 {
             EXIT_OK
         }
         "remove" => {
+            let dest = require_db_dir();
             for fam in families(names) {
                 if !chipdb::present_in(&dest, fam, false) {
                     let why = if matches!(chipdb::locate(bundled.as_deref(), fam), Some(Location::Bundled(_))) {
@@ -1596,6 +1639,419 @@ fn cmd_db(rest: &[String]) -> i32 {
             EXIT_OK
         }
         other => usage_error("db", &format!("unknown action '{other}' (list, install, remove, path)")),
+    }
+}
+
+// ---------------------------------------------------------------------------- pack
+
+#[derive(Debug, PartialEq, Eq)]
+enum PackCmd {
+    List,
+    Status(Option<fpgaflow_studio::packs::PackId>),
+    InstallDownload(Vec<fpgaflow_studio::packs::PackId>),
+    InstallFile {
+        id: Option<fpgaflow_studio::packs::PackId>,
+        file: PathBuf,
+    },
+    Link {
+        pack: fpgaflow_studio::packs::ToolPack,
+        dir: PathBuf,
+    },
+    Unlink(fpgaflow_studio::packs::ToolPack),
+    Remove(Vec<fpgaflow_studio::packs::PackId>),
+    Dir,
+}
+
+fn parse_pack_cmd(rest: &[String]) -> Result<PackCmd, String> {
+    use fpgaflow_studio::chipdb::Family;
+    use fpgaflow_studio::packs::PackId;
+
+    let a = parse_args(rest, &["--file"], &[], &[])?;
+    let sub = a.positional.first().map(|s| s.as_str()).unwrap_or("list");
+    let args = &a.positional[a.positional.len().min(1)..];
+    let file_opt = a.value("--file");
+    if sub != "install" && file_opt.is_some() {
+        return Err(format!("--file is only valid with 'pack install', not '{sub}'"));
+    }
+    let parse_id = |s: &str| -> Result<PackId, String> {
+        PackId::parse(s).ok_or_else(|| {
+            format!(
+                "unknown pack '{s}' (core: ice40, ecp5, machxo, nexus; optional: openxc7, gowin, cyclonev, gatemate, simulators, programmer, riscv)"
+            )
+        })
+    };
+    match sub {
+        "list" => {
+            if !args.is_empty() {
+                return Err("list takes no extra arguments".into());
+            }
+            Ok(PackCmd::List)
+        }
+        "status" => match args {
+            [] => Ok(PackCmd::Status(None)),
+            [id] => Ok(PackCmd::Status(Some(parse_id(id)?))),
+            _ => Err("status takes at most one pack ID".into()),
+        },
+        "dir" | "path" => {
+            if !args.is_empty() {
+                return Err("dir takes no extra arguments".into());
+            }
+            Ok(PackCmd::Dir)
+        }
+        "install" => {
+            if let Some(file) = file_opt {
+                return match args {
+                    [] => Ok(PackCmd::InstallFile {
+                        id: None,
+                        file: PathBuf::from(file),
+                    }),
+                    [id] => Ok(PackCmd::InstallFile {
+                        id: Some(parse_id(id)?),
+                        file: PathBuf::from(file),
+                    }),
+                    _ => Err("give at most one pack ID with --file".into()),
+                };
+            }
+            if args.is_empty() {
+                return Err("name one or more packs to install, or pass --file ARCHIVE.tar.gz".into());
+            }
+            let mut ids = Vec::new();
+            for name in args {
+                if name.eq_ignore_ascii_case("all") {
+                    for f in Family::ALL {
+                        let pid = PackId::Database(f);
+                        if !ids.contains(&pid) {
+                            ids.push(pid);
+                        }
+                    }
+                } else {
+                    let pid = parse_id(name)?;
+                    if !ids.contains(&pid) {
+                        ids.push(pid);
+                    }
+                }
+            }
+            Ok(PackCmd::InstallDownload(ids))
+        }
+        "link" => match args {
+            [id, dir] => match parse_id(id)? {
+                PackId::Tool(pack) => Ok(PackCmd::Link {
+                    pack,
+                    dir: PathBuf::from(dir),
+                }),
+                PackId::Database(fam) => Err(format!(
+                    "'{}' is a Lattice chip database, not a linkable tool pack. Use 'fpgaflow db install {}' or set FPGAFLOW_DB_DIR.",
+                    fam.id(),
+                    fam.id()
+                )),
+            },
+            _ => Err("usage: fpgaflow pack link <id> <dir>".into()),
+        },
+        "unlink" => match args {
+            [id] => match parse_id(id)? {
+                PackId::Tool(pack) => Ok(PackCmd::Unlink(pack)),
+                PackId::Database(fam) => Err(format!(
+                    "'{}' is a Lattice chip database. Use 'fpgaflow pack remove {}'.",
+                    fam.id(),
+                    fam.id()
+                )),
+            },
+            _ => Err("usage: fpgaflow pack unlink <id>".into()),
+        },
+        "remove" => {
+            if args.is_empty() {
+                return Err("name one or more packs to remove".into());
+            }
+            let mut ids = Vec::new();
+            for name in args {
+                let pid = parse_id(name)?;
+                if !ids.contains(&pid) {
+                    ids.push(pid);
+                }
+            }
+            Ok(PackCmd::Remove(ids))
+        }
+        other => Err(format!(
+            "unknown action '{other}' (list, status, install, link, unlink, remove, dir)"
+        )),
+    }
+}
+
+fn cmd_pack(rest: &[String]) -> i32 {
+    use fpgaflow_studio::chipdb::{self, Family, Location, Phase};
+    use fpgaflow_studio::packs::{self, PackId, PackStatus, ToolPack};
+
+    if wants_help(rest) {
+        print!("{}", PACK_HELP);
+        return EXIT_OK;
+    }
+    let cmd = parse_pack_cmd(rest).unwrap_or_else(|e| usage_error("pack", &e));
+    let tc = NativeToolchain::detect(&repo_root());
+    let bundled_share = tc.as_ref().map(|t| t.share_dir.as_path());
+    let tc_root = tc.as_ref().map(|t| t.root.as_path());
+    let require_db_dir = || chipdb::packs_dir().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+    let require_tool_storage = || {
+        let root = packs::trusted_packs_root().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+        let reg = packs::trusted_registry_path().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+        (root, reg)
+    };
+
+    let print_all = || {
+        let db_heading = match chipdb::packs_dir() {
+            Ok(p) => p.display().to_string(),
+            Err(e) => format!("unavailable: {e}"),
+        };
+        println!("Lattice chip databases ({db_heading}):");
+        for fam in Family::ALL {
+            let (st, at) = match chipdb::locate(bundled_share, fam) {
+                Some(Location::Bundled(p)) => ("bundled", p.display().to_string()),
+                Some(Location::Pack(p)) => ("installed", p.display().to_string()),
+                None => ("not installed", format!("fpgaflow pack install {}", fam.id())),
+            };
+            println!("  {:<12} {:<31} {:<14} {}", fam.id(), fam.label(), st, at);
+        }
+        println!();
+        let packs_heading = match packs::trusted_packs_root() {
+            Ok(p) => p.display().to_string(),
+            Err(e) => format!("unavailable: {e}"),
+        };
+        println!("Optional family & tool packs ({packs_heading}):");
+        for pack in ToolPack::ALL {
+            let status = packs::detect_status(pack, tc_root);
+            let st_label = match &status {
+                PackStatus::EnvVar { .. } => "env",
+                PackStatus::Bundled(_) => "bundled",
+                PackStatus::Installed(_) => "installed",
+                PackStatus::Linked(_) => "linked",
+                PackStatus::OnPath(_) => "on PATH",
+                PackStatus::NotInstalled => "not installed",
+            };
+            let where_str = match &status {
+                PackStatus::NotInstalled => format!("fpgaflow pack link {} <dir>", pack.id()),
+                _ => status.detail(),
+            };
+            println!("  {:<12} {:<31} {:<14} {}", pack.id(), pack.label(), st_label, where_str);
+        }
+    };
+
+    match cmd {
+        PackCmd::List | PackCmd::Status(None) => {
+            print_all();
+            EXIT_OK
+        }
+        PackCmd::Status(Some(PackId::Database(fam))) => {
+            let loc = chipdb::locate(bundled_share, fam);
+            println!("pack:   {}", fam.id());
+            println!("name:   {}", fam.label());
+            println!("kind:   chip database");
+            match &loc {
+                Some(Location::Bundled(p)) => {
+                    println!("status: bundled");
+                    println!("path:   {}", p.display());
+                    EXIT_OK
+                }
+                Some(Location::Pack(p)) => {
+                    println!("status: installed");
+                    println!("path:   {}", p.display());
+                    EXIT_OK
+                }
+                None => {
+                    println!("status: not installed");
+                    println!("hint:   fpgaflow pack install {}", fam.id());
+                    EXIT_FAILED
+                }
+            }
+        }
+        PackCmd::Status(Some(PackId::Tool(pack))) => {
+            let st = packs::detect_status(pack, tc_root);
+            println!("pack:   {}", pack.id());
+            println!("name:   {}", pack.label());
+            println!("kind:   optional tool pack");
+            println!("env:    {}", pack.env_var());
+            println!("status: {}", st.badge());
+            if let Some(p) = st.path() {
+                println!("path:   {}", p.display());
+                EXIT_OK
+            } else {
+                println!("hint:   fpgaflow pack link {} <dir>", pack.id());
+                EXIT_FAILED
+            }
+        }
+        PackCmd::Dir => {
+            let (root, _) = require_tool_storage();
+            println!("{}", root.display());
+            EXIT_OK
+        }
+        PackCmd::InstallFile { id, file } => match id {
+            None => {
+                let db_dest = require_db_dir();
+                match chipdb::install_archive(&file, &db_dest, None) {
+                    Ok(fam) => {
+                        println!("Installed the {} chip database in {}", fam.label(), db_dest.display());
+                        EXIT_OK
+                    }
+                    Err(e) => die(
+                        EXIT_FAILED,
+                        &format!("{e} (for optional tool packs, specify the pack ID: fpgaflow pack install <id> --file <archive>)"),
+                    ),
+                }
+            }
+            Some(PackId::Database(fam)) => {
+                let db_dest = require_db_dir();
+                match chipdb::install_archive(&file, &db_dest, Some(fam)) {
+                    Ok(got) => {
+                        println!("Installed the {} chip database in {}", got.label(), db_dest.display());
+                        EXIT_OK
+                    }
+                    Err(e) => die(EXIT_FAILED, &e),
+                }
+            }
+            Some(PackId::Tool(pack)) => {
+                let (packs_root, reg_path) = require_tool_storage();
+                match packs::install_archive_in(pack, &file, &packs_root, &reg_path) {
+                    Ok(dest) => {
+                        println!("Installed {} ({}) in {}", pack.label(), pack.id(), dest.display());
+                        EXIT_OK
+                    }
+                    Err(e) => die(EXIT_FAILED, &e),
+                }
+            }
+        },
+        PackCmd::InstallDownload(ids) => {
+            // Validate ALL applicable storage roots upfront before starting any download/mutation.
+            let db_dest = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Database(_)))
+                .then(require_db_dir);
+            let _tool_storage = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Tool(_)))
+                .then(require_tool_storage);
+            let cancel = AtomicBool::new(false);
+            for pid in ids {
+                match pid {
+                    PackId::Database(fam) => {
+                        let db_dest = db_dest.as_ref().unwrap();
+                        if let Some(Location::Bundled(_)) = chipdb::locate(bundled_share, fam) {
+                            println!("{}: bundled with this installation, nothing to do", fam.label());
+                            continue;
+                        }
+                        let mut last_step = u64::MAX;
+                        let mut progress = |ph: Phase| match ph {
+                            Phase::Downloading(done, total) if total > 0 => {
+                                let pct = (done * 100 / total).min(100);
+                                if pct / 10 != last_step {
+                                    last_step = pct / 10;
+                                    println!("{}: downloading {}% of {}", fam.label(), pct, chipdb::fmt_size(total));
+                                }
+                            }
+                            Phase::Downloading(..) => {}
+                            Phase::Verifying => println!("{}: checking SHA-256", fam.label()),
+                            Phase::Installing => println!("{}: installing", fam.label()),
+                        };
+                        match chipdb::install_download(fam, db_dest, &cancel, &mut progress) {
+                            Ok(()) => println!("Installed the {} chip database in {}", fam.label(), db_dest.display()),
+                            Err(e) => die(EXIT_FAILED, &format!("{}: {}", fam.label(), e)),
+                        }
+                    }
+                    PackId::Tool(pack) => {
+                        let mut last_step = u64::MAX;
+                        let mut progress = |ph: Phase| match ph {
+                            Phase::Downloading(done, total) if total > 0 => {
+                                let pct = (done * 100 / total).min(100);
+                                if pct / 10 != last_step {
+                                    last_step = pct / 10;
+                                    println!("{}: downloading {}% of {}", pack.label(), pct, chipdb::fmt_size(total));
+                                }
+                            }
+                            Phase::Downloading(..) => {}
+                            Phase::Verifying => println!("{}: checking SHA-256", pack.label()),
+                            Phase::Installing => println!("{}: installing", pack.label()),
+                        };
+                        match packs::install_download(pack, &cancel, &mut progress) {
+                            Ok(dest) => println!("Installed {} ({}) in {}", pack.label(), pack.id(), dest.display()),
+                            Err(e) => die(EXIT_FAILED, &format!("{}: {}", pack.label(), e)),
+                        }
+                    }
+                }
+            }
+            EXIT_OK
+        }
+        PackCmd::Link { pack, dir } => {
+            let (packs_root, reg_path) = require_tool_storage();
+            match packs::link_in(pack, &dir, &packs_root, &reg_path) {
+                Ok(canonical) => {
+                    println!("Linked {} ({}) -> {}", pack.label(), pack.id(), canonical.display());
+                    EXIT_OK
+                }
+                Err(e) => die(EXIT_FAILED, &e),
+            }
+        }
+        PackCmd::Unlink(pack) => {
+            let (_, reg_path) = require_tool_storage();
+            match packs::unlink_in(pack, &reg_path) {
+                Ok(true) => {
+                    println!("Unlinked {} ({}) (local folder was not deleted)", pack.label(), pack.id());
+                    EXIT_OK
+                }
+                Ok(false) => {
+                    println!("{} ({}) is not linked", pack.label(), pack.id());
+                    EXIT_OK
+                }
+                Err(e) => die(EXIT_FAILED, &e),
+            }
+        }
+        PackCmd::Remove(ids) => {
+            // Validate ALL applicable storage roots upfront before removing any database or pack.
+            let db_dest = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Database(_)))
+                .then(require_db_dir);
+            let tool_storage = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Tool(_)))
+                .then(require_tool_storage);
+            for pid in ids {
+                match pid {
+                    PackId::Database(fam) => {
+                        let db_dest = db_dest.as_ref().unwrap();
+                        if !chipdb::present_in(db_dest, fam, false) {
+                            let why = if matches!(chipdb::locate(bundled_share, fam), Some(Location::Bundled(_))) {
+                                "it is bundled with this installation"
+                            } else {
+                                "it is not installed"
+                            };
+                            println!("{}: nothing to remove ({why})", fam.label());
+                            continue;
+                        }
+                        match chipdb::remove(db_dest, fam) {
+                            Ok(()) => println!("Removed the {} chip database", fam.label()),
+                            Err(e) => die(EXIT_FAILED, &e),
+                        }
+                    }
+                    PackId::Tool(pack) => {
+                        let (packs_root, reg_path) = tool_storage.as_ref().unwrap();
+                        match packs::remove_in(pack, packs_root) {
+                            Ok(true) => println!("Removed managed pack {} ({})", pack.label(), pack.id()),
+                            Ok(false) => {
+                                if packs::load_registry_from(reg_path).links.contains_key(pack.id()) {
+                                    println!(
+                                        "{} ({}) is linked to a local folder, not a managed install; run 'fpgaflow pack unlink {}' to unlink it without deleting your folder",
+                                        pack.label(),
+                                        pack.id(),
+                                        pack.id()
+                                    );
+                                } else {
+                                    println!("{} ({}): nothing to remove (not installed)", pack.label(), pack.id());
+                                }
+                            }
+                            Err(e) => die(EXIT_FAILED, &e),
+                        }
+                    }
+                }
+            }
+            EXIT_OK
+        }
     }
 }
 
@@ -1638,7 +2094,7 @@ fn cmd_doctor(rest: &[String]) -> i32 {
             for it in &rep.items {
                 let optional = it.name.starts_with("GHDL")
                     || it.name == engine::artix7::KIT_NAME
-                    || it.name.ends_with("(optional)");
+                    || it.name.contains("(optional)");
                 let st = if it.ok {
                     "OK"
                 } else if engine::is_db_item(&it.name) {
@@ -1764,11 +2220,98 @@ mod tests {
     #[test]
     fn every_command_has_help() {
         for c in [
-            "", "boards", "ip", "graph", "synth", "bitstream", "build", "sim", "lint",
-            "scope", "system", "constraints", "devices", "doctor", "db", "version", "help",
+            "",
+            "boards",
+            "ip",
+            "graph",
+            "synth",
+            "bitstream",
+            "build",
+            "sim",
+            "lint",
+            "scope",
+            "system",
+            "constraints",
+            "devices",
+            "doctor",
+            "db",
+            "pack",
+            "packs",
+            "version",
+            "help",
         ] {
             assert!(help_text(c).is_some(), "{}", c);
         }
+        assert_eq!(help_text("pack"), help_text("packs"));
+        assert!(help_text("pack").unwrap().contains("link"));
+        assert!(help_text("db").unwrap().contains("fpgaflow db"));
         assert!(help_text("nope").is_none());
+    }
+
+    #[test]
+    fn pack_cli_argument_parsing_covers_all_subcommands() {
+        use fpgaflow_studio::chipdb::Family;
+        use fpgaflow_studio::packs::{PackId, ToolPack};
+
+        assert_eq!(parse_pack_cmd(&v(&[])).unwrap(), PackCmd::List);
+        assert_eq!(parse_pack_cmd(&v(&["list"])).unwrap(), PackCmd::List);
+        assert_eq!(parse_pack_cmd(&v(&["status"])).unwrap(), PackCmd::Status(None));
+        assert_eq!(
+            parse_pack_cmd(&v(&["status", "openxc7"])).unwrap(),
+            PackCmd::Status(Some(PackId::Tool(ToolPack::OpenXc7)))
+        );
+        assert_eq!(
+            parse_pack_cmd(&v(&["status", "ice40"])).unwrap(),
+            PackCmd::Status(Some(PackId::Database(Family::Ice40)))
+        );
+        assert_eq!(parse_pack_cmd(&v(&["dir"])).unwrap(), PackCmd::Dir);
+        assert_eq!(
+            parse_pack_cmd(&v(&["install", "openxc7", "--file", "xc7.tar.gz"])).unwrap(),
+            PackCmd::InstallFile {
+                id: Some(PackId::Tool(ToolPack::OpenXc7)),
+                file: PathBuf::from("xc7.tar.gz"),
+            }
+        );
+        assert_eq!(
+            parse_pack_cmd(&v(&["install", "--file", "ice40.tar.gz"])).unwrap(),
+            PackCmd::InstallFile {
+                id: None,
+                file: PathBuf::from("ice40.tar.gz"),
+            }
+        );
+        assert_eq!(
+            parse_pack_cmd(&v(&["install", "gowin", "ice40"])).unwrap(),
+            PackCmd::InstallDownload(vec![
+                PackId::Tool(ToolPack::Gowin),
+                PackId::Database(Family::Ice40),
+            ])
+        );
+        assert_eq!(
+            parse_pack_cmd(&v(&["link", "cyclonev", "/opt/mistral"])).unwrap(),
+            PackCmd::Link {
+                pack: ToolPack::CycloneV,
+                dir: PathBuf::from("/opt/mistral"),
+            }
+        );
+        assert_eq!(
+            parse_pack_cmd(&v(&["unlink", "cyclonev"])).unwrap(),
+            PackCmd::Unlink(ToolPack::CycloneV)
+        );
+        assert_eq!(
+            parse_pack_cmd(&v(&["remove", "gatemate", "nexus"])).unwrap(),
+            PackCmd::Remove(vec![
+                PackId::Tool(ToolPack::GateMate),
+                PackId::Database(Family::Nexus),
+            ])
+        );
+
+        // Error cases
+        assert!(parse_pack_cmd(&v(&["link", "ice40", "/tmp"])).is_err());
+        assert!(parse_pack_cmd(&v(&["link", "openxc7"])).is_err());
+        assert!(parse_pack_cmd(&v(&["unlink", "ice40"])).is_err());
+        assert!(parse_pack_cmd(&v(&["install"])).is_err());
+        assert!(parse_pack_cmd(&v(&["status", "bogus"])).is_err());
+        assert!(parse_pack_cmd(&v(&["list", "--file", "x.tar.gz"])).is_err());
+        assert!(parse_pack_cmd(&v(&["bogus"])).is_err());
     }
 }

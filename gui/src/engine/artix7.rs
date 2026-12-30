@@ -205,21 +205,51 @@ pub(super) fn resolve(
     })
 }
 
-pub fn root(tc: &NativeToolchain) -> PathBuf {
-    if let Some(value) = std::env::var_os("FPGAFLOW_OPENXC7").filter(|s| !s.is_empty()) {
-        return PathBuf::from(value);
+pub fn root(tc: &NativeToolchain) -> Option<PathBuf> {
+    root_with(
+        std::env::var_os("FPGAFLOW_OPENXC7"),
+        crate::packs::resolve_pack_dir(crate::packs::ToolPack::OpenXc7),
+        &tc.root,
+        &crate::packs::system_path_dirs(),
+        &crate::workspace::config_dir(),
+    )
+}
+
+pub(crate) fn root_with(
+    env_val: Option<std::ffi::OsString>,
+    pack_dir: Option<PathBuf>,
+    tc_root: &Path,
+    path_dirs: &[PathBuf],
+    config_dir: &Path,
+) -> Option<PathBuf> {
+    if let Some(value) = env_val.filter(|s| !s.is_empty()) {
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(value));
     }
-    let local = tc.root.join("openxc7");
-    if local.is_dir() {
-        return local;
+    if let Some(pack) = pack_dir.and_then(|p| crate::packs::trusted_env_dir_path(&p)) {
+        return Some(pack);
     }
-    if let Ok(config) = fs::read_to_string(tc.root.join("openxc7.path")) {
+    let local = tc_root.join("openxc7");
+    if let Some(valid) = crate::packs::trusted_env_dir_path(&local) {
+        return Some(valid);
+    }
+    if let Ok(config) = fs::read_to_string(tc_root.join("openxc7.path")) {
         let path = PathBuf::from(config.trim());
-        if path.is_absolute() {
-            return path;
+        if let Some(valid) = crate::packs::trusted_env_dir_path(&path) {
+            return Some(valid);
         }
     }
-    crate::workspace::config_dir().join("openxc7")
+    if let Some(prefix) = crate::packs::find_prefix_in_path_dirs("nextpnr-xilinx", path_dirs, |p| {
+        crate::packs::validate_pack_dir(crate::packs::ToolPack::OpenXc7, p).is_ok()
+    }) {
+        return Some(prefix);
+    }
+    if crate::chipdb::is_trusted_absolute_env_path(config_dir) {
+        let legacy = config_dir.join("openxc7");
+        if let Some(valid) = crate::packs::trusted_env_dir_path(&legacy) {
+            return Some(valid);
+        }
+    }
+    None
 }
 
 pub fn database(root: &Path) -> PathBuf {
@@ -234,11 +264,15 @@ fn tool(root: &Path, name: &str) -> PathBuf {
 pub const KIT_NAME: &str = "OpenXC7 (Xilinx 7-series)";
 
 pub(super) fn status(tc: &NativeToolchain) -> DoctorItem {
-    let folder = root(tc);
-    let present = ["nextpnr-xilinx", "xc7frames2bit", "bitread"]
-        .iter()
-        .all(|name| tool(&folder, name).is_file())
-        && folder.join("libexec/fasm2frames").is_file()
+    let missing = || DoctorItem {
+        name: KIT_NAME.to_string(),
+        ok: false,
+        detail: "Optional. Install/link via Settings > Databases & Packs (`fpgaflow pack link openxc7 <dir>`) or set FPGAFLOW_OPENXC7.".to_string(),
+    };
+    let Some(folder) = root(tc) else {
+        return missing();
+    };
+    let present = crate::packs::validate_pack_dir(crate::packs::ToolPack::OpenXc7, &folder).is_ok()
         && database(&folder).is_dir()
         && ["50", "100", "200"].iter().any(|d| {
             folder
@@ -257,7 +291,7 @@ pub(super) fn status(tc: &NativeToolchain) -> DoctorItem {
                 Err(error) => error,
             }
         } else {
-            "Optional. Run scripts/install_openxc7.py or set FPGAFLOW_OPENXC7.".to_string()
+            missing().detail
         },
     }
 }
@@ -276,13 +310,11 @@ pub(super) struct Tools {
 
 impl Tools {
     pub fn find(tc: &NativeToolchain, choice: &PartChoice) -> Result<Self, String> {
-        let root = root(tc);
-        if !root.is_dir() {
-            return Err(format!(
-            "OpenXC7 not found at {}. Run scripts/install_openxc7.py or set FPGAFLOW_OPENXC7 to the extracted toolchain.", root.display()));
-        }
+        let root = root(tc).ok_or_else(|| {
+            "OpenXC7 not found. Install or link the openxc7 pack (`fpgaflow pack link openxc7 <dir>`) or set FPGAFLOW_OPENXC7.".to_string()
+        })?;
         let path = std::path::absolute(&root).map_err(|_| format!(
-            "OpenXC7 not found at {}. Run scripts/install_openxc7.py or set FPGAFLOW_OPENXC7 to the extracted toolchain.", root.display()))?;
+            "OpenXC7 not found at {}. Install or link the openxc7 pack (`fpgaflow pack link openxc7 <dir>`) or set FPGAFLOW_OPENXC7.", root.display()))?;
         let db = fabric_database(&path, &tc.root, &choice.part);
         let part = choice.part.clone();
         let die = die_name(&part).ok_or_else(|| format!("Unsupported 7-series die in {part}"))?;
@@ -903,5 +935,63 @@ mod tests {
         assert!(resolve(d, "bad-1", None, "").is_err());
         assert!(resolve(d, "cpg236-4", None, "").is_err());
         assert_eq!(die_name("xc7a35tcpg236-1"), Some("xc7a50t"));
+    }
+
+    #[test]
+    fn root_discovery_precedence_env_over_pack_over_bundled_over_path() {
+        let base = new_run_dir("xc7_prec").unwrap();
+        let write_exe = |p: PathBuf| {
+            fs::write(&p, b"").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        };
+        let make = |name: &str| {
+            let d = base.join(name);
+            fs::create_dir_all(d.join("bin")).unwrap();
+            fs::create_dir_all(d.join("libexec")).unwrap();
+            fs::create_dir_all(d.join("share/nextpnr/external/prjxray-db/artix7/xc7a35tcpg236-1")).unwrap();
+            fs::create_dir_all(d.join("share/nextpnr/himbaechel/xilinx")).unwrap();
+            write_exe(d.join(format!("bin/nextpnr-xilinx{}", std::env::consts::EXE_SUFFIX)));
+            write_exe(d.join(format!("bin/xc7frames2bit{}", std::env::consts::EXE_SUFFIX)));
+            write_exe(d.join(format!("bin/bitread{}", std::env::consts::EXE_SUFFIX)));
+            fs::write(d.join("libexec/fasm2frames"), b"").unwrap();
+            fs::write(d.join("share/nextpnr/external/prjxray-db/artix7/xc7a35tcpg236-1/part.yaml"), b"").unwrap();
+            fs::write(d.join("share/nextpnr/himbaechel/xilinx/chipdb-xc7a50t.bin"), b"").unwrap();
+            d
+        };
+        let env_d = make("env");
+        let pack_d = make("pack");
+        let path_d = make("path");
+        let tc = base.join("tc");
+        let cfg = base.join("cfg");
+        fs::create_dir_all(&tc).unwrap();
+        let path_dirs = vec![path_d.join("bin")];
+
+        // PATH fallback
+        assert_eq!(root_with(None, None, &tc, &path_dirs, &cfg), Some(path_d));
+        // Bundled beats PATH
+        let bundled = make("tc/openxc7");
+        assert_eq!(root_with(None, None, &tc, &path_dirs, &cfg), Some(bundled));
+        // Managed/linked pack beats bundled and PATH
+        assert_eq!(root_with(None, Some(pack_d.clone()), &tc, &path_dirs, &cfg), Some(pack_d.clone()));
+        // Env var beats pack, bundled and PATH
+        assert_eq!(
+            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), &tc, &path_dirs, &cfg),
+            Some(env_d.clone())
+        );
+        // Relative or '..' env overrides and relative config_dir return None (never PathBuf::new()).
+        assert_eq!(
+            root_with(Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), &tc, &path_dirs, &cfg),
+            None
+        );
+        assert_eq!(
+            root_with(Some(env_d.join("..").join("env").into_os_string()), Some(pack_d), &tc, &path_dirs, &cfg),
+            None
+        );
+        assert_eq!(root_with(None, None, &base.join("empty_tc"), &[], Path::new(".")), None);
+        let _ = fs::remove_dir_all(&base);
     }
 }

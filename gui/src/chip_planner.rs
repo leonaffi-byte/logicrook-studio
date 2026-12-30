@@ -148,8 +148,8 @@ pub fn toolchain_share_dir() -> Option<PathBuf> {
 
 fn find_share_dir() -> Option<PathBuf> {
     let mut cands: Vec<PathBuf> = Vec::new();
-    if let Ok(tc) = std::env::var("FPGAFLOW_TOOLCHAIN") {
-        cands.push(PathBuf::from(tc).join("share"));
+    if let Some(tc) = crate::packs::trusted_env_dir_os(std::env::var_os("FPGAFLOW_TOOLCHAIN")) {
+        cands.push(tc.join("share"));
     }
     if let Ok(exe) = std::env::current_exe() {
         for anc in exe.ancestors().skip(1).take(5) {
@@ -168,9 +168,10 @@ fn find_share_dir() -> Option<PathBuf> {
 /// Share folders that can hold device data: the toolchain's, then the installed chip database packs.
 pub fn share_roots() -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = toolchain_share_dir().into_iter().collect();
-    let packs = crate::chipdb::packs_dir();
-    if packs.is_dir() {
-        v.push(packs);
+    if let Ok(packs) = crate::chipdb::packs_dir() {
+        if packs.is_dir() {
+            v.push(packs);
+        }
     }
     v
 }
@@ -326,7 +327,8 @@ struct ArtixGrid {
 fn artix_grid(device: &str, package: &str) -> Option<ArtixGrid> {
     let die = crate::engine::artix7::die_name(device)?;
     let tc = crate::engine::NativeToolchain::detect(&crate::core::find_repo_root())?;
-    let db = crate::engine::artix7::fabric_database(&crate::engine::artix7::root(&tc), &tc.root, device);
+    let root = crate::engine::artix7::root(&tc)?;
+    let db = crate::engine::artix7::fabric_database(&root, &tc.root, device);
     let data = fs::read(db.join(die).join("tilegrid.json")).ok()?;
     let grid: Value = serde_json::from_slice(&data).ok()?;
     let mut result = ArtixGrid::default();
@@ -557,7 +559,8 @@ pub fn load_package(device: &str, package: &str) -> Result<PackageInfo, String> 
         }
         let tc = crate::engine::NativeToolchain::detect(&crate::core::find_repo_root())
             .ok_or("Install the LogicRook toolchain to read the package database.")?;
-        let root = crate::engine::artix7::root(&tc);
+        let root = crate::engine::artix7::root(&tc)
+            .ok_or("OpenXC7 is not installed or configured (Settings > Databases & Packs).")?;
         let part = crate::engine::artix7::default_part(device, package);
         let db = crate::engine::artix7::fabric_database(&root, &tc.root, &part);
         let csv = crate::engine::artix7::package_file(&tc.root, &db, &part)?;
