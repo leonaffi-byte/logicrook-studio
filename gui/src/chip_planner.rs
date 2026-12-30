@@ -1728,26 +1728,44 @@ pub fn find_top_module(files: &[(&str, &str)], preferred: Option<&str>) -> Optio
     best.cloned()
 }
 
-/// Expand vector ports into individual bits (`din[0]`, `din[1]`, ...), as pins are assigned per bit.
-pub fn expand_ports(m: &HdlModule) -> Vec<(String, PortDir)> {
+/// Maximum vector width expanded automatically into per-bit pin entries (`[1023:0]` = 1024 bits).
+pub const MAX_EXPAND_BITS: u64 = 1024;
+
+/// Expand vector ports into individual bits (`din[0]`, `din[1]`, ...), skipping unresolved
+/// parameterized vectors and oversized vectors (`width > MAX_EXPAND_BITS`) instead of emitting
+/// bogus bare scalar pin names. Returns `(expanded_bits, skipped_descriptions)`.
+pub fn expand_ports_with_skipped(m: &HdlModule) -> (Vec<(String, PortDir)>, Vec<String>) {
     let mut out = Vec::new();
+    let mut skipped = Vec::new();
     for p in &m.ports {
-        match p.range {
-            Some((a, b)) if a != b || a != 0 => {
-                let (lo, hi) = (a.min(b), a.max(b));
-                if hi - lo > 1023 {
-                    out.push((p.name.clone(), p.dir));
-                    continue;
-                }
-                for bit in lo..=hi {
-                    out.push((format!("{}[{}]", p.name, bit), p.dir));
+        match p.width_info() {
+            PortWidth::Unresolved => {
+                skipped.push(format!("{} (parameterized width)", p.name));
+            }
+            PortWidth::Known(w) if w > MAX_EXPAND_BITS => {
+                skipped.push(format!("{} ({w} bits > {MAX_EXPAND_BITS})", p.name));
+            }
+            PortWidth::Known(_) => {
+                if let Some((a, b)) = p.range {
+                    let (lo, hi) = (a.min(b), a.max(b));
+                    for bit in lo..=hi {
+                        out.push((format!("{}[{}]", p.name, bit), p.dir));
+                    }
                 }
             }
-            Some(_) => out.push((format!("{}[0]", p.name), p.dir)),
-            None => out.push((p.name.clone(), p.dir)),
+            PortWidth::Scalar => {
+                out.push((p.name.clone(), p.dir));
+            }
         }
     }
-    out
+    (out, skipped)
+}
+
+/// Expand vector ports into individual bits (`din[0]`, `din[1]`, ...), as pins are assigned per bit.
+/// Unresolved parameterized vectors and oversized vectors (`width > MAX_EXPAND_BITS`) are excluded;
+/// use [`expand_ports_with_skipped`] to inspect skipped diagnostics.
+pub fn expand_ports(m: &HdlModule) -> Vec<(String, PortDir)> {
+    expand_ports_with_skipped(m).0
 }
 
 // =============================================================================================
@@ -3709,12 +3727,48 @@ pub struct PinPlanner {
     /// Snapshot of `(site, iostd)` loaded during the last sync so `Apply` only merges ports
     /// actually edited by the user and never overwrites external disk updates on untouched pins.
     loaded_values: HashMap<String, (String, String)>,
+    /// Raw on-disk assignment state (`None` when unassigned, `Some((site, raw_iostd))` when
+    /// assigned) from the last sync, used to initialize `pending_baseline` on first edit.
+    loaded_disk_state: HashMap<String, Option<(String, String)>>,
+    /// Original on-disk baseline recorded when a port first becomes pending, NEVER overwritten
+    /// by intermediate rescans so conflicts arriving >2s before `Apply` (including deletions and
+    /// I/O-standard-only changes) are reliably detected.
+    pending_baseline: BTreeMap<String, Option<(String, String)>>,
+    /// Oversized (`> MAX_EXPAND_BITS`) or parameterized vectors skipped during port expansion.
+    skipped_vectors: Vec<String>,
     /// Cached project-membership filter avoiding per-frame `is_dir`/`canonicalize` syscalls.
     tab_filter: ProjectTabFilter,
     /// Throttled filesystem change-detection cache for `sync_from_editor`.
     cached_disk_hash: u64,
     cached_disk_dir: Option<PathBuf>,
     last_disk_check: Option<Instant>,
+}
+
+fn record_pending(
+    pending: &mut HashSet<String>,
+    pending_baseline: &mut BTreeMap<String, Option<(String, String)>>,
+    loaded_disk_state: &HashMap<String, Option<(String, String)>>,
+    port: &str,
+) {
+    if pending.insert(port.to_string()) {
+        pending_baseline
+            .entry(port.to_string())
+            .or_insert_with(|| loaded_disk_state.get(port).cloned().flatten());
+    }
+}
+
+fn disk_state_eq(
+    a: &Option<(String, String)>,
+    b: &Option<(String, String)>,
+    check_io: bool,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some((sa, ioa)), Some((sb, iob))) => {
+            sa.eq_ignore_ascii_case(sb) && (!check_io || ioa.eq_ignore_ascii_case(iob))
+        }
+        _ => false,
+    }
 }
 
 /// True if the port has a pin that the package does not have.
@@ -4193,8 +4247,17 @@ impl PinPlanner {
             .collect();
         let preferred = design_cfg_top(project_dir, editor);
         let top = find_top_module(&files, preferred.as_deref());
-        let ports = top.as_ref().map(expand_ports).unwrap_or_default();
+        let (ports, skipped_vectors) = top.as_ref().map(expand_ports_with_skipped).unwrap_or_default();
+        self.skipped_vectors = skipped_vectors;
         self.top_module = top.as_ref().map(|m| m.name.clone()).unwrap_or_default();
+
+        // Freeze original pre-rescan baseline for every currently pending port BEFORE updating
+        // `loaded_disk_state` (never overwriting an already-recorded `pending_baseline` entry).
+        for port in &self.pending {
+            self.pending_baseline
+                .entry(port.clone())
+                .or_insert_with(|| self.loaded_disk_state.get(port).cloned().flatten());
+        }
 
         let sel_port = self.selected_row.and_then(|i| self.rows.get(i)).map(|r| r.port.clone());
         let old: HashMap<String, (String, String)> = self
@@ -4205,16 +4268,21 @@ impl PinPlanner {
         let mut rows: Vec<PinAssignment> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         let mut loaded_values: HashMap<String, (String, String)> = HashMap::new();
+        let mut loaded_disk_state: HashMap<String, Option<(String, String)>> = HashMap::new();
         let mk = |port: String,
                   dir: String,
                   old: &HashMap<String, (String, String)>,
                   pending: &HashSet<String>,
-                  loaded_values: &mut HashMap<String, (String, String)>| {
+                  loaded_values: &mut HashMap<String, (String, String)>,
+                  loaded_disk_state: &mut HashMap<String, Option<(String, String)>>| {
             let from_cs = site_map.get(&port).cloned();
             let (disk_site, disk_io_raw) = match from_cs {
                 Some((s, io)) => (s, io.unwrap_or_default()),
                 None => (String::new(), String::new()),
             };
+            let raw_state = (!disk_site.trim().is_empty())
+                .then(|| (disk_site.trim().to_string(), disk_io_raw.trim().to_string()));
+            loaded_disk_state.insert(port.clone(), raw_state);
             let disk_io = if disk_io_raw.is_empty() {
                 "LVCMOS33".to_string()
             } else {
@@ -4235,17 +4303,33 @@ impl PinPlanner {
         };
         for (port, dir) in ports {
             if seen.insert(port.clone()) {
-                rows.push(mk(port, dir.label().to_string(), &old, &self.pending, &mut loaded_values));
+                rows.push(mk(
+                    port,
+                    dir.label().to_string(),
+                    &old,
+                    &self.pending,
+                    &mut loaded_values,
+                    &mut loaded_disk_state,
+                ));
             }
         }
         for port in site_map.keys() {
             if !seen.contains(port) && !site_map[port].0.is_empty() {
                 seen.insert(port.clone());
-                rows.push(mk(port.clone(), String::new(), &old, &self.pending, &mut loaded_values));
+                rows.push(mk(
+                    port.clone(),
+                    String::new(),
+                    &old,
+                    &self.pending,
+                    &mut loaded_values,
+                    &mut loaded_disk_state,
+                ));
             }
         }
         self.pending.retain(|p| seen.contains(p));
+        self.pending_baseline.retain(|p, _| self.pending.contains(p));
         self.loaded_values = loaded_values;
+        self.loaded_disk_state = loaded_disk_state;
         self.rows = rows;
         self.row_keys = self.rows.iter().map(|r| r.port.to_lowercase()).collect();
         self.selected_row = sel_port.and_then(|sp| self.rows.iter().position(|r| r.port == sp));
@@ -4263,9 +4347,31 @@ impl PinPlanner {
             } else {
                 "No top-level module with ports was found in the project's HDL files.".into()
             }
-        } else {
+        } else if self.skipped_vectors.is_empty() {
             format!("Top module {}", self.top_module)
+        } else {
+            let plural = if self.skipped_vectors.len() == 1 { "" } else { "s" };
+            format!(
+                "Top module {} — Skipped oversized/parameterized vector{plural}: {}",
+                self.top_module,
+                self.skipped_vectors.join(", ")
+            )
         };
+    }
+
+    /// Oversized (`> MAX_EXPAND_BITS`) or parameterized vectors skipped during port expansion.
+    pub fn skipped_vectors(&self) -> &[String] {
+        &self.skipped_vectors
+    }
+
+    /// Marks `port` as having an unapplied edit, freezing its pre-edit disk baseline once.
+    pub fn mark_pending(&mut self, port: &str) {
+        record_pending(
+            &mut self.pending,
+            &mut self.pending_baseline,
+            &self.loaded_disk_state,
+            port,
+        );
     }
 
     fn ensure_package(&mut self, device: &str, package: &str) {
@@ -4310,7 +4416,13 @@ impl PinPlanner {
             }
             let Some(pin) = pool.next() else { break };
             self.rows[i].site = pin;
-            self.pending.insert(self.rows[i].port.clone());
+            let port = self.rows[i].port.clone();
+            record_pending(
+                &mut self.pending,
+                &mut self.pending_baseline,
+                &self.loaded_disk_state,
+                &port,
+            );
             n += 1;
         }
         let left = self.rows.iter().filter(|r| open(r)).count();
@@ -4429,6 +4541,7 @@ impl PinPlanner {
 
             // Merge ONLY rows the user actually edited (or all assigned rows when creating a brand
             // new constraint file). Untouched ports keep whatever is currently on disk.
+            let flow_has_iostd = !matches!(flow, "ice40" | "cyclonev" | "gatemate");
             let is_edited = |r: &PinAssignment| {
                 self.pending.contains(&r.port)
                     || self
@@ -4443,18 +4556,45 @@ impl PinPlanner {
                 rows.iter()
                     .filter(|r| is_edited(r))
                     .inspect(|r| {
-                        let loaded_site = self
-                            .loaded_values
+                        let baseline = self
+                            .pending_baseline
                             .get(&r.port)
-                            .map_or("", |(s, _)| s.as_str());
-                        let disk_site = fresh_sites
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                self.loaded_disk_state.get(&r.port).cloned().flatten()
+                            });
+                        let fresh: Option<(String, String)> = fresh_sites
                             .get(&r.port)
-                            .map_or("", |(s, _)| s.as_str());
-                        if !disk_site.is_empty()
-                            && disk_site != loaded_site
-                            && disk_site != r.site.trim()
-                        {
-                            external_conflicts.push(format!("{} (disk had {disk_site})", r.port));
+                            .filter(|(s, _)| !s.trim().is_empty())
+                            .map(|(s, io)| {
+                                (
+                                    s.trim().to_string(),
+                                    io.as_deref().unwrap_or("").trim().to_string(),
+                                )
+                            });
+                        let target_site = r.site.trim();
+                        let target_io = r.iostd.trim();
+                        let matches_target = if target_site.is_empty() {
+                            fresh.is_none()
+                        } else {
+                            fresh.as_ref().is_some_and(|(fs, fio)| {
+                                fs.eq_ignore_ascii_case(target_site)
+                                    && (!flow_has_iostd
+                                        || fio.eq_ignore_ascii_case(target_io)
+                                        || (fio.is_empty()
+                                            && target_io.eq_ignore_ascii_case("LVCMOS33")))
+                            })
+                        };
+                        if !disk_state_eq(&fresh, &baseline, flow_has_iostd) && !matches_target {
+                            match &fresh {
+                                None => external_conflicts.push(format!("{} (removed on disk)", r.port)),
+                                Some((fs, fio)) if flow_has_iostd && !fio.is_empty() => {
+                                    external_conflicts.push(format!("{} (disk had {fs} / {fio})", r.port));
+                                }
+                                Some((fs, _)) => {
+                                    external_conflicts.push(format!("{} (disk had {fs})", r.port));
+                                }
+                            }
                         }
                     })
                     .cloned()
@@ -4526,6 +4666,16 @@ impl PinPlanner {
                         self.set_status(format!("{name} is read-only, so the pins were not written."), true);
                         return;
                     }
+                    if editor.tabs[i].dirty && editor.tabs[i].disk_changed_externally(&path) {
+                        let name = editor.tabs[i].name.clone();
+                        self.set_status(
+                            format!(
+                                "{name} has unsaved editor changes and also changed on disk. Save or reload {name} before applying pins."
+                            ),
+                            true,
+                        );
+                        return;
+                    }
                 }
                 let existed_on_disk = path.is_file();
                 let open_dirty = open_idx.is_some_and(|i| editor.tabs[i].dirty);
@@ -4564,8 +4714,9 @@ impl PinPlanner {
             let mut saved_names: Vec<String> = Vec::new();
             let mut saved_ports: HashSet<String> = HashSet::new();
             let mut any_created = false;
-            for item in prepared {
+            for (idx, item) in prepared.iter().enumerate() {
                 if !item.changed {
+                    saved_ports.extend(item.ports.iter().cloned());
                     continue;
                 }
                 match editor.write_project_file(
@@ -4577,12 +4728,38 @@ impl PinPlanner {
                 ) {
                     Ok(_) => {
                         any_created |= item.creating;
-                        saved_names.push(item.fname);
-                        saved_ports.extend(item.ports);
+                        saved_names.push(item.fname.clone());
+                        saved_ports.extend(item.ports.iter().cloned());
                     }
                     Err(e) => {
+                        // A port owned by multiple split files stays pending unless EVERY owning
+                        // file succeeded; exclude ports from the failed file and any unattempted files.
+                        let incomplete_ports: HashSet<&str> = prepared[idx..]
+                            .iter()
+                            .flat_map(|p| p.ports.iter().map(String::as_str))
+                            .collect();
+                        let fully_saved: HashSet<String> = saved_ports
+                            .into_iter()
+                            .filter(|port| !incomplete_ports.contains(port.as_str()))
+                            .collect();
+                        if !fully_saved.is_empty() {
+                            self.pending.retain(|port| !fully_saved.contains(port));
+                            self.pending_baseline.retain(|port, _| self.pending.contains(port));
+                            for row in &self.rows {
+                                if fully_saved.contains(&row.port) {
+                                    self.loaded_values
+                                        .insert(row.port.clone(), (row.site.clone(), row.iostd.clone()));
+                                    let raw = (!row.site.trim().is_empty()).then(|| {
+                                        (
+                                            row.site.trim().to_string(),
+                                            if flow_has_iostd { row.iostd.trim().to_string() } else { String::new() },
+                                        )
+                                    });
+                                    self.loaded_disk_state.insert(row.port.clone(), raw);
+                                }
+                            }
+                        }
                         if !saved_names.is_empty() {
-                            self.pending.retain(|port| !saved_ports.contains(port));
                             self.keep_status = true;
                             self.apply_gen = self.apply_gen.wrapping_add(1);
                             self.last_disk_check = None;
@@ -4609,16 +4786,31 @@ impl PinPlanner {
                     if !wrong.iter().any(|w| w.port == row.port) {
                         self.loaded_values
                             .insert(row.port.clone(), (row.site.clone(), row.iostd.clone()));
+                        let raw = (!row.site.trim().is_empty()).then(|| {
+                            (
+                                row.site.trim().to_string(),
+                                if flow_has_iostd { row.iostd.trim().to_string() } else { String::new() },
+                            )
+                        });
+                        self.loaded_disk_state.insert(row.port.clone(), raw);
                     }
                 } else if let Some((disk_site, disk_io)) = fresh_sites.get(&row.port) {
-                    let io = disk_io
-                        .clone()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| "LVCMOS33".into());
+                    let raw_io = disk_io.as_deref().unwrap_or("").trim().to_string();
+                    let io = if raw_io.is_empty() { "LVCMOS33".into() } else { raw_io.clone() };
                     row.site = disk_site.clone();
                     row.iostd = io.clone();
                     self.loaded_values
                         .insert(row.port.clone(), (disk_site.clone(), io));
+                    self.loaded_disk_state.insert(
+                        row.port.clone(),
+                        (!disk_site.trim().is_empty()).then(|| (disk_site.trim().to_string(), raw_io)),
+                    );
+                } else {
+                    row.site.clear();
+                    row.iostd = "LVCMOS33".into();
+                    self.loaded_values
+                        .insert(row.port.clone(), (String::new(), "LVCMOS33".into()));
+                    self.loaded_disk_state.insert(row.port.clone(), None);
                 }
             }
             self.port_owners = fresh_owners;
@@ -4645,6 +4837,7 @@ impl PinPlanner {
                 );
             }
             self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+            self.pending_baseline.retain(|port, _| self.pending.contains(port));
             if !external_conflicts.is_empty() {
                 self.set_status(
                     format!(
@@ -4701,6 +4894,7 @@ impl PinPlanner {
             }
         }
         self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+        self.pending_baseline.retain(|port, _| self.pending.contains(port));
         if let Some(why) = skipped {
             self.set_status(format!("{} {why}", self.status_msg).trim_start(), true);
         }
@@ -4784,6 +4978,18 @@ impl PinPlanner {
                 }
                 if !self.pending.is_empty() {
                     theme::status_chip(ui, Status::Info, &format!("{} unapplied change{}", self.pending.len(), if self.pending.len() == 1 { "" } else { "s" }));
+                }
+                if !self.skipped_vectors.is_empty() {
+                    let plural = if self.skipped_vectors.len() == 1 { "" } else { "s" };
+                    theme::status_chip(
+                        ui,
+                        Status::Warn,
+                        &format!("{} skipped vector{plural}", self.skipped_vectors.len()),
+                    )
+                    .on_hover_text(format!(
+                        "Skipped oversized/parameterized vector{plural}: {}",
+                        self.skipped_vectors.join(", ")
+                    ));
                 }
                 if !self.status_msg.is_empty() {
                     ui.label(theme::faint("·"));
@@ -4942,7 +5148,12 @@ impl PinPlanner {
                             r = r.on_hover_text("This pin is assigned to more than one port");
                         }
                         if r.changed() {
-                            self.pending.insert(row.port.clone());
+                            record_pending(
+                                &mut self.pending,
+                                &mut self.pending_baseline,
+                                &self.loaded_disk_state,
+                                &row.port,
+                            );
                         }
                         if show_iostd {
                             let before = row.iostd.clone();
@@ -4955,7 +5166,12 @@ impl PinPlanner {
                                     }
                                 });
                             if row.iostd != before {
-                                self.pending.insert(row.port.clone());
+                                record_pending(
+                                    &mut self.pending,
+                                    &mut self.pending_baseline,
+                                    &self.loaded_disk_state,
+                                    &row.port,
+                                );
                             }
                         }
                         if theme::icon_button(ui, icon::CROSSHAIR, "Show on the chip planner").clicked() {
@@ -5039,13 +5255,23 @@ impl PinPlanner {
         for (i, r) in self.rows.iter_mut().enumerate() {
             if i != sel && r.site.trim().eq_ignore_ascii_case(&up) {
                 r.site.clear();
-                self.pending.insert(r.port.clone());
+                record_pending(
+                    &mut self.pending,
+                    &mut self.pending_baseline,
+                    &self.loaded_disk_state,
+                    &r.port,
+                );
             }
         }
         let Some(row) = self.rows.get_mut(sel) else { return };
         row.site = pin.to_string();
-        self.pending.insert(row.port.clone());
         let port = row.port.clone();
+        record_pending(
+            &mut self.pending,
+            &mut self.pending_baseline,
+            &self.loaded_disk_state,
+            &port,
+        );
         self.set_status(format!("{port} → pin {pin}"), false);
         let n = self.rows.len();
         let query = self.filter.trim().to_lowercase();
@@ -6553,6 +6779,228 @@ mod tests {
         );
         assert_eq!(parsed_vhdl[0].ports[0].width_info(), PortWidth::Scalar);
         assert_eq!(parsed_vhdl[0].ports[1].width_info(), PortWidth::Unresolved);
+
+        // expand_ports / expand_ports_with_skipped exclude oversized (>1024) and Unresolved vectors
+        // instead of emitting bogus bare scalar pins, and surface clear diagnostics.
+        let (expanded_v, skipped_v) = expand_ports_with_skipped(&parsed_v[0]);
+        assert!(expanded_v.iter().any(|(n, _)| n == "clk"));
+        assert!(expanded_v.iter().any(|(n, _)| n == "dyn_bus[0]"));
+        assert!(
+            !expanded_v.iter().any(|(n, _)| n == "huge" || n.starts_with("huge[")),
+            "oversized vector must be excluded from expand_ports: {expanded_v:?}"
+        );
+        assert!(
+            !expanded_v.iter().any(|(n, _)| n == "unknown_bus" || n.starts_with("unknown_bus[")),
+            "unresolved vector must be excluded from expand_ports: {expanded_v:?}"
+        );
+        assert_eq!(skipped_v.len(), 2, "{skipped_v:?}");
+        assert!(skipped_v.iter().any(|s| s.contains("huge") && s.contains("2048")));
+        assert!(skipped_v.iter().any(|s| s.contains("unknown_bus") && s.contains("parameterized")));
+
+        let (expanded_vhdl, skipped_vhdl) = expand_ports_with_skipped(&parsed_vhdl[0]);
+        assert_eq!(expanded_vhdl, vec![("clk".to_string(), PortDir::In)]);
+        assert_eq!(skipped_vhdl.len(), 1);
+        assert!(skipped_vhdl[0].contains("bus") && skipped_vhdl[0].contains("parameterized"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_refuses_dirty_tab_concurrent_external_overwrite() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_dirty_ext_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let pcf = dir.join("top.pcf");
+        fs::write(&pcf, "set_io clk 35\nset_io led 11\n").unwrap();
+
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.open_file(&pcf);
+        let pcf_i = ed.find_tab_by_path(&pcf).unwrap();
+        // User makes an unsaved comment edit in the open editor tab.
+        ed.tabs[pcf_i].content = "# user unsaved comment\nset_io clk 35\nset_io led 11\n".into();
+        ed.tabs[pcf_i].dirty = true;
+
+        let info = PackageInfo::new(
+            "sg48",
+            ["35", "36", "11", "37"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+
+        // Concurrently, an external tool changes clk on disk (35 -> 36).
+        fs::write(&pcf, "set_io clk 36\nset_io led 11\n").unwrap();
+
+        // User edits led -> 37 in Pin Planner and clicks Apply.
+        planner.rows[1].site = "37".into();
+        planner.mark_pending("led");
+        planner.apply(&mut ed, Some(&dir), "ice40");
+
+        // Must refuse to overwrite, report a clear conflict, preserve external clk=36 on disk,
+        // preserve unsaved editor comment, and keep led pending!
+        assert!(planner.status_error, "expected conflict error, got: {}", planner.status_msg);
+        assert!(
+            planner.status_msg.contains("unsaved editor changes")
+                && planner.status_msg.contains("changed on disk"),
+            "{}",
+            planner.status_msg
+        );
+        let on_disk = fs::read_to_string(&pcf).unwrap();
+        assert!(on_disk.contains("set_io clk 36"), "external clk=36 was clobbered: {on_disk}");
+        assert!(!on_disk.contains("set_io led 37"), "file should not have been overwritten: {on_disk}");
+        assert!(ed.tabs[pcf_i].dirty);
+        assert!(ed.tabs[pcf_i].content.contains("# user unsaved comment"));
+        assert!(planner.pending.contains("led"), "pending edit must remain for retry after reconcile");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_preserves_pending_baseline_across_rescans_deletions_and_iostd_changes() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_pending_base_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let lpf = dir.join("top.lpf");
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+
+        let info = PackageInfo::new(
+            "CABGA381",
+            ["P3", "P4", "P5", "A1", "A2"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+
+        // 1. >2s rescan + site change conflict:
+        let mut planner = PinPlanner {
+            package_cache: Some(("LFE5U-25F".into(), "CABGA381".into(), Ok(info.clone()))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.rows[0].site = "P4".into();
+        planner.mark_pending("clk");
+        // External edit changes clk site to P5 BEFORE an intermediate >2s rescan!
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P5\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        assert!(
+            planner.status_msg.contains("also changed on disk") && planner.status_msg.contains("P5"),
+            "conflict after intermediate rescan must still be reported: {}",
+            planner.status_msg
+        );
+
+        // 2. >2s rescan + external deletion conflict:
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.rows[0].site = "P4".into();
+        planner.mark_pending("clk");
+        // External tool deletes clk from top.lpf, then an intermediate rescan runs.
+        fs::write(&lpf, "LOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n")
+            .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        assert!(
+            planner.status_msg.contains("also changed on disk")
+                && planner.status_msg.contains("removed on disk"),
+            "external deletion conflict after rescan must be reported: {}",
+            planner.status_msg
+        );
+
+        // 3. >2s rescan + IO-standard-only external change conflict:
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.rows[0].iostd = "LVCMOS25".into();
+        planner.mark_pending("clk");
+        // External tool changes ONLY clk's IO_TYPE to LVCMOS18 (site stays P3!), then rescan runs.
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS18;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        assert!(
+            planner.status_msg.contains("also changed on disk")
+                && planner.status_msg.contains("LVCMOS18"),
+            "IO-standard-only external change after rescan must be reported: {}",
+            planner.status_msg
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_multi_owner_port_stays_pending_when_second_file_fails() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_multi_owner_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        // `clk` is owned by BOTH a_first.pcf AND z_second.pcf; `led` is owned ONLY by a_first.pcf.
+        fs::write(dir.join("a_first.pcf"), "set_io clk 35\nset_io led 11\n").unwrap();
+        fs::create_dir_all(dir.join("z_second.pcf")).unwrap(); // Directory blocks write!
+
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.new_tab("z_second.pcf", "set_io clk 35\n", Lang::Pcf);
+
+        let info = PackageInfo::new(
+            "sg48",
+            ["35", "36", "11", "37"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        planner.rows[0].site = "36".into();
+        planner.rows[1].site = "37".into();
+        planner.mark_pending("clk");
+        planner.mark_pending("led");
+
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert!(planner.status_error, "{}", planner.status_msg);
+        assert!(
+            planner.status_msg.contains("Saved a_first.pcf, but could not save z_second.pcf"),
+            "{}",
+            planner.status_msg
+        );
+        assert!(
+            !planner.pending.contains("led"),
+            "port owned solely by succeeded file should clear pending"
+        );
+        assert!(
+            planner.pending.contains("clk"),
+            "port owned by BOTH a_first.pcf and failed z_second.pcf MUST stay pending"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

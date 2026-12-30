@@ -1601,6 +1601,17 @@ impl StudioApp {
             packs::ToolPack::Riscv => {
                 self.system.reset_compiler_cache();
             }
+            packs::ToolPack::Simulators => {
+                if self.db.bundled_share.is_some() {
+                    let has = self.db.has_simulator("ghdl");
+                    self.native_ghdl = Some(has);
+                    for item in &mut self.doctor.items {
+                        if item.name.to_ascii_lowercase().contains("ghdl") {
+                            item.ok = has;
+                        }
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -2068,50 +2079,67 @@ impl StudioApp {
             return;
         };
 
+        let canonical_identity = |path: &Path| -> Option<PathBuf> {
+            fs::canonicalize(path).ok().or_else(|| {
+                let parent = path.parent()?;
+                let name = path.file_name()?;
+                Some(fs::canonicalize(parent).ok()?.join(name))
+            })
+        };
         let canon_dir = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
         let rel_inside_project = |path: &Path| -> Option<PathBuf> {
-            let rel = path
-                .strip_prefix(&dir)
-                .ok()
-                .map(Path::to_path_buf)
-                .or_else(|| {
-                    fs::canonicalize(path)
-                        .ok()
-                        .and_then(|c| c.strip_prefix(&canon_dir).ok().map(Path::to_path_buf))
-                })
-                .or_else(|| {
-                    let parent = path.parent()?;
-                    let name = path.file_name()?;
-                    let cp = fs::canonicalize(parent).ok()?;
-                    cp.strip_prefix(&canon_dir)
-                        .ok()
-                        .map(|r| r.join(name))
-                })?;
-            let clean: PathBuf = rel
-                .components()
-                .filter_map(|c| match c {
-                    std::path::Component::Normal(p) => Some(p),
-                    _ => None,
-                })
-                .collect();
-            (!clean.as_os_str().is_empty()).then_some(clean)
+            let canon_path = canonical_identity(path)?;
+            let rel = canon_path.strip_prefix(&canon_dir).ok()?;
+            if rel.as_os_str().is_empty()
+                || rel
+                    .components()
+                    .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            {
+                return None;
+            }
+            Some(rel.to_path_buf())
         };
 
+        let is_data_ext = |path: &Path| {
+            path.extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "hex" | "mem" | "bin" | "mif" | "dat" | "init" | "coe"
+                    )
+                })
+        };
+        let is_header_ext = |path: &Path| {
+            path.extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "vh" | "svh" | "inc"))
+        };
         let is_overlay_ext = |name: &str| {
             let lower = name.to_ascii_lowercase();
             is_hdl(&lower)
                 || lower.rsplit_once('.').is_some_and(|(_, ext)| {
-                    matches!(ext, "inc" | "hex" | "mem" | "mif" | "dat" | "init" | "coe")
+                    matches!(
+                        ext,
+                        "inc" | "hex" | "mem" | "bin" | "mif" | "dat" | "init" | "coe"
+                    )
                 })
         };
 
-        // 1. Capture ALL dirty project-local editor buffers (including dirty design.cfg FIRST).
+        // 1. Capture ALL dirty readable open editor buffers by canonical identity (so shared
+        // `../common/shared.v` never collides with `project/common/shared.v`), plus project-local
+        // overlays and dirty `design.cfg` FIRST.
+        let mut dirty_by_canon: std::collections::HashMap<PathBuf, String> =
+            std::collections::HashMap::new();
         let mut overlays: std::collections::BTreeMap<PathBuf, String> =
             std::collections::BTreeMap::new();
         let mut dirty_cfg_text: Option<String> = None;
         for tab in &self.editor.tabs {
             if tab.unreadable || !tab.dirty {
                 continue;
+            }
+            if let Some(canon) = tab.path.as_deref().and_then(canonical_identity) {
+                dirty_by_canon.insert(canon, tab.content.clone());
             }
             if tab.name.eq_ignore_ascii_case("design.cfg") {
                 if tab
@@ -2132,26 +2160,6 @@ impl StudioApp {
             };
             if let Some(rel) = rel {
                 overlays.insert(rel, tab.content.clone());
-            }
-        }
-
-        // Snapshot clean top-level header includes so they also stay coherent across Open -> Run.
-        if let Ok(rd) = fs::read_dir(&dir) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if !p.is_file() {
-                    continue;
-                }
-                let name = e.file_name().to_string_lossy().to_string();
-                let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase());
-                if matches!(ext.as_deref(), Some("vh" | "svh" | "inc")) {
-                    let rel = PathBuf::from(&name);
-                    if !overlays.contains_key(&rel) {
-                        if let Ok((txt, _, _)) = editor::read_text_file(&p) {
-                            overlays.insert(rel, txt);
-                        }
-                    }
-                }
             }
         }
 
@@ -2245,26 +2253,12 @@ impl StudioApp {
                     ));
                     return;
                 }
-                let content = if let Some(rel) = rel_inside_project(&full) {
-                    if let Some(ov) = overlays.get(&rel) {
-                        ov.clone()
-                    } else {
-                        match editor::read_text_file(&full) {
-                            Ok((txt, _, _)) => txt,
-                            Err(e) => {
-                                self.toasts.error(format!(
-                                    "design.cfg lists {src}, which could not be read: {e}"
-                                ));
-                                return;
-                            }
-                        }
-                    }
-                } else if let Some(tab_i) = self
-                    .editor
-                    .find_tab_by_path(&full)
-                    .filter(|&i| self.editor.tabs[i].dirty && !self.editor.tabs[i].unreadable)
+                let content = if let Some(dirty) =
+                    canonical_identity(&full).and_then(|c| dirty_by_canon.get(&c)).cloned()
                 {
-                    self.editor.tabs[tab_i].content.clone()
+                    dirty
+                } else if let Some(ov) = rel_inside_project(&full).and_then(|rel| overlays.get(&rel).cloned()) {
+                    ov
                 } else {
                     match editor::read_text_file(&full) {
                         Ok((txt, _, _)) => txt,
@@ -2363,26 +2357,22 @@ impl StudioApp {
 
         let (_, top_path, top_text) = hdl_candidates[top_idx].clone();
         let top_is_vhdl = is_vhdl_path(&top_path);
-        let top_canon = fs::canonicalize(&top_path).ok();
+        let top_canon = canonical_identity(&top_path);
         let mut dep_files = Vec::new();
         let mut dep_snapshots = std::collections::BTreeMap::new();
+        let mut extra_header_sources: Vec<(PathBuf, String)> = Vec::new();
         for (i, (name, path, content)) in hdl_candidates.into_iter().enumerate() {
             if i == top_idx || path == top_path {
                 continue;
             }
-            if let (Some(a), Ok(b)) = (&top_canon, fs::canonicalize(&path)) {
+            if let (Some(a), Some(b)) = (&top_canon, canonical_identity(&path)) {
                 if *a == b {
                     continue;
                 }
             }
             let lower = name.to_ascii_lowercase();
-            if matches!(
-                path.extension().and_then(|s| s.to_str()).map(|s| s.to_ascii_lowercase()).as_deref(),
-                Some("vh" | "svh" | "inc")
-            ) {
-                if let Some(rel) = rel_inside_project(&path) {
-                    overlays.entry(rel).or_insert(content);
-                }
+            if is_header_ext(&path) {
+                extra_header_sources.push((path, content));
                 continue;
             }
             if !top_is_vhdl && (lower.ends_with(".vhd") || lower.ends_with(".vhdl")) {
@@ -2391,6 +2381,185 @@ impl StudioApp {
             dep_snapshots.insert(path.clone(), content);
             dep_files.push(path);
         }
+
+        // 5. Snapshot clean + dirty project memory/data files AND included headers (including
+        // nested subdirectories and parent directories of external `SRCS` files) into memory so
+        // Virtual FPGA compiles in a 100% isolated temp run dir without mid-session disk drift.
+        const MAX_DATA_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
+        let mut data_snapshots: std::collections::BTreeMap<PathBuf, Vec<u8>> =
+            std::collections::BTreeMap::new();
+        let mut header_snapshots: std::collections::BTreeMap<PathBuf, String> =
+            std::collections::BTreeMap::new();
+        let mut header_include_dirs: Vec<PathBuf> = vec![PathBuf::from("proj")];
+        let push_inc_dir = |dirs: &mut Vec<PathBuf>, d: PathBuf| {
+            if !dirs.iter().any(|existing| existing == &d) {
+                dirs.push(d);
+            }
+        };
+
+        // Walk project_dir up to depth 3 for clean/dirty memory files & nested headers.
+        let mut data_budget_used: u64 = 0;
+        let mut stack: Vec<(PathBuf, PathBuf, usize)> = vec![(dir.clone(), PathBuf::new(), 0)];
+        while let Some((cur_dir, rel_dir, depth)) = stack.pop() {
+            let Ok(rd) = fs::read_dir(&cur_dir) else { continue };
+            let mut entries: Vec<_> = rd.flatten().collect();
+            entries.sort_by_cached_key(|e| e.file_name().to_string_lossy().to_lowercase());
+            for e in entries {
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().to_string();
+                let rel = if rel_dir.as_os_str().is_empty() {
+                    PathBuf::from(&name)
+                } else {
+                    rel_dir.join(&name)
+                };
+                if p.is_dir() {
+                    let lo = name.to_ascii_lowercase();
+                    if depth < 3
+                        && !name.starts_with('.')
+                        && !matches!(lo.as_str(), "build" | "target" | "node_modules")
+                    {
+                        stack.push((p, rel, depth + 1));
+                    }
+                    continue;
+                }
+                if !p.is_file() {
+                    continue;
+                }
+                if is_data_ext(&p) {
+                    if let Some(dirty) = canonical_identity(&p)
+                        .and_then(|c| dirty_by_canon.get(&c))
+                        .or_else(|| overlays.get(&rel))
+                    {
+                        let bytes = dirty.replace("\r\n", "\n").into_bytes();
+                        if data_budget_used.saturating_add(bytes.len() as u64) <= MAX_DATA_SNAPSHOT_BYTES {
+                            data_budget_used += bytes.len() as u64;
+                            data_snapshots.insert(rel, bytes);
+                        }
+                    } else if let Ok(meta) = fs::metadata(&p) {
+                        if meta.len() <= MAX_DATA_SNAPSHOT_BYTES
+                            && data_budget_used.saturating_add(meta.len()) <= MAX_DATA_SNAPSHOT_BYTES
+                        {
+                            if let Ok(bytes) = fs::read(&p) {
+                                data_budget_used += bytes.len() as u64;
+                                data_snapshots.insert(rel, bytes);
+                            }
+                        }
+                    }
+                } else if is_header_ext(&p) {
+                    let text = canonical_identity(&p)
+                        .and_then(|c| dirty_by_canon.get(&c))
+                        .cloned()
+                        .or_else(|| overlays.get(&rel).cloned())
+                        .or_else(|| editor::read_text_file(&p).ok().map(|(t, _, _)| t));
+                    if let Some(txt) = text {
+                        let snap_rel = PathBuf::from("proj").join(&rel);
+                        if let Some(parent) = snap_rel.parent() {
+                            push_inc_dir(&mut header_include_dirs, parent.to_path_buf());
+                        }
+                        header_snapshots.insert(snap_rel, txt);
+                    }
+                }
+            }
+        }
+        // Include any dirty unsaved data/header overlays not yet present on disk.
+        for (rel, text) in &overlays {
+            if is_data_ext(rel) {
+                data_snapshots
+                    .entry(rel.clone())
+                    .or_insert_with(|| text.replace("\r\n", "\n").into_bytes());
+            } else if is_header_ext(rel) {
+                let snap_rel = PathBuf::from("proj").join(rel);
+                if let Some(parent) = snap_rel.parent() {
+                    push_inc_dir(&mut header_include_dirs, parent.to_path_buf());
+                }
+                header_snapshots.insert(snap_rel, text.clone());
+            }
+        }
+
+        // Snapshot headers next to external `SRCS` files (e.g. `../common/defs.vh`) and ensure
+        // nested source parent dirs under `proj/` are also on the isolated `-I` list.
+        let mut ext_slots: std::collections::HashMap<PathBuf, String> =
+            std::collections::HashMap::new();
+        let mut snapshot_source_parent = |src_path: &Path| {
+            if let Some(rel) = rel_inside_project(src_path) {
+                if let Some(parent) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    push_inc_dir(&mut header_include_dirs, PathBuf::from("proj").join(parent));
+                }
+                return;
+            }
+            let Some(parent) = src_path.parent().filter(|p| p.is_dir()) else {
+                return;
+            };
+            let canon_parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            if ext_slots.contains_key(&canon_parent) {
+                return;
+            }
+            let slot = format!("ext_{}", ext_slots.len());
+            ext_slots.insert(canon_parent.clone(), slot.clone());
+            push_inc_dir(&mut header_include_dirs, PathBuf::from(&slot));
+            let mut ext_stack: Vec<(PathBuf, PathBuf, usize)> =
+                vec![(canon_parent, PathBuf::new(), 0)];
+            while let Some((cur, rel_sub, depth)) = ext_stack.pop() {
+                let Ok(rd) = fs::read_dir(&cur) else { continue };
+                for e in rd.flatten() {
+                    let p = e.path();
+                    let name = e.file_name().to_string_lossy().to_string();
+                    let rel = if rel_sub.as_os_str().is_empty() {
+                        PathBuf::from(&name)
+                    } else {
+                        rel_sub.join(&name)
+                    };
+                    if p.is_dir() {
+                        let lo = name.to_ascii_lowercase();
+                        if depth < 2
+                            && !name.starts_with('.')
+                            && !matches!(lo.as_str(), "build" | "target" | "node_modules")
+                        {
+                            ext_stack.push((p, rel, depth + 1));
+                        }
+                        continue;
+                    }
+                    if p.is_file() && is_header_ext(&p) {
+                        let text = canonical_identity(&p)
+                            .and_then(|c| dirty_by_canon.get(&c))
+                            .cloned()
+                            .or_else(|| editor::read_text_file(&p).ok().map(|(t, _, _)| t));
+                        if let Some(txt) = text {
+                            let snap_rel = PathBuf::from(&slot).join(&rel);
+                            if let Some(par) = snap_rel.parent() {
+                                push_inc_dir(&mut header_include_dirs, par.to_path_buf());
+                            }
+                            header_snapshots.insert(snap_rel, txt);
+                        }
+                    }
+                }
+            }
+        };
+        snapshot_source_parent(&top_path);
+        for dep in &dep_files {
+            snapshot_source_parent(dep);
+        }
+        for (hdr_path, _) in &extra_header_sources {
+            snapshot_source_parent(hdr_path);
+        }
+        drop(snapshot_source_parent);
+        for (hdr_path, hdr_content) in extra_header_sources {
+            if let Some(rel) = rel_inside_project(&hdr_path) {
+                let snap_rel = PathBuf::from("proj").join(&rel);
+                if let Some(par) = snap_rel.parent() {
+                    push_inc_dir(&mut header_include_dirs, par.to_path_buf());
+                }
+                header_snapshots.insert(snap_rel, hdr_content);
+            } else if let Some(parent) = hdr_path.parent() {
+                let canon_parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+                if let Some(slot) = ext_slots.get(&canon_parent) {
+                    if let Some(name) = hdr_path.file_name() {
+                        header_snapshots.insert(PathBuf::from(slot).join(name), hdr_content);
+                    }
+                }
+            }
+        }
+
         self.virtual_fpga.load_project_design(
             &dir,
             &top_path,
@@ -2399,6 +2568,9 @@ impl StudioApp {
             dep_files,
             dep_snapshots,
             overlays,
+            data_snapshots,
+            header_snapshots,
+            header_include_dirs,
             board,
             effective_freq,
         );
@@ -3609,6 +3781,7 @@ impl StudioApp {
             project_dir: self.project_dir(),
             constraints_file,
             top_ports,
+            fs_rev: self.fs_rev,
         };
         self.wizards.set_context(ctx);
         let mut out = Vec::new();

@@ -63,7 +63,7 @@ struct StagedSession {
     system_files: Vec<String>,
 }
 
-const DATA_EXTS: &[&str] = &["hex", "mem", "mif", "dat", "init", "coe"];
+const DATA_EXTS: &[&str] = &["hex", "mem", "bin", "mif", "dat", "init", "coe"];
 
 fn is_data_ext(path: &Path) -> bool {
     path.extension()
@@ -148,6 +148,8 @@ fn push_unique_dir(dirs: &mut Vec<PathBuf>, dir: PathBuf) {
 
 /// Stages project data files, dirty editor overlays (top, child modules, includes, memory files),
 /// and resolved HDL sources into `dir` BEFORE running GHDL or Icarus Verilog.
+/// When `adapter.isolated_snapshot` is true, ALL data files, headers, and dependencies are staged
+/// strictly from preload-time snapshots and `-I` include directories point ONLY inside `dir`.
 fn stage_session_files(
     dir: &Path,
     source: &str,
@@ -158,7 +160,19 @@ fn stage_session_files(
     let mut system_files: Vec<String> = Vec::new();
 
     // 1. Stage memory/data files FIRST so GHDL elaboration AND Icarus/vvp see them.
-    if let Some(project) = adapter.system.as_ref().and_then(|s| s.project.as_ref()) {
+    if adapter.isolated_snapshot {
+        for (raw_rel, bytes) in &adapter.data_snapshots {
+            let rel = validate_overlay_rel(raw_rel)?;
+            let dst = dir.join(&rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    format!("Cannot stage data snapshot {}: {e}", rel.display())
+                })?;
+            }
+            fs::write(&dst, bytes)
+                .map_err(|e| format!("Cannot stage data snapshot {}: {e}", rel.display()))?;
+        }
+    } else if let Some(project) = adapter.system.as_ref().and_then(|s| s.project.as_ref()) {
         copy_project_data_files(project, dir)?;
         let sources = dir.join("src");
         fs::create_dir_all(&sources).map_err(|e| e.to_string())?;
@@ -205,6 +219,30 @@ fn stage_session_files(
         }
     }
 
+    // 2b. Stage preload-time included header snapshots (`dir/inc/...`) for isolated sessions.
+    let inc_root = dir.join("inc");
+    if !adapter.header_snapshots.is_empty() || !adapter.header_include_dirs.is_empty() {
+        for (raw_rel, text) in &adapter.header_snapshots {
+            let rel = validate_overlay_rel(raw_rel)?;
+            let dst = inc_root.join(&rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    format!("Cannot stage header snapshot {}: {e}", rel.display())
+                })?;
+            }
+            fs::write(&dst, text.replace("\r\n", "\n").as_bytes())
+                .map_err(|e| format!("Cannot stage header snapshot {}: {e}", rel.display()))?;
+        }
+        for raw_dir in &adapter.header_include_dirs {
+            let rel_dir = validate_overlay_rel(raw_dir)?;
+            let inc_dir = inc_root.join(&rel_dir);
+            fs::create_dir_all(&inc_dir).map_err(|e| {
+                format!("Cannot create include snapshot dir {}: {e}", rel_dir.display())
+            })?;
+            push_unique_dir(&mut include_dirs, inc_dir);
+        }
+    }
+
     // 3. Resolve dependency files: prefer preload-time snapshots (coherent clean + dirty),
     // then dirty project overlays, then disk files (surfacing missing files cleanly).
     let snapshot_root = dir.join("snapshot");
@@ -226,21 +264,24 @@ fn stage_session_files(
                 .map_err(|e| format!("Cannot stage snapshot for {}: {e}", path.display()))?;
             return Ok(dst);
         }
-        if let Some(proj) = adapter.project_dir.as_ref() {
-            let rel_opt = path
-                .strip_prefix(proj)
-                .ok()
-                .map(Path::to_path_buf)
-                .or_else(|| {
-                    let cp = canon_proj.as_ref()?;
-                    let c = fs::canonicalize(path).ok()?;
-                    c.strip_prefix(cp).ok().map(Path::to_path_buf)
-                });
-            if let Some(rel) = rel_opt.and_then(|r| validate_overlay_rel(&r).ok()) {
+        if let Some(cp) = canon_proj.as_ref() {
+            let canon_path = fs::canonicalize(path).ok().or_else(|| {
+                let parent = path.parent()?;
+                let name = path.file_name()?;
+                Some(fs::canonicalize(parent).ok()?.join(name))
+            });
+            if let Some(rel) = canon_path
+                .as_deref()
+                .and_then(|c| c.strip_prefix(cp).ok())
+                .and_then(|r| validate_overlay_rel(r).ok())
+            {
                 if let Some(staged) = staged_overlays.get(&rel) {
                     return Ok(staged.clone());
                 }
             }
+        }
+        if adapter.isolated_snapshot {
+            return Err(format!("Missing preload snapshot for source file: {}", path.display()));
         }
         if !path.is_file() {
             return Err(format!("Missing source file: {}", path.display()));
@@ -253,8 +294,10 @@ fn stage_session_files(
     let mut orig_dep_parents: Vec<PathBuf> = Vec::new();
     for (idx, path) in adapter.files.iter().enumerate() {
         let resolved = resolve_dep(idx, path)?;
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            push_unique_dir(&mut orig_dep_parents, parent.to_path_buf());
+        if !adapter.isolated_snapshot {
+            if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+                push_unique_dir(&mut orig_dep_parents, parent.to_path_buf());
+            }
         }
         if Adapter::is_vhdl(&resolved) {
             vhdl_deps.push(resolved);
@@ -291,18 +334,23 @@ fn stage_session_files(
     // 5. Write generated panel testbench.
     fs::write(dir.join("panel.sv"), bench).map_err(|e| format!("Cannot write panel.sv: {e}"))?;
 
-    // 6. Include search order: dirty overlays FIRST, then `src`, then project_dir, then dep parents.
+    // 6. Include search order: dirty overlays and preload-time header snapshots FIRST, then `src`.
+    // In isolated snapshot mode, NEVER pass live `project_dir` or live `orig_dep_parents`.
     push_unique_dir(&mut include_dirs, dir.join("src"));
-    if let Some(project) = adapter.project_dir.as_ref() {
-        push_unique_dir(&mut include_dirs, project.clone());
+    if !adapter.isolated_snapshot {
+        if let Some(project) = adapter.project_dir.as_ref() {
+            push_unique_dir(&mut include_dirs, project.clone());
+        }
     }
     for path in &verilog_files {
         if let Some(folder) = path.parent() {
             push_unique_dir(&mut include_dirs, folder.to_path_buf());
         }
     }
-    for parent in orig_dep_parents {
-        push_unique_dir(&mut include_dirs, parent);
+    if !adapter.isolated_snapshot {
+        for parent in orig_dep_parents {
+            push_unique_dir(&mut include_dirs, parent);
+        }
     }
 
     Ok(StagedSession {
@@ -519,6 +567,9 @@ pub(super) struct ProjectVirtualLoad {
     pub dep_files: Vec<PathBuf>,
     pub dep_snapshots: std::collections::BTreeMap<PathBuf, String>,
     pub overlays: std::collections::BTreeMap<PathBuf, String>,
+    pub data_snapshots: std::collections::BTreeMap<PathBuf, Vec<u8>>,
+    pub header_snapshots: std::collections::BTreeMap<PathBuf, String>,
+    pub header_include_dirs: Vec<PathBuf>,
     pub board: Option<workspace::BoardPreset>,
     pub freq_mhz: f64,
 }
@@ -1145,13 +1196,13 @@ impl VirtualFpga {
     }
 
     #[cfg(test)]
-    pub(super) fn test_stage_into(&self, dir: &Path) -> Result<(), String> {
+    pub(super) fn test_stage_into(&self, dir: &Path) -> Result<Vec<PathBuf>, String> {
         let bench = if self.adapter.custom {
             self.adapter.bench(&self.layout, false)?
         } else {
             self.layout.instrument(None, self.uart_enabled(), false)
         };
-        stage_session_files(dir, &self.source, &bench, &self.adapter).map(|_| ())
+        stage_session_files(dir, &self.source, &bench, &self.adapter).map(|s| s.include_dirs)
     }
 
     #[cfg(test)]

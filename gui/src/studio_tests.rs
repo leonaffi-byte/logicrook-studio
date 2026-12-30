@@ -1890,22 +1890,192 @@ fn page_ip_reuses_ports_and_constraints_cache_without_per_frame_fs_calls() {
         egui::CentralPanel::default().show(ctx, |ui| app.page_ip(ui));
     });
     let scans_after_1 = app.wizard_ports_cache.fs_scans;
-    let tab_fs_after_1 = app.wizard_ports_cache.tab_filter.fs_check_count();
     assert_eq!(app.wizard_ports_cache.constraints_file.as_deref(), Some("top.pcf"));
 
-    // Frames 2..20 must perform ZERO additional filesystem scans or path canonicalizations!
+    // Frames 2..20 across Library, IpCores, Memory, and Constraints (both with existing AND absent
+    // constraints files) must perform ZERO additional filesystem checks in BOTH StudioApp AND WizardsHub!
+    for tab in [
+        wizards::WizardTab::Library,
+        wizards::WizardTab::IpCores,
+        wizards::WizardTab::Memory,
+        wizards::WizardTab::Constraints,
+    ] {
+        app.wizards.tab = tab;
+        // Frame 1 on this tab primes the tab's file-exists / existing-constraints cache.
+        let _ = ctx.run(input.clone(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.page_ip(ui));
+        });
+        let wiz_fs_after_1 = app.wizards.fs_check_count();
+        let scans_after_tab = app.wizard_ports_cache.fs_scans;
+        let tab_fs_after_tab = app.wizard_ports_cache.tab_filter.fs_check_count();
+        for _ in 0..20 {
+            let _ = ctx.run(input.clone(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.page_ip(ui));
+            });
+        }
+        assert_eq!(
+            app.wizards.fs_check_count(),
+            wiz_fs_after_1,
+            "WizardsHub tab {tab:?} must not call is_file/read_to_string every frame"
+        );
+        assert_eq!(
+            app.wizard_ports_cache.fs_scans, scans_after_tab,
+            "page_ip must not scan project_dir every frame on {tab:?}"
+        );
+        assert_eq!(
+            app.wizard_ports_cache.tab_filter.fs_check_count(),
+            tab_fs_after_tab,
+            "editor_sources_hash_cached must not call is_dir/canonicalize per tab every frame"
+        );
+    }
+
+    // Absent constraints file on Constraints tab must ALSO cache cleanly (0 per-frame FS calls)!
+    fs::remove_file(&pcf_p).unwrap();
+    app.fs_rev = app.fs_rev.wrapping_add(1);
+    app.wizards.tab = wizards::WizardTab::Constraints;
+    let _ = ctx.run(input.clone(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| app.page_ip(ui));
+    });
+    let absent_wiz_fs = app.wizards.fs_check_count();
+    let absent_scans = app.wizard_ports_cache.fs_scans;
+    let absent_tab_fs = app.wizard_ports_cache.tab_filter.fs_check_count();
+    assert_eq!(absent_scans, scans_after_1 + 1);
     for _ in 0..20 {
         let _ = ctx.run(input.clone(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| app.page_ip(ui));
         });
     }
     assert_eq!(
-        app.wizard_ports_cache.fs_scans, scans_after_1,
-        "page_ip must not scan project_dir every frame"
+        app.wizards.fs_check_count(),
+        absent_wiz_fs,
+        "absent constraints file must be cached instead of hitting read_to_string every frame"
+    );
+    assert_eq!(app.wizard_ports_cache.fs_scans, absent_scans);
+    assert_eq!(app.wizard_ports_cache.tab_filter.fs_check_count(), absent_tab_fs);
+}
+
+#[test]
+fn virtual_fpga_canonical_srcs_identity_and_isolated_data_header_snapshots() {
+    let scratch = Scratch::new();
+    let proj = scratch.0.join("proj");
+    let ext_common = scratch.0.join("common");
+    let proj_common = proj.join("common");
+    let rtl_dir = proj.join("rtl");
+    fs::create_dir_all(&ext_common).unwrap();
+    fs::create_dir_all(&proj_common).unwrap();
+    fs::create_dir_all(&rtl_dir).unwrap();
+
+    fs::write(
+        proj.join("design.cfg"),
+        "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=top\nFREQ=12\nBOARD=icebreaker\nSRCS=rtl/top.v ../common/shared.v\n",
+    )
+    .unwrap();
+    let top_path = rtl_dir.join("top.v");
+    let ext_shared = ext_common.join("shared.v");
+    let local_shared = proj_common.join("shared.v");
+    let nested_hdr = rtl_dir.join("defs.vh");
+    let ext_hdr = ext_common.join("ext_defs.vh");
+    let rom_hex = proj.join("rom.hex");
+    let rom_bin = proj.join("data.bin");
+
+    fs::write(
+        &top_path,
+        "`include \"defs.vh\"\nmodule top(input clk, output [7:0] led); reg [7:0] r [0:0]; initial $readmemh(\"rom.hex\", r); wire [7:0] s; shared u(.y(s)); assign led = s ^ `NESTED_VAL; endmodule\n",
+    )
+    .unwrap();
+    fs::write(
+        &ext_shared,
+        "`include \"ext_defs.vh\"\nmodule shared(output [7:0] y); assign y = `EXT_VAL; endmodule\n",
+    )
+    .unwrap();
+    fs::write(&local_shared, "module shared(output [7:0] y); assign y = 8'hEE; endmodule\n").unwrap();
+    fs::write(&nested_hdr, "`define NESTED_VAL 8'h5A\n").unwrap();
+    fs::write(&ext_hdr, "`define EXT_VAL 8'h3C\n").unwrap();
+    fs::write(&rom_hex, "A5\n").unwrap();
+    fs::write(&rom_bin, [0xDEu8, 0xAD, 0xBE, 0xEF]).unwrap();
+
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.do_open_project(&proj, &ctx);
+
+    // Open BOTH `../common/shared.v` (clean) AND `project/common/shared.v` (dirty with bogus marker).
+    // Canonical identity must prevent `../common/shared.v` from ever grabbing `project/common/shared.v`!
+    app.editor.open_file(&ext_shared);
+    app.editor.open_file(&local_shared);
+    let local_i = app.editor.find_tab_by_path(&local_shared).unwrap();
+    app.editor.tabs[local_i].content =
+        "module shared(output [7:0] y); assign y = 8'hBA; /* WRONG_PROJECT_LOCAL */ endmodule\n".into();
+    app.editor.tabs[local_i].dirty = true;
+
+    app.open_project_in_virtual_fpga();
+    let deps = app.virtual_fpga.test_dep_snapshots();
+    assert!(
+        deps.values().any(|s| s.contains("EXT_VAL"))
+            && !deps.values().any(|s| s.contains("WRONG_PROJECT_LOCAL")),
+        "../common/shared.v must NEVER grab unrelated dirty project/common/shared.v: {deps:?}"
+    );
+
+    // Now ALSO dirty `../common/shared.v` itself and confirm canonical matching picks ITS dirty text!
+    let ext_i = app.editor.find_tab_by_path(&ext_shared).unwrap();
+    app.editor.tabs[ext_i].content =
+        "`include \"ext_defs.vh\"\nmodule shared(output [7:0] y); assign y = 8'h77; /* RIGHT_EXT_DIRTY */ endmodule\n".into();
+    app.editor.tabs[ext_i].dirty = true;
+    app.open_project_in_virtual_fpga();
+    let deps2 = app.virtual_fpga.test_dep_snapshots();
+    assert!(
+        deps2.values().any(|s| s.contains("RIGHT_EXT_DIRTY"))
+            && !deps2.values().any(|s| s.contains("WRONG_PROJECT_LOCAL")),
+        "canonical matching must pick dirty ../common/shared.v exclusively: {deps2:?}"
+    );
+
+    // Post-preload disk drift test: overwrite clean `rom.hex`, `data.bin`, `rtl/defs.vh`, and
+    // `../common/ext_defs.vh` on disk AFTER preload!
+    fs::write(&rom_hex, "00\n").unwrap();
+    fs::write(&rom_bin, [0x00u8; 4]).unwrap();
+    fs::write(&nested_hdr, "`define NESTED_VAL 8'hFF\n").unwrap();
+    fs::write(&ext_hdr, "`define EXT_VAL 8'hFF\n").unwrap();
+
+    let stage_dir = scratch.0.join("isolated_stage");
+    fs::create_dir_all(&stage_dir).unwrap();
+    let include_dirs = app.virtual_fpga.test_stage_into(&stage_dir).unwrap();
+
+    // Every `-I` include directory MUST stay strictly inside `stage_dir` (ZERO live project/ext dirs)!
+    let canon_stage = fs::canonicalize(&stage_dir).unwrap();
+    for inc in &include_dirs {
+        assert!(
+            inc.starts_with(&stage_dir)
+                || fs::canonicalize(inc).is_ok_and(|c| c.starts_with(&canon_stage)),
+            "isolated Virtual FPGA session must not pass live include dir: {}",
+            inc.display()
+        );
+    }
+    assert_eq!(
+        fs::read_to_string(stage_dir.join("rom.hex")).unwrap(),
+        "A5\n",
+        "staged rom.hex must retain preload-time clean snapshot"
     );
     assert_eq!(
-        app.wizard_ports_cache.tab_filter.fs_check_count(), tab_fs_after_1,
-        "editor_sources_hash_cached must not call is_dir/canonicalize per tab every frame"
+        fs::read(stage_dir.join("data.bin")).unwrap(),
+        vec![0xDEu8, 0xAD, 0xBE, 0xEF],
+        "staged data.bin must retain preload-time clean binary snapshot"
+    );
+    let staged_nested = stage_dir.join("inc").join("proj").join("rtl").join("defs.vh");
+    assert!(
+        fs::read_to_string(&staged_nested).unwrap().contains("8'h5A"),
+        "staged nested rtl/defs.vh must retain preload-time snapshot, not post-preload disk edit"
+    );
+    assert!(
+        include_dirs.iter().any(|d| d.join("defs.vh").is_file()),
+        "isolated include dirs must resolve nested `include \"defs.vh\"`: {include_dirs:?}"
+    );
+    let ext_staged_hdr = include_dirs
+        .iter()
+        .map(|d| d.join("ext_defs.vh"))
+        .find(|p| p.is_file())
+        .expect("isolated include dirs must include snapshotted ../common/ext_defs.vh");
+    assert!(
+        fs::read_to_string(&ext_staged_hdr).unwrap().contains("8'h3C"),
+        "staged ../common/ext_defs.vh must retain preload-time snapshot"
     );
 }
 
@@ -1995,8 +2165,8 @@ fn min_window_size_renders_studio_pages_and_dialogs_without_clipping() {
         let visible = found.1.intersect(found.2).intersect(viewport);
         assert!(
             visible.is_positive()
-                && visible.width() >= found.1.width().min(12.0)
-                && visible.height() >= found.1.height().min(8.0),
+                && visible.width() >= found.1.width() - 2.0
+                && visible.height() >= found.1.height() - 2.0,
             "control '{needle}' clipped outside clip_rect/880x560 on {where_ctx}: text={:?} clip={:?} visible={:?}",
             found.1,
             found.2,

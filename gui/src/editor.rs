@@ -366,6 +366,20 @@ pub struct EditorTab {
     pub notice: Option<String>,
     /// The file could not be read at all. The buffer is empty and is never saved or built.
     pub unreadable: bool,
+    /// Fingerprint `(byte_len, fnv1a_64)` of the raw disk bytes when loaded or last saved, used to
+    /// detect concurrent external edits before merging into a dirty buffer.
+    pub disk_fingerprint: Option<(usize, u64)>,
+}
+
+/// Content fingerprint `(byte_len, fnv1a_64)` of raw disk bytes used to detect concurrent external
+/// modifications reliably even within sub-second filesystem mtime granularity.
+pub fn bytes_fingerprint(bytes: &[u8]) -> (usize, u64) {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    (bytes.len(), h)
 }
 
 impl EditorTab {
@@ -384,6 +398,7 @@ impl EditorTab {
             bom: false,
             notice: None,
             unreadable: false,
+            disk_fingerprint: None,
         }
     }
 
@@ -397,29 +412,32 @@ impl EditorTab {
         let lang = Lang::from_name(&name);
         let mut tab = EditorTab::new(&name, Some(path.to_path_buf()), "", lang);
         match fs::read(path) {
-            Ok(bytes) => match decode_utf8_text(&bytes) {
-                Ok((c, crlf, bom)) => {
-                    tab.content = c;
-                    tab.crlf = crlf;
-                    tab.bom = bom;
+            Ok(bytes) => {
+                tab.disk_fingerprint = Some(bytes_fingerprint(&bytes));
+                match decode_utf8_text(&bytes) {
+                    Ok((c, crlf, bom)) => {
+                        tab.content = c;
+                        tab.crlf = crlf;
+                        tab.bom = bom;
+                    }
+                    Err(_) => {
+                        let (rest, bom) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+                            Some(r) => (r, true),
+                            None => (bytes.as_slice(), false),
+                        };
+                        let s = String::from_utf8_lossy(rest).to_string();
+                        let (c, crlf) = normalize_newlines(&s);
+                        tab.content = c;
+                        tab.crlf = crlf;
+                        tab.bom = bom;
+                        tab.read_only = true;
+                        tab.notice = Some(
+                            "Opened read-only: this file is not valid UTF-8 text, so saving could corrupt it."
+                                .into(),
+                        );
+                    }
                 }
-                Err(_) => {
-                    let (rest, bom) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-                        Some(r) => (r, true),
-                        None => (bytes.as_slice(), false),
-                    };
-                    let s = String::from_utf8_lossy(rest).to_string();
-                    let (c, crlf) = normalize_newlines(&s);
-                    tab.content = c;
-                    tab.crlf = crlf;
-                    tab.bom = bom;
-                    tab.read_only = true;
-                    tab.notice = Some(
-                        "Opened read-only: this file is not valid UTF-8 text, so saving could corrupt it."
-                            .into(),
-                    );
-                }
-            },
+            }
             Err(e) => {
                 tab.read_only = true;
                 tab.unreadable = true;
@@ -427,6 +445,18 @@ impl EditorTab {
             }
         }
         tab
+    }
+
+    /// Returns `true` if this tab was loaded or saved from disk and the file at `path` has since
+    /// been modified or deleted externally.
+    pub fn disk_changed_externally(&self, path: &Path) -> bool {
+        let Some(expected) = self.disk_fingerprint else {
+            return false;
+        };
+        match fs::read(path) {
+            Ok(bytes) => bytes_fingerprint(&bytes) != expected,
+            Err(_) => true,
+        }
     }
 
     pub fn line_ending(&self) -> &'static str {
@@ -1021,8 +1051,10 @@ impl CodeEditor {
         if tab.unreadable || tab.read_only {
             return Err(format!("{} is read-only", tab.name));
         }
-        fs::write(path, tab.disk_bytes()).map_err(|e| format!("{}: {}", tab.name, friendly_io_error(&e)))?;
+        let bytes = tab.disk_bytes();
+        fs::write(path, &bytes).map_err(|e| format!("{}: {}", tab.name, friendly_io_error(&e)))?;
         tab.dirty = false;
+        tab.disk_fingerprint = Some(bytes_fingerprint(&bytes));
         Ok(())
     }
 
@@ -1124,6 +1156,7 @@ impl CodeEditor {
             tab.crlf = crlf;
             tab.bom = bom;
             tab.dirty = false;
+            tab.disk_fingerprint = Some(bytes_fingerprint(&bytes));
             tab.path = Some(path.clone());
             tab.name = safe_name;
             tab.lang = Lang::from_name(&tab.name);

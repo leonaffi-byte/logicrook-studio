@@ -29,6 +29,9 @@ pub struct WizardPort {
     pub is_input: bool,
 }
 
+/// Maximum vector width expanded automatically into per-bit pin entries (`[1023:0]` = 1024 bits).
+pub const MAX_EXPAND_BITS: u64 = crate::chip_planner::MAX_EXPAND_BITS;
+
 impl WizardPort {
     pub fn scalar(name: impl Into<String>, is_input: bool) -> Self {
         Self { name: name.into(), range: None, unresolved_range: false, is_input }
@@ -50,18 +53,30 @@ impl WizardPort {
         }
     }
 
+    /// Reason this vector port is skipped from automatic per-bit pin expansion, or `None` if it
+    /// expands cleanly.
+    pub fn skip_reason(&self) -> Option<String> {
+        if self.unresolved_range {
+            return Some(format!("{} (parameterized width)", self.name));
+        }
+        if let Some(w) = self.width() {
+            if w > MAX_EXPAND_BITS {
+                return Some(format!("{} ({w} bits > {MAX_EXPAND_BITS})", self.name));
+            }
+        }
+        None
+    }
+
     /// Expands this port into per-bit constraint names, preserving declared bit indices
     /// (e.g. `[15:8]` -> `port[15]`, `port[14]`, ..., `port[8]`). Unresolved or oversized
-    /// (> 1024 bits) vectors stay as a single unexpanded port name.
+    /// (`> MAX_EXPAND_BITS`) vectors return an empty list instead of emitting a bogus bare
+    /// scalar pin name; check [`WizardPort::skip_reason`] to surface a diagnostic note.
     pub fn bit_names(&self) -> Vec<String> {
-        if self.unresolved_range {
-            return vec![self.name.clone()];
+        if self.skip_reason().is_some() {
+            return Vec::new();
         }
         match self.range {
             Some((msb, lsb)) => {
-                if msb.abs_diff(lsb) > 1023 {
-                    return vec![self.name.clone()];
-                }
                 if msb >= lsb {
                     (lsb..=msb).rev().map(|b| format!("{}[{b}]", self.name)).collect()
                 } else {
@@ -85,6 +100,8 @@ pub struct WizardContext {
     pub constraints_file: Option<String>,
     /// Top-level ports with declared bit ranges. May be empty.
     pub top_ports: Vec<WizardPort>,
+    /// Monotonic filesystem revision bumped when project files are saved, created or refreshed.
+    pub fs_rev: u64,
 }
 
 /// A file the user asked to add to the project.
@@ -3390,7 +3407,7 @@ const MAX_MEM_WORDS: usize = 65536;
 
 struct ExistingConstraints {
     name: String,
-    set: ConstraintSet,
+    set: Option<ConstraintSet>,
     read_at: Instant,
 }
 
@@ -3427,6 +3444,10 @@ pub struct WizardsHub {
     /// Address `mem_edit` was filled from.
     mem_edit_for: Option<usize>,
     mem_message: Option<(Status, String)>,
+
+    // Per-frame FS caches (invalidated on project_dir / fs_rev change or 2s TTL)
+    file_exists_cache: std::collections::HashMap<String, (bool, Instant)>,
+    fs_checks: usize,
 }
 
 impl Default for WizardsHub {
@@ -3454,6 +3475,8 @@ impl Default for WizardsHub {
             mem_edit: String::new(),
             mem_edit_for: None,
             mem_message: None,
+            file_exists_cache: std::collections::HashMap::new(),
+            fs_checks: 0,
         }
     }
 }
@@ -3487,13 +3510,21 @@ pub fn visible_tabs(flow: &str) -> &'static [(WizardTab, &'static str)] {
 }
 
 impl WizardsHub {
+    /// Number of filesystem checks (`is_file` / `read_to_string`) performed by this hub.
+    pub fn fs_check_count(&self) -> usize {
+        self.fs_checks
+    }
+
     /// Updates the project context. Cheap; call every frame before [`WizardsHub::ui`].
     pub fn set_context(&mut self, ctx: WizardContext) {
         if ctx == self.ctx {
             return;
         }
         let flow_changed = ctx.flow != self.ctx.flow;
-        let cons_changed = ctx.constraints_file != self.ctx.constraints_file || ctx.project_dir != self.ctx.project_dir;
+        let dir_or_fs_changed =
+            ctx.project_dir != self.ctx.project_dir || ctx.fs_rev != self.ctx.fs_rev;
+        let target_changed =
+            ctx.constraints_file != self.ctx.constraints_file || ctx.project_dir != self.ctx.project_dir;
         self.ctx = ctx;
         if flow_changed {
             let fam = Family::from_flow(&self.ctx.flow);
@@ -3510,7 +3541,11 @@ impl WizardsHub {
                 self.cons_format = fam.native_format();
             }
         }
-        if cons_changed {
+        if dir_or_fs_changed {
+            self.file_exists_cache.clear();
+            self.existing = None;
+        }
+        if target_changed {
             self.existing = None;
             self.cons_loaded_from = None;
         }
@@ -3549,6 +3584,9 @@ impl WizardsHub {
                 WizardTab::Memory => self.ui_memory(ui, &mut out),
             }
         });
+        if !out.is_empty() {
+            self.file_exists_cache.clear();
+        }
         out
     }
 
@@ -3556,16 +3594,31 @@ impl WizardsHub {
         self.ctx.project_dir.as_deref()
     }
 
+    fn file_exists_cached(&mut self, name: &str) -> bool {
+        let Some(dir) = self.ctx.project_dir.as_deref() else {
+            return false;
+        };
+        if let Some(&(exists, checked_at)) = self.file_exists_cache.get(name) {
+            if checked_at.elapsed() < Duration::from_secs(2) {
+                return exists;
+            }
+        }
+        self.fs_checks += 1;
+        let exists = dir.join(name).is_file();
+        self.file_exists_cache.insert(name.to_string(), (exists, Instant::now()));
+        exists
+    }
+
     /// Primary button that adds a new file, with a note below it if the file exists. Returns true when clicked.
-    fn add_file_button(&self, ui: &mut Ui, file_name: Option<&str>, blocker: Option<&str>) -> bool {
+    fn add_file_button(&mut self, ui: &mut Ui, file_name: Option<&str>, blocker: Option<&str>) -> bool {
         let clicked = self.add_button(ui, "Add to project", file_name, blocker);
         self.replace_note(ui, file_name);
         clicked
     }
 
-    fn replace_note(&self, ui: &mut Ui, file_name: Option<&str>) {
-        if let (Some(dir), Some(name)) = (self.project_dir(), file_name) {
-            if dir.join(name).is_file() {
+    fn replace_note(&mut self, ui: &mut Ui, file_name: Option<&str>) {
+        if let Some(name) = file_name {
+            if self.file_exists_cached(name) {
                 hint(ui, &format!("{name} already exists. You'll be asked before it's replaced."));
             }
         }
@@ -4060,12 +4113,16 @@ impl WizardsHub {
         if !stale {
             return;
         }
-        let set = self
-            .project_dir()
-            .map(|d| d.join(&name))
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|t| parse_constraints(self.cons_format, &t));
-        self.existing = set.map(|set| ExistingConstraints { name, set, read_at: Instant::now() });
+        let set = match self.ctx.project_dir.as_deref() {
+            Some(dir) => {
+                self.fs_checks += 1;
+                std::fs::read_to_string(dir.join(&name))
+                    .ok()
+                    .map(|t| parse_constraints(self.cons_format, &t))
+            }
+            None => None,
+        };
+        self.existing = Some(ExistingConstraints { name, set, read_at: Instant::now() });
     }
 
     fn ui_constraints(&mut self, ui: &mut Ui, out: &mut Vec<GeneratedFile>) {
@@ -4074,7 +4131,11 @@ impl WizardsHub {
         let fmt = self.cons_format;
         let (target, _) = self.cons_target();
         let replace = self.cons_loaded_from.as_deref() == Some(target.as_str());
-        let existing_set = self.existing.as_ref().filter(|e| e.name == target).map(|e| e.set.clone());
+        let existing_set = self
+            .existing
+            .as_ref()
+            .filter(|e| e.name == target)
+            .and_then(|e| e.set.clone());
         let header = if replace { "Constraints (LogicRook Studio constraints editor)" } else { "Added by the LogicRook Studio constraints editor" };
         let emitted = emit_constraints(fmt, &self.cons, header);
 
@@ -4105,6 +4166,12 @@ impl WizardsHub {
         let full_w = ui.available_width();
         let (mut left, right) = two_panes(ui, (full_w * 0.58).max(560.0));
         let ports = port_bits(&self.ctx.top_ports);
+        let skipped_ports: Vec<String> = self
+            .ctx
+            .top_ports
+            .iter()
+            .filter_map(WizardPort::skip_reason)
+            .collect();
 
         scroll_form(&mut left, "cons_form", |ui| {
             theme::card().show(ui, |ui| {
@@ -4165,6 +4232,17 @@ impl WizardsHub {
                         self.cons_message = None;
                     }
                 });
+                if !skipped_ports.is_empty() {
+                    let plural = if skipped_ports.len() == 1 { "" } else { "s" };
+                    message(
+                        ui,
+                        Status::Warn,
+                        &format!(
+                            "Skipped oversized/parameterized vector{plural}: {}.",
+                            skipped_ports.join(", ")
+                        ),
+                    );
+                }
                 if let Some((st, m)) = &self.cons_message {
                     message(ui, *st, m);
                 }
@@ -5208,6 +5286,43 @@ mod tests {
             vec!["asc[8]", "asc[9]", "asc[10]", "asc[11]"]
         );
         assert_eq!(WizardPort::vector("one", 0, 0, true).bit_names(), vec!["one[0]"]);
+
+        // Oversized (>1024) and parameterized/unresolved vectors must NOT emit bare scalar pin names.
+        let huge = WizardPort::vector("huge", 2047, 0, true);
+        assert_eq!(huge.width(), Some(2048));
+        assert!(huge.bit_names().is_empty(), "oversized vector must not collapse to bare scalar");
+        assert!(
+            huge.skip_reason().is_some_and(|s| s.contains("huge") && s.contains("2048")),
+            "{:?}",
+            huge.skip_reason()
+        );
+        let unresolved = WizardPort {
+            name: "dyn_bus".into(),
+            range: None,
+            unresolved_range: true,
+            is_input: true,
+        };
+        assert_eq!(unresolved.width(), None);
+        assert!(unresolved.bit_names().is_empty(), "unresolved vector must not collapse to bare scalar");
+        assert!(
+            unresolved.skip_reason().is_some_and(|s| s.contains("dyn_bus") && s.contains("parameterized")),
+            "{:?}",
+            unresolved.skip_reason()
+        );
+        let max_ok = WizardPort::vector("max_ok", 1023, 0, true);
+        assert_eq!(max_ok.bit_names().len(), 1024);
+        assert!(max_ok.skip_reason().is_none());
+
+        hub.set_context(WizardContext {
+            flow: "ice40".into(),
+            top_ports: vec![
+                WizardPort::scalar("clk", true),
+                huge,
+                unresolved,
+            ],
+            ..Default::default()
+        });
+        assert_eq!(port_bits(&hub.ctx.top_ports), vec!["clk"]);
         hub.tab = WizardTab::Constraints;
         let out = ctx.run(
             egui::RawInput {
@@ -5229,6 +5344,10 @@ mod tests {
             })
             .collect();
         assert!(texts.iter().any(|s| s.contains("Add design ports")), "{texts:?}");
+        assert!(
+            texts.iter().any(|s| s.contains("Skipped oversized/parameterized") && s.contains("huge") && s.contains("dyn_bus")),
+            "Constraints UI must surface skipped vector diagnostic: {texts:?}"
+        );
     }
 
     /// Writes sample constraint files (for manual place-and-route checks) to

@@ -23,6 +23,18 @@ pub(super) struct Adapter {
     /// Preload-time snapshots of project dependency files (both clean and dirty, including
     /// read-only shared `SRCS` entries) so clean children cannot drift mid-session.
     pub dep_snapshots: std::collections::BTreeMap<PathBuf, String>,
+    /// When true (project preload), `stage_session_files` runs 100% isolated inside the temp run
+    /// directory using only preload-time snapshots (`data_snapshots`, `header_snapshots`,
+    /// `dep_snapshots`, `overlays`) and never passes live project/parent directories to `-I`.
+    pub isolated_snapshot: bool,
+    /// Preload-time snapshots of memory/data files (`.hex`/`.mem`/`.bin`/`.mif`/...) keyed by
+    /// validated project-relative path (dirty editor buffers overlaid).
+    pub data_snapshots: std::collections::BTreeMap<PathBuf, Vec<u8>>,
+    /// Preload-time snapshots of included headers (`.vh`/`.svh`/`.inc`, including nested subdirs
+    /// and external `SRCS` parent dirs) keyed by validated relative path under `<temp>/inc/`.
+    pub header_snapshots: std::collections::BTreeMap<PathBuf, String>,
+    /// Relative directories under `<temp>/inc/` to pass via `-I` when `isolated_snapshot` is true.
+    pub header_include_dirs: Vec<PathBuf>,
     /// Non-fatal diagnostics from `auto_match_ports` (e.g., unbound inputs or oversized buses).
     pub warnings: Vec<String>,
     pub system: Option<SystemPart>,
@@ -713,6 +725,9 @@ impl VirtualFpga {
         dep_files: Vec<PathBuf>,
         dep_snapshots: std::collections::BTreeMap<PathBuf, String>,
         overlays: std::collections::BTreeMap<PathBuf, String>,
+        data_snapshots: std::collections::BTreeMap<PathBuf, Vec<u8>>,
+        header_snapshots: std::collections::BTreeMap<PathBuf, String>,
+        header_include_dirs: Vec<PathBuf>,
         board: Option<workspace::BoardPreset>,
         freq_mhz: f64,
     ) {
@@ -724,6 +739,9 @@ impl VirtualFpga {
             dep_files,
             dep_snapshots,
             overlays,
+            data_snapshots,
+            header_snapshots,
+            header_include_dirs,
             board,
             freq_mhz,
         };
@@ -804,6 +822,10 @@ impl VirtualFpga {
             project_dir: Some(req.project_dir),
             overlays: req.overlays,
             dep_snapshots: req.dep_snapshots,
+            isolated_snapshot: true,
+            data_snapshots: req.data_snapshots,
+            header_snapshots: req.header_snapshots,
+            header_include_dirs: req.header_include_dirs,
             warnings: matched.warnings,
             system: None,
         };
@@ -1394,6 +1416,9 @@ mod tests {
                 vec![sub_file.clone()],
                 dep_snaps,
                 overlays,
+                std::collections::BTreeMap::new(),
+                std::collections::BTreeMap::new(),
+                Vec::new(),
                 None,
                 100.0,
             );
