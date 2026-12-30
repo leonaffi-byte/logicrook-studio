@@ -28,7 +28,7 @@ pub struct Tools {
     native: bool,
 }
 
-pub fn root(tc: &NativeToolchain) -> PathBuf {
+pub fn root(tc: &NativeToolchain) -> Option<PathBuf> {
     root_with(
         std::env::var_os("FPGAFLOW_GOWIN"),
         crate::packs::resolve_pack_dir(crate::packs::ToolPack::Gowin),
@@ -44,9 +44,9 @@ pub(crate) fn root_with(
     tc_root: &Path,
     local_app_data: Option<PathBuf>,
     path_dirs: &[PathBuf],
-) -> PathBuf {
+) -> Option<PathBuf> {
     if let Some(v) = env_val.filter(|v| !v.is_empty()) {
-        return crate::packs::trusted_env_dir_path(&PathBuf::from(v)).unwrap_or_default();
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(v));
     }
     pack_dir
         .and_then(|p| crate::packs::trusted_env_dir_path(&p))
@@ -70,13 +70,6 @@ pub(crate) fn root_with(
             crate::packs::find_prefix_in_path_dirs("nextpnr-himbaechel", path_dirs, |p| {
                 crate::packs::validate_pack_dir(crate::packs::ToolPack::Gowin, p).is_ok()
             })
-        })
-        .unwrap_or_else(|| {
-            if tc_root.is_absolute() {
-                tc_root.join("oss-cad-suite")
-            } else {
-                PathBuf::new()
-            }
         })
 }
 
@@ -201,10 +194,9 @@ impl Tools {
                 return local;
             }
         }
-        let root = root(tc);
-        if crate::packs::trusted_env_dir_path(&root).is_none() {
-            return Err("Missing Gowin toolchain. Install or link the gowin pack (`fpgaflow pack link gowin <dir>`) or set FPGAFLOW_GOWIN.".to_string());
-        }
+        let root = root(tc).ok_or_else(|| {
+            "Missing Gowin toolchain. Install or link the gowin pack (`fpgaflow pack link gowin <dir>`) or set FPGAFLOW_GOWIN.".to_string()
+        })?;
         let bin = root.join("bin");
         let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         let pnr = exe("nextpnr-himbaechel");
@@ -821,22 +813,22 @@ mod tests {
         fs::create_dir_all(&tc).unwrap();
         let path_dirs = vec![path_d.join("bin")];
 
-        assert_eq!(root_with(None, None, &tc, None, &path_dirs), path_d);
+        assert_eq!(root_with(None, None, &tc, None, &path_dirs), Some(path_d));
         let bundled = make("tc/oss-cad-suite");
-        assert_eq!(root_with(None, None, &tc, None, &path_dirs), bundled);
-        assert_eq!(root_with(None, Some(pack_d.clone()), &tc, None, &path_dirs), pack_d);
+        assert_eq!(root_with(None, None, &tc, None, &path_dirs), Some(bundled));
+        assert_eq!(root_with(None, Some(pack_d.clone()), &tc, None, &path_dirs), Some(pack_d.clone()));
         assert_eq!(
             root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), &tc, None, &path_dirs),
-            env_d
+            Some(env_d.clone())
         );
-        // Relative or '..' env overrides are rejected cleanly.
+        // Relative or '..' env overrides return None (never PathBuf::new()).
         assert_eq!(
             root_with(Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), &tc, None, &path_dirs),
-            PathBuf::new()
+            None
         );
         assert_eq!(
             root_with(Some(env_d.join("..").join("env").into_os_string()), Some(pack_d), &tc, None, &path_dirs),
-            PathBuf::new()
+            None
         );
         let _ = fs::remove_dir_all(&base);
     }

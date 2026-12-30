@@ -468,7 +468,7 @@ fn resolve_python(python: &std::ffi::OsStr) -> Option<PathBuf> {
         return Some(direct.to_path_buf());
     }
     let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
+    for dir in std::env::split_paths(&path_var).filter(|d| d.is_absolute()) {
         let cand = dir.join(python);
         if cand.is_file() {
             return Some(cand);
@@ -487,7 +487,7 @@ fn resolve_python(python: &std::ffi::OsStr) -> Option<PathBuf> {
     None
 }
 
-fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -> Option<String> {
+pub fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -> Option<String> {
     let mut k = String::new();
     let mut tools = vec![
         std::env::current_exe().ok()?,
@@ -511,16 +511,27 @@ fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -
         writeln!(k,"xc7-product-pairs={:?}",std::env::var_os("FPGAFLOW_OPENXC7_PRODUCT_PAIRS")).ok()?;
         writeln!(k,"xc7-mapping-v9={:?}",std::env::var_os("FPGAFLOW_OPENXC7_MAPPING")).ok()?;
         writeln!(k,"xc7-router-v2={:?}",std::env::var_os("FPGAFLOW_OPENXC7_ROUTER")).ok()?;
-        let root = artix7::root(tc);
-        tools.extend([root.join("BUILD-INFO.json"), tc.root.join("xc7-router"), tc.root.join("xc7-library")]);
+        let explicit_xc7 = std::env::var_os("FPGAFLOW_OPENXC7").is_some_and(|v| !v.is_empty());
         let die = artix7::die_name(&dev.device)?;
-        tools.extend([root.join("bin"), root.join("lib"), root.join("libexec"),
-            artix7::fabric_database(&root, &tc.root, &dev.device)]);
-        if let Some(extra) = artix7::extension(&tc.root, die) {
-            tools.push(tc.root.join(extra).join("build.json"));
-            tools.push(tc.root.join(extra).join(format!("chipdb-{die}.bin")));
+        tools.extend([tc.root.join("xc7-router"), tc.root.join("xc7-library")]);
+        if let Some(root) = artix7::root(tc) {
+            tools.extend([
+                root.join("BUILD-INFO.json"),
+                root.join("bin"),
+                root.join("lib"),
+                root.join("libexec"),
+                artix7::fabric_database(&root, &tc.root, &dev.device),
+            ]);
+            if let Some(extra) = artix7::extension(&tc.root, die) {
+                tools.push(tc.root.join(extra).join("build.json"));
+                tools.push(tc.root.join(extra).join(format!("chipdb-{die}.bin")));
+            } else {
+                tools.push(root.join(format!("share/nextpnr/himbaechel/xilinx/chipdb-{die}.bin")));
+            }
+        } else if explicit_xc7 {
+            return None;
         } else {
-            tools.push(root.join(format!("share/nextpnr/himbaechel/xilinx/chipdb-{die}.bin")));
+            writeln!(k, "xc7-root=none").ok()?;
         }
         let python = std::env::var_os("OPENXC7_PYTHON")
             .unwrap_or_else(|| if cfg!(windows) { "python.exe".into() } else { "python3".into() });
@@ -537,44 +548,58 @@ fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -
         writeln!(k, "gowin-native={:?}", std::env::var_os("FPGAFLOW_GOWIN_NATIVE")).ok()?;
         writeln!(k, "gowin-packer={:?}", std::env::var_os("FPGAFLOW_GOWIN_PACKER")).ok()?;
         writeln!(k, "gowin-root={:?}", std::env::var_os("FPGAFLOW_GOWIN")).ok()?;
-        let gw_root = gowin::root(tc);
+        let explicit_gw = std::env::var_os("FPGAFLOW_GOWIN").is_some_and(|v| !v.is_empty());
         tools.extend([
             tc.root.join("gowin.path"),
             tc.root.join("gowin-router"),
             tc.root.join("gowin-area"),
             tc.root.join("gowin-pack"),
-            gw_root.join("bin"),
-            gw_root.join(format!("share/nextpnr/himbaechel/gowin/chipdb-{}.bin", dev.die)),
         ]);
-        // The packer of the suite is a launcher. Its code and data are a Python package.
-        let packages: Vec<_> = fs::read_dir(gw_root.join("lib")).into_iter().flatten().flatten()
-            .map(|python| python.path().join("site-packages/apycula"))
-            .filter(|package| package.is_dir())
-            .collect();
-        if packages.is_empty() && find_exe(&gw_root.join("bin"), &["gowin_pack"]).is_some() {
+        if let Some(gw_root) = gowin::root(tc) {
+            tools.extend([
+                gw_root.join("bin"),
+                gw_root.join(format!("share/nextpnr/himbaechel/gowin/chipdb-{}.bin", dev.die)),
+            ]);
+            // The packer of the suite is a launcher. Its code and data are a Python package.
+            let packages: Vec<_> = fs::read_dir(gw_root.join("lib")).into_iter().flatten().flatten()
+                .map(|python| python.path().join("site-packages/apycula"))
+                .filter(|package| package.is_dir())
+                .collect();
+            if packages.is_empty() && find_exe(&gw_root.join("bin"), &["gowin_pack"]).is_some() {
+                return None;
+            }
+            tools.extend(packages);
+        } else if explicit_gw {
             return None;
+        } else {
+            writeln!(k, "gowin-resolved=none").ok()?;
         }
-        tools.extend(packages);
         if let Some(dir) = gowin::local_graph_dir(&dev.die) {
             tools.push(tc.root.join(dir));
         }
     } else if dev.flow == "gatemate" {
         writeln!(k, "gatemate-root={:?}", std::env::var_os("FPGAFLOW_GATEMATE")).ok()?;
         writeln!(k, "gowin-root={:?}", std::env::var_os("FPGAFLOW_GOWIN")).ok()?;
+        let explicit_gm = std::env::var_os("FPGAFLOW_GATEMATE").is_some_and(|v| !v.is_empty())
+            || std::env::var_os("FPGAFLOW_GOWIN").is_some_and(|v| !v.is_empty());
         let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{}.bin", dev.device);
-        let gm_root = gatemate::root(tc, &dev.device);
-        writeln!(k, "gatemate-resolved={}", gm_root.display()).ok()?;
-        tools.extend([gm_root.join("bin"), gm_root.join(db)]);
+        if let Some(gm_root) = gatemate::root(tc, &dev.device) {
+            writeln!(k, "gatemate-resolved={}", gm_root.display()).ok()?;
+            tools.extend([gm_root.join("bin"), gm_root.join(db)]);
+        } else if explicit_gm {
+            return None;
+        } else {
+            writeln!(k, "gatemate-resolved=none").ok()?;
+        }
     } else if dev.flow == "cyclonev" {
         writeln!(k, "mistral-root={:?}", std::env::var_os("FPGAFLOW_MISTRAL")).ok()?;
+        let explicit_cv = std::env::var_os("FPGAFLOW_MISTRAL").is_some_and(|v| !v.is_empty());
         if let Ok(router) = cyclonev::router(&tc.root) {
             tools.push(router);
+        } else if explicit_cv {
+            return None;
         } else {
-            let root = std::env::var_os("FPGAFLOW_MISTRAL")
-                .filter(|v| !v.is_empty())
-                .map(PathBuf::from)
-                .unwrap_or_else(|| tc.root.join("mistral"));
-            tools.push(root);
+            writeln!(k, "mistral-resolved=none").ok()?;
         }
     } else {
         let family = chipdb::Family::from_flow(&dev.flow)?;

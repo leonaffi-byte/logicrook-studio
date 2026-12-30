@@ -1264,6 +1264,110 @@ fn check_pack_meta_match(pack: ToolPack, dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Attempts to restore `backup_dest` back to `dest` during rollback.
+/// On success, removes `backup_stage` and returns `None`.
+/// On failure, preserves `backup_stage` / `backup_dest` intact on disk and returns a diagnostic
+/// containing both the restoration error and the preserved backup path.
+fn rollback_managed_backup(
+    dest: &Path,
+    backup_stage: Option<&Path>,
+    backup_dest: Option<&Path>,
+) -> Option<String> {
+    if let Some(bdest) = backup_dest {
+        match fs::rename(bdest, dest) {
+            Ok(()) => {
+                if let Some(bstage) = backup_stage {
+                    let _ = fs::remove_dir_all(bstage);
+                }
+                None
+            }
+            Err(restore_err) => Some(format!(
+                "rollback failed ({restore_err}); previous installation preserved at {}",
+                bdest.display()
+            )),
+        }
+    } else {
+        if let Some(bstage) = backup_stage {
+            let _ = fs::remove_dir_all(bstage);
+        }
+        None
+    }
+}
+
+/// Atomically swaps a fully staged, marker-stamped `candidate_root` into `dest`, runs `after_swap`
+/// (typically clearing any prior link in `packs.json`), and rolls back cleanly on any failure
+/// without ever deleting an unowned destination or discarding an unrestorable backup.
+fn swap_managed_dir(
+    pack: ToolPack,
+    candidate_root: &Path,
+    root: &Path,
+    dest: &Path,
+    after_swap: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let mut backup_stage: Option<PathBuf> = None;
+    let mut backup_dest: Option<PathBuf> = None;
+    if fs::symlink_metadata(dest).is_ok() {
+        if !is_managed_install_dir(dest, pack) {
+            return Err(format!(
+                "refusing to overwrite {}: existing path is not a managed LogicRook {} pack installation",
+                dest.display(),
+                pack.id()
+            ));
+        }
+        let bstage = chipdb::create_staging_dir(root, "backup")
+            .map_err(|e| format!("cannot create backup staging directory in {}: {e}", root.display()))?;
+        let bdest = bstage.join(pack.id());
+        if let Err(e) = fs::rename(dest, &bdest) {
+            let _ = fs::remove_dir_all(&bstage);
+            return Err(format!("cannot replace existing installation {}: {e}", dest.display()));
+        }
+        backup_stage = Some(bstage);
+        backup_dest = Some(bdest);
+    }
+
+    // Atomic same-filesystem directory replacement (never merges into or deletes unowned targets).
+    if let Err(e) = fs::rename(candidate_root, dest) {
+        let rollback_note = rollback_managed_backup(
+            dest,
+            backup_stage.as_deref(),
+            backup_dest.as_deref(),
+        );
+        return Err(match rollback_note {
+            Some(note) => format!("cannot install {} pack: {e}; {note}", pack.label()),
+            None => format!("cannot install {} pack: {e}", pack.label()),
+        });
+    }
+
+    // Finalize (e.g. clear any prior linked path in packs.json), rolling back cleanly on error.
+    if let Err(e) = after_swap() {
+        let delete_note = if is_managed_install_dir(dest, pack) {
+            chipdb::delete(dest)
+                .err()
+                .map(|de| format!("cleanup of newly installed directory failed ({de})"))
+        } else {
+            None
+        };
+        let rollback_note = rollback_managed_backup(
+            dest,
+            backup_stage.as_deref(),
+            backup_dest.as_deref(),
+        );
+        let mut msg = format!("cannot finalize {} pack installation: {e}", pack.id());
+        if let Some(dn) = delete_note {
+            msg.push_str(&format!("; {dn}"));
+        }
+        if let Some(rn) = rollback_note {
+            msg.push_str(&format!("; {rn}"));
+        }
+        return Err(msg);
+    }
+
+    if let Some(bstage) = &backup_stage {
+        let _ = fs::remove_dir_all(bstage);
+    }
+    Ok(())
+}
+
 fn install_unpacked(
     pack: ToolPack,
     archive: &Path,
@@ -1318,60 +1422,11 @@ fn install_unpacked(
     .map_err(|e| format!("cannot write managed pack ownership marker: {e}"))?;
 
     let dest = root.join(pack.id());
-    let mut backup_stage: Option<PathBuf> = None;
-    let mut backup_dest: Option<PathBuf> = None;
-    if fs::symlink_metadata(&dest).is_ok() {
-        if !is_managed_install_dir(&dest, pack) {
-            return Err(format!(
-                "refusing to overwrite {}: existing path is not a managed LogicRook {} pack installation",
-                dest.display(),
-                pack.id()
-            ));
-        }
-        let bstage = chipdb::create_staging_dir(root, "backup")
-            .map_err(|e| format!("cannot create backup staging directory in {}: {e}", root.display()))?;
-        let bdest = bstage.join(pack.id());
-        if let Err(e) = fs::rename(&dest, &bdest) {
-            let _ = fs::remove_dir_all(&bstage);
-            return Err(format!("cannot replace existing installation {}: {e}", dest.display()));
-        }
-        backup_stage = Some(bstage);
-        backup_dest = Some(bdest);
-    }
-
-    // Atomic same-filesystem directory replacement (never merges into or deletes unowned targets).
-    if let Err(e) = fs::rename(&candidate_root, &dest) {
-        if let Some(bdest) = &backup_dest {
-            let _ = fs::rename(bdest, &dest);
-        }
-        if let Some(bstage) = &backup_stage {
-            let _ = fs::remove_dir_all(bstage);
-        }
-        return Err(format!("cannot install {} pack: {e}", pack.label()));
-    }
-
-    // Clear any prior linked path so the newly installed managed pack becomes active immediately,
-    // propagating any registry update error and rolling back on failure.
-    if let Err(e) = unlink_in(pack, reg_path) {
-        if is_managed_install_dir(&dest, pack) {
-            let _ = chipdb::delete(&dest);
-        }
-        if let Some(bdest) = &backup_dest {
-            let _ = fs::rename(bdest, &dest);
-        }
-        if let Some(bstage) = &backup_stage {
-            let _ = fs::remove_dir_all(bstage);
-        }
-        return Err(format!(
-            "cannot clear previous link for {} in {}: {e}",
-            pack.id(),
-            reg_path.display()
-        ));
-    }
-
-    if let Some(bstage) = &backup_stage {
-        let _ = fs::remove_dir_all(bstage);
-    }
+    swap_managed_dir(pack, &candidate_root, root, &dest, || {
+        unlink_in(pack, reg_path)
+            .map(|_| ())
+            .map_err(|e| format!("cannot clear previous link in {}: {e}", reg_path.display()))
+    })?;
     Ok(dest)
 }
 
@@ -2488,6 +2543,79 @@ mod tests {
         let has_v1 = atomic_packs.join("cyclonev/stale_v1_only.txt").is_file();
         let has_v2 = atomic_packs.join("cyclonev/fresh_v2_only.txt").is_file();
         assert_ne!(has_v1, has_v2, "serialized swap must end cleanly in either v1 or v2, never merged");
+
+        // 5. Real post-swap rollback: failure AFTER swap restores prior installation cleanly, and if
+        //    restoration itself fails, the backup staging directory is preserved and reported.
+        let rb_packs = base.join("rb_packs");
+        let rb_reg = base.join("rb_packs.json");
+        let dest = install_archive_in(ToolPack::CycloneV, &v1, &rb_packs, &rb_reg).unwrap();
+        assert!(dest.join("stale_v1_only.txt").is_file());
+
+        // Case A: Post-swap failure with successful rollback restores v1 and cleans up backup staging.
+        let stage_ok_rb = rb_packs.join("staged_v2_a");
+        make_valid_dir(&stage_ok_rb, ToolPack::CycloneV);
+        fs::write(stage_ok_rb.join("fresh_v2_only.txt"), b"v2").unwrap();
+        fs::write(
+            stage_ok_rb.join(INSTALLED_MARKER),
+            format!(r#"{{"id":"cyclonev","managed":true,"version":"{DB_VERSION}"}}"#),
+        )
+        .unwrap();
+        let err = swap_managed_dir(ToolPack::CycloneV, &stage_ok_rb, &rb_packs, &dest, || {
+            // Confirm swap has ALREADY happened before this failure triggers!
+            assert!(dest.join("fresh_v2_only.txt").is_file());
+            assert!(!dest.join("stale_v1_only.txt").exists());
+            Err("simulated post-swap unlink failure".into())
+        })
+        .unwrap_err();
+        assert!(err.contains("simulated post-swap unlink failure"), "{err}");
+        assert!(!err.contains("rollback failed"), "{err}");
+        assert!(dest.join("stale_v1_only.txt").is_file(), "v1 must be restored after post-swap rollback");
+        assert!(!dest.join("fresh_v2_only.txt").exists(), "rolled-back v2 must be removed");
+        let leftover_backups: Vec<_> = fs::read_dir(&rb_packs)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with(".backup-"))
+            .collect();
+        assert!(leftover_backups.is_empty(), "clean rollback should remove backup staging dir");
+
+        // Case B: Post-swap failure where rollback rename FAILS must PRESERVE the backup on disk
+        // and include both the restoration error and the preserved backup path in the error message.
+        let stage_fail_rb = rb_packs.join("staged_v2_b");
+        make_valid_dir(&stage_fail_rb, ToolPack::CycloneV);
+        fs::write(stage_fail_rb.join("fresh_v2_only.txt"), b"v2").unwrap();
+        fs::write(
+            stage_fail_rb.join(INSTALLED_MARKER),
+            format!(r#"{{"id":"cyclonev","managed":true,"version":"{DB_VERSION}"}}"#),
+        )
+        .unwrap();
+        let err = swap_managed_dir(ToolPack::CycloneV, &stage_fail_rb, &rb_packs, &dest, || {
+            // Confirm swap already occurred, then place an unowned non-empty blocker at `dest` so
+            // rollback refuses to delete `dest` and `fs::rename(backup, dest)` fails!
+            assert!(dest.join("fresh_v2_only.txt").is_file());
+            fs::remove_dir_all(&dest).unwrap();
+            fs::create_dir_all(&dest).unwrap();
+            fs::write(dest.join("unowned_blocker.txt"), b"keep").unwrap();
+            Err("simulated post-swap registry failure".into())
+        })
+        .unwrap_err();
+        assert!(err.contains("simulated post-swap registry failure"), "{err}");
+        assert!(err.contains("rollback failed"), "must report restoration failure: {err}");
+        assert!(err.contains("previous installation preserved at "), "must report preserved backup path: {err}");
+        let preserved_str = err
+            .split("previous installation preserved at ")
+            .nth(1)
+            .unwrap()
+            .trim();
+        let preserved_path = PathBuf::from(preserved_str);
+        assert!(
+            preserved_path.join("stale_v1_only.txt").is_file(),
+            "preserved backup at {} must retain previous v1 files",
+            preserved_path.display()
+        );
+        assert!(
+            dest.join("unowned_blocker.txt").is_file(),
+            "unowned destination must never be deleted during failed rollback"
+        );
 
         let _ = fs::remove_dir_all(&base);
     }

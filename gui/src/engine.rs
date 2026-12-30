@@ -18,6 +18,8 @@ mod parity;
 mod primitives;
 mod reuse;
 pub use reuse::copy_build_outputs;
+#[doc(hidden)]
+pub use reuse::installation_key as reuse_installation_key;
 #[cfg(windows)]
 pub use reuse::prepare_existing_export;
 mod routing;

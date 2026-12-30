@@ -11,7 +11,7 @@ pub struct Tools {
     pub pack: PathBuf,
 }
 
-pub fn root(tc: &NativeToolchain, device: &str) -> PathBuf {
+pub fn root(tc: &NativeToolchain, device: &str) -> Option<PathBuf> {
     let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{device}.bin");
     root_with(
         std::env::var_os("FPGAFLOW_GATEMATE"),
@@ -29,35 +29,30 @@ pub(crate) fn root_with(
     pack_dir: Option<PathBuf>,
     env_gowin: Option<std::ffi::OsString>,
     tc_root: &std::path::Path,
-    gowin_fallback: PathBuf,
+    gowin_fallback: Option<PathBuf>,
     db_rel: &str,
     path_dirs: &[PathBuf],
-) -> PathBuf {
+) -> Option<PathBuf> {
     if let Some(v) = env_gatemate.filter(|s| !s.is_empty()) {
-        return crate::packs::trusted_env_dir_path(&PathBuf::from(v)).unwrap_or_default();
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(v));
     }
     if let Some(pack) = pack_dir.and_then(|p| crate::packs::trusted_env_dir_path(&p)) {
-        return pack;
+        return Some(pack);
     }
     if let Some(v) = env_gowin.filter(|s| !s.is_empty()) {
-        return crate::packs::trusted_env_dir_path(&PathBuf::from(v)).unwrap_or_default();
+        return crate::packs::trusted_env_dir_path(&PathBuf::from(v));
     }
     if crate::packs::trusted_env_dir_path(tc_root).is_some() && tc_root.join(db_rel).is_file() {
-        return tc_root.to_path_buf();
+        return Some(tc_root.to_path_buf());
     }
-    if crate::packs::trusted_env_dir_path(&gowin_fallback).is_some() && gowin_fallback.join(db_rel).is_file() {
-        return gowin_fallback;
+    if let Some(gw) = gowin_fallback.and_then(|p| crate::packs::trusted_env_dir_path(&p)) {
+        if gw.join(db_rel).is_file() {
+            return Some(gw);
+        }
     }
-    if let Some(prefix) = crate::packs::find_prefix_in_path_dirs("nextpnr-himbaechel", path_dirs, |p| {
+    crate::packs::find_prefix_in_path_dirs("nextpnr-himbaechel", path_dirs, |p| {
         crate::packs::validate_pack_dir(crate::packs::ToolPack::GateMate, p).is_ok()
-    }) {
-        return prefix;
-    }
-    if gowin_fallback.is_absolute() {
-        gowin_fallback
-    } else {
-        PathBuf::new()
-    }
+    })
 }
 
 impl Tools {
@@ -75,11 +70,11 @@ impl Tools {
 
     pub fn find(tc: &NativeToolchain, device: &str) -> Result<Self, String> {
         let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{device}.bin");
-        let root = root(tc, device);
         let missing = || {
             format!("Install or link the gatemate pack (`fpgaflow pack link gatemate <dir>`) or set FPGAFLOW_GATEMATE to the OSS CAD Suite directory containing nextpnr-himbaechel, the {device} chip database and gmpack.")
         };
-        if crate::packs::trusted_env_dir_path(&root).is_none() || !root.join(db).is_file() {
+        let root = root(tc, device).ok_or_else(missing)?;
+        if !root.join(db).is_file() {
             return Err(missing());
         }
         Ok(Self {
@@ -416,20 +411,20 @@ mod tests {
         let db = "share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin";
         let path_dirs = vec![path_d.join("bin")];
 
-        assert_eq!(root_with(None, None, None, &tc, gowin_d.clone(), db, &path_dirs), path_d);
-        assert_eq!(root_with(None, Some(pack_d.clone()), None, &tc, gowin_d.clone(), db, &path_dirs), pack_d);
+        assert_eq!(root_with(None, None, None, &tc, Some(gowin_d.clone()), db, &path_dirs), Some(path_d));
+        assert_eq!(root_with(None, Some(pack_d.clone()), None, &tc, Some(gowin_d.clone()), db, &path_dirs), Some(pack_d.clone()));
         assert_eq!(
-            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), None, &tc, gowin_d.clone(), db, &path_dirs),
-            env_d
+            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d.clone()), None, &tc, Some(gowin_d.clone()), db, &path_dirs),
+            Some(env_d)
         );
-        // Relative or '..' env overrides are rejected cleanly.
+        // Relative or '..' env overrides return None (never PathBuf::new()).
         assert_eq!(
-            root_with(Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), None, &tc, gowin_d.clone(), db, &path_dirs),
-            PathBuf::new()
+            root_with(Some(std::ffi::OsString::from(".")), Some(pack_d.clone()), None, &tc, Some(gowin_d.clone()), db, &path_dirs),
+            None
         );
         assert_eq!(
-            root_with(None, None, Some(std::ffi::OsString::from("relative_gowin")), &tc, gowin_d, db, &path_dirs),
-            PathBuf::new()
+            root_with(None, None, Some(std::ffi::OsString::from("relative_gowin")), &tc, Some(gowin_d), db, &path_dirs),
+            None
         );
         let _ = std::fs::remove_dir_all(&base);
     }

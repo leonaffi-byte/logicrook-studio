@@ -1790,6 +1790,11 @@ fn cmd_pack(rest: &[String]) -> i32 {
     let bundled_share = tc.as_ref().map(|t| t.share_dir.as_path());
     let tc_root = tc.as_ref().map(|t| t.root.as_path());
     let require_db_dir = || chipdb::packs_dir().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+    let require_tool_storage = || {
+        let root = packs::trusted_packs_root().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+        let reg = packs::trusted_registry_path().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+        (root, reg)
+    };
 
     let print_all = || {
         let db_heading = match chipdb::packs_dir() {
@@ -1873,7 +1878,7 @@ fn cmd_pack(rest: &[String]) -> i32 {
             }
         }
         PackCmd::Dir => {
-            let root = packs::trusted_packs_root().unwrap_or_else(|e| die(EXIT_REFUSED, &e));
+            let (root, _) = require_tool_storage();
             println!("{}", root.display());
             EXIT_OK
         }
@@ -1901,20 +1906,32 @@ fn cmd_pack(rest: &[String]) -> i32 {
                     Err(e) => die(EXIT_FAILED, &e),
                 }
             }
-            Some(PackId::Tool(pack)) => match packs::install_archive(pack, &file) {
-                Ok(dest) => {
-                    println!("Installed {} ({}) in {}", pack.label(), pack.id(), dest.display());
-                    EXIT_OK
+            Some(PackId::Tool(pack)) => {
+                let (packs_root, reg_path) = require_tool_storage();
+                match packs::install_archive_in(pack, &file, &packs_root, &reg_path) {
+                    Ok(dest) => {
+                        println!("Installed {} ({}) in {}", pack.label(), pack.id(), dest.display());
+                        EXIT_OK
+                    }
+                    Err(e) => die(EXIT_FAILED, &e),
                 }
-                Err(e) => die(EXIT_FAILED, &e),
-            },
+            }
         },
         PackCmd::InstallDownload(ids) => {
+            // Validate ALL applicable storage roots upfront before starting any download/mutation.
+            let db_dest = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Database(_)))
+                .then(require_db_dir);
+            let _tool_storage = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Tool(_)))
+                .then(require_tool_storage);
             let cancel = AtomicBool::new(false);
             for pid in ids {
                 match pid {
                     PackId::Database(fam) => {
-                        let db_dest = require_db_dir();
+                        let db_dest = db_dest.as_ref().unwrap();
                         if let Some(Location::Bundled(_)) = chipdb::locate(bundled_share, fam) {
                             println!("{}: bundled with this installation, nothing to do", fam.label());
                             continue;
@@ -1932,7 +1949,7 @@ fn cmd_pack(rest: &[String]) -> i32 {
                             Phase::Verifying => println!("{}: checking SHA-256", fam.label()),
                             Phase::Installing => println!("{}: installing", fam.label()),
                         };
-                        match chipdb::install_download(fam, &db_dest, &cancel, &mut progress) {
+                        match chipdb::install_download(fam, db_dest, &cancel, &mut progress) {
                             Ok(()) => println!("Installed the {} chip database in {}", fam.label(), db_dest.display()),
                             Err(e) => die(EXIT_FAILED, &format!("{}: {}", fam.label(), e)),
                         }
@@ -1960,30 +1977,45 @@ fn cmd_pack(rest: &[String]) -> i32 {
             }
             EXIT_OK
         }
-        PackCmd::Link { pack, dir } => match packs::link(pack, &dir) {
-            Ok(canonical) => {
-                println!("Linked {} ({}) -> {}", pack.label(), pack.id(), canonical.display());
-                EXIT_OK
+        PackCmd::Link { pack, dir } => {
+            let (packs_root, reg_path) = require_tool_storage();
+            match packs::link_in(pack, &dir, &packs_root, &reg_path) {
+                Ok(canonical) => {
+                    println!("Linked {} ({}) -> {}", pack.label(), pack.id(), canonical.display());
+                    EXIT_OK
+                }
+                Err(e) => die(EXIT_FAILED, &e),
             }
-            Err(e) => die(EXIT_FAILED, &e),
-        },
-        PackCmd::Unlink(pack) => match packs::unlink(pack) {
-            Ok(true) => {
-                println!("Unlinked {} ({}) (local folder was not deleted)", pack.label(), pack.id());
-                EXIT_OK
+        }
+        PackCmd::Unlink(pack) => {
+            let (_, reg_path) = require_tool_storage();
+            match packs::unlink_in(pack, &reg_path) {
+                Ok(true) => {
+                    println!("Unlinked {} ({}) (local folder was not deleted)", pack.label(), pack.id());
+                    EXIT_OK
+                }
+                Ok(false) => {
+                    println!("{} ({}) is not linked", pack.label(), pack.id());
+                    EXIT_OK
+                }
+                Err(e) => die(EXIT_FAILED, &e),
             }
-            Ok(false) => {
-                println!("{} ({}) is not linked", pack.label(), pack.id());
-                EXIT_OK
-            }
-            Err(e) => die(EXIT_FAILED, &e),
-        },
+        }
         PackCmd::Remove(ids) => {
+            // Validate ALL applicable storage roots upfront before removing any database or pack.
+            let db_dest = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Database(_)))
+                .then(require_db_dir);
+            let tool_storage = ids
+                .iter()
+                .any(|p| matches!(p, PackId::Tool(_)))
+                .then(require_tool_storage);
             for pid in ids {
                 match pid {
                     PackId::Database(fam) => {
-                        let db_dest = require_db_dir();
-                        if !chipdb::present_in(&db_dest, fam, false) {
+                        let db_dest = db_dest.as_ref().unwrap();
+                        if !chipdb::present_in(db_dest, fam, false) {
                             let why = if matches!(chipdb::locate(bundled_share, fam), Some(Location::Bundled(_))) {
                                 "it is bundled with this installation"
                             } else {
@@ -1992,27 +2024,30 @@ fn cmd_pack(rest: &[String]) -> i32 {
                             println!("{}: nothing to remove ({why})", fam.label());
                             continue;
                         }
-                        match chipdb::remove(&db_dest, fam) {
+                        match chipdb::remove(db_dest, fam) {
                             Ok(()) => println!("Removed the {} chip database", fam.label()),
                             Err(e) => die(EXIT_FAILED, &e),
                         }
                     }
-                    PackId::Tool(pack) => match packs::remove(pack) {
-                        Ok(true) => println!("Removed managed pack {} ({})", pack.label(), pack.id()),
-                        Ok(false) => {
-                            if packs::load_registry().links.contains_key(pack.id()) {
-                                println!(
-                                    "{} ({}) is linked to a local folder, not a managed install; run 'fpgaflow pack unlink {}' to unlink it without deleting your folder",
-                                    pack.label(),
-                                    pack.id(),
-                                    pack.id()
-                                );
-                            } else {
-                                println!("{} ({}): nothing to remove (not installed)", pack.label(), pack.id());
+                    PackId::Tool(pack) => {
+                        let (packs_root, reg_path) = tool_storage.as_ref().unwrap();
+                        match packs::remove_in(pack, packs_root) {
+                            Ok(true) => println!("Removed managed pack {} ({})", pack.label(), pack.id()),
+                            Ok(false) => {
+                                if packs::load_registry_from(reg_path).links.contains_key(pack.id()) {
+                                    println!(
+                                        "{} ({}) is linked to a local folder, not a managed install; run 'fpgaflow pack unlink {}' to unlink it without deleting your folder",
+                                        pack.label(),
+                                        pack.id(),
+                                        pack.id()
+                                    );
+                                } else {
+                                    println!("{} ({}): nothing to remove (not installed)", pack.label(), pack.id());
+                                }
                             }
+                            Err(e) => die(EXIT_FAILED, &e),
                         }
-                        Err(e) => die(EXIT_FAILED, &e),
-                    },
+                    }
                 }
             }
             EXIT_OK
