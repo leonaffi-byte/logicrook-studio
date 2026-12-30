@@ -189,6 +189,9 @@ impl SystemPage {
                 if theme::ghost_button(ui, icon::ARROWS_CLOCKWISE, "Find compiler").on_hover_text("Look in the usual folders again").clicked() {
                     requests.push(Request::FindCompiler);
                 }
+                if theme::ghost_button(ui, icon::DATABASE, "Manage packs…").on_hover_text("Install or link the RISC-V compiler pack").clicked() {
+                    requests.push(Request::ManageRiscvPack);
+                }
             });
         });
         requests.extend(open.into_iter().map(Request::Open));

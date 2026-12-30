@@ -4,7 +4,7 @@
 
 mod config;
 mod files;
-mod firmware;
+pub(crate) mod firmware;
 mod generate;
 mod loader;
 mod project;

@@ -1957,14 +1957,50 @@ fn hidden(cmd: &mut Command) -> &mut Command {
     cmd
 }
 
-/// Look for programmer tools next to the application first, then on PATH.
+/// Look for programmer tools via FPGAFLOW_PROGRAMMER, managed/linked programmer pack, bundled
+/// toolchain/bin, and finally on PATH.
 pub fn tool_path(root: &Path, name: &str) -> PathBuf {
+    tool_path_with(
+        root,
+        name,
+        crate::packs::env_dir(crate::packs::ToolPack::Programmer),
+        crate::packs::resolve_pack_dir(crate::packs::ToolPack::Programmer),
+    )
+}
+
+pub(crate) fn tool_path_with(
+    root: &Path,
+    name: &str,
+    env_dir: Option<PathBuf>,
+    pack_dir: Option<PathBuf>,
+) -> PathBuf {
+    if let Some(dir) = env_dir {
+        if let Some(found) = crate::packs::find_tool_in_dir(&dir, name) {
+            return found;
+        }
+    }
+    if let Some(dir) = pack_dir {
+        if let Some(found) = crate::packs::find_tool_in_dir(&dir, name) {
+            return found;
+        }
+    }
     let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
     let local = root.join("toolchain").join("bin").join(&exe);
     if local.is_file() {
         local
     } else {
         PathBuf::from(name)
+    }
+}
+
+fn prepend_exe_parent_to_path(cmd: &mut Command, exe: &Path) {
+    if let Some(parent) = exe.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let cur = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(joined) = std::env::join_paths(
+            std::iter::once(parent.to_path_buf()).chain(std::env::split_paths(&cur)),
+        ) {
+            cmd.env("PATH", joined);
+        }
     }
 }
 
@@ -1976,6 +2012,7 @@ pub fn spawn_detect_programmers(root: PathBuf, tx: Sender<ProgEvent>, wake: impl
         for (tool, ver_args) in [("openFPGALoader", "--Version"), ("iceprog", "--help"), ("ecpprog", "--help")] {
             let path = tool_path(&root, tool);
             let mut c = Command::new(&path);
+            prepend_exe_parent_to_path(&mut c, &path);
             c.arg(ver_args).stdout(Stdio::piped()).stderr(Stdio::piped());
             if let Ok(o) = hidden(&mut c).output() {
                 let txt = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
@@ -1984,7 +2021,9 @@ pub fn spawn_detect_programmers(root: PathBuf, tx: Sender<ProgEvent>, wake: impl
             }
         }
         if tools.iter().any(|(t, _)| t == "openFPGALoader") {
-            let mut c = Command::new(tool_path(&root, "openFPGALoader"));
+            let path = tool_path(&root, "openFPGALoader");
+            let mut c = Command::new(&path);
+            prepend_exe_parent_to_path(&mut c, &path);
             c.arg("--detect").stdout(Stdio::piped()).stderr(Stdio::piped());
             if let Ok(o) = hidden(&mut c).output() {
                 let txt = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
@@ -2138,6 +2177,9 @@ fn programmer(args: &[String]) -> Command {
     let mut cmd = Command::new(&args[0]);
     #[cfg(not(unix))]
     cmd.args(&args[1..]);
+    if let Some(first) = args.first() {
+        prepend_exe_parent_to_path(&mut cmd, Path::new(first));
+    }
     hidden(&mut cmd).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd
 }
@@ -2328,6 +2370,35 @@ mod tests {
         assert_eq!(c, vec!["openFPGALoader", "-f", "-c", "ft2232", "d.bit"]);
         assert!(flash_supported("machxo2").is_err());
         assert_eq!(tools_for_flow("nexus"), &["openFPGALoader"]);
+    }
+
+    #[test]
+    fn programmer_discovery_precedence_env_over_pack_over_bundled_over_path() {
+        let base = std::env::temp_dir().join(format!("fpgaflow_prog_prec_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let exe = if cfg!(windows) { "openFPGALoader.exe" } else { "openFPGALoader" };
+        let make = |rel: &str| {
+            let d = base.join(rel);
+            let f = d.join("bin").join(exe);
+            fs::create_dir_all(f.parent().unwrap()).unwrap();
+            fs::write(&f, b"").unwrap();
+            (d, f)
+        };
+        let (env_d, env_f) = make("env");
+        let (pack_d, pack_f) = make("pack");
+        let root = base.join("root");
+        // PATH fallback (bare name)
+        assert_eq!(tool_path_with(&root, "openFPGALoader", None, None), PathBuf::from("openFPGALoader"));
+        // Bundled toolchain/bin
+        let bundled_f = root.join("toolchain/bin").join(exe);
+        fs::create_dir_all(bundled_f.parent().unwrap()).unwrap();
+        fs::write(&bundled_f, b"").unwrap();
+        assert_eq!(tool_path_with(&root, "openFPGALoader", None, None), bundled_f);
+        // Managed/linked pack beats bundled
+        assert_eq!(tool_path_with(&root, "openFPGALoader", None, Some(pack_d.clone())), pack_f);
+        // Env var beats pack and bundled
+        assert_eq!(tool_path_with(&root, "openFPGALoader", Some(env_d), Some(pack_d)), env_f);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

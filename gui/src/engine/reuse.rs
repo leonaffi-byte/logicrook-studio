@@ -562,16 +562,8 @@ fn installation_key(tc: &NativeToolchain, req: &BuildRequest, dev: &DeviceRow) -
         writeln!(k, "gatemate-root={:?}", std::env::var_os("FPGAFLOW_GATEMATE")).ok()?;
         writeln!(k, "gowin-root={:?}", std::env::var_os("FPGAFLOW_GOWIN")).ok()?;
         let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{}.bin", dev.device);
-        let gm_root = std::env::var_os("FPGAFLOW_GATEMATE")
-            .or_else(|| std::env::var_os("FPGAFLOW_GOWIN"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                if tc.root.join(&db).is_file() {
-                    tc.root.clone()
-                } else {
-                    gowin::root(tc)
-                }
-            });
+        let gm_root = gatemate::root(tc, &dev.device);
+        writeln!(k, "gatemate-resolved={}", gm_root.display()).ok()?;
         tools.extend([gm_root.join("bin"), gm_root.join(db)]);
     } else if dev.flow == "cyclonev" {
         writeln!(k, "mistral-root={:?}", std::env::var_os("FPGAFLOW_MISTRAL")).ok()?;

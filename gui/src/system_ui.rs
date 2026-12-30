@@ -343,6 +343,11 @@ impl SystemPage {
         self.message = None;
     }
 
+    pub fn reset_compiler_cache(&mut self) {
+        self.compiler = None;
+        self.changed_on_disk();
+    }
+
     /// A draft that is valid and not saved yet.
     fn unsaved(&self) -> Option<&System> {
         let draft = self.draft.as_ref()?;
@@ -519,6 +524,7 @@ enum Request {
     ChooseCompiler,
     FindCompiler,
     Help,
+    ManageRiscvPack,
 }
 
 impl StudioApp {
@@ -606,7 +612,7 @@ impl StudioApp {
         self.rescan_files();
     }
 
-    fn run_program(&mut self, load: bool, ctx: &egui::Context) {
+    pub(super) fn run_program(&mut self, load: bool, ctx: &egui::Context) {
         let Some(s) = self.system.saved.clone() else { return };
         let (dir, chosen, cancel) = (self.system.dir.clone(), self.settings.riscv_compiler.clone(), self.system.cancel.clone());
         self.system.start("Compiling the program…", ctx, move || compile(&dir, &s, chosen.as_deref(), load, &cancel));
@@ -615,6 +621,7 @@ impl StudioApp {
     /// Puts the messages of the compiler into the problem list.
     pub(super) fn finish_compile(&mut self, result: Result<Hex, CompileError>, warnings: Vec<Message>) {
         let mut messages = warnings;
+        let mut missing_compiler = false;
         self.system.message = match result {
             Ok(hex) => {
                 let (used, memory) = (hex.program.data_end as usize, hex.memory_kb as usize * 1024);
@@ -628,10 +635,20 @@ impl StudioApp {
                 let count = messages.iter().filter(|m| m.error).count();
                 Some((Status::Fail, format!("The program has {count} error{}. See Problems.", if count == 1 { "" } else { "s" })))
             }
-            Err(CompileError::NoCompiler(text)) => Some((Status::Fail, text)),
+            Err(CompileError::NoCompiler(text)) => {
+                missing_compiler = true;
+                Some((Status::Fail, text))
+            }
             Err(CompileError::Cancelled) => None,
             Err(e) => Some((Status::Fail, e.to_string())),
         };
+        if missing_compiler {
+            self.db.prompt_tool_pack(
+                packs::ToolPack::Riscv,
+                "Compiling System firmware requires a RISC-V C compiler (clang + ld.lld or riscv-none-elf-gcc).",
+                db_panel::ResumeAction::SystemCompile,
+            );
+        }
         let list = &mut self.editor.diagnostics;
         list.retain(|d| !d.file.starts_with("firmware/"));
         let found = !messages.is_empty();
@@ -783,6 +800,7 @@ impl StudioApp {
             }
             Request::FindCompiler => self.set_compiler(None),
             Request::Help => self.open_handbook_topic(ctx, "system"),
+            Request::ManageRiscvPack => self.open_pack_manager(Some(packs::ToolPack::Riscv)),
         }
     }
 

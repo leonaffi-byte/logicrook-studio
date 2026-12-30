@@ -11,6 +11,51 @@ pub struct Tools {
     pub pack: PathBuf,
 }
 
+pub fn root(tc: &NativeToolchain, device: &str) -> PathBuf {
+    let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{device}.bin");
+    root_with(
+        std::env::var_os("FPGAFLOW_GATEMATE"),
+        crate::packs::resolve_pack_dir(crate::packs::ToolPack::GateMate),
+        std::env::var_os("FPGAFLOW_GOWIN"),
+        &tc.root,
+        super::gowin::root(tc),
+        &db,
+        &crate::packs::system_path_dirs(),
+    )
+}
+
+pub(crate) fn root_with(
+    env_gatemate: Option<std::ffi::OsString>,
+    pack_dir: Option<PathBuf>,
+    env_gowin: Option<std::ffi::OsString>,
+    tc_root: &std::path::Path,
+    gowin_fallback: PathBuf,
+    db_rel: &str,
+    path_dirs: &[PathBuf],
+) -> PathBuf {
+    if let Some(v) = env_gatemate.filter(|s| !s.is_empty()) {
+        return PathBuf::from(v);
+    }
+    if let Some(pack) = pack_dir {
+        return pack;
+    }
+    if let Some(v) = env_gowin.filter(|s| !s.is_empty()) {
+        return PathBuf::from(v);
+    }
+    if tc_root.join(db_rel).is_file() {
+        return tc_root.to_path_buf();
+    }
+    if gowin_fallback.join(db_rel).is_file() {
+        return gowin_fallback;
+    }
+    if let Some(prefix) = crate::packs::find_prefix_in_path_dirs("nextpnr-himbaechel", path_dirs, |p| {
+        crate::packs::validate_pack_dir(crate::packs::ToolPack::GateMate, p).is_ok()
+    }) {
+        return prefix;
+    }
+    gowin_fallback
+}
+
 impl Tools {
     pub fn configure(&self, cmd: &mut std::process::Command) {
         let current = std::env::var_os("PATH").unwrap_or_default();
@@ -26,19 +71,10 @@ impl Tools {
 
     pub fn find(tc: &NativeToolchain, device: &str) -> Result<Self, String> {
         let db = format!("share/nextpnr/himbaechel/gatemate/chipdb-{device}.bin");
-        let root = std::env::var_os("FPGAFLOW_GATEMATE")
-            .or_else(|| std::env::var_os("FPGAFLOW_GOWIN"))
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                if tc.root.join(&db).is_file() {
-                    tc.root.clone()
-                } else {
-                    super::gowin::root(tc)
-                }
-            });
+        let root = root(tc, device);
         let bin = root.join("bin");
         let missing = || {
-            format!("Set FPGAFLOW_GATEMATE to the OSS CAD Suite directory containing nextpnr-himbaechel, the {device} chip database and gmpack.")
+            format!("Install or link the gatemate pack (`fpgaflow pack link gatemate <dir>`) or set FPGAFLOW_GATEMATE to the OSS CAD Suite directory containing nextpnr-himbaechel, the {device} chip database and gmpack.")
         };
         if !root.join(db).is_file() {
             return Err(missing());
@@ -347,6 +383,33 @@ mod tests {
         ] {
             assert!(!parse(&bad).notes.is_empty());
         }
+    }
+
+    #[test]
+    fn root_discovery_precedence_env_over_pack_over_path() {
+        let base = super::super::new_run_dir("gm_prec").unwrap();
+        let make = |name: &str| {
+            let d = base.join(name);
+            std::fs::create_dir_all(d.join("bin")).unwrap();
+            std::fs::write(d.join(format!("bin/nextpnr-himbaechel{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+            std::fs::write(d.join(format!("bin/gmpack{}", std::env::consts::EXE_SUFFIX)), b"").unwrap();
+            d
+        };
+        let env_d = make("env");
+        let pack_d = make("pack");
+        let path_d = make("path");
+        let tc = base.join("tc");
+        let gowin_d = base.join("gowin_none");
+        let db = "share/nextpnr/himbaechel/gatemate/chipdb-CCGM1A1.bin";
+        let path_dirs = vec![path_d.join("bin")];
+
+        assert_eq!(root_with(None, None, None, &tc, gowin_d.clone(), db, &path_dirs), path_d);
+        assert_eq!(root_with(None, Some(pack_d.clone()), None, &tc, gowin_d.clone(), db, &path_dirs), pack_d);
+        assert_eq!(
+            root_with(Some(env_d.as_os_str().to_os_string()), Some(pack_d), None, &tc, gowin_d, db, &path_dirs),
+            env_d
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
 

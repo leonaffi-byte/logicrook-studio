@@ -12,13 +12,43 @@ use crate::workspace::{BoardPreset, BOARD_PRESETS};
 use std::{collections::BTreeSet, path::PathBuf};
 
 pub fn router(toolchain: &std::path::Path) -> Result<PathBuf, String> {
-    let root = std::env::var_os("FPGAFLOW_MISTRAL")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| toolchain.join("mistral"));
-    find_exe(&root.join("bin"), &["nextpnr-mistral"])
-        .or_else(|| find_exe(&root, &["nextpnr-mistral"]))
-        .ok_or_else(|| "Install nextpnr-mistral in toolchain/mistral or set FPGAFLOW_MISTRAL. See results/cyclonev/README.md.".into())
+    router_with(
+        toolchain,
+        std::env::var_os("FPGAFLOW_MISTRAL"),
+        crate::packs::resolve_pack_dir(crate::packs::ToolPack::CycloneV),
+        &crate::packs::system_path_dirs(),
+    )
+}
+
+pub(crate) fn router_with(
+    toolchain: &std::path::Path,
+    env_val: Option<std::ffi::OsString>,
+    pack_dir: Option<PathBuf>,
+    path_dirs: &[PathBuf],
+) -> Result<PathBuf, String> {
+    let missing = || {
+        "Install or link the cyclonev pack (`fpgaflow pack link cyclonev <dir>`), install nextpnr-mistral in toolchain/mistral, or set FPGAFLOW_MISTRAL.".into()
+    };
+    if let Some(val) = env_val.filter(|v| !v.is_empty()) {
+        let root = PathBuf::from(val);
+        return find_exe(&root.join("bin"), &["nextpnr-mistral"])
+            .or_else(|| find_exe(&root, &["nextpnr-mistral"]))
+            .ok_or_else(missing);
+    }
+    if let Some(pack) = pack_dir {
+        if let Some(exe) = find_exe(&pack.join("bin"), &["nextpnr-mistral"])
+            .or_else(|| find_exe(&pack, &["nextpnr-mistral"]))
+        {
+            return Ok(exe);
+        }
+    }
+    let bundled = toolchain.join("mistral");
+    if let Some(exe) = find_exe(&bundled.join("bin"), &["nextpnr-mistral"])
+        .or_else(|| find_exe(&bundled, &["nextpnr-mistral"]))
+    {
+        return Ok(exe);
+    }
+    crate::packs::find_in_path_dirs("nextpnr-mistral", path_dirs).ok_or_else(missing)
 }
 
 /// The exact order code selects the die, package and image ID.
@@ -361,5 +391,35 @@ mod tests {
         check_routed("5CEBA2F23C8", build(9430).as_bytes(), &c).unwrap();
         assert!(check_routed("5CEBA2F23C8", build(9431).as_bytes(), &c).unwrap_err().contains("9430"));
         check_routed("5CEBA4F23C8", build(9431).as_bytes(), &c).unwrap();
+    }
+
+    #[test]
+    fn router_discovery_precedence_env_over_pack_over_bundled_over_path() {
+        let base = super::super::new_run_dir("cv_prec").unwrap();
+        let exe_name = format!("nextpnr-mistral{}", std::env::consts::EXE_SUFFIX);
+        let make = |name: &str| {
+            let d = base.join(name);
+            let bin = d.join("bin");
+            std::fs::create_dir_all(&bin).unwrap();
+            let f = bin.join(&exe_name);
+            std::fs::write(&f, b"").unwrap();
+            (d, f)
+        };
+        let (env_d, env_exe) = make("env");
+        let (pack_d, pack_exe) = make("pack");
+        let (path_d, path_exe) = make("path");
+        let tc = base.join("tc");
+        std::fs::create_dir_all(&tc).unwrap();
+        let path_dirs = vec![path_d.join("bin")];
+
+        assert_eq!(router_with(&tc, None, None, &path_dirs).unwrap(), path_exe);
+        let (_, bundled_exe) = make("tc/mistral");
+        assert_eq!(router_with(&tc, None, None, &path_dirs).unwrap(), bundled_exe);
+        assert_eq!(router_with(&tc, None, Some(pack_d.clone()), &path_dirs).unwrap(), pack_exe);
+        assert_eq!(
+            router_with(&tc, Some(env_d.as_os_str().to_os_string()), Some(pack_d), &path_dirs).unwrap(),
+            env_exe
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

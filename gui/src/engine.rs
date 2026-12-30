@@ -97,22 +97,7 @@ fn find_exe(bin_dir: &Path, names: &[&str]) -> Option<PathBuf> {
 }
 
 fn find_in_system_path(name: &str) -> Option<PathBuf> {
-    if let Some(paths) = std::env::var_os("PATH") {
-        // A panel compiles in a scratch directory. Only use absolute program paths.
-        for dir in std::env::split_paths(&paths).filter(|p| p.is_absolute()) {
-            if let Some(exe) = find_exe(&dir, &[name]) {
-                return Some(exe);
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {
-        let cand = Path::new(extra).join(name);
-        if cand.is_file() {
-            return Some(cand);
-        }
-    }
-    None
+    crate::packs::find_in_path(name)
 }
 
 /// The interactive panel can run from a source checkout with just the simulators.
@@ -128,15 +113,24 @@ pub fn panel_simulator(tc: Option<&NativeToolchain>, program: &str) -> Option<Co
     if let (Some(tc), Some(path)) = (tc, bundled) {
         return Some(tc.cmd(path));
     }
-    let exe = find_in_system_path(program)?;
-    #[cfg(windows)]
-    {
-        let mut cmd = Command::new(exe);
-        cmd.creation_flags(CREATE_NO_WINDOW);
-        Some(cmd)
+    let exe = crate::packs::resolve_simulator(program, None)?;
+    let mut cmd = Command::new(&exe);
+    if let Some(parent) = exe.parent() {
+        let cur = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(joined) = std::env::join_paths(
+            std::iter::once(parent.to_path_buf()).chain(std::env::split_paths(&cur)),
+        ) {
+            cmd.env("PATH", joined);
+        }
+        if program == "ghdl" {
+            if let Some(ghdl_lib) = parent.parent().map(|r| r.join("lib/ghdl")).filter(|p| p.is_dir()) {
+                cmd.env("GHDL_PREFIX", ghdl_lib);
+            }
+        }
     }
-    #[cfg(not(windows))]
-    Some(Command::new(exe))
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    Some(cmd)
 }
 
 impl NativeToolchain {
@@ -171,24 +165,9 @@ impl NativeToolchain {
             let synth = find_exe(&bin_dir, &["fpgaflow-synth", "yosys"]);
             if synth.is_some() {
                 let share_dir = root.join("share");
-                #[allow(unused_mut)]
-                let mut iverilog = find_exe(&bin_dir, &["iverilog"]);
-                #[allow(unused_mut)]
-                let mut vvp = find_exe(&bin_dir, &["vvp"]);
-                #[allow(unused_mut)]
-                let mut ghdl = find_exe(&bin_dir, &["ghdl"]);
-                #[cfg(not(windows))]
-                {
-                    if iverilog.is_none() {
-                        iverilog = find_in_system_path("iverilog");
-                    }
-                    if vvp.is_none() {
-                        vvp = find_in_system_path("vvp");
-                    }
-                    if ghdl.is_none() {
-                        ghdl = find_in_system_path("ghdl");
-                    }
-                }
+                let iverilog = crate::packs::resolve_simulator("iverilog", Some(&bin_dir));
+                let vvp = crate::packs::resolve_simulator("vvp", Some(&bin_dir));
+                let ghdl = crate::packs::resolve_simulator("ghdl", Some(&bin_dir));
                 return Some(Self {
                     root: root.clone(),
                     bin_dir: bin_dir.clone(),
@@ -213,12 +192,16 @@ impl NativeToolchain {
 
     pub fn cmd(&self, exe: &Path) -> Command {
         let mut c = Command::new(exe);
-        let cur_path = std::env::var("PATH").unwrap_or_default();
-        #[cfg(windows)]
-        let sep = ";";
-        #[cfg(not(windows))]
-        let sep = ":";
-        c.env("PATH", format!("{}{}{}", self.bin_dir.display(), sep, cur_path));
+        let cur_path = std::env::var_os("PATH").unwrap_or_default();
+        let mut path_entries: Vec<PathBuf> = Vec::new();
+        if let Some(parent) = exe.parent().filter(|p| !p.as_os_str().is_empty() && *p != self.bin_dir) {
+            path_entries.push(parent.to_path_buf());
+        }
+        path_entries.push(self.bin_dir.clone());
+        path_entries.extend(std::env::split_paths(&cur_path));
+        if let Ok(joined) = std::env::join_paths(&path_entries) {
+            c.env("PATH", joined);
+        }
         #[cfg(target_os = "linux")]
         {
             let lib_dir = self.root.join("lib");
@@ -261,7 +244,12 @@ impl NativeToolchain {
                 c.env("NEXTPNR_CHIPDB_PATH", v);
             }
         }
-        let ghdl_lib = self.root.join("lib").join("ghdl");
+        let ghdl_lib = exe
+            .parent()
+            .and_then(Path::parent)
+            .map(|r| r.join("lib").join("ghdl"))
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| self.root.join("lib").join("ghdl"));
         if ghdl_lib.is_dir() {
             c.env("GHDL_PREFIX", &ghdl_lib);
         }

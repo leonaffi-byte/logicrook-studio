@@ -322,8 +322,7 @@ impl StudioApp {
                         }
                         Some(false) => {
                             if ui.link("Install…").clicked() {
-                                self.settings_tab = SettingsTab::Databases;
-                                self.show_settings = true;
+                                self.open_pack_manager(None);
                             }
                         }
                         None => {
@@ -332,21 +331,26 @@ impl StudioApp {
                     });
                 });
             }
-            if let Some(kit) = self.doctor.items.iter().find(|i| i.name == engine::artix7::KIT_NAME) {
-                ui.horizontal(|ui| {
-                    theme::dot(ui, theme::family_color("artix7"), 4.0);
-                    ui.label(theme::strong("Xilinx 7-series"));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        ui.label(theme::muted(if kit.ok { "OpenXC7 installed" } else { "Optional" }))
-                            .on_hover_text(&kit.detail);
-                    });
+            ui.add_space(8.0);
+        }
+        theme::section_label(ui, "Optional packs");
+        for pack in packs::ToolPack::ALL {
+            let st = self.db.pack_status(pack);
+            ui.horizontal(|ui| {
+                theme::dot(ui, theme::family_color(pack.flow_color_key()), 4.0);
+                ui.label(theme::strong(pack.short_label()));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if st.is_available() {
+                        ui.label(theme::muted(st.badge())).on_hover_text(st.detail());
+                    } else if ui.link("Set up…").on_hover_text(pack.description()).clicked() {
+                        self.open_pack_manager(Some(pack));
+                    }
                 });
-            }
-            ui.add_space(4.0);
-            if theme::button(ui, icon::DATABASE, "Manage databases").clicked() {
-                self.settings_tab = SettingsTab::Databases;
-                self.show_settings = true;
-            }
+            });
+        }
+        ui.add_space(6.0);
+        if theme::button(ui, icon::DATABASE, "Manage packs…").clicked() {
+            self.open_pack_manager(None);
         }
         if !self.doctor.ok && self.doctor_rx.is_none() {
             ui.label(

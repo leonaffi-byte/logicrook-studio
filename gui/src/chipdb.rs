@@ -158,7 +158,7 @@ pub fn packs_dir() -> PathBuf {
     data_home().join("databases").join(DB_VERSION)
 }
 
-fn data_home() -> PathBuf {
+pub(crate) fn data_home() -> PathBuf {
     let home = || std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA")
@@ -223,7 +223,7 @@ pub enum Phase {
     Installing,
 }
 
-fn system_tool(name: &str) -> Command {
+pub(crate) fn system_tool(name: &str) -> Command {
     #[cfg(windows)]
     {
         // the tar and curl that ship with Windows, not another one first on PATH
@@ -244,7 +244,7 @@ fn system_tool(name: &str) -> Command {
 }
 
 /// The error line of a curl run. After a certificate error curl also prints general advice.
-fn short_err(stderr: &str, status: std::process::ExitStatus) -> String {
+pub(crate) fn short_err(stderr: &str, status: std::process::ExitStatus) -> String {
     let lines = || stderr.trim().lines();
     match lines().rev().find(|l| l.starts_with("curl:")).or_else(|| lines().last()) {
         Some(line) => line.to_string(),
@@ -266,9 +266,9 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
 }
 
 /// Maximum downloaded pack archive size (512 MiB; largest release pack is ~212 MiB).
-const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_DOWNLOAD_BYTES: u64 = 512 * 1024 * 1024;
 /// Maximum unpacked bytes across all entries of a single chip database pack (4 GiB).
-const MAX_UNPACKED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+pub(crate) const MAX_UNPACKED_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// Maximum size of any single file inside a chip database pack (1 GiB).
 const MAX_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
 /// Maximum number of entries in a single chip database pack.
@@ -277,7 +277,7 @@ const MAX_TAR_ENTRIES: usize = 200_000;
 const MAX_META_BYTES: u64 = 64 * 1024;
 
 /// Deletes a file, a folder or a link, but never what a link points to.
-fn delete(p: &Path) -> io::Result<()> {
+pub(crate) fn delete(p: &Path) -> io::Result<()> {
     match fs::symlink_metadata(p) {
         // Windows deletes a folder link as a folder
         Ok(meta) if meta.file_type().is_symlink() => fs::remove_file(p).or_else(|_| fs::remove_dir(p)),
@@ -291,7 +291,7 @@ fn delete(p: &Path) -> io::Result<()> {
 /// Moves `src` onto `dst`, merging folders and replacing files. A link inside the pack is refused.
 /// A folder link at the destination is the user's own (a family kept on another drive): the files go
 /// through it.
-fn move_merge(src: &Path, dst: &Path) -> io::Result<()> {
+pub(crate) fn move_merge(src: &Path, dst: &Path) -> io::Result<()> {
     let src_meta = fs::symlink_metadata(src)?;
     if src_meta.file_type().is_symlink() {
         return Err(io::Error::new(
@@ -692,6 +692,15 @@ impl TarExtractor {
         }
         let file = fs::File::create(&target)
             .map_err(|e| format!("cannot create extracted file '{}': {e}", raw_path))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if let Ok(mode) = parse_tar_octal_or_base256(&hdr[100..108]) {
+                // Preserve execute bits for tool binaries while stripping setuid/setgid/sticky/world-write.
+                let safe_mode = ((mode as u32) & 0o755) | 0o600;
+                let _ = file.set_permissions(fs::Permissions::from_mode(safe_mode));
+            }
+        }
         if size > 0 {
             self.state = TarState::FileData {
                 file: io::BufWriter::with_capacity(64 * 1024, file),
@@ -973,7 +982,7 @@ fn read_dynamic_huffman<R: Read>(br: &mut BitReader<R>) -> Result<(HuffTable, Hu
 
 /// Safely unpacks a `.tar.gz` archive in pure Rust, validating every entry before extraction. Also
 /// takes the plain `.tar` that some browsers and archive programs leave after a download.
-fn extract_tar_gz(archive: &Path, dest: &Path, max_total_bytes: u64) -> Result<(), String> {
+pub(crate) fn extract_tar_gz(archive: &Path, dest: &Path, max_total_bytes: u64) -> Result<(), String> {
     const LEN_BASE: [usize; 29] = [
         3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
         131, 163, 195, 227, 258,
@@ -1173,14 +1182,14 @@ fn extract_tar_gz(archive: &Path, dest: &Path, max_total_bytes: u64) -> Result<(
     tar.finish()
 }
 
-fn unique_tmp(parent: &Path, what: &str) -> PathBuf {
+pub(crate) fn unique_tmp(parent: &Path, what: &str) -> PathBuf {
     let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     parent.join(format!(".{what}-{}-{n}", std::process::id()))
 }
 
 /// Deletes what a killed install left in `dest`. Another program may be installing right now, so only
 /// what nothing has touched for a day goes; an install takes minutes.
-fn remove_leftovers(dest: &Path) {
+pub(crate) fn remove_leftovers(dest: &Path) {
     const OLD: Duration = Duration::from_secs(24 * 60 * 60);
     for e in fs::read_dir(dest).into_iter().flatten().flatten() {
         let name = e.file_name();
@@ -1285,6 +1294,14 @@ pub fn download_base() -> Option<String> {
         .map(|s| s.trim().trim_end_matches('/').to_string())
 }
 
+pub(crate) fn safe_filename(file: &str) -> bool {
+    !file.is_empty()
+        && !file.starts_with('.')
+        && !file.starts_with('-')
+        && !file.contains("..")
+        && file.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
 pub fn parse_index(text: &str) -> Result<Vec<PackInfo>, String> {
     let v: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("the pack list is not valid: {e}"))?;
     let ver = v.get("version").and_then(|x| x.as_str()).unwrap_or("");
@@ -1301,12 +1318,7 @@ pub fn parse_index(text: &str) -> Result<Vec<PackInfo>, String> {
         ) else {
             continue;
         };
-        if file.is_empty()
-            || file.starts_with('.')
-            || file.starts_with('-')
-            || file.contains("..")
-            || !file.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-        {
+        if !safe_filename(file) {
             continue;
         }
         out.push(PackInfo {
@@ -1321,7 +1333,7 @@ pub fn parse_index(text: &str) -> Result<Vec<PackInfo>, String> {
 
 /// The protocol curl may use for a download address. The list with the SHA-256 sums comes from the
 /// same address, so it must come over https, from a local file or from this computer.
-fn protocol(base: &str) -> Result<&'static str, String> {
+pub(crate) fn protocol(base: &str) -> Result<&'static str, String> {
     let refused = |why: &str| Err(format!("FPGAFLOW_DB_URL is {base}. {why}"));
     if base.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return refused("Write a space in the address as %20.");
@@ -1345,11 +1357,11 @@ fn protocol(base: &str) -> Result<&'static str, String> {
     }
 }
 
-fn curl(base: &str) -> Result<Command, String> {
+pub(crate) fn curl_with_limit(base: &str, max_download_bytes: u64) -> Result<Command, String> {
     let protocol = protocol(base)?;
     let mut c = system_tool("curl");
     c.args(["-fsSL", "--proto", protocol, "--proto-redir", "=https", "--retry", "3", "--connect-timeout", "20", "--max-filesize"])
-        .arg(MAX_DOWNLOAD_BYTES.to_string())
+        .arg(max_download_bytes.to_string())
         .stdin(Stdio::null());
     if protocol == "=http" {
         // a proxy would look for the server on its own computer
@@ -1358,7 +1370,11 @@ fn curl(base: &str) -> Result<Command, String> {
     Ok(c)
 }
 
-fn curl_missing(e: std::io::Error) -> String {
+pub(crate) fn curl(base: &str) -> Result<Command, String> {
+    curl_with_limit(base, MAX_DOWNLOAD_BYTES)
+}
+
+pub(crate) fn curl_missing(e: std::io::Error) -> String {
     if e.kind() == std::io::ErrorKind::NotFound {
         "curl is not installed; download the pack from the release page and install it from the file".into()
     } else {
@@ -1396,11 +1412,26 @@ pub fn install_download(fam: Family, dest: &Path, cancel: &AtomicBool, progress:
 }
 
 fn download_verified(base: &str, info: &PackInfo, part: &Path, cancel: &AtomicBool, progress: &mut dyn FnMut(Phase)) -> Result<(), String> {
-    let mut child = curl(base)?
+    let url = format!("{base}/{}", info.file);
+    download_url_verified(&url, &info.file, info.size, &info.sha256, MAX_DOWNLOAD_BYTES, part, cancel, progress)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn download_url_verified(
+    url: &str,
+    display_name: &str,
+    expected_size: u64,
+    expected_sha256: &str,
+    max_download_bytes: u64,
+    part: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Phase),
+) -> Result<(), String> {
+    let mut child = curl_with_limit(url, max_download_bytes)?
         .arg("-o")
         .arg(part)
         .arg("--")
-        .arg(format!("{base}/{}", info.file))
+        .arg(url)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -1434,12 +1465,12 @@ fn download_verified(base: &str, info: &PackInfo, part: &Path, cancel: &AtomicBo
             return Err("cancelled".into());
         }
         let done = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
-        progress(Phase::Downloading(done, info.size));
+        progress(Phase::Downloading(done, expected_size));
         match child.try_wait() {
             Ok(Some(st)) => {
                 let err_txt = stderr_handle.and_then(|h| h.join().ok()).unwrap_or_default();
                 if !st.success() {
-                    return Err(format!("download of {} failed: {}", info.file, short_err(&err_txt, st)));
+                    return Err(format!("download of {display_name} failed: {}", short_err(&err_txt, st)));
                 }
                 break;
             }
@@ -1456,8 +1487,8 @@ fn download_verified(base: &str, info: &PackInfo, part: &Path, cancel: &AtomicBo
     }
     progress(Phase::Verifying);
     let got = sha256_file(part).map_err(|e| e.to_string())?;
-    if got != info.sha256 {
-        return Err(format!("{} is damaged (SHA-256 does not match); try again", info.file));
+    if got != expected_sha256 {
+        return Err(format!("{display_name} is damaged (SHA-256 does not match); try again"));
     }
     Ok(())
 }

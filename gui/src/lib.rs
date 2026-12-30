@@ -9,6 +9,7 @@ pub mod engine;
 pub mod graph;
 mod graph_ui;
 pub mod ip;
+pub mod packs;
 pub mod scope;
 pub mod system;
 pub mod theme;
