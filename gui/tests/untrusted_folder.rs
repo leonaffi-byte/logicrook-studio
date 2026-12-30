@@ -556,9 +556,12 @@ fn invalid_explicit_db_or_packs_dir_fails_without_touching_default_user_dir() {
     fs::write(&dummy_archive, b"not-a-tar").unwrap();
     let dummy_archive_str = dummy_archive.to_string_lossy().into_owned();
 
-    // 1. Invalid FPGAFLOW_DB_DIR (relative, '..', symlink) MUST fail with exact EXIT_REFUSED (2)
-    //    WITHOUT touching the default user database dir or any tool pack!
-    for bad in ["relative_db", "../escape_db", sym_str.as_str()] {
+    // 1. Invalid FPGAFLOW_DB_DIR (relative, '..', symlink, or existing regular file) MUST fail with
+    //    exact EXIT_REFUSED (2) WITHOUT touching the default user database dir or any tool pack!
+    let file_as_dir = dir.0.join("not_a_directory.txt");
+    fs::write(&file_as_dir, b"regular-file").unwrap();
+    let file_as_dir_str = file_as_dir.to_string_lossy().into_owned();
+    for bad in ["relative_db", "../escape_db", sym_str.as_str(), file_as_dir_str.as_str()] {
         for args in [
             &["db", "remove", "ice40"][..],
             &["pack", "remove", "ice40"][..],
@@ -583,10 +586,10 @@ fn invalid_explicit_db_or_packs_dir_fails_without_touching_default_user_dir() {
         }
     }
 
-    // 2. Invalid FPGAFLOW_PACKS_DIR (relative, '..', symlink) MUST fail with exact EXIT_REFUSED (2)
-    //    across remove, dir, link, unlink, install --file, and mixed DB+tool remove WITHOUT touching
-    //    either the default user packs dir OR the default user iCE40 DB!
-    for bad in ["relative_packs", "../escape_packs", sym_str.as_str()] {
+    // 2. Invalid FPGAFLOW_PACKS_DIR (relative, '..', symlink, or existing regular file) MUST fail
+    //    with exact EXIT_REFUSED (2) across remove, dir, link, unlink, install, and mixed DB+tool
+    //    remove WITHOUT touching either the default user packs dir OR the default user iCE40 DB!
+    for bad in ["relative_packs", "../escape_packs", sym_str.as_str(), file_as_dir_str.as_str()] {
         for args in [
             &["pack", "remove", "cyclonev"][..],
             &["pack", "remove", "ice40", "cyclonev"][..],
@@ -614,6 +617,36 @@ fn invalid_explicit_db_or_packs_dir_fails_without_touching_default_user_dir() {
             );
         }
     }
+
+    // 2b. When `packs.json` is an existing directory (not a regular file), upfront preflight MUST
+    //     return EXIT_REFUSED (2) BEFORE removing any database or tool pack!
+    let dir_reg_path = data_home.join("packs.json");
+    fs::create_dir_all(&dir_reg_path).unwrap();
+    for args in [
+        &["pack", "remove", "cyclonev"][..],
+        &["pack", "remove", "ice40", "cyclonev"][..],
+        &["pack", "remove", "cyclonev", "ice40"][..],
+        &["pack", "link", "cyclonev", link_candidate_str.as_str()][..],
+        &["pack", "unlink", "cyclonev"][..],
+        &["pack", "install", "cyclonev", "--file", dummy_archive_str.as_str()][..],
+    ] {
+        let out = run_with_home(args, &[]);
+        let txt = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        assert_eq!(
+            out.status.code(),
+            Some(EXIT_REFUSED),
+            "{args:?} with packs.json as directory must exit EXIT_REFUSED ({EXIT_REFUSED}): {txt}"
+        );
+        assert!(
+            cv_bin.is_file() && cv_marker.is_file(),
+            "default user cyclonev pack was touched when packs.json is a directory on {args:?}!"
+        );
+        assert!(
+            ice_marker.is_file() && ice_np.is_file(),
+            "default user iCE40 DB was touched before upfront registry validation failed on {args:?}!"
+        );
+    }
+    fs::remove_dir(&dir_reg_path).unwrap();
 
     // 3. When user home dirs are absent and FPGAFLOW_DB_DIR is unset, `db path` must fail with
     //    EXIT_REFUSED (2) instead of falling back to /tmp / TEMP.

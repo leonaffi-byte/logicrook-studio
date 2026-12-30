@@ -160,14 +160,14 @@ pub fn packs_dir() -> Result<PathBuf, String> {
         if !is_trusted_absolute_env_path(&p) {
             return Err("FPGAFLOW_DB_DIR must be an absolute path without '..' or control characters".into());
         }
-        crate::packs::check_no_symlinks_on_existing_prefixes(&p)?;
+        crate::packs::check_storage_dir_safe(&p, "FPGAFLOW_DB_DIR")?;
         return Ok(p);
     }
     let home = trusted_data_home().ok_or(
         "cannot determine a trusted per-user data directory for chip databases (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
     )?;
     let p = home.join("databases").join(DB_VERSION);
-    crate::packs::check_no_symlinks_on_existing_prefixes(&p)?;
+    crate::packs::check_storage_dir_safe(&p, "chip database directory")?;
     Ok(p)
 }
 
@@ -1258,18 +1258,15 @@ pub(crate) fn create_staging_dir(parent: &Path, what: &str) -> io::Result<PathBu
     ))
 }
 
-/// Deletes what a killed install left in `dest`. Only exclusively-marked LogicRook staging
-/// directories older than 24 hours are removed; arbitrary user `.download-*` / `.unpack-*` entries
-/// and symbolic links are never touched.
+/// Deletes what a killed install left in `dest`. Only exclusively-marked LogicRook `.download-*`
+/// and `.unpack-*` staging directories older than 24 hours are removed; preserved `.recovery-*` /
+/// `.backup-*` directories, arbitrary user entries, and symbolic links are never touched.
 pub(crate) fn remove_leftovers(dest: &Path) {
     const OLD: Duration = Duration::from_secs(24 * 60 * 60);
     for e in fs::read_dir(dest).into_iter().flatten().flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        if !name.starts_with(".download-")
-            && !name.starts_with(".unpack-")
-            && !name.starts_with(".backup-")
-        {
+        if !name.starts_with(".download-") && !name.starts_with(".unpack-") {
             continue;
         }
         let path = e.path();

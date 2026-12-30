@@ -464,7 +464,7 @@ fn stage_inputs(
 
 fn resolve_python(python: &std::ffi::OsStr) -> Option<PathBuf> {
     let direct = Path::new(python);
-    if direct.is_file() {
+    if direct.is_absolute() && direct.is_file() {
         return Some(direct.to_path_buf());
     }
     let path_var = std::env::var_os("PATH")?;

@@ -279,22 +279,37 @@ impl PackStatus {
 
 // ---------------------------------------------------------------------------- storage & registry
 
+/// Checks that `p` has no symlinked prefixes and, if it already exists on disk, is a real
+/// directory (rejecting existing regular files or non-directories).
+pub(crate) fn check_storage_dir_safe(p: &Path, label: &str) -> Result<(), String> {
+    check_no_symlinks_on_existing_prefixes(p)?;
+    if let Ok(meta) = fs::symlink_metadata(p) {
+        if meta.file_type().is_symlink() {
+            return Err(format!("refusing to use symbolic link {} for {label}", p.display()));
+        }
+        if !meta.is_dir() {
+            return Err(format!("{label} {} exists and is not a directory", p.display()));
+        }
+    }
+    Ok(())
+}
+
 /// Resolves the trusted absolute root for managed optional tool packs.
-/// Rejects relative `FPGAFLOW_PACKS_DIR`, `..` traversal, symlinks, and never falls back to `/tmp`.
+/// Rejects relative `FPGAFLOW_PACKS_DIR`, `..` traversal, symlinks, non-directory targets, and never falls back to `/tmp`.
 pub fn trusted_packs_root() -> Result<PathBuf, String> {
     if let Some(d) = std::env::var_os("FPGAFLOW_PACKS_DIR").filter(|d| !d.is_empty()) {
         let p = PathBuf::from(d);
         if !chipdb::is_trusted_absolute_env_path(&p) {
             return Err("FPGAFLOW_PACKS_DIR must be an absolute path without '..' or control characters".into());
         }
-        check_no_symlinks_on_existing_prefixes(&p)?;
+        check_storage_dir_safe(&p, "FPGAFLOW_PACKS_DIR")?;
         return Ok(p);
     }
     let home = chipdb::trusted_data_home().ok_or(
         "cannot determine a trusted per-user data directory for tool packs (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
     )?;
     let p = home.join("packs");
-    check_no_symlinks_on_existing_prefixes(&p)?;
+    check_storage_dir_safe(&p, "tool packs directory")?;
     Ok(p)
 }
 
@@ -307,15 +322,17 @@ pub fn trusted_registry_path() -> Result<PathBuf, String> {
         if !chipdb::is_trusted_absolute_env_path(&p) {
             return Err("FPGAFLOW_PACKS_DIR must be an absolute path without '..' or control characters".into());
         }
+        check_storage_dir_safe(&p, "FPGAFLOW_PACKS_DIR")?;
         let reg = p.join(REGISTRY_FILE);
-        check_no_symlinks_on_existing_prefixes(&reg)?;
+        check_registry_path_safe(&reg)?;
         return Ok(reg);
     }
     let home = chipdb::trusted_data_home().ok_or(
         "cannot determine a trusted per-user data directory for pack registry (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
     )?;
+    check_storage_dir_safe(&home, "data directory")?;
     let reg = home.join(REGISTRY_FILE);
-    check_no_symlinks_on_existing_prefixes(&reg)?;
+    check_registry_path_safe(&reg)?;
     Ok(reg)
 }
 
@@ -1266,8 +1283,9 @@ fn check_pack_meta_match(pack: ToolPack, dir: &Path) -> Result<(), String> {
 
 /// Attempts to restore `backup_dest` back to `dest` during rollback.
 /// On success, removes `backup_stage` and returns `None`.
-/// On failure, preserves `backup_stage` / `backup_dest` intact on disk and returns a diagnostic
-/// containing both the restoration error and the preserved backup path.
+/// On failure, strips any staging marker and promotes `backup_stage` to a `.recovery-*` directory
+/// so 24-hour leftover cleanup can never delete the user's recoverable installation, returning a
+/// diagnostic with both the restoration error and the preserved path.
 fn rollback_managed_backup(
     dest: &Path,
     backup_stage: Option<&Path>,
@@ -1281,10 +1299,22 @@ fn rollback_managed_backup(
                 }
                 None
             }
-            Err(restore_err) => Some(format!(
-                "rollback failed ({restore_err}); previous installation preserved at {}",
-                bdest.display()
-            )),
+            Err(restore_err) => {
+                let mut preserved = bdest.to_path_buf();
+                if let Some(bstage) = backup_stage {
+                    let _ = fs::remove_file(bstage.join(chipdb::STAGING_MARKER));
+                    if let (Some(parent), Some(child_name)) = (bstage.parent(), bdest.file_name()) {
+                        let recovery = chipdb::unique_tmp(parent, "recovery");
+                        if fs::rename(bstage, &recovery).is_ok() {
+                            preserved = recovery.join(child_name);
+                        }
+                    }
+                }
+                Some(format!(
+                    "rollback failed ({restore_err}); previous installation preserved at {}",
+                    preserved.display()
+                ))
+            }
         }
     } else {
         if let Some(bstage) = backup_stage {
@@ -2615,6 +2645,32 @@ mod tests {
         assert!(
             dest.join("unowned_blocker.txt").is_file(),
             "unowned destination must never be deleted during failed rollback"
+        );
+        // Preserved recovery directory must have no staging marker and survive 24h remove_leftovers().
+        let recovery_parent = preserved_path.parent().unwrap();
+        assert!(
+            !recovery_parent.join(chipdb::STAGING_MARKER).exists(),
+            "preserved recovery dir must not carry disposable staging marker"
+        );
+        let old_time = std::time::SystemTime::now() - std::time::Duration::from_secs(48 * 3600);
+        #[cfg(unix)]
+        {
+            let _ = fs::File::open(recovery_parent).and_then(|f| f.set_modified(old_time));
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            let _ = fs::OpenOptions::new()
+                .write(true)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(recovery_parent)
+                .and_then(|f| f.set_modified(old_time));
+        }
+        chipdb::remove_leftovers(&rb_packs);
+        assert!(
+            preserved_path.join("stale_v1_only.txt").is_file(),
+            "preserved recovery backup must survive 24h remove_leftovers() cleanup"
         );
 
         let _ = fs::remove_dir_all(&base);
