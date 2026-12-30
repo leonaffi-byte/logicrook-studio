@@ -81,6 +81,24 @@ def include_handbook(stage):
         paths.add(ROOT / name)
     # The source README uses picture/srcset for its light and dark wordmarks.
     paths.update((ROOT / "gui/assets/brand").glob("logo-*.svg"))
+    # Include the Markdown handbook pages so links from README.md, docs/roadmap.md
+    # and docs/performance.md work offline too, along with local files referenced
+    # by docs/performance.md and results/build-performance/log.md.
+    paths.update(guide.glob("*.md"))
+    for md in (ROOT / "docs/performance.md", ROOT / "results/build-performance/log.md"):
+        if md.is_file():
+            paths.add(md)
+            for href in re.findall(r'\]\(([^()\s]+)\)', md.read_text(encoding="utf-8")):
+                if re.match(r"^(https?:|mailto:|data:)", href):
+                    continue
+                rel = unquote(href.partition("#")[0])
+                if not rel:
+                    continue
+                target = (md.parent / rel).resolve()
+                if not target.is_relative_to(ROOT) or not target.exists():
+                    raise ValueError(f"Invalid offline link {href} in {md.relative_to(ROOT)}")
+                if target.is_file():
+                    paths.add(target)
     for href in re.findall(r'(?:src|href)="([^"#]+)', html):
         if re.match(r"^(https?:|mailto:|data:)", href):
             continue

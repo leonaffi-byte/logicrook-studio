@@ -19,8 +19,8 @@ Measured with the Windows x64 release CLI (`--rebuild --seeds 1`, full simulatio
 | GateMate A1 | `gatemate-evb` counter | 2.82 | 2.98 | 175.59 |
 | Cyclone V | `de10nano` counter | 5.31 | 5.38 | 249.25 |
 
-- **Cached repeats (Windows native):** Across 12 native designs, restoring verified results reduced total CLI wall time by **~50×** (61.99 s fresh vs. 1.25 s repeat; **~88×** inside the engine alone), preserving identical bitstreams, timing and verification digests. See [`results/build-performance/log.md`](../results/build-performance/log.md).
-- **Linux / WSL Python CLI:** Across five Lattice benchmarks (`crc8_hx1k`, `acc8_hx1k`, `acc8_xo2`, `acc8_lifcl`, `acc8_ecp5`), fresh verified builds took 6.5–19.1 s and cached repeats took 0.20–0.59 s (116×–243× repeat speedup). See [Linux and WSL in the benchmark log](../results/build-performance/log.md#linux-and-wsl).
+- **Cached repeats (Windows native):** Across **16 installed-build projects**, restoring verified results reduced total CLI wall time from **62.036 s** fresh to **1.247 s** repeat (**49.73×** speedup; **87.53×** inside the engine alone, **61.366 s** to **0.701 s**), preserving identical bitstreams, timing and verification digests. See [`results/build-performance/log.md`](../results/build-performance/log.md).
+- **Linux / WSL Python CLI:** Across five Lattice benchmarks (`crc8_hx1k`, `acc8_hx1k`, `acc8_xo2`, `acc8_lifcl`, `acc8_ecp5`), fresh verified builds with the updated Python CLI took **6.54–19.06 s** and cached repeats took **0.20–0.59 s** (**23.8×–80.4×** faster than the updated CLI's own fresh builds, and **116×–243×** faster than the previous Icarus-only CLI on the four designs with a previous timing verdict; `acc8_xo2` lacked a previous timing verdict). See [Linux and WSL in the benchmark log](../results/build-performance/log.md#linux-and-wsl).
 - **Xilinx 7-series delay tables:** Precomputing placement delay tables with `python scripts/build_series7_delays.py` reduced Fast build elapsed time by **15.52%** across 16 cases with identical output payloads ([delay table report](../results/series7/delays/README.md)).
 
 ## Optimization objectives
@@ -46,7 +46,7 @@ Each seed starts an independent placement and routing trial from the same synthe
 | **High** | `high` | 16 | 8 | Tight timing or placement-sensitive designs |
 
 - **Parallelism and overlap:** Synthesis runs once and is shared across all seeds. Routing workers are bounded automatically to available CPU cores and memory; bitstream packing, post-route simulation and formal equivalence checks overlap once a winning route is selected.
-- **Seed diversity on iCE40:** With four or more seeds, iCE40 keeps standard placement settings on the first two trials of each group of four and alternates criticality exponents 3 and 4 on the remaining trials (plus dedicated carry-aware settings when `SB_CARRY` is present). Each successful iCE40 route is timed with `icetime`.
+- **Seed diversity on iCE40:** Short manual runs (`< 4` seeds) use standard placement settings only. With four or more seeds, logic-only designs keep standard placement on the first two trials of each group of four and alternate criticality exponents 3 and 4 on the remaining two (with visit-factor limiting on the first eight trials); designs with `SB_MAC16` DSP blocks keep two standard trials and run selective/broader LUT-cascade profiles (`0.7` and `0.6`); and `SB_CARRY` / Ultra-family carry designs use dedicated LUT-cascade, timing-weight, criticality-exponent and visit-factor profiles across trials 2–8 (keeping seed 1 at default settings). Each successful iCE40 route is timed with `icetime`.
 - **Expanding a search without starting over:** In **Reports**, click **Try Normal** or **Try High** (with **Seeds** on **Automatic**) to run additional seeds while reusing matching trials from an already-verified Verilog/SystemVerilog build. Setting an explicit seed count overrides the effort preset.
 
 ## Build caching and reuse

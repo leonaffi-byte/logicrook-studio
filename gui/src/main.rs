@@ -3259,10 +3259,12 @@ impl StudioApp {
         if self.last_report.is_none() {
             egui::Frame::none().fill(pal().panel).inner_margin(Margin::symmetric(10.0, 5.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if theme::icon_button(ui, icon::QUESTION, "Open Timing chapter in handbook").clicked() {
-                        self.open_handbook_topic(ctx, "analysis");
-                    }
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if theme::icon_button(ui, icon::QUESTION, "Open Timing chapter in handbook").clicked() {
+                            self.open_handbook_topic(ctx, "analysis");
+                        }
+                    });
                 });
             });
             theme::hline(ui);
@@ -4445,14 +4447,43 @@ impl StudioApp {
     }
 
     pub(crate) fn open_handbook_topic(&self, ctx: &egui::Context, topic: &str) {
-        let url = handbook_url(&self.root, Some(topic).filter(|t| !t.trim().is_empty()));
-        ctx.open_url(egui::OpenUrl::new_tab(url));
+        let topic = Some(topic).filter(|t| !t.trim().is_empty());
+        match handbook_open_target(&self.root, std::env::current_exe().ok().as_deref(), topic, cfg!(windows)) {
+            HandbookOpen::WindowsUnc(unc_url) => {
+                #[cfg(windows)]
+                if open_windows_unc_browser_url(&unc_url) {
+                    return;
+                }
+                ctx.open_url(egui::OpenUrl::new_tab(unc_url));
+            }
+            HandbookOpen::Url(url) => {
+                ctx.open_url(egui::OpenUrl::new_tab(url));
+            }
+        }
     }
 }
 
 // ===========================================================================================
 // Small drawing helpers
 // ===========================================================================================
+
+/// Return `<bundle>.app/Contents/Resources` only when `exe` sits inside `<bundle>.app/Contents/MacOS/`.
+fn macos_app_resources_dir(exe: &Path) -> Option<PathBuf> {
+    let macos = exe.parent()?;
+    if macos.file_name() != Some(std::ffi::OsStr::new("MacOS")) {
+        return None;
+    }
+    let contents = macos.parent()?;
+    if contents.file_name() != Some(std::ffi::OsStr::new("Contents")) {
+        return None;
+    }
+    let bundle = contents.parent()?;
+    let is_app = bundle
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("app"));
+    is_app.then(|| contents.join("Resources"))
+}
 
 /// Locate the offline handbook inside the installation, macOS `.app` bundle or source checkout.
 pub(crate) fn offline_handbook_path(root: &Path) -> Option<PathBuf> {
@@ -4464,11 +4495,7 @@ fn offline_handbook_path_with_exe(root: &Path, exe: Option<&Path>) -> Option<Pat
         root.join("Guide.html"),
         root.join("handbook").join("docs").join("guide").join("index.html"),
     ];
-    if let Some(resources) = exe
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        .map(|contents| contents.join("Resources"))
-    {
+    if let Some(resources) = exe.and_then(macos_app_resources_dir) {
         candidates.push(resources.join("Guide.html"));
         candidates.push(resources.join("handbook").join("docs").join("guide").join("index.html"));
     }
@@ -4476,11 +4503,93 @@ fn offline_handbook_path_with_exe(root: &Path, exe: Option<&Path>) -> Option<Pat
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Build the URL to open a handbook chapter (`file://` for offline copies, or `https://logicrook.dev/guide/`).
-pub(crate) fn handbook_url(root: &Path, topic: Option<&str>) -> String {
-    handbook_url_with_exe(root, std::env::current_exe().ok().as_deref(), topic)
+#[derive(Debug, PartialEq, Eq)]
+enum HandbookOpen {
+    Url(String),
+    WindowsUnc(String),
 }
 
+/// Rewrite a UNC `file://host/share/...` URL to Windows' five-slash `file://///host/share/...`
+/// form while preserving any `#fragment` (`webbrowser 1.2.8` drops fragments on UNC file URLs).
+fn windows_unc_browser_url(url: &str) -> Option<String> {
+    let rest = url.strip_prefix("file://")?;
+    if rest.starts_with('/') || rest.is_empty() {
+        return None;
+    }
+    Some(format!("file://///{rest}"))
+}
+
+fn open_target_for_url(url: String, windows_target: bool) -> HandbookOpen {
+    if windows_target {
+        if let Some(unc_url) = windows_unc_browser_url(&url) {
+            return HandbookOpen::WindowsUnc(unc_url);
+        }
+    }
+    HandbookOpen::Url(url)
+}
+
+fn handbook_open_target(root: &Path, exe: Option<&Path>, topic: Option<&str>, windows_target: bool) -> HandbookOpen {
+    open_target_for_url(handbook_url_with_exe(root, exe, topic), windows_target)
+}
+
+#[cfg(windows)]
+fn open_windows_unc_browser_url(url: &str) -> bool {
+    use std::os::windows::ffi::OsStringExt;
+    const ASSOCF_IS_PROTOCOL: u32 = 0x0000_1000;
+    const ASSOCSTR_EXECUTABLE: i32 = 2;
+    #[link(name = "shlwapi", kind = "raw-dylib")]
+    extern "system" {
+        fn AssocQueryStringW(
+            flags: u32,
+            string: i32,
+            association: *const u16,
+            extra: *const u16,
+            out: *mut u16,
+            out_len: *mut u32,
+        ) -> i32;
+    }
+    let query_exe = |proto: &[u16]| -> Option<std::ffi::OsString> {
+        let mut len: u32 = 0;
+        let rc = unsafe {
+            AssocQueryStringW(
+                ASSOCF_IS_PROTOCOL,
+                ASSOCSTR_EXECUTABLE,
+                proto.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                &mut len,
+            )
+        };
+        if (rc != 0 && rc != 1) || len <= 1 || len > 32_768 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        let rc = unsafe {
+            AssocQueryStringW(
+                ASSOCF_IS_PROTOCOL,
+                ASSOCSTR_EXECUTABLE,
+                proto.as_ptr(),
+                std::ptr::null(),
+                buf.as_mut_ptr(),
+                &mut len,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        let exe = std::ffi::OsString::from_wide(&buf[..end]);
+        (!exe.is_empty()).then_some(exe)
+    };
+    const HTTPS: [u16; 6] = [b'h' as u16, b't' as u16, b't' as u16, b'p' as u16, b's' as u16, 0];
+    const HTTP: [u16; 5] = [b'h' as u16, b't' as u16, b't' as u16, b'p' as u16, 0];
+    let Some(exe) = query_exe(&HTTPS).or_else(|| query_exe(&HTTP)) else {
+        return false;
+    };
+    std::process::Command::new(exe).arg(url).spawn().is_ok()
+}
+
+/// Build the URL to open a handbook chapter (`file://` for offline copies, or `https://logicrook.dev/guide/`).
 fn handbook_url_with_exe(root: &Path, exe: Option<&Path>, topic: Option<&str>) -> String {
     let topic = topic.map(str::trim).map(|t| t.trim_start_matches('#')).filter(|t| !t.is_empty());
     if let Some(found) = offline_handbook_path_with_exe(root, exe) {
@@ -4751,7 +4860,14 @@ mod close_tests {
         assert_eq!(offline_handbook_path_with_exe(&dir, None), None);
         let checkout = dir.join("docs/guide/index.html");
         fs::write(&checkout, "<html></html>").unwrap();
-        assert_eq!(offline_handbook_path_with_exe(&dir, None), Some(checkout));
+        assert_eq!(offline_handbook_path_with_exe(&dir, None), Some(checkout.clone()));
+
+        // Non-macOS executable layouts must NOT pick up an unrelated ../Resources/Guide.html.
+        let other_exe = dir.join("install/bin/fpgaflow-studio");
+        fs::create_dir_all(other_exe.parent().unwrap()).unwrap();
+        fs::create_dir_all(dir.join("install/Resources")).unwrap();
+        fs::write(dir.join("install/Resources/Guide.html"), "<html></html>").unwrap();
+        assert_eq!(offline_handbook_path_with_exe(&dir, Some(&other_exe)), Some(checkout));
 
         // macOS .app bundle layout: Contents/MacOS/fpgaflow-studio -> ../Resources/Guide.html
         let app = dir.join("LogicRook Studio.app");
@@ -4806,6 +4922,31 @@ mod close_tests {
             path_to_file_url(Path::new(r"\\?\UNC\server\share\Guide.html"), None),
             "file://server/share/Guide.html"
         );
+        // Windows UNC path with chapter fragment must preserve #topic and rewrite to five-slash form
+        // so webbrowser 1.2.8 does not drop #fragment.
+        let unc_url = path_to_file_url(Path::new(r"\\?\UNC\server\share\handbook\docs\guide\index.html"), Some("analysis"));
+        assert_eq!(unc_url, "file://server/share/handbook/docs/guide/index.html#analysis");
+        assert_eq!(
+            windows_unc_browser_url(&unc_url),
+            Some("file://///server/share/handbook/docs/guide/index.html#analysis".into())
+        );
+        assert_eq!(
+            open_target_for_url(unc_url.clone(), true),
+            HandbookOpen::WindowsUnc("file://///server/share/handbook/docs/guide/index.html#analysis".into())
+        );
+        assert_eq!(
+            open_target_for_url(unc_url, false),
+            HandbookOpen::Url("file://server/share/handbook/docs/guide/index.html#analysis".into())
+        );
+        assert_eq!(
+            open_target_for_url("file:///D:/App%20Dir/Guide.html#system".into(), true),
+            HandbookOpen::Url("file:///D:/App%20Dir/Guide.html#system".into())
+        );
+        assert_eq!(windows_unc_browser_url("https://logicrook.dev/guide/#design"), None);
+        assert_eq!(
+            handbook_open_target(&dir.join("missing_root"), None, Some("delivery"), true),
+            HandbookOpen::Url("https://logicrook.dev/guide/#delivery".into())
+        );
 
         // End-to-end StudioApp::open_handbook_topic emits the expected egui OpenUrl.
         let ctx = egui::Context::default();
@@ -4828,6 +4969,29 @@ mod close_tests {
         });
         let opened = out.platform_output.open_url.as_ref().map(|u| u.url.as_str()).unwrap_or("");
         assert!(opened.starts_with("file:///") && opened.ends_with("/docs/guide/index.html#system"), "got {opened}");
+
+        // Timing empty state keeps both the ? handbook button and "No timing data" visible in bounds.
+        let size = Vec2::new(900.0, 600.0);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let mut app_timing = StudioApp::with_settings(&ctx, StudioSettings::default());
+        let frame = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app_timing.page_timing(ui, ctx));
+        });
+        let mut found_empty = false;
+        fn walk(shape: &egui::Shape, found: &mut bool) {
+            match shape {
+                egui::Shape::Text(t) if t.galley.text().contains("No timing data") => *found = true,
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, found)),
+                _ => {}
+            }
+        }
+        for s in &frame.shapes {
+            walk(&s.shape, &mut found_empty);
+        }
+        assert!(found_empty, "Timing empty state text must remain visible below the ? header bar");
 
         let _ = fs::remove_dir_all(&dir);
     }
