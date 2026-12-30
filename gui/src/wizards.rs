@@ -16,6 +16,54 @@ use std::time::{Duration, Instant};
 // Public API
 // =============================================================================================
 
+/// A top-level port extracted from the active project's HDL sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WizardPort {
+    pub name: String,
+    /// Declared vector bounds `(msb, lsb)` (e.g. `Some((15, 8))` for `[15:8]`,
+    /// `Some((0, 7))` for `(0 to 7)`), or `None` for scalar ports.
+    pub range: Option<(i64, i64)>,
+    pub is_input: bool,
+}
+
+impl WizardPort {
+    pub fn scalar(name: impl Into<String>, is_input: bool) -> Self {
+        Self { name: name.into(), range: None, is_input }
+    }
+
+    pub fn vector(name: impl Into<String>, msb: i64, lsb: i64, is_input: bool) -> Self {
+        Self { name: name.into(), range: Some((msb, lsb)), is_input }
+    }
+
+    pub fn width(&self) -> usize {
+        match self.range {
+            Some((a, b)) => {
+                let span = a.abs_diff(b);
+                if span > 1023 { 1 } else { span as usize + 1 }
+            }
+            None => 1,
+        }
+    }
+
+    /// Expands this port into per-bit constraint names, preserving declared bit indices
+    /// (e.g. `[15:8]` -> `port[15]`, `port[14]`, ..., `port[8]`).
+    pub fn bit_names(&self) -> Vec<String> {
+        match self.range {
+            Some((msb, lsb)) => {
+                if msb.abs_diff(lsb) > 1023 {
+                    return vec![self.name.clone()];
+                }
+                if msb >= lsb {
+                    (lsb..=msb).rev().map(|b| format!("{}[{b}]", self.name)).collect()
+                } else {
+                    (msb..=lsb).map(|b| format!("{}[{b}]", self.name)).collect()
+                }
+            }
+            None => vec![self.name.clone()],
+        }
+    }
+}
+
 /// What the wizards need to know about the open project. Set every frame before `ui`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WizardContext {
@@ -26,8 +74,8 @@ pub struct WizardContext {
     pub project_dir: Option<PathBuf>,
     /// Existing constraints file in the project (bare file name, e.g. `pins.pcf`).
     pub constraints_file: Option<String>,
-    /// Top-level ports: (name, width, is_input). May be empty.
-    pub top_ports: Vec<(String, usize, bool)>,
+    /// Top-level ports with declared bit ranges. May be empty.
+    pub top_ports: Vec<WizardPort>,
 }
 
 /// A file the user asked to add to the project.
@@ -3184,17 +3232,11 @@ pub fn parse_constraints(fmt: ConsFormat, text: &str) -> ConstraintSet {
     set
 }
 
-/// Expands top-level ports into constraint rows (one per bit for buses).
-fn port_bits(ports: &[(String, usize, bool)]) -> Vec<String> {
+/// Expands top-level ports into constraint rows (one per bit for buses, preserving declared indices).
+fn port_bits(ports: &[WizardPort]) -> Vec<String> {
     let mut v = Vec::new();
-    for (name, width, _) in ports {
-        if *width <= 1 {
-            v.push(name.clone());
-        } else {
-            for b in 0..*width {
-                v.push(format!("{name}[{b}]"));
-            }
-        }
+    for p in ports {
+        v.extend(p.bit_names());
     }
     v
 }
@@ -3885,14 +3927,7 @@ impl WizardsHub {
                                 if !cfg.init_file.trim().is_empty() {
                                     match sanitize_file_name(&cfg.init_file, &["hex", "mem"]) {
                                         Some(f) if f != cfg.init_file.trim() => hint(ui, &format!("Will use {f}")),
-                                        Some(_) => hint(
-                                            ui,
-                                            if portable_only(&self.ctx.flow) {
-                                                "A $readmemh file in the project folder."
-                                            } else {
-                                                "A $readmemh file in the project folder. Create one on the Memory tab."
-                                            },
-                                        ),
+                                        Some(_) => hint(ui, "A $readmemh file in the project folder. Create one on the Memory tab."),
                                         None => message(ui, Status::Fail, "Enter a valid file name."),
                                     }
                                 }
@@ -4170,8 +4205,8 @@ impl WizardsHub {
                     .ctx
                     .top_ports
                     .iter()
-                    .find(|(n, w, inp)| *inp && *w == 1 && n.to_ascii_lowercase().contains("clk") && !self.cons.clocks.iter().any(|c| &c.port == n))
-                    .map(|x| x.0.clone())
+                    .find(|p| p.is_input && p.width() == 1 && p.name.to_ascii_lowercase().contains("clk") && !self.cons.clocks.iter().any(|c| c.port == p.name))
+                    .map(|p| p.name.clone())
                     .unwrap_or_default();
                 self.cons.clocks.push(ClockRow { port: guess, mhz: 0.0 });
             }
@@ -5063,7 +5098,7 @@ mod tests {
             hub.set_context(WizardContext {
                 flow: "ecp5".into(),
                 project_dir: None,
-                top_ports: vec![("clk".into(), 1, true), ("led".into(), 4, false)],
+                top_ports: vec![WizardPort::scalar("clk", true), WizardPort::vector("led", 3, 0, false)],
                 ..Default::default()
             });
             for tab in [WizardTab::Library, WizardTab::Diagram, WizardTab::Clocking, WizardTab::IpCores, WizardTab::Constraints, WizardTab::Memory] {
@@ -5136,9 +5171,34 @@ mod tests {
         let mut hub = WizardsHub::default();
         hub.set_context(WizardContext {
             flow: "ice40".into(),
-            top_ports: vec![("clk".into(), 1, true), ("led".into(), 2, false)],
+            top_ports: vec![
+                WizardPort::scalar("clk", true),
+                WizardPort::vector("led", 1, 0, false),
+                WizardPort::vector("bus", 15, 8, true),
+            ],
             ..Default::default()
         });
+        assert_eq!(
+            port_bits(&hub.ctx.top_ports),
+            vec![
+                "clk",
+                "led[1]",
+                "led[0]",
+                "bus[15]",
+                "bus[14]",
+                "bus[13]",
+                "bus[12]",
+                "bus[11]",
+                "bus[10]",
+                "bus[9]",
+                "bus[8]",
+            ]
+        );
+        assert_eq!(
+            WizardPort::vector("asc", 8, 11, true).bit_names(),
+            vec!["asc[8]", "asc[9]", "asc[10]", "asc[11]"]
+        );
+        assert_eq!(WizardPort::vector("one", 0, 0, true).bit_names(), vec!["one[0]"]);
         hub.tab = WizardTab::Constraints;
         let out = ctx.run(
             egui::RawInput {

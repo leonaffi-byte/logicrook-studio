@@ -1417,10 +1417,39 @@ fn auto_sim_mode_selects_vhdl_for_differential_clock_boards() {
             "{board_id} must auto-select GHDL despite fpgaflow_ibufds.v"
         );
     }
-    // Pure Verilog stays RTL; explicit PostPnr is preserved.
-    let v_paths = ["top.v", "tb_top.v"].map(PathBuf::from);
-    assert_eq!(auto_sim_mode(&v_paths, "top", None, SimMode::Rtl), SimMode::Rtl);
-    assert_eq!(auto_sim_mode(&v_paths, "top", None, SimMode::PostPnr), SimMode::PostPnr);
+    // Pure Verilog stays RTL; explicit PostPnr is preserved; explicit testbenches switch Rtl <-> Vhdl in BOTH directions.
+    let mixed = ["top.v", "top.vhd", "tb_top.v", "tb_top.sv", "tb_top.vhd"].map(PathBuf::from);
+    assert_eq!(auto_sim_mode(&mixed, "top", Some(Path::new("tb_top.vhd")), SimMode::Rtl), SimMode::Vhdl);
+    assert_eq!(auto_sim_mode(&mixed, "top", Some(Path::new("tb_top.v")), SimMode::Vhdl), SimMode::Rtl);
+    assert_eq!(auto_sim_mode(&mixed, "top", Some(Path::new("tb_top.sv")), SimMode::Vhdl), SimMode::Rtl);
+    assert_eq!(auto_sim_mode(&mixed, "top", None, SimMode::Vhdl), SimMode::Vhdl);
+    assert_eq!(auto_sim_mode(&mixed, "top", Some(Path::new("tb_top.v")), SimMode::PostPnr), SimMode::PostPnr);
+    assert_eq!(auto_sim_mode(&mixed, "top", None, SimMode::PostPnr), SimMode::PostPnr);
+
+    // UI selection helper switches Rtl <-> Vhdl in both directions while keeping explicit PostPnr.
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.sim_mode = SimMode::Rtl;
+    app.select_sim_tb(Some(PathBuf::from("tb_top.vhd")));
+    assert_eq!(app.sim_mode, SimMode::Vhdl);
+    app.select_sim_tb(Some(PathBuf::from("tb_top.v")));
+    assert_eq!(app.sim_mode, SimMode::Rtl);
+    app.sim_mode = SimMode::PostPnr;
+    app.select_sim_tb(Some(PathBuf::from("tb_top.v")));
+    assert_eq!(app.sim_mode, SimMode::PostPnr);
+
+    // Freshly generated testbench switches OUT of PostPnr into matching RTL/VHDL mode so F5 runs it immediately.
+    app.sim_mode = SimMode::PostPnr;
+    app.editor.generated_tb = Some(PathBuf::from("tb_demo.v"));
+    app.handle_editor_requests(&ctx);
+    assert_eq!(app.sim_mode, SimMode::Rtl);
+    assert_eq!(app.sim_tb, Some(PathBuf::from("tb_demo.v")));
+
+    app.sim_mode = SimMode::PostPnr;
+    app.editor.generated_tb = Some(PathBuf::from("tb_demo.vhd"));
+    app.handle_editor_requests(&ctx);
+    assert_eq!(app.sim_mode, SimMode::Vhdl);
+    assert_eq!(app.sim_tb, Some(PathBuf::from("tb_demo.vhd")));
 }
 
 #[test]
@@ -1491,17 +1520,26 @@ fn active_top_ports_and_open_project_in_virtual_fpga_preload_project() {
     assert_eq!(app.board_id, "ulx3s");
     assert_eq!(app.programmer.extra_args, "-b ulx3s");
 
-    // Quick Win 1: active_top_ports populates real ports even if editor tabs are closed.
+    // Quick Win 1: active_top_ports populates real ports (with vector ranges) even if editor tabs are closed,
+    // and reuses its cache without rescanning the filesystem on repeated frames.
     app.editor.close_all();
     let ports = app.active_top_ports();
     assert_eq!(
         ports,
         vec![
-            ("clk".into(), 1, true),
-            ("rst_n".into(), 1, true),
-            ("led".into(), 8, false),
-            ("uart_tx".into(), 1, false),
+            wizards::WizardPort::scalar("clk", true),
+            wizards::WizardPort::scalar("rst_n", true),
+            wizards::WizardPort::vector("led", 7, 0, false),
+            wizards::WizardPort::scalar("uart_tx", false),
         ]
+    );
+    let scans_after_first = app.wizard_ports_cache.fs_scans;
+    for _ in 0..20 {
+        assert_eq!(app.active_top_ports(), ports);
+    }
+    assert_eq!(
+        app.wizard_ports_cache.fs_scans, scans_after_first,
+        "repeated frames must reuse cached top_ports without per-frame FS scans"
     );
 
     // Quick Win 7: one-click Open in Virtual FPGA preloads top, deps (excluding testbench), board, and ports.
@@ -1514,6 +1552,32 @@ fn active_top_ports_and_open_project_in_virtual_fpga_preload_project() {
     assert_eq!(ports, "clk rst_n led uart_tx");
     assert_eq!(files, &[scratch.0.join("sub.v")]);
     assert!(source.contains("module top("));
+    assert!(app.virtual_fpga.test_warnings().is_empty(), "{:?}", app.virtual_fpga.test_warnings());
+
+    // Unsaved scratch edits in Virtual FPGA are preserved on reopen behind a confirmation prompt.
+    app.virtual_fpga.test_edit_scratch("// my custom scratch edit\n", Some("clk led"));
+    assert_eq!(app.virtual_fpga.test_scratch_state(), (true, false));
+    app.open_project_in_virtual_fpga();
+    assert_eq!(app.virtual_fpga.test_scratch_state(), (true, true));
+    assert_eq!(app.virtual_fpga.test_state().5, "// my custom scratch edit\n");
+    app.virtual_fpga.test_confirm_pending(false);
+    assert_eq!(app.virtual_fpga.test_scratch_state(), (true, false));
+    assert_eq!(app.virtual_fpga.test_state().5, "// my custom scratch edit\n");
+    app.open_project_in_virtual_fpga();
+    app.virtual_fpga.test_confirm_pending(true);
+    assert_eq!(app.virtual_fpga.test_scratch_state(), (false, false));
+    assert!(app.virtual_fpga.test_state().5.contains("module top("));
+
+    // Closing the project and opening Virtual FPGA opens a clean default demo (NOT the closed project).
+    app.close_project();
+    app.open_project_in_virtual_fpga();
+    let (_, demo_custom, _, _, demo_files, demo_src) = app.virtual_fpga.test_state();
+    assert!(!demo_custom, "no-project reopen must open clean demo");
+    assert!(demo_files.is_empty());
+    assert!(demo_src.contains("module virtual_top"), "{demo_src}");
+
+    // Reopen project to test chip switching & BOARD=custom transitions.
+    app.do_open_project(&scratch.0, &ctx);
     // Changing the target chip away from ulx3s removes BOARD= from design.cfg and clears stale `-b ulx3s`.
     app.device = "iCE40UP5K".into();
     app.package = "sg48".into();
@@ -1521,9 +1585,298 @@ fn active_top_ports_and_open_project_in_virtual_fpga_preload_project() {
     assert!(app.board_id.is_empty());
     assert!(app.programmer.extra_args.is_empty());
     assert!(!fs::read_to_string(scratch.0.join("design.cfg")).unwrap().contains("BOARD="));
+
+    // BOARD=custom is preserved within the same family, but cleared when switching to a different family.
+    fs::write(
+        scratch.0.join("design.cfg"),
+        "DEVICE=LFE5U-85F\nPACKAGE=CABGA381\nTOP=top\nFREQ=25\nBOARD=custom\n",
+    )
+    .unwrap();
+    app.load_target(&scratch.0);
+    assert_eq!(app.board_id, "custom");
+    app.device = "LFE5U-25F".into();
+    app.package = "CABGA381".into();
+    assert!(app.save_project_cfg());
+    assert!(
+        fs::read_to_string(scratch.0.join("design.cfg")).unwrap().contains("BOARD=custom"),
+        "same-family change should preserve BOARD=custom"
+    );
+    app.device = "iCE40UP5K".into();
+    app.package = "sg48".into();
+    assert!(app.save_project_cfg());
+    assert!(app.board_id.is_empty());
+    assert!(
+        !fs::read_to_string(scratch.0.join("design.cfg")).unwrap().contains("BOARD="),
+        "cross-family change must clear BOARD=custom"
+    );
 }
 
 #[test]
-fn min_window_size_matches_responsive_breakpoints() {
+fn virtual_fpga_honors_srcs_and_dirty_child_overlays() {
+    let scratch = Scratch::new();
+    fs::create_dir_all(scratch.0.join("rtl")).unwrap();
+    fs::write(
+        scratch.0.join("design.cfg"),
+        "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=top\nFREQ=12\nSRCS=rtl/top.v rtl/sub.v\n",
+    )
+    .unwrap();
+    let top_path = scratch.0.join("rtl").join("top.v");
+    let sub_path = scratch.0.join("rtl").join("sub.v");
+    let inc_path = scratch.0.join("defs.vh");
+    let hex_path = scratch.0.join("rom.hex");
+    fs::write(&top_path, "module top(input clk, output [7:0] led); sub u(.y(led)); endmodule\n").unwrap();
+    fs::write(&sub_path, "module sub(output [7:0] y); assign y = 8'h11; endmodule\n").unwrap();
+    fs::write(&inc_path, "`define VAL 8'h11\n").unwrap();
+    fs::write(&hex_path, "11\n").unwrap();
+    // Unlisted sibling HDL file that must NOT be pulled in when SRCS= is explicit.
+    fs::write(scratch.0.join("unused.v"), "module unused(output z); assign z = 1'b0; endmodule\n").unwrap();
+
+    let ctx = egui::Context::default();
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.do_open_project(&scratch.0, &ctx);
+
+    // Make unsaved edits to child module, header include, and memory file.
+    for (path, dirty_text) in [
+        (&sub_path, "module sub(output [7:0] y); assign y = 8'hAA; endmodule\n"),
+        (&inc_path, "`define VAL 8'hAA\n"),
+        (&hex_path, "AA\n"),
+    ] {
+        app.editor.open_file(path);
+        let i = app.editor.find_tab_by_path(path).unwrap();
+        app.editor.tabs[i].content = dirty_text.into();
+        app.editor.tabs[i].dirty = true;
+    }
+
+    app.open_project_in_virtual_fpga();
+    let (_, custom, top, _, files, _) = app.virtual_fpga.test_state();
+    assert!(custom);
+    assert_eq!(top, "top");
+    assert_eq!(files, &[sub_path.clone()], "SRCS= must be honored and unused.v excluded");
+    let overlays = app.virtual_fpga.test_overlays();
+    assert!(overlays.get(Path::new("rtl/sub.v")).is_some_and(|s| s.contains("8'hAA")));
+    assert!(overlays.get(Path::new("defs.vh")).is_some_and(|s| s.contains("8'hAA")));
+    assert!(overlays.get(Path::new("rom.hex")).is_some_and(|s| s.contains("AA")));
+
+    // Missing SRCS entry in dirty design.cfg surfaces an error cleanly instead of opening a broken session.
+    app.virtual_fpga.open = false;
+    let cfg_path = scratch.0.join("design.cfg");
+    app.editor.open_file(&cfg_path);
+    let cfg_i = app.editor.find_tab_by_path(&cfg_path).unwrap();
+    app.editor.tabs[cfg_i].content =
+        "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=top\nFREQ=12\nSRCS=rtl/top.v rtl/missing.v\n".into();
+    app.editor.tabs[cfg_i].dirty = true;
+    app.open_project_in_virtual_fpga();
+    assert!(!app.virtual_fpga.open, "missing SRCS file must not open a broken Virtual FPGA session");
+}
+
+#[test]
+fn dfu_boards_force_flash_destination_and_confirm_text_in_program_page() {
+    fn collect_text(shape: &egui::Shape, out: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| collect_text(s, out)),
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            _ => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    for (board_id, device, package) in [
+        ("fomu", "iCE40UP5K", "uwg30"),
+        ("orangecrab", "LFE5U-25F", "CSFBGA285"),
+        ("orangecrab02", "LFE5U-25F", "CSFBGA285"),
+    ] {
+        let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+        app.device = device.into();
+        app.package = package.into();
+        app.board_id = board_id.into();
+        app.programmer.detected = true;
+        app.programmer.tools = vec![("openFPGALoader".into(), "0.12".into())];
+        app.prog_tool = "openFPGALoader".into();
+        app.programmer.flash_mode = false; // Even if previously SRAM, DFU board MUST force flash!
+
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1000.0, 720.0))),
+            ..Default::default()
+        };
+        let mut texts = Vec::new();
+        for s in ctx
+            .run(input.clone(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| app.page_program(ui, ctx));
+            })
+            .shapes
+        {
+            collect_text(&s.shape, &mut texts);
+        }
+        assert!(app.programmer.flash_mode, "{board_id} must force flash_mode=true");
+        assert!(
+            texts.iter().any(|s| s.contains("USB DFU")),
+            "{board_id} should explain DFU flash behavior: {texts:?}"
+        );
+        assert!(
+            texts.iter().any(|s| s.contains("Write flash")),
+            "{board_id} action button should say Write flash: {texts:?}"
+        );
+        assert!(
+            !texts.iter().any(|s| s.contains("Load SRAM")),
+            "{board_id} must not present Load SRAM action: {texts:?}"
+        );
+
+        // Confirmation dialog for a DFU command always warns about permanent flash write.
+        app.programmer.pending_cmd = workspace::build_prog_command_with_board(
+            &app.root,
+            "openFPGALoader",
+            &app.flow(),
+            Some(board_id),
+            Path::new("top.bin"),
+            true,
+            "",
+        )
+        .unwrap();
+        app.programmer.pending_bitstream = "top.bin".into();
+        app.programmer.pending_flash = true;
+        app.programmer.pending_dfu = true;
+        app.programmer.confirm_open = true;
+        let mut conf_texts = Vec::new();
+        for _ in 0..2 {
+            conf_texts.clear();
+            for s in ctx
+                .run(input.clone(), |ctx| app.program_confirm_dialog(ctx))
+                .shapes
+            {
+                collect_text(&s.shape, &mut conf_texts);
+            }
+        }
+        assert!(
+            conf_texts.iter().any(|s| s.contains("Write flash?")),
+            "{board_id} confirm dialog must say Write flash?: {conf_texts:?}"
+        );
+        assert!(
+            conf_texts.iter().any(|s| s.contains("USB DFU")),
+            "{board_id} confirm dialog must explain DFU flash write: {conf_texts:?}"
+        );
+        assert!(
+            !conf_texts.iter().any(|s| s.contains("Load SRAM")),
+            "{board_id} confirm dialog must never say Load SRAM: {conf_texts:?}"
+        );
+    }
+}
+
+#[test]
+fn min_window_size_renders_studio_pages_and_dialogs_without_clipping() {
     assert_eq!(MIN_WINDOW_SIZE, [880.0, 560.0]);
+    fn collect_rects(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+        match shape {
+            egui::Shape::Vec(v) => v.iter().for_each(|s| collect_rects(s, out)),
+            egui::Shape::Text(t) => out.push((t.galley.text().to_owned(), t.visual_bounding_rect())),
+            _ => {}
+        }
+    }
+
+    let scratch = Scratch::new();
+    fs::write(
+        scratch.0.join("design.cfg"),
+        "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=top\nFREQ=12\nBOARD=icebreaker\n",
+    )
+    .unwrap();
+    fs::write(
+        scratch.0.join("top.v"),
+        "module top(input clk, output [1:0] led); assign led = {clk, ~clk}; endmodule\n",
+    )
+    .unwrap();
+    fs::write(scratch.0.join("top.pcf"), "set_io clk 35\nset_io led[0] 11\n").unwrap();
+
+    let ctx = egui::Context::default();
+    theme::install_fonts(&ctx);
+    let mut app = StudioApp::with_settings(&ctx, StudioSettings::default());
+    app.do_open_project(&scratch.0, &ctx);
+
+    let viewport = egui::Rect::from_min_size(
+        egui::Pos2::ZERO,
+        Vec2::new(MIN_WINDOW_SIZE[0], MIN_WINDOW_SIZE[1]),
+    );
+    let run_frame = |app: &mut StudioApp| -> Vec<(String, egui::Rect)> {
+        let mut rects = Vec::new();
+        for _ in 0..2 {
+            rects.clear();
+            let input = egui::RawInput {
+                screen_rect: Some(viewport),
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| {
+                app.top_bar(ctx);
+                app.status_bar(ctx);
+                if app.project.is_some() {
+                    app.nav(ctx);
+                }
+                if app.page == Page::Editor && app.project.is_some() && !app.focus_editor {
+                    app.editor_side_panels(ctx);
+                }
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::none().fill(pal().bg))
+                    .show(ctx, |ui| match app.page {
+                        Page::Home => app.page_home(ui, ctx),
+                        Page::Editor => app.page_editor(ui, ctx),
+                        Page::Constraints => app.page_constraints(ui, ctx),
+                        Page::Ip => app.page_ip(ui),
+                        Page::System => app.page_system(ui, ctx),
+                        Page::Simulation => app.page_simulation(ui, ctx),
+                        Page::Analyzer => app.page_analyzer(ui, ctx),
+                        Page::Reports => app.page_reports(ui),
+                        Page::Timing => app.page_timing(ui, ctx),
+                        Page::Chip => app.page_chip(ui, ctx),
+                        Page::Program => app.page_program(ui, ctx),
+                    });
+                app.dialogs(ctx);
+            });
+            for s in out.shapes {
+                collect_rects(&s.shape, &mut rects);
+            }
+        }
+        rects
+    };
+
+    let assert_reachable = |rects: &[(String, egui::Rect)], needle: &str, where_ctx: &str| {
+        let found = rects
+            .iter()
+            .find(|(text, _)| text.contains(needle))
+            .unwrap_or_else(|| panic!("missing '{needle}' on {where_ctx}"));
+        assert!(
+            found.1.left() >= -1.0
+                && found.1.top() >= -1.0
+                && found.1.right() <= viewport.right() + 2.0
+                && found.1.bottom() <= viewport.bottom() + 2.0,
+            "control '{needle}' clipped outside 880x560 on {where_ctx}: {:?}",
+            found.1
+        );
+    };
+
+    for (page, expected) in [
+        (Page::Editor, "Build"),
+        (Page::Constraints, "Apply"),
+        (Page::Ip, "Memory"),
+        (Page::Simulation, "Virtual FPGA"),
+        (Page::Reports, "Summary"),
+        (Page::Program, "Program device"),
+        (Page::Home, "New project"),
+    ] {
+        app.page = page;
+        let rects = run_frame(&mut app);
+        assert_reachable(&rects, expected, page.title());
+    }
+
+    // Dialogs also fit inside 880x560 without clipping or panicking.
+    app.page = Page::Editor;
+    app.new_project.open = true;
+    let np_rects = run_frame(&mut app);
+    assert_reachable(&np_rects, "New project", "NewProjectWizard");
+    app.new_project.open = false;
+
+    app.open_device_picker();
+    let dev_rects = run_frame(&mut app);
+    assert_reachable(&dev_rects, "Target device", "device_dialog");
+    app.show_devices = false;
+
+    app.open_project_in_virtual_fpga();
+    let vf_rects = run_frame(&mut app);
+    assert_reachable(&vf_rects, "Virtual FPGA", "VirtualFpga");
 }

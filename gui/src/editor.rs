@@ -397,30 +397,29 @@ impl EditorTab {
         let lang = Lang::from_name(&name);
         let mut tab = EditorTab::new(&name, Some(path.to_path_buf()), "", lang);
         match fs::read(path) {
-            Ok(mut bytes) => {
-                if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
-                    bytes.drain(..3);
-                    tab.bom = true;
+            Ok(bytes) => match decode_utf8_text(&bytes) {
+                Ok((c, crlf, bom)) => {
+                    tab.content = c;
+                    tab.crlf = crlf;
+                    tab.bom = bom;
                 }
-                match String::from_utf8(bytes) {
-                    Ok(s) => {
-                        let (c, crlf) = normalize_newlines(&s);
-                        tab.content = c;
-                        tab.crlf = crlf;
-                    }
-                    Err(e) => {
-                        let s = String::from_utf8_lossy(e.as_bytes()).to_string();
-                        let (c, crlf) = normalize_newlines(&s);
-                        tab.content = c;
-                        tab.crlf = crlf;
-                        tab.read_only = true;
-                        tab.notice = Some(
-                            "Opened read-only: this file is not valid UTF-8 text, so saving could corrupt it."
-                                .into(),
-                        );
-                    }
+                Err(_) => {
+                    let (rest, bom) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+                        Some(r) => (r, true),
+                        None => (bytes.as_slice(), false),
+                    };
+                    let s = String::from_utf8_lossy(rest).to_string();
+                    let (c, crlf) = normalize_newlines(&s);
+                    tab.content = c;
+                    tab.crlf = crlf;
+                    tab.bom = bom;
+                    tab.read_only = true;
+                    tab.notice = Some(
+                        "Opened read-only: this file is not valid UTF-8 text, so saving could corrupt it."
+                            .into(),
+                    );
                 }
-            }
+            },
             Err(e) => {
                 tab.read_only = true;
                 tab.unreadable = true;
@@ -440,15 +439,39 @@ impl EditorTab {
 
     /// Bytes to write to disk, restoring the original line endings and BOM.
     pub fn disk_bytes(&self) -> Vec<u8> {
-        let lf = self.content.replace("\r\n", "\n");
-        let text = if self.crlf { lf.replace('\n', "\r\n") } else { lf };
-        let mut out = Vec::with_capacity(text.len() + 3);
-        if self.bom {
-            out.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
-        }
-        out.extend_from_slice(text.as_bytes());
-        out
+        encode_disk_bytes(&self.content, self.crlf, self.bom)
     }
+}
+
+/// Decodes UTF-8 bytes using the editor's conventions: strips an optional UTF-8 BOM and
+/// normalises CRLF to LF, returning `(text, crlf, bom)`.
+pub(crate) fn decode_utf8_text(bytes: &[u8]) -> Result<(String, bool, bool), std::str::Utf8Error> {
+    let (rest, bom) = match bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        Some(r) => (r, true),
+        None => (bytes, false),
+    };
+    let s = std::str::from_utf8(rest)?;
+    let (text, crlf) = normalize_newlines(s);
+    Ok((text, crlf, bom))
+}
+
+/// Encodes text back to disk bytes, restoring `crlf` and `bom` without ever double-prepending a BOM.
+pub(crate) fn encode_disk_bytes(content: &str, crlf: bool, bom: bool) -> Vec<u8> {
+    let stripped = content.strip_prefix('\u{FEFF}').unwrap_or(content);
+    let lf = stripped.replace("\r\n", "\n");
+    let text = if crlf { lf.replace('\n', "\r\n") } else { lf };
+    let mut out = Vec::with_capacity(text.len() + if bom { 3 } else { 0 });
+    if bom {
+        out.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    }
+    out.extend_from_slice(text.as_bytes());
+    out
+}
+
+/// Reads a UTF-8 file from disk using the editor's BOM/newline conventions (`(text, crlf, bom)`).
+pub fn read_text_file(path: &Path) -> Result<(String, bool, bool), String> {
+    let bytes = fs::read(path).map_err(|e| friendly_io_error(&e))?;
+    decode_utf8_text(&bytes).map_err(|_| "file is not valid UTF-8 text".to_string())
 }
 
 fn normalize_newlines(s: &str) -> (String, bool) {
@@ -697,6 +720,8 @@ pub struct CodeEditor {
     pub request_project_search: bool,
     pub request_virtual_fpga: bool,
     pub generated_tb: Option<PathBuf>,
+    /// Monotonic counter bumped whenever tabs or their contents/dirty state change.
+    pub revision: u64,
 
     // private state
     ac_anchor: usize,
@@ -757,6 +782,7 @@ impl Default for CodeEditor {
             request_project_search: false,
             request_virtual_fpga: false,
             generated_tb: None,
+            revision: 1,
             ac_anchor: 0,
             ac_scroll_to_sel: false,
             sel: (0, 0),
@@ -858,6 +884,10 @@ impl CodeEditor {
     // Opening / closing
     // ---------------------------------------------------------------------
 
+    pub fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+    }
+
     /// Open `path` in a new tab, or focus it if it is already open. Never discards other tabs.
     pub fn open_file(&mut self, path: &Path) {
         if let Some(idx) = self.find_tab_by_path(path) {
@@ -872,6 +902,7 @@ impl CodeEditor {
         let idx = self.tabs.len() - 1;
         self.activate(idx);
         self.set_highlight(None);
+        self.bump_revision();
     }
 
     /// Replace all tabs with the project's main files: the top-level RTL file first, then other
@@ -906,6 +937,7 @@ impl CodeEditor {
         let idx = self.tabs.len() - 1;
         self.activate(idx);
         self.set_highlight(None);
+        self.bump_revision();
     }
 
     /// Re-read `path` from disk if it is open and has no unsaved changes (its undo history and
@@ -922,6 +954,7 @@ impl CodeEditor {
         let old_id = old.id;
         self.sym_cache.remove(&old_id);
         self.tabs[idx] = fresh;
+        self.bump_revision();
         if idx == self.active {
             self.cursor_line = 1;
             self.cursor_col = 1;
@@ -944,6 +977,7 @@ impl CodeEditor {
         self.find_cur = None;
         self.sym_cache.clear();
         self.set_highlight(None);
+        self.bump_revision();
     }
 
     /// Close tab `idx`. A tab with unsaved changes is not closed: an inline
@@ -976,6 +1010,7 @@ impl CodeEditor {
         }
         self.ac_open = false;
         self.find_cur = None;
+        self.bump_revision();
     }
 
     // ---------------------------------------------------------------------
@@ -1029,6 +1064,7 @@ impl CodeEditor {
                 self.saved_paths.push(path.clone());
                 tab.path = Some(path);
                 let n = tab.name.clone();
+                self.bump_revision();
                 self.info(format!("Saved {n}"));
             }
             Err(e) => self.error(format!("Couldn't save {e}")),
@@ -1039,44 +1075,64 @@ impl CodeEditor {
         std::mem::take(&mut self.saved_paths)
     }
 
-    /// Persist `content` directly to `path`, syncing any open tab for that file (or matching
-    /// unsaved tab with the same filename) and notifying the shell via `saved_paths`.
-    pub fn write_project_file(&mut self, path: &Path, content: &str) -> Result<(), String> {
-        let fname = path
-            .file_name()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let tab_idx = self.find_tab_by_path(path).or_else(|| {
+    /// Atomically persist `content` to `project_dir/fname`, rejecting external or dangling
+    /// symlinks and updating any open tab ONLY AFTER persistence succeeds. Preserves the
+    /// file's UTF-8 BOM and CRLF conventions without ever double-prepending a BOM.
+    pub fn write_project_file(
+        &mut self,
+        project_dir: &Path,
+        fname: &str,
+        content: &str,
+        disk_crlf: Option<bool>,
+        disk_bom: Option<bool>,
+    ) -> Result<PathBuf, String> {
+        let safe_name = crate::workspace::safe_file_name(fname)
+            .ok_or_else(|| format!("Invalid project file name: {fname}"))?;
+        let path = crate::core::project_file(project_dir, &safe_name)?;
+        let tab_idx = self.find_tab_by_path(&path).or_else(|| {
             self.tabs
                 .iter()
-                .position(|t| t.path.is_none() && t.name.eq_ignore_ascii_case(&fname))
+                .position(|t| t.path.is_none() && t.name.eq_ignore_ascii_case(&safe_name))
         });
-        if let Some(i) = tab_idx {
-            let tab = &mut self.tabs[i];
+
+        let stripped = content.strip_prefix('\u{FEFF}').unwrap_or(content);
+        let (norm, had_crlf) = normalize_newlines(stripped);
+        let (crlf, bom) = if let Some(i) = tab_idx {
+            let tab = &self.tabs[i];
             if tab.read_only || tab.unreadable {
                 return Err(format!("{} is read-only", tab.name));
             }
-            let (norm, had_crlf) = normalize_newlines(content);
+            if tab.path.is_some() {
+                (tab.crlf, tab.bom)
+            } else {
+                (
+                    disk_crlf.unwrap_or(tab.crlf || had_crlf),
+                    disk_bom.unwrap_or(tab.bom),
+                )
+            }
+        } else {
+            (disk_crlf.unwrap_or(had_crlf), disk_bom.unwrap_or(false))
+        };
+
+        let bytes = encode_disk_bytes(&norm, crlf, bom);
+        crate::core::replace_file(&path, &bytes)
+            .map_err(|e| format!("{safe_name}: {}", friendly_io_error(&e)))?;
+
+        if let Some(i) = tab_idx {
+            let tab = &mut self.tabs[i];
             tab.content = norm;
-            if tab.path.is_none() {
-                tab.crlf = had_crlf;
-            }
-            fs::write(path, tab.disk_bytes())
-                .map_err(|e| format!("{}: {}", tab.name, friendly_io_error(&e)))?;
+            tab.crlf = crlf;
+            tab.bom = bom;
             tab.dirty = false;
-            tab.path = Some(path.to_path_buf());
-            if !fname.is_empty() {
-                tab.name = fname;
-                tab.lang = Lang::from_name(&tab.name);
-            }
+            tab.path = Some(path.clone());
+            tab.name = safe_name;
+            tab.lang = Lang::from_name(&tab.name);
             let id = tab.id;
             self.sym_cache.remove(&id);
-        } else {
-            fs::write(path, content.as_bytes())
-                .map_err(|e| format!("{fname}: {}", friendly_io_error(&e)))?;
         }
-        self.saved_paths.push(path.to_path_buf());
-        Ok(())
+        self.saved_paths.push(path.clone());
+        self.bump_revision();
+        Ok(path)
     }
 
     /// Interactive Save All must not let a pending project switch or quit discard untitled tabs.
@@ -1118,10 +1174,14 @@ impl CodeEditor {
         }
         if failures.is_empty() {
             if count > 0 {
+                self.bump_revision();
                 self.info(format!("Saved {count} file{}", if count == 1 { "" } else { "s" }));
             }
             Ok(count)
         } else {
+            if count > 0 {
+                self.bump_revision();
+            }
             let msg = format!("Couldn't save {}", failures.join("; "));
             self.error(msg.clone());
             Err(msg)
@@ -1424,25 +1484,48 @@ impl CodeEditor {
         };
 
         if let Some(dir) = self.project_dir.clone().filter(|d| d.is_dir()) {
+            use std::io::Write;
             let safe_stem = crate::workspace::sanitize_ident(&base_stem);
             let stem = if safe_stem.is_empty() { "tb_design".to_string() } else { safe_stem };
-            let (tb_ident, fname) = self.unique_project_tb_name(&dir, &stem, ext);
-            let path = match crate::core::project_file(&dir, &fname) {
-                Ok(p) => p,
-                Err(e) => {
-                    self.error(e);
-                    return;
+            for idx in 1u32..=10_000 {
+                let tb_ident = if idx == 1 {
+                    stem.clone()
+                } else {
+                    format!("{stem}_{idx}")
+                };
+                let fname = format!("{tb_ident}.{ext}");
+                if self.tabs.iter().any(|t| t.name.eq_ignore_ascii_case(&fname)) {
+                    continue;
                 }
-            };
-            let (code, _lang) = render(&tb_ident);
-            if let Err(e) = fs::write(&path, code.as_bytes()) {
-                self.error(format!("Couldn't save {fname}: {}", friendly_io_error(&e)));
-                return;
+                let path = dir.join(&fname);
+                match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+                    Ok(mut file) => {
+                        let (code, _lang) = render(&tb_ident);
+                        if let Err(e) = file.write_all(code.as_bytes()) {
+                            drop(file);
+                            let _ = fs::remove_file(&path);
+                            self.error(format!("Couldn't save {fname}: {}", friendly_io_error(&e)));
+                            return;
+                        }
+                        drop(file);
+                        self.saved_paths.push(path.clone());
+                        self.generated_tb = Some(path.clone());
+                        self.open_file(&path);
+                        self.info(format!("Saved {fname} — press F5 to simulate"));
+                        return;
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists
+                        || path.symlink_metadata().is_ok_and(|m| m.is_dir()) =>
+                    {
+                        continue
+                    }
+                    Err(e) => {
+                        self.error(format!("Couldn't save {fname}: {}", friendly_io_error(&e)));
+                        return;
+                    }
+                }
             }
-            self.saved_paths.push(path.clone());
-            self.generated_tb = Some(path.clone());
-            self.open_file(&path);
-            self.info(format!("Saved {fname} — press F5 to simulate"));
+            self.error(format!("Couldn't pick a free testbench filename for {stem}.{ext}"));
             return;
         }
 
@@ -1452,24 +1535,6 @@ impl CodeEditor {
         let (code, lang) = render(tb_ident);
         self.new_tab(&name, &code, lang);
         self.info(format!("Created {name}"));
-    }
-
-    fn unique_project_tb_name(&self, dir: &Path, stem: &str, ext: &str) -> (String, String) {
-        let taken = |ident: &str| {
-            let fname = format!("{ident}.{ext}");
-            dir.join(&fname).symlink_metadata().is_ok()
-                || self.tabs.iter().any(|t| t.name.eq_ignore_ascii_case(&fname))
-        };
-        if !taken(stem) {
-            return (stem.to_string(), format!("{stem}.{ext}"));
-        }
-        for i in 2.. {
-            let ident = format!("{stem}_{i}");
-            if !taken(&ident) {
-                return (ident.clone(), format!("{ident}.{ext}"));
-            }
-        }
-        unreachable!()
     }
 
     fn unique_tab_name(&self, want: &str) -> String {
@@ -1518,6 +1583,7 @@ impl CodeEditor {
             tab.content = new;
             tab.dirty = true;
             let idx = self.active;
+            self.bump_revision();
             self.jump_to(idx, self.cursor_line.max(1), Some((caret_col, caret_col)), true, false);
         }
     }
@@ -1535,6 +1601,7 @@ impl CodeEditor {
             tab.content = new;
             tab.dirty = true;
             let idx = self.active;
+            self.bump_revision();
             self.jump_to(idx, line0 + 2, Some((col, col)), true, false);
         }
     }
@@ -1631,6 +1698,7 @@ impl CodeEditor {
             tab.content.replace_range(span, &self.replace_with);
             tab.dirty = true;
             self.remember_replacement(ctx, old);
+            self.bump_revision();
         }
         let next_from = m.chars + self.replace_with.chars().count();
         self.refresh_doc();
@@ -1670,6 +1738,7 @@ impl CodeEditor {
         let old = std::mem::replace(&mut tab.content, result);
         tab.dirty = true;
         self.remember_replacement(ctx, old);
+        self.bump_revision();
         self.info(format!("Replaced {changed} occurrence{}", if changed == 1 { "" } else { "s" }));
         self.refresh_doc();
         self.refresh_find();
@@ -1782,6 +1851,7 @@ impl CodeEditor {
         let new_char = start_char + insert.chars().count();
         self.cursor_char_idx = new_char;
         self.pending_cursor_idx = Some(new_char);
+        self.bump_revision();
     }
 }
 
@@ -3262,6 +3332,7 @@ impl CodeEditor {
             if let Some(t) = self.tabs.get_mut(idx) {
                 t.dirty = true;
             }
+            self.bump_revision();
             self.set_highlight(None);
             self.refresh_doc();
         }
@@ -6371,6 +6442,113 @@ mod tests {
         assert!(standalone.active_tab().unwrap().path.is_none());
         assert!(standalone.active_tab().unwrap().dirty);
 
+        // If tb_counter_3.v is a dangling symlink (when OS allows symlinks), create_new skips it cleanly.
+        let tb3 = dir.join("tb_counter_3.v");
+        let made_link = {
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(dir.join("missing_target.v"), &tb3).is_ok()
+            }
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_file(dir.join("missing_target.v"), &tb3).is_ok()
+            }
+        };
+        if made_link {
+            ed.open_file(&top_v);
+            ed.generate_testbench_for_active();
+            let tb4 = dir.join("tb_counter_4.v");
+            assert!(tb4.is_file(), "should skip dangling symlink tb_counter_3.v and create tb_counter_4.v");
+            assert!(fs::read_to_string(&tb4).unwrap().contains("module tb_counter_4;"));
+            assert!(!dir.join("missing_target.v").exists(), "dangling symlink target must never be created");
+        }
+
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_project_file_preserves_bom_crlf_atomically_and_never_mutates_tab_on_failure() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_atomic_save_{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("fpgaflow_atomic_out_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        let bom = b"\xEF\xBB\xBF";
+        let initial = [bom.as_slice(), b"set_io clk 35\r\nset_io led 11\r\n"].concat();
+        let pcf = dir.join("pins.pcf");
+        fs::write(&pcf, &initial).unwrap();
+
+        // 1. Clean open tab with BOM+CRLF: saving must NOT double-prepend BOM and must keep CRLF.
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.open_file(&pcf);
+        assert!(ed.tabs[0].bom && ed.tabs[0].crlf && !ed.tabs[0].dirty);
+        assert!(!ed.tabs[0].content.starts_with('\u{FEFF}'));
+        ed.write_project_file(&dir, "pins.pcf", "set_io clk 35\nset_io led 37\n", None, None)
+            .unwrap();
+        let raw = fs::read(&pcf).unwrap();
+        assert_eq!(raw, [bom.as_slice(), b"set_io clk 35\r\nset_io led 37\r\n"].concat());
+        assert!(!raw[3..].starts_with(bom), "must never double-prepend UTF-8 BOM");
+        assert!(!ed.tabs[0].dirty && ed.tabs[0].content == "set_io clk 35\nset_io led 37\n");
+
+        // 2. Dirty open tab with BOM+CRLF: persists without double BOM and clears dirty.
+        ed.tabs[0].content = "set_io clk 35\nset_io led 39\n".into();
+        ed.tabs[0].dirty = true;
+        ed.write_project_file(&dir, "pins.pcf", "\u{FEFF}set_io clk 35\nset_io led 40\n", None, None)
+            .unwrap();
+        let raw = fs::read(&pcf).unwrap();
+        assert_eq!(raw, [bom.as_slice(), b"set_io clk 35\r\nset_io led 40\r\n"].concat());
+        assert!(!ed.tabs[0].dirty && !ed.tabs[0].content.starts_with('\u{FEFF}'));
+
+        // 3. Closed file on disk with BOM+CRLF: caller passes decoded (crlf, bom), preserves single BOM + CRLF.
+        ed.close_all();
+        let (decoded, crlf, had_bom) = read_text_file(&pcf).unwrap();
+        assert!(crlf && had_bom && decoded.starts_with("set_io clk 35"));
+        ed.write_project_file(&dir, "pins.pcf", "set_io clk 35\nset_io led 41\n", Some(crlf), Some(had_bom))
+            .unwrap();
+        let raw = fs::read(&pcf).unwrap();
+        assert_eq!(raw, [bom.as_slice(), b"set_io clk 35\r\nset_io led 41\r\n"].concat());
+
+        // 4. Forced write failure (destination is an existing directory): editor tab must stay UNMUTATED.
+        let blocked = dir.join("blocked.pcf");
+        fs::create_dir_all(&blocked).unwrap();
+        ed.new_tab("blocked.pcf", "original unsaved text\n", Lang::Pcf);
+        let rev_before = ed.revision;
+        let err = ed.write_project_file(&dir, "blocked.pcf", "new text that fails\n", None, None);
+        assert!(err.is_err(), "writing over a directory must fail");
+        assert_eq!(ed.tabs[0].content, "original unsaved text\n", "tab content must not mutate on failed write");
+        assert!(ed.tabs[0].dirty, "tab must remain dirty on failed write");
+        assert!(ed.tabs[0].path.is_none(), "tab path must remain None on failed write");
+        assert_eq!(ed.revision, rev_before);
+
+        // 5. Path traversal and external/dangling symlinks are rejected.
+        assert!(ed.write_project_file(&dir, "../escape.pcf", "bad\n", None, None).is_err());
+        let ext_target = outside.join("secret.pcf");
+        fs::write(&ext_target, "original external\n").unwrap();
+        let ext_link = dir.join("ext_link.pcf");
+        let dangling_link = dir.join("dangling_link.pcf");
+        let made_links = {
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&ext_target, &ext_link).is_ok()
+                    && std::os::unix::fs::symlink(outside.join("nope.pcf"), &dangling_link).is_ok()
+            }
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_file(&ext_target, &ext_link).is_ok()
+                    && std::os::windows::fs::symlink_file(outside.join("nope.pcf"), &dangling_link).is_ok()
+            }
+        };
+        if made_links {
+            assert!(ed.write_project_file(&dir, "ext_link.pcf", "pwned\n", None, None).is_err());
+            assert_eq!(fs::read_to_string(&ext_target).unwrap(), "original external\n");
+            assert!(ed.write_project_file(&dir, "dangling_link.pcf", "pwned\n", None, None).is_err());
+            assert!(!outside.join("nope.pcf").exists());
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
     }
 }

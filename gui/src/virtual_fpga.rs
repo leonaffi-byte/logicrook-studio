@@ -56,6 +56,241 @@ impl Drop for Session {
         let _ = self.child.wait();
     }
 }
+struct StagedSession {
+    vhdl_files: Vec<PathBuf>,
+    verilog_files: Vec<PathBuf>,
+    include_dirs: Vec<PathBuf>,
+    system_files: Vec<String>,
+}
+
+const DATA_EXTS: &[&str] = &["hex", "mem", "mif", "dat", "init", "coe"];
+
+fn is_data_ext(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| DATA_EXTS.iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+fn validate_overlay_rel(rel: &Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+    if rel.as_os_str().is_empty()
+        || rel
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(format!("Unsafe project overlay path: {}", rel.display()));
+    }
+    let clean: PathBuf = rel
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(p) => Some(p),
+            _ => None,
+        })
+        .collect();
+    if clean.as_os_str().is_empty() {
+        return Err(format!("Unsafe project overlay path: {}", rel.display()));
+    }
+    Ok(clean)
+}
+
+/// Copies memory initialisation files (`.hex`, `.mem`, ...) from `project_dir` into `dest`,
+/// returning an error if any directory or file copy fails.
+fn copy_project_data_files(project_dir: &Path, dest: &Path) -> Result<usize, String> {
+    fn walk(
+        dir: &Path,
+        rel: &Path,
+        depth: usize,
+        out: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> Result<(), String> {
+        let rd = fs::read_dir(dir)
+            .map_err(|e| format!("Cannot read project directory {}: {e}", dir.display()))?;
+        for entry in rd {
+            let e = entry.map_err(|e| format!("Cannot read entry in {}: {e}", dir.display()))?;
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if p.is_dir() {
+                let l = name.to_lowercase();
+                if depth < 3
+                    && !name.starts_with('.')
+                    && !matches!(l.as_str(), "build" | "target" | "node_modules")
+                {
+                    walk(&p, &rel.join(&name), depth + 1, out)?;
+                }
+            } else if is_data_ext(&p) {
+                let meta = fs::metadata(&p)
+                    .map_err(|e| format!("Cannot read metadata for {}: {e}", p.display()))?;
+                if meta.len() <= 64 * 1024 * 1024 {
+                    out.push((p, rel.join(&name)));
+                }
+            }
+        }
+        Ok(())
+    }
+    let mut found = Vec::new();
+    walk(project_dir, Path::new(""), 0, &mut found)?;
+    for (src, rel) in &found {
+        let dst = dest.join(rel);
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Cannot create staging directory for {}: {e}", rel.display()))?;
+        }
+        fs::copy(src, &dst)
+            .map_err(|e| format!("Cannot copy data file {}: {e}", rel.display()))?;
+    }
+    Ok(found.len())
+}
+
+fn push_unique_dir(dirs: &mut Vec<PathBuf>, dir: PathBuf) {
+    if !dirs.iter().any(|d| d == &dir) {
+        dirs.push(dir);
+    }
+}
+
+/// Stages project data files, dirty editor overlays (top, child modules, includes, memory files),
+/// and resolved HDL sources into `dir` BEFORE running GHDL or Icarus Verilog.
+fn stage_session_files(
+    dir: &Path,
+    source: &str,
+    bench: &str,
+    adapter: &Adapter,
+) -> Result<StagedSession, String> {
+    let mut include_dirs: Vec<PathBuf> = Vec::new();
+    let mut system_files: Vec<String> = Vec::new();
+
+    // 1. Stage memory/data files FIRST so GHDL elaboration AND Icarus/vvp see them.
+    if let Some(project) = adapter.system.as_ref().and_then(|s| s.project.as_ref()) {
+        copy_project_data_files(project, dir)?;
+        let sources = dir.join("src");
+        fs::create_dir_all(&sources).map_err(|e| e.to_string())?;
+        system_files = fpgaflow_studio::system::copy_sources(project, &sources)?;
+    } else if let Some(project) = adapter.project_dir.as_ref() {
+        copy_project_data_files(project, dir)?;
+    }
+
+    // 2. Stage ALL dirty overlays (data files into `dir/<rel>`, HDL/headers into `dir/overlay/<rel>`).
+    let overlay_root = dir.join("overlay");
+    let mut staged_overlays: std::collections::BTreeMap<PathBuf, PathBuf> =
+        std::collections::BTreeMap::new();
+    if !adapter.overlays.is_empty() {
+        push_unique_dir(&mut include_dirs, overlay_root.clone());
+    }
+    for (raw_rel, text) in &adapter.overlays {
+        let rel = validate_overlay_rel(raw_rel)?;
+        let normalized = text.replace("\r\n", "\n");
+        if is_data_ext(&rel) {
+            let dst = dir.join(&rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    format!("Cannot stage data file {}: {e}", rel.display())
+                })?;
+            }
+            fs::write(&dst, normalized.as_bytes())
+                .map_err(|e| format!("Cannot stage data file {}: {e}", rel.display()))?;
+        } else {
+            let dst = overlay_root.join(&rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| {
+                    format!("Cannot stage overlay {}: {e}", rel.display())
+                })?;
+                if matches!(
+                    rel.extension().and_then(|s| s.to_str()),
+                    Some("vh" | "svh" | "inc")
+                ) {
+                    push_unique_dir(&mut include_dirs, parent.to_path_buf());
+                }
+            }
+            fs::write(&dst, normalized.as_bytes())
+                .map_err(|e| format!("Cannot stage overlay {}: {e}", rel.display()))?;
+            staged_overlays.insert(rel, dst);
+        }
+    }
+
+    // 3. Resolve dependency files against dirty overlays, surfacing missing files cleanly.
+    let canon_proj = adapter
+        .project_dir
+        .as_ref()
+        .and_then(|p| fs::canonicalize(p).ok());
+    let resolve_dep = |path: &Path| -> Result<PathBuf, String> {
+        if let Some(proj) = adapter.project_dir.as_ref() {
+            let rel_opt = path
+                .strip_prefix(proj)
+                .ok()
+                .map(Path::to_path_buf)
+                .or_else(|| {
+                    let cp = canon_proj.as_ref()?;
+                    let c = fs::canonicalize(path).ok()?;
+                    c.strip_prefix(cp).ok().map(Path::to_path_buf)
+                });
+            if let Some(rel) = rel_opt.and_then(|r| validate_overlay_rel(&r).ok()) {
+                if let Some(staged) = staged_overlays.get(&rel) {
+                    return Ok(staged.clone());
+                }
+            }
+        }
+        if !path.is_file() {
+            return Err(format!("Missing source file: {}", path.display()));
+        }
+        Ok(path.to_path_buf())
+    };
+
+    let mut vhdl_deps: Vec<PathBuf> = Vec::new();
+    let mut verilog_files: Vec<PathBuf> = Vec::new();
+    for path in &adapter.files {
+        let resolved = resolve_dep(path)?;
+        if Adapter::is_vhdl(&resolved) {
+            vhdl_deps.push(resolved);
+        } else {
+            verilog_files.push(resolved);
+        }
+    }
+
+    // 4. Write top source & compute topological VHDL dependency order when in VHDL mode.
+    let mut vhdl_files: Vec<PathBuf> = Vec::new();
+    if adapter.vhdl {
+        let top_vhd = dir.join("source.vhd");
+        fs::write(&top_vhd, source.replace("\r\n", "\n"))
+            .map_err(|e| format!("Cannot write source.vhd: {e}"))?;
+        let mut all_vhdl = vhdl_deps;
+        all_vhdl.push(top_vhd);
+        let mut texts = Vec::with_capacity(all_vhdl.len());
+        for p in &all_vhdl {
+            let txt = fs::read_to_string(p)
+                .map_err(|e| format!("Cannot read VHDL source {}: {e}", p.display()))?;
+            texts.push(txt);
+        }
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let order = crate::core::vhdl_order(&refs);
+        vhdl_files = order.into_iter().map(|i| all_vhdl[i].clone()).collect();
+    } else {
+        if !vhdl_deps.is_empty() {
+            return Err("Load the VHDL top file first for VHDL dependencies.".into());
+        }
+        fs::write(dir.join("source.sv"), source.replace("\r\n", "\n"))
+            .map_err(|e| format!("Cannot write source.sv: {e}"))?;
+    }
+
+    // 5. Write generated panel testbench.
+    fs::write(dir.join("panel.sv"), bench).map_err(|e| format!("Cannot write panel.sv: {e}"))?;
+
+    // 6. Include search order: dirty overlays FIRST, then `src`, then project_dir, then dep parents.
+    push_unique_dir(&mut include_dirs, dir.join("src"));
+    if let Some(project) = adapter.project_dir.as_ref() {
+        push_unique_dir(&mut include_dirs, project.clone());
+    }
+    for path in &verilog_files {
+        if let Some(folder) = path.parent() {
+            push_unique_dir(&mut include_dirs, folder.to_path_buf());
+        }
+    }
+
+    Ok(StagedSession {
+        vhdl_files,
+        verilog_files,
+        include_dirs,
+        system_files,
+    })
+}
+
 impl Session {
     #[cfg(test)]
     fn start(root: &Path, source: &str, bench: &str) -> Result<Self, String> {
@@ -63,7 +298,7 @@ impl Session {
     }
 
     #[cfg(test)]
-    fn compile(root: &Path, source: &str, bench: &str, adapter: &Adapter) -> Result<Self, String> {
+    pub(super) fn compile(root: &Path, source: &str, bench: &str, adapter: &Adapter) -> Result<Self, String> {
         Self::compile_with_cancel(root, source, bench, adapter, &AtomicBool::new(false))
     }
 
@@ -92,17 +327,13 @@ impl Session {
         ));
         fs::create_dir(&folder).map_err(|e| e.to_string())?;
         let dir = Scratch(folder);
-        let (vhdl, verilog): (Vec<_>, Vec<_>) = adapter
-            .files
-            .iter()
-            .partition(|path| Adapter::is_vhdl(path));
+        let staged = stage_session_files(&dir.0, source, bench, adapter)?;
         if adapter.vhdl {
             let mut cmd = simulator("ghdl").ok_or("Install GHDL for VHDL simulation.")?;
-            fs::write(dir.0.join("source.vhd"), source).map_err(|e| e.to_string())?;
             cmd.current_dir(&dir.0)
                 .args(["--synth", "--std=08", "--out=verilog"])
-                .args(vhdl)
-                .args(["source.vhd", "-e", &adapter.top]);
+                .args(&staged.vhdl_files)
+                .args(["-e", &adapter.top]);
             let file = fs::File::create(dir.0.join("source.sv")).map_err(|e| e.to_string())?;
             let result = engine::run_proc_stdout_to(cmd, file, Some(cancel), Some(Duration::from_secs(30)));
             if cancel.load(Ordering::Relaxed) {
@@ -115,32 +346,12 @@ impl Session {
                     result.output.chars().take(2000).collect::<String>()
                 ));
             }
-        } else {
-            if !vhdl.is_empty() {
-                return Err("Load the VHDL top file first for VHDL dependencies.".into());
-            }
-            fs::write(dir.0.join("source.sv"), source).map_err(|e| e.to_string())?;
         }
-        fs::write(dir.0.join("panel.sv"), bench).map_err(|e| e.to_string())?;
-        for path in &verilog {
-            if let Some(folder) = path.parent() {
-                compile.arg("-I").arg(folder);
-            }
+        compile.current_dir(&dir.0).arg("-g2012");
+        for inc in &staged.include_dirs {
+            compile.arg("-I").arg(inc);
         }
-        let mut system = Vec::new();
-        if let Some(project) = adapter.system.as_ref().and_then(|s| s.project.as_ref()) {
-            engine::copy_data_files(project, &[&dir.0]);
-            let sources = dir.0.join("src");
-            fs::create_dir(&sources).map_err(|e| e.to_string())?;
-            system = fpgaflow_studio::system::copy_sources(project, &sources)?;
-        } else if let Some(project) = adapter.project_dir.as_ref() {
-            engine::copy_data_files(project, &[&dir.0]);
-            compile.arg("-I").arg(project);
-        }
-        compile.current_dir(&dir.0).args([
-            "-g2012",
-            "-I",
-            "src",
+        compile.args([
             "-s",
             "fpgaflow_panel",
             "-o",
@@ -148,15 +359,15 @@ impl Session {
             "panel.sv",
             "source.sv",
         ]);
-        for path in verilog {
+        for path in &staged.verilog_files {
             if !matches!(
                 path.extension().and_then(|s| s.to_str()),
-                Some("vh" | "svh")
+                Some("vh" | "svh" | "inc")
             ) {
                 compile.arg(path);
             }
         }
-        compile.args(system.iter().map(|name| format!("src/{name}")));
+        compile.args(staged.system_files.iter().map(|name| format!("src/{name}")));
         let mut log = String::new();
         let outcome = engine::run_proc(compile, Some(cancel), Some(Duration::from_secs(15)), &mut |s| {
             if log.len() < 3000 {
@@ -278,6 +489,22 @@ impl Session {
     }
 }
 
+pub(super) struct ProjectVirtualLoad {
+    pub project_dir: PathBuf,
+    pub top_file: PathBuf,
+    pub top_text: String,
+    pub top_module: chip_planner::HdlModule,
+    pub dep_files: Vec<PathBuf>,
+    pub overlays: std::collections::BTreeMap<PathBuf, String>,
+    pub board: Option<workspace::BoardPreset>,
+    pub freq_mhz: f64,
+}
+
+pub(super) enum PendingVirtualLoad {
+    Project(Box<ProjectVirtualLoad>),
+    Demo(Option<workspace::BoardPreset>),
+}
+
 pub(super) struct VirtualFpga {
     pub open: bool,
     source: String,
@@ -307,7 +534,9 @@ pub(super) struct VirtualFpga {
     packet: Vec<u8>,
     record: bool,
     pub trace: Option<PathBuf>,
-    edits: std::collections::HashMap<&'static str, (String, bool, Adapter)>,
+    edits: std::collections::HashMap<&'static str, (String, bool, Adapter, bool)>,
+    scratch_dirty: bool,
+    pending_load: Option<PendingVirtualLoad>,
     pressed: u16,
     led: [u8; FRAME],
     error: String,
@@ -326,6 +555,8 @@ impl Default for VirtualFpga {
             record: false,
             trace: None,
             edits: Default::default(),
+            scratch_dirty: false,
+            pending_load: None,
             pressed: 0,
             starting: None,
             compile_cancel: Arc::new(AtomicBool::new(false)),
@@ -365,28 +596,39 @@ impl VirtualFpga {
         self.session = None;
     }
 
+    pub(super) fn has_scratch_edits(&self) -> bool {
+        self.scratch_dirty
+            || (!self.adapter.custom && !self.starter && self.source != self.layout.demo())
+    }
+
     pub(super) fn select(&mut self, board: Option<workspace::BoardPreset>) {
         let next = Panel::new(board);
         if self.layout.id() == next.id() {
             return;
         }
+        let dirty = self.has_scratch_edits();
         self.reset();
         self.sw = 0;
         self.search.clear();
-        self.edits.insert(
-            self.layout.id(),
-            (
-                std::mem::take(&mut self.source),
-                self.starter,
-                std::mem::take(&mut self.adapter),
-            ),
-        );
+        if dirty {
+            self.edits.insert(
+                self.layout.id(),
+                (
+                    std::mem::take(&mut self.source),
+                    self.starter,
+                    std::mem::take(&mut self.adapter),
+                    true,
+                ),
+            );
+        } else {
+            self.edits.remove(self.layout.id());
+        }
         self.layout = next;
         self.gpio = 0;
-        (self.source, self.starter, self.adapter) = self
+        (self.source, self.starter, self.adapter, self.scratch_dirty) = self
             .edits
             .remove(self.layout.id())
-            .unwrap_or_else(|| (self.layout.demo(), false, Adapter::default()));
+            .unwrap_or_else(|| (self.layout.demo(), false, Adapter::default(), false));
     }
 
     fn reset(&mut self) {
@@ -869,8 +1111,101 @@ impl VirtualFpga {
         )
     }
 
+    #[cfg(test)]
+    pub(super) fn test_overlays(&self) -> &std::collections::BTreeMap<PathBuf, String> {
+        &self.adapter.overlays
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_warnings(&self) -> &[String] {
+        &self.adapter.warnings
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_scratch_state(&self) -> (bool, bool) {
+        (self.scratch_dirty, self.pending_load.is_some())
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_edit_scratch(&mut self, new_source: &str, new_ports: Option<&str>) {
+        self.source = new_source.to_string();
+        if let Some(p) = new_ports {
+            self.adapter.ports = p.to_string();
+        }
+        self.scratch_dirty = true;
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_confirm_pending(&mut self, replace: bool) {
+        if replace {
+            if let Some(pending) = self.pending_load.take() {
+                self.apply_pending_load(pending);
+            }
+        } else {
+            self.pending_load = None;
+        }
+    }
+
+    #[cfg(test)]
+    fn test_compile_session(&self, root: &Path) -> Result<Session, String> {
+        let bench = if self.adapter.custom {
+            self.adapter.bench(&self.layout, false)?
+        } else {
+            self.layout.instrument(None, self.uart_enabled(), false)
+        };
+        Session::compile(root, &self.source, &bench, &self.adapter)
+    }
+
     fn panel(&mut self, ui: &mut egui::Ui) {
         let p = pal();
+        if let Some(prompt) = self.pending_load.as_ref().map(|pending| match pending {
+            PendingVirtualLoad::Project(req) => (
+                format!(
+                    "Unsaved scratch edits in Virtual FPGA. Replace them with project \"{}\"?",
+                    req.top_module.name
+                ),
+                "Replace with project",
+            ),
+            PendingVirtualLoad::Demo(_) => (
+                "Unsaved scratch edits in Virtual FPGA. Replace them with the default demo?".to_string(),
+                "Open demo",
+            ),
+        }) {
+            let mut decision: Option<bool> = None;
+            egui::Frame::none()
+                .fill(p.surface)
+                .stroke(theme::stroke(1., p.warning))
+                .rounding(8.)
+                .inner_margin(10.)
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(icon::WARNING).color(p.warning));
+                        ui.label(RichText::new(prompt.0).color(p.text));
+                    });
+                    ui.add_space(6.);
+                    ui.horizontal_wrapped(|ui| {
+                        if theme::primary_button(ui, "", prompt.1).clicked() {
+                            decision = Some(true);
+                        }
+                        if theme::button(ui, "", "Keep scratch edits").clicked() {
+                            decision = Some(false);
+                        }
+                    });
+                });
+            ui.add_space(8.);
+            match decision {
+                Some(true) => {
+                    if let Some(pending) = self.pending_load.take() {
+                        self.apply_pending_load(pending);
+                    }
+                }
+                Some(false) => {
+                    self.pending_load = None;
+                }
+                None => {}
+            }
+        }
         self.chooser(ui);
         ui.horizontal_wrapped(|ui| {
             let act = if self.run { "Pause" } else { "Run" };
@@ -1064,6 +1399,8 @@ impl VirtualFpga {
                 self.source = self.layout.demo();
                 self.starter = false;
                 self.sw = 0;
+                self.scratch_dirty = false;
+                self.pending_load = None;
             }
         });
         self.connections(ui);
@@ -1101,6 +1438,7 @@ impl VirtualFpga {
                     let error = std::mem::take(&mut self.error);
                     self.reset();
                     self.error = error;
+                    self.scratch_dirty = true;
                 }
             });
         ui.label(theme::small(
