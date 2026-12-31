@@ -104,6 +104,55 @@ fn find_in_system_path(name: &str) -> Option<PathBuf> {
     crate::packs::find_in_path(name)
 }
 
+/// Returns `lib_dir` only when it contains the flat relocatable GHDL library
+/// layout (`<lib_dir>/ieee` and `<lib_dir>/std`), as used by portable
+/// MSYS2/Windows and simulator pack installs. System packages such as
+/// Debian/Ubuntu place backend libraries in subdirectories like
+/// `/usr/lib/ghdl/mcode/` and rely on GHDL's compiled-in prefix instead of
+/// `GHDL_PREFIX`.
+fn ghdl_prefix_dir(lib_dir: &Path) -> Option<PathBuf> {
+    (lib_dir.join("ieee").is_dir() && lib_dir.join("std").is_dir()).then(|| lib_dir.to_path_buf())
+}
+
+/// Resolves a portable `GHDL_PREFIX` relative to `exe`, returning `None` when
+/// the adjacent `lib/ghdl` does not directly contain both `ieee` and `std`.
+pub(crate) fn ghdl_prefix_for_exe(exe: &Path) -> Option<PathBuf> {
+    let parent = exe.parent().filter(|p| !p.as_os_str().is_empty())?;
+    parent
+        .parent()
+        .and_then(|root| ghdl_prefix_dir(&root.join("lib").join("ghdl")))
+        .or_else(|| ghdl_prefix_dir(&parent.join("lib").join("ghdl")))
+}
+
+fn is_ghdl_exe(exe: &Path) -> bool {
+    exe.file_stem()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| {
+            s.eq_ignore_ascii_case("ghdl")
+                || s.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("ghdl-"))
+        })
+}
+
+fn simulator_command(program: &str, exe: &Path) -> Command {
+    let mut cmd = Command::new(exe);
+    if let Some(parent) = exe.parent().filter(|p| !p.as_os_str().is_empty()) {
+        let cur = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(joined) = std::env::join_paths(
+            std::iter::once(parent.to_path_buf()).chain(std::env::split_paths(&cur)),
+        ) {
+            cmd.env("PATH", joined);
+        }
+    }
+    if program == "ghdl" {
+        if let Some(ghdl_lib) = ghdl_prefix_for_exe(exe) {
+            cmd.env("GHDL_PREFIX", ghdl_lib);
+        }
+    }
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
 /// The interactive panel can run from a source checkout with just the simulators.
 /// Keep native bundle setup for packaged tools, without declaring a synthesis
 /// backend installed when only Icarus or GHDL is available.
@@ -118,23 +167,7 @@ pub fn panel_simulator(tc: Option<&NativeToolchain>, program: &str) -> Option<Co
         return Some(tc.cmd(path));
     }
     let exe = crate::packs::resolve_simulator(program, None)?;
-    let mut cmd = Command::new(&exe);
-    if let Some(parent) = exe.parent() {
-        let cur = std::env::var_os("PATH").unwrap_or_default();
-        if let Ok(joined) = std::env::join_paths(
-            std::iter::once(parent.to_path_buf()).chain(std::env::split_paths(&cur)),
-        ) {
-            cmd.env("PATH", joined);
-        }
-        if program == "ghdl" {
-            if let Some(ghdl_lib) = parent.parent().map(|r| r.join("lib/ghdl")).filter(|p| p.is_dir()) {
-                cmd.env("GHDL_PREFIX", ghdl_lib);
-            }
-        }
-    }
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    Some(cmd)
+    Some(simulator_command(program, &exe))
 }
 
 impl NativeToolchain {
@@ -245,14 +278,15 @@ impl NativeToolchain {
                 c.env("NEXTPNR_CHIPDB_PATH", v);
             }
         }
-        let ghdl_lib = exe
-            .parent()
-            .and_then(Path::parent)
-            .map(|r| r.join("lib").join("ghdl"))
-            .filter(|p| p.is_dir())
-            .unwrap_or_else(|| self.root.join("lib").join("ghdl"));
-        if ghdl_lib.is_dir() {
-            c.env("GHDL_PREFIX", &ghdl_lib);
+        if self.ghdl.as_deref() == Some(exe) || is_ghdl_exe(exe) {
+            let ghdl_lib = ghdl_prefix_for_exe(exe).or_else(|| {
+                exe.starts_with(&self.root)
+                    .then(|| ghdl_prefix_dir(&self.root.join("lib").join("ghdl")))
+                    .flatten()
+            });
+            if let Some(ghdl_lib) = ghdl_lib {
+                c.env("GHDL_PREFIX", &ghdl_lib);
+            }
         }
         #[cfg(windows)]
         c.creation_flags(CREATE_NO_WINDOW);
@@ -8232,6 +8266,106 @@ endmodule
         // Explicit SRCS including VHDL requires GHDL.
         fs::write(dir.join("design.cfg"), "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\nSRCS=demo.v unused.vhd\n").unwrap();
         assert!(project_needs_vhdl_synth(&dir));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn cmd_env(cmd: &Command, key: &str) -> Option<PathBuf> {
+        cmd.get_envs()
+            .find(|(k, _)| *k == std::ffi::OsStr::new(key))
+            .and_then(|(_, v)| v.map(PathBuf::from))
+    }
+
+    fn fake_toolchain(root: &Path, ghdl: Option<PathBuf>) -> NativeToolchain {
+        NativeToolchain {
+            root: root.to_path_buf(),
+            bin_dir: root.join("bin"),
+            share_dir: root.join("share"),
+            synth: Some(root.join("bin").join("yosys")),
+            pnr_ice40: None,
+            pnr_ecp5: None,
+            pnr_machxo2: None,
+            pnr_nexus: None,
+            pack_ice40: None,
+            time_ice40: None,
+            pack_ecp5: None,
+            pack_nexus: None,
+            iverilog: None,
+            vvp: None,
+            ghdl,
+        }
+    }
+
+    #[test]
+    fn ghdl_prefix_only_set_for_flat_portable_layout() {
+        let dir = new_run_dir("ghdl_prefix").unwrap();
+        let portable = dir.join("portable");
+        let portable_ghdl = portable.join("bin").join("ghdl");
+        let portable_lib = portable.join("lib").join("ghdl");
+        fs::create_dir_all(portable.join("bin")).unwrap();
+        fs::create_dir_all(portable_lib.join("ieee")).unwrap();
+        fs::create_dir_all(portable_lib.join("std")).unwrap();
+        fs::write(&portable_ghdl, "").unwrap();
+
+        // Portable/bundled layout: <root>/lib/ghdl/{ieee,std} -> sets GHDL_PREFIX.
+        assert_eq!(ghdl_prefix_dir(&portable_lib), Some(portable_lib.clone()));
+        assert_eq!(
+            cmd_env(&simulator_command("ghdl", &portable_ghdl), "GHDL_PREFIX"),
+            Some(portable_lib.clone())
+        );
+        let tc_portable = fake_toolchain(&portable, Some(portable_ghdl.clone()));
+        assert_eq!(
+            cmd_env(&tc_portable.cmd(&portable_ghdl), "GHDL_PREFIX"),
+            Some(portable_lib.clone())
+        );
+        assert_eq!(
+            cmd_env(&panel_simulator(Some(&tc_portable), "ghdl").unwrap(), "GHDL_PREFIX"),
+            Some(portable_lib.clone())
+        );
+        // Non-GHDL tools in the same toolchain do not receive GHDL_PREFIX.
+        assert_eq!(
+            cmd_env(&tc_portable.cmd(tc_portable.synth.as_ref().unwrap()), "GHDL_PREFIX"),
+            None
+        );
+
+        // Partial lib/ghdl (missing std or ieee, or file instead of dir) -> does NOT set GHDL_PREFIX.
+        let partial = dir.join("partial");
+        fs::create_dir_all(partial.join("lib/ghdl/ieee")).unwrap();
+        fs::write(partial.join("lib/ghdl/std"), "").unwrap();
+        assert_eq!(ghdl_prefix_dir(&partial.join("lib/ghdl")), None);
+        assert_eq!(ghdl_prefix_for_exe(&partial.join("bin/ghdl")), None);
+
+        // Debian/Ubuntu system layout: <root>/lib/ghdl/mcode/{ieee,std} without direct ieee/std.
+        let sys = dir.join("sys_usr");
+        let sys_ghdl = sys.join("bin").join("ghdl");
+        fs::create_dir_all(sys.join("bin")).unwrap();
+        fs::create_dir_all(sys.join("lib/ghdl/mcode/ieee")).unwrap();
+        fs::create_dir_all(sys.join("lib/ghdl/mcode/std")).unwrap();
+        fs::write(&sys_ghdl, "").unwrap();
+
+        assert_eq!(ghdl_prefix_dir(&sys.join("lib/ghdl")), None);
+        assert_eq!(
+            cmd_env(&simulator_command("ghdl", &sys_ghdl), "GHDL_PREFIX"),
+            None
+        );
+
+        // System GHDL used alongside a toolchain without bundled lib/ghdl -> unset.
+        let bare_tc_root = dir.join("bare_tc");
+        fs::create_dir_all(bare_tc_root.join("bin")).unwrap();
+        let tc_bare = fake_toolchain(&bare_tc_root, Some(sys_ghdl.clone()));
+        assert_eq!(cmd_env(&tc_bare.cmd(&sys_ghdl), "GHDL_PREFIX"), None);
+        assert_eq!(
+            cmd_env(&panel_simulator(Some(&tc_bare), "ghdl").unwrap(), "GHDL_PREFIX"),
+            None
+        );
+
+        // System GHDL must NOT inherit an unrelated bundled toolchain's lib/ghdl.
+        let tc_mixed = fake_toolchain(&portable, Some(sys_ghdl.clone()));
+        assert_eq!(cmd_env(&tc_mixed.cmd(&sys_ghdl), "GHDL_PREFIX"), None);
+        assert_eq!(
+            cmd_env(&panel_simulator(Some(&tc_mixed), "ghdl").unwrap(), "GHDL_PREFIX"),
+            None
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
