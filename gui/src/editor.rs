@@ -448,14 +448,15 @@ impl EditorTab {
     }
 
     /// Returns `true` if this tab was loaded or saved from disk and the file at `path` has since
-    /// been modified or deleted externally.
+    /// been modified or deleted externally, OR if this tab has never been loaded/saved from disk
+    /// (`disk_fingerprint == None`) yet a file already exists on disk at `path`.
     pub fn disk_changed_externally(&self, path: &Path) -> bool {
-        let Some(expected) = self.disk_fingerprint else {
-            return false;
-        };
-        match fs::read(path) {
-            Ok(bytes) => bytes_fingerprint(&bytes) != expected,
-            Err(_) => true,
+        match self.disk_fingerprint {
+            Some(expected) => match fs::read(path) {
+                Ok(bytes) => bytes_fingerprint(&bytes) != expected,
+                Err(_) => true,
+            },
+            None => path.is_file(),
         }
     }
 

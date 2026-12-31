@@ -1892,13 +1892,15 @@ fn page_ip_reuses_ports_and_constraints_cache_without_per_frame_fs_calls() {
     let scans_after_1 = app.wizard_ports_cache.fs_scans;
     assert_eq!(app.wizard_ports_cache.constraints_file.as_deref(), Some("top.pcf"));
 
-    // Frames 2..20 across Library, IpCores, Memory, and Constraints (both with existing AND absent
-    // constraints files) must perform ZERO additional filesystem checks in BOTH StudioApp AND WizardsHub!
+    // Frames 2..20 across all 6 tabs (Library, IpCores, Diagram, Clocking, Constraints, Memory)
+    // must perform ZERO additional filesystem checks in BOTH StudioApp AND WizardsHub!
     for tab in [
         wizards::WizardTab::Library,
         wizards::WizardTab::IpCores,
-        wizards::WizardTab::Memory,
+        wizards::WizardTab::Diagram,
+        wizards::WizardTab::Clocking,
         wizards::WizardTab::Constraints,
+        wizards::WizardTab::Memory,
     ] {
         app.wizards.tab = tab;
         // Frame 1 on this tab primes the tab's file-exists / existing-constraints cache.
