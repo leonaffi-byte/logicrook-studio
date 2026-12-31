@@ -164,7 +164,7 @@ pub fn packs_dir() -> Result<PathBuf, String> {
         return Ok(p);
     }
     let home = trusted_data_home().ok_or(
-        "cannot determine a trusted per-user data directory for chip databases (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
+        "cannot determine a trusted per-user data directory for chip databases (HOME / %LOCALAPPDATA% / XDG_DATA_HOME is not set to an absolute path)",
     )?;
     let p = home.join("databases").join(DB_VERSION);
     crate::packs::check_storage_dir_safe(&p, "chip database directory")?;

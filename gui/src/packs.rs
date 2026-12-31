@@ -320,7 +320,7 @@ pub fn trusted_packs_root() -> Result<PathBuf, String> {
         return Ok(p);
     }
     let home = chipdb::trusted_data_home().ok_or(
-        "cannot determine a trusted per-user data directory for tool packs (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
+        "cannot determine a trusted per-user data directory for tool packs (HOME / %LOCALAPPDATA% / XDG_DATA_HOME is not set to an absolute path)",
     )?;
     let p = home.join("packs");
     check_storage_dir_safe(&p, "tool packs directory")?;
@@ -342,7 +342,7 @@ pub fn trusted_registry_path() -> Result<PathBuf, String> {
         return Ok(reg);
     }
     let home = chipdb::trusted_data_home().ok_or(
-        "cannot determine a trusted per-user data directory for pack registry (HOME / LOCALAPPDATA / XDG_DATA_HOME is not set to an absolute path)",
+        "cannot determine a trusted per-user data directory for pack registry (HOME / %LOCALAPPDATA% / XDG_DATA_HOME is not set to an absolute path)",
     )?;
     check_storage_dir_safe(&home, "data directory")?;
     let reg = home.join(REGISTRY_FILE);
@@ -3039,8 +3039,13 @@ mod tests {
         assert!(!reg.exists());
 
         // Linking filesystem root must be refused.
-        let root_path = if cfg!(windows) { Path::new(r"C:\") } else { Path::new("/") };
-        assert!(validate_safe_dir(root_path).is_err());
+        let root_path = std::env::temp_dir()
+            .ancestors()
+            .last()
+            .expect("temp dir should have a filesystem root")
+            .to_path_buf();
+        let root_err = validate_safe_dir(&root_path).unwrap_err();
+        assert!(root_err.contains("filesystem root"), "{root_err}");
 
         // Linking a valid directory for each pack persists canonical paths in packs.json.
         for p in ToolPack::ALL {
