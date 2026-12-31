@@ -5112,9 +5112,13 @@ mod tests {
         let iverilog = tc.iverilog.expect("Icarus Verilog required for wizard checks");
         let dir = crate::engine::new_run_dir("wizard_test").unwrap();
         std::fs::write(dir.join("rom_init.hex"), MemoryImage { width: 8, words: (0..512).map(|i| i & 0xFF).collect() }.to_readmemh()).unwrap();
+        let ghdl_prefix = crate::engine::ghdl_prefix_for_exe(&ghdl);
         let mut failures = Vec::new();
         let run = |cmd: &mut Command, what: &str, failures: &mut Vec<String>| {
-            cmd.current_dir(&dir).env("YOSYS_DATDIR", root.join("share").join("yosys")).env("GHDL_PREFIX", root.join("lib").join("ghdl"));
+            cmd.current_dir(&dir).env("YOSYS_DATDIR", root.join("share").join("yosys"));
+            if let Some(ref prefix) = ghdl_prefix {
+                cmd.env("GHDL_PREFIX", prefix);
+            }
             #[cfg(windows)]
             if cmd.get_program() == yosys.as_os_str() {
                 if let Some(temp) = crate::engine::synthesis_temp_alias(&std::env::temp_dir()) {
@@ -5127,6 +5131,14 @@ mod tests {
             if !ok {
                 failures.push(format!("{what}\n{}\n{}", String::from_utf8_lossy(&o.stdout).lines().rev().take(15).collect::<Vec<_>>().join("\n"), String::from_utf8_lossy(&o.stderr)));
             }
+        };
+        let ghdl_synth = |file: &str, name: &str| {
+            let mut cmd = Command::new(&ghdl);
+            cmd.current_dir(&dir);
+            if let Some(ref prefix) = ghdl_prefix {
+                cmd.env("GHDL_PREFIX", prefix);
+            }
+            cmd.args(["--synth", "--std=08", "--out=verilog", file, "-e", name]).output().unwrap()
         };
         let synth_cmd = |fam: Family, top: &str| match fam {
             Family::Ice40 => format!("synth_ice40 -top {top}"),
@@ -5152,7 +5164,7 @@ mod tests {
                     } else {
                         run(Command::new(&ghdl).args(["-a", "--std=08", &file]), &format!("ghdl -a {file}"), &mut failures);
                         let vout = format!("{name}_ghdl.v");
-                        let o = Command::new(&ghdl).current_dir(&dir).env("GHDL_PREFIX", root.join("lib").join("ghdl")).args(["--synth", "--std=08", "--out=verilog", &file, "-e", &name]).output().unwrap();
+                        let o = ghdl_synth(&file, &name);
                         if o.status.success() {
                             std::fs::write(dir.join(&vout), &o.stdout).unwrap();
                             run(Command::new(&yosys).args(["-q", "-p", &format!("read_verilog {vout}; {}", synth_cmd(fam, &name))]), &format!("ghdl --synth + yosys {file}"), &mut failures);
@@ -5182,7 +5194,7 @@ mod tests {
                         }
                     } else {
                         run(Command::new(&ghdl).args(["-a", "--std=08", &file]), &format!("ghdl -a {file}"), &mut failures);
-                        let o = Command::new(&ghdl).current_dir(&dir).env("GHDL_PREFIX", root.join("lib").join("ghdl")).args(["--synth", "--std=08", "--out=verilog", &file, "-e", &name]).output().unwrap();
+                        let o = ghdl_synth(&file, &name);
                         if o.status.success() {
                             let vout = format!("{name}_ghdl.v");
                             std::fs::write(dir.join(&vout), &o.stdout).unwrap();
