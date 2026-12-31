@@ -4372,6 +4372,31 @@ impl PinPlanner {
                 ));
             }
         }
+        // Preserve pending constraint-only ports across intermediate rescans when their owning
+        // constraint file (or line) was removed externally so Apply still detects and reports the
+        // deletion conflict instead of silently discarding the pending edit.
+        let mut preserved_pending: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|port| !seen.contains(*port))
+            .filter(|port| {
+                !self.pending_disk_files.is_empty()
+                    || self.pending_baseline.get(*port).is_some_and(Option::is_some)
+            })
+            .cloned()
+            .collect();
+        preserved_pending.sort_by_cached_key(|p| p.to_lowercase());
+        for port in preserved_pending {
+            seen.insert(port.clone());
+            rows.push(mk(
+                port,
+                String::new(),
+                &old,
+                &self.pending,
+                &mut loaded_values,
+                &mut loaded_disk_state,
+            ));
+        }
         self.pending.retain(|p| seen.contains(p));
         self.pending_baseline.retain(|p, _| self.pending.contains(p));
         if self.pending.is_empty() {
@@ -4788,9 +4813,9 @@ impl PinPlanner {
                     }
                     if editor.tabs[i].dirty && editor.tabs[i].disk_changed_externally(&path) {
                         let name = editor.tabs[i].name.clone();
-                        let msg = if editor.tabs[i].disk_fingerprint.is_none() && path.is_file() {
+                        let msg = if editor.tabs[i].disk_fingerprint.is_none() {
                             format!(
-                                "{name} has unsaved editor changes and a file named {name} already exists on disk. Save or reconcile {name} before applying pins."
+                                "{name} has unsaved editor changes and a path named {name} already exists on disk. Save or reconcile {name} before applying pins."
                             )
                         } else {
                             format!(
@@ -6877,6 +6902,7 @@ mod tests {
         let mut ed2 = CodeEditor::default();
         ed2.close_all();
         ed2.new_tab("z_leds.pcf", "set_io led 11\n", Lang::Pcf);
+        ed2.tabs[0].dirty = false; // Clean tab so preflight passes and write_project_file fails mid-apply.
         let mut p2 = PinPlanner {
             package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(PackageInfo::new(
                 "sg48",
@@ -7104,6 +7130,7 @@ mod tests {
         let mut ed = CodeEditor::default();
         ed.close_all();
         ed.new_tab("z_second.pcf", "set_io clk 35\n", Lang::Pcf);
+        ed.tabs[0].dirty = false; // Clean tab so preflight passes and write_project_file fails mid-apply.
 
         let info = PackageInfo::new(
             "sg48",
@@ -7210,6 +7237,46 @@ mod tests {
         assert!(!pcf.exists(), "Apply must NOT silently recreate deleted top.pcf when tab is closed");
         assert!(planner2.pending.contains("led"), "pending edit must remain intact");
 
+        // Case C: Constraint-only port (NOT declared in HDL) edited in planner -> external file
+        // deletion (tab closed) -> intermediate rescan -> Apply must preserve the pending row and
+        // report the deletion conflict instead of dropping the pending port and its baseline!
+        fs::write(dir.join("top.v"), "module top(input clk); endmodule\n").unwrap();
+        fs::write(&pcf, "set_io clk 35\nset_io extra_pin 11\n").unwrap();
+        let mut ed3 = CodeEditor::default();
+        ed3.close_all();
+        let mut planner3 = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(PackageInfo::new(
+                "sg48",
+                ["35", "36", "11", "37"].map(|n| PackagePin { name: n.into(), ..Default::default() }).into(),
+            )))),
+            ..Default::default()
+        };
+        planner3.sync_from_editor(&ed3, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        let extra_i = planner3.rows.iter().position(|r| r.port == "extra_pin").expect("constraint-only port");
+        planner3.rows[extra_i].site = "37".into();
+        planner3.mark_pending("extra_pin");
+
+        fs::remove_file(&pcf).unwrap();
+        // Intermediate >2s rescan runs while top.pcf is gone:
+        planner3.sync_from_editor(&ed3, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        assert!(
+            planner3.pending.contains("extra_pin"),
+            "rescan must preserve pending constraint-only port after external deletion"
+        );
+        assert!(
+            planner3.rows.iter().any(|r| r.port == "extra_pin" && r.site == "37"),
+            "rescan must keep pending constraint-only row and its edited site"
+        );
+        planner3.apply(&mut ed3, Some(&dir), "ice40");
+        assert!(planner3.status_error, "expected external deletion error: {}", planner3.status_msg);
+        assert!(
+            planner3.status_msg.contains("deleted on disk"),
+            "expected deleted-on-disk message: {}",
+            planner3.status_msg
+        );
+        assert!(!pcf.exists(), "Apply must NOT silently recreate deleted top.pcf");
+        assert!(planner3.pending.contains("extra_pin"));
+
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -7264,6 +7331,47 @@ mod tests {
         );
         assert!(ed.tabs[tab_i].dirty && ed.tabs[tab_i].content.contains("# unsaved buffer"));
         assert!(planner.pending.contains("led"));
+
+        // Non-regular entry collision (existing directory at `z_dir.pcf`) on a dirty pathless tab
+        // must abort during preflight BEFORE writing earlier split file `a_first.pcf`!
+        let dir2 = std::env::temp_dir().join(format!("fpgaflow_pathless_dir_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir2);
+        fs::create_dir_all(&dir2).unwrap();
+        fs::write(dir2.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let a_first = dir2.join("a_first.pcf");
+        fs::write(&a_first, "set_io clk 35\n").unwrap();
+        fs::create_dir_all(dir2.join("z_dir.pcf")).unwrap();
+        let mut ed2 = CodeEditor::default();
+        ed2.close_all();
+        ed2.new_tab("z_dir.pcf", "set_io led 11\n", Lang::Pcf);
+        let z_i = ed2.tabs.iter().position(|t| t.name == "z_dir.pcf").unwrap();
+        ed2.tabs[z_i].dirty = true;
+        let mut planner2 = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(PackageInfo::new(
+                "sg48",
+                ["35", "36", "11", "37"].map(|n| PackagePin { name: n.into(), ..Default::default() }).into(),
+            )))),
+            ..Default::default()
+        };
+        planner2.sync_from_editor(&ed2, Some(&dir2), "ice40", "iCE40UP5K", "sg48", true);
+        planner2.rows[0].site = "36".into();
+        planner2.rows[1].site = "37".into();
+        planner2.mark_pending("clk");
+        planner2.mark_pending("led");
+        planner2.apply(&mut ed2, Some(&dir2), "ice40");
+        assert!(planner2.status_error, "expected preflight directory collision error: {}", planner2.status_msg);
+        assert!(
+            planner2.status_msg.contains("already exists on disk"),
+            "{}",
+            planner2.status_msg
+        );
+        assert_eq!(
+            fs::read_to_string(&a_first).unwrap(),
+            "set_io clk 35\n",
+            "earlier split file must NOT be written when later pathless dirty tab collides with a directory"
+        );
+        assert!(planner2.pending.contains("clk") && planner2.pending.contains("led"));
+        let _ = fs::remove_dir_all(&dir2);
 
         let _ = fs::remove_dir_all(&dir);
     }

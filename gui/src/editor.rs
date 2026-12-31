@@ -449,14 +449,18 @@ impl EditorTab {
 
     /// Returns `true` if this tab was loaded or saved from disk and the file at `path` has since
     /// been modified or deleted externally, OR if this tab has never been loaded/saved from disk
-    /// (`disk_fingerprint == None`) yet a file already exists on disk at `path`.
+    /// (`disk_fingerprint == None`) yet an entry (file, directory, symlink, etc.) already exists
+    /// on disk at `path`.
     pub fn disk_changed_externally(&self, path: &Path) -> bool {
         match self.disk_fingerprint {
             Some(expected) => match fs::read(path) {
                 Ok(bytes) => bytes_fingerprint(&bytes) != expected,
                 Err(_) => true,
             },
-            None => path.is_file(),
+            None => !matches!(
+                fs::symlink_metadata(path),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound
+            ),
         }
     }
 
