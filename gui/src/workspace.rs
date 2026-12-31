@@ -618,16 +618,17 @@ pub fn generate_project_files(
         tpl
     };
     let mut files = Vec::new();
-    files.push((
-        "design.cfg".to_string(),
-        format!(
-            "# LogicRook project\nDEVICE={}\nPACKAGE={}\nTOP={}\nFREQ={}\n",
-            target.device,
-            target.package,
-            name,
-            trim_float(target.clk_mhz)
-        ),
-    ));
+    let mut cfg = format!(
+        "# LogicRook project\nDEVICE={}\nPACKAGE={}\nTOP={}\nFREQ={}\n",
+        target.device,
+        target.package,
+        name,
+        trim_float(target.clk_mhz)
+    );
+    if let Some(board) = target.board {
+        cfg.push_str(&format!("BOARD={}\n", board.id));
+    }
+    files.push(("design.cfg".to_string(), cfg));
     files.push((
         format!("{}.{}", name, constraints_ext(&target.flow)),
         board_constraints(target, tpl),
@@ -1043,6 +1044,7 @@ pub struct NewProjectWizard {
     pub show_survey: bool,
     pub launch_virtual: bool,
     pub virtual_board: Option<BoardPreset>,
+    pub ghdl_available: Option<bool>,
     device: String,
     package: String,
     clk_mhz: f64,
@@ -1065,6 +1067,7 @@ impl NewProjectWizard {
             show_survey: false,
             launch_virtual: false,
             virtual_board: None,
+            ghdl_available: None,
             device: "iCE40UP5K".into(),
             package: "sg48".into(),
             clk_mhz: 12.0,
@@ -1300,8 +1303,31 @@ impl NewProjectWizard {
             ui.horizontal(|ui| {
                 theme::section_label(ui, "Language");
                 ui.add_space(8.0);
-            ui.add_enabled_ui(self.lab.is_none(),|ui| { theme::segmented(ui, &mut self.lang, &[(ProjectLang::Verilog, "Verilog"), (ProjectLang::SystemVerilog, "SystemVerilog"), (ProjectLang::Vhdl, "VHDL-2008")]); });
+                ui.add_enabled_ui(self.lab.is_none(), |ui| {
+                    theme::segmented(
+                        ui,
+                        &mut self.lang,
+                        &[
+                            (ProjectLang::Verilog, "Verilog"),
+                            (ProjectLang::SystemVerilog, "SystemVerilog"),
+                            (ProjectLang::Vhdl, "VHDL-2008"),
+                        ],
+                    );
+                });
             });
+            if self.lab.is_none() && self.lang == ProjectLang::Vhdl && self.ghdl_available == Some(false) {
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(icon::WARNING).color(p.warning));
+                    ui.label(
+                        RichText::new(
+                            "GHDL was not detected on this system. You can still create and edit VHDL-2008 projects, but simulation and synthesis require GHDL.",
+                        )
+                        .size(12.0)
+                        .color(p.warning),
+                    );
+                });
+            }
 
             if !self.error.is_empty() {
                 ui.add_space(10.0);
@@ -1940,6 +1966,8 @@ pub struct ProgrammerState {
     pub pending_cmd: Vec<String>,
     pub pending_bitstream: String,
     pub pending_sha256: String,
+    pub pending_flash: bool,
+    pub pending_dfu: bool,
     pub last_result: Option<bool>,
 }
 
@@ -2058,6 +2086,207 @@ pub fn spawn_detect_programmers(root: PathBuf, tx: Sender<ProgEvent>, wake: impl
     });
 }
 
+/// Whether hardware programming is enabled for `flow` in Studio.
+pub fn programming_supported(flow: &str) -> bool {
+    !matches!(flow, "cyclonev" | "gatemate" | "synth" | "open" | "gowin")
+        && !crate::core::is_series7(flow)
+}
+
+/// Strict allowlist pairing every supported `BOARD=` preset ID or alias from `design.cfg`
+/// with `(expected_flow, openFPGALoader_board_profile)`. Unknown or untrusted values return
+/// `None` and are never forwarded to the programmer.
+pub fn openfpgaloader_board_spec(board_id: &str) -> Option<(&'static str, &'static str)> {
+    match board_id.trim().to_ascii_lowercase().as_str() {
+        // Lattice iCE40
+        "icestick" | "icebreaker" | "ice40hx8k" | "up5k-breakout" | "upduino" | "nandland" | "blinkevn" => {
+            Some(("ice40", "ice40_generic"))
+        }
+        "fomu" => Some(("ice40", "fomu")),
+        // Lattice ECP5
+        "ulx3s" => Some(("ecp5", "ulx3s")),
+        "orangecrab" | "orangecrab02" => Some(("ecp5", "orangeCrab")),
+        "ecp5evn" => Some(("ecp5", "ecp5_evn")),
+        "colorlight5a" | "colorlight" => Some(("ecp5", "colorlight")),
+        "ecpix545f" | "ecpix585f" => Some(("ecp5", "ecpix5")),
+        // Lattice MachXO2 / MachXO3
+        "iceminer" => Some(("machxo2", "machXO3SK")),
+        // Lattice Nexus
+        "lifcl" => Some(("nexus", "crosslinknx_evn")),
+        _ => None,
+    }
+}
+
+/// Verified `openFPGALoader -b <name>` board profile for `board_id`, regardless of flow.
+pub fn openfpgaloader_board(board_id: &str) -> Option<&'static str> {
+    openfpgaloader_board_spec(board_id).map(|(_, profile)| profile)
+}
+
+/// Verified `openFPGALoader -b <name>` board profile only when `board_id` belongs to `flow`.
+pub fn openfpgaloader_board_for_flow(flow: &str, board_id: &str) -> Option<&'static str> {
+    let (expected_flow, profile) = openfpgaloader_board_spec(board_id)?;
+    (expected_flow == flow).then_some(profile)
+}
+
+/// Default `openFPGALoader` option string (`-b <profile>`) for a Lattice flow + `BOARD=` preset.
+pub fn default_openfpgaloader_args(flow: &str, board_id: Option<&str>) -> String {
+    if !matches!(flow, "ice40" | "ecp5" | "machxo2" | "nexus") {
+        return String::new();
+    }
+    let Some(id) = board_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return String::new();
+    };
+    let Some(profile) = openfpgaloader_board_for_flow(flow, id) else {
+        return String::new();
+    };
+    format!("-b {profile}")
+}
+
+/// Whether an `openFPGALoader` board profile programs via USB DFU (which writes flash directly
+/// and cannot perform volatile SRAM-only loads).
+pub fn is_dfu_board_profile(profile: &str) -> bool {
+    matches!(
+        profile.trim().to_ascii_lowercase().as_str(),
+        "fomu"
+            | "orangecrab"
+            | "orangecrab02"
+            | "icebreaker-bitsy"
+            | "icebreaker_bitsy"
+            | "tinyfpga"
+            | "tinyfpga_bx"
+            | "tinybx"
+    )
+}
+
+fn parsed_openfpgaloader_flags(extra_args: &str) -> (Vec<String>, Option<String>, Option<String>, bool, bool) {
+    let words = split_shell_words(extra_args)
+        .unwrap_or_else(|_| extra_args.split_whitespace().map(str::to_string).collect());
+    let mut board = None;
+    let mut cable = None;
+    let mut has_flash = false;
+    let mut has_sram = false;
+    let mut i = 0;
+    while i < words.len() {
+        let w = words[i].as_str();
+        if w == "-b" || w == "--board" {
+            if let Some(val) = words.get(i + 1) {
+                board = Some(val.clone());
+                i += 2;
+                continue;
+            }
+        } else if let Some(val) = w.strip_prefix("--board=") {
+            board = Some(val.to_string());
+        } else if w == "-c" || w == "--cable" {
+            if let Some(val) = words.get(i + 1) {
+                cable = Some(val.clone());
+                i += 2;
+                continue;
+            }
+        } else if let Some(val) = w.strip_prefix("--cable=") {
+            cable = Some(val.to_string());
+        } else if w == "-f" || w == "--write-flash" || w == "--flash" {
+            has_flash = true;
+        } else if w == "-m" || w == "--write-sram" || w == "--sram" {
+            has_sram = true;
+        }
+        i += 1;
+    }
+    (words, board, cable, has_flash, has_sram)
+}
+
+/// Whether the configured `(flow, board_id)` is a USB DFU board whose built-in bootloader writes
+/// flash directly instead of volatile SRAM.
+pub fn is_dfu_board(flow: &str, board_id: Option<&str>) -> bool {
+    let Some(id) = board_id.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    if let Some(profile) = openfpgaloader_board_for_flow(flow, id) {
+        return is_dfu_board_profile(profile);
+    }
+    flow == "ice40" && is_dfu_board_profile(id)
+}
+
+/// Whether `openFPGALoader` will use a USB DFU target for this `(flow, board_id, extra_args)`.
+/// Honors the configured `board_id` whenever `extra_args` does not explicitly override `-b` or
+/// select a non-DFU `-c` cable (so options like `-v` on Fomu/OrangeCrab still enforce DFU rules).
+pub fn is_dfu_openfpgaloader(flow: &str, board_id: Option<&str>, extra_args: &str) -> bool {
+    let (_words, board_flag, cable_flag, _, _) = parsed_openfpgaloader_flags(extra_args);
+    if cable_flag.as_deref().is_some_and(|c| c.eq_ignore_ascii_case("dfu")) {
+        return true;
+    }
+    if let Some(b) = board_flag.as_deref() {
+        return is_dfu_board_profile(b);
+    }
+    if cable_flag.is_some() {
+        return false;
+    }
+    is_dfu_board(flow, board_id)
+}
+
+/// Whether volatile SRAM-only loading is supported for this `(tool, flow, board_id, extra_args)`.
+pub fn sram_supported(tool: &str, flow: &str, board_id: Option<&str>, extra_args: &str) -> Result<(), &'static str> {
+    if !programming_supported(flow) {
+        return Err("Programming is unavailable for this target.");
+    }
+    if tool == "openFPGALoader" {
+        let (_, _, _, has_flash, has_sram) = parsed_openfpgaloader_flags(extra_args);
+        if has_flash && has_sram {
+            return Err("Programmer options cannot combine flash (-f) and SRAM (-m) flags.");
+        }
+        if is_dfu_openfpgaloader(flow, board_id, extra_args) {
+            return Err("This board uses a USB DFU bootloader, which writes flash directly and does not support volatile SRAM loading. Use Flash instead.");
+        }
+        if has_flash {
+            return Err("Programmer options request flash writing (-f / --write-flash), so SRAM loading is unavailable.");
+        }
+    }
+    Ok(())
+}
+
+/// Whether flash programming is supported for this `(tool, flow, extra_args)` combination,
+/// rejecting contradictory SRAM-only flags (such as `-m` / `--sram`) in programmer options.
+pub fn flash_supported_with_args(tool: &str, flow: &str, extra_args: &str) -> Result<(), &'static str> {
+    flash_supported(flow)?;
+    if tool == "openFPGALoader" {
+        let (_, _, _, has_flash, has_sram) = parsed_openfpgaloader_flags(extra_args);
+        if has_flash && has_sram {
+            return Err("Programmer options cannot combine flash (-f) and SRAM (-m) flags.");
+        }
+        if has_sram {
+            return Err("Programmer options request SRAM loading (-m / --sram), which conflicts with Flash programming.");
+        }
+    }
+    Ok(())
+}
+
+/// Matches a project's `BOARD=` ID (or device/package fallback) to a Virtual FPGA board preset.
+/// Returns `None` to use the Generic FPGA panel when no specific board matches.
+pub fn match_virtual_board(board_id: Option<&str>, device: &str, package: &str) -> Option<BoardPreset> {
+    if let Some(id) = board_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(b) = virtual_boards().find(|b| b.id.eq_ignore_ascii_case(id)) {
+            return Some(*b);
+        }
+        if let Some(b) = virtual_boards().find(|b| b.board.eq_ignore_ascii_case(id)) {
+            return Some(*b);
+        }
+    }
+    let dev = device.trim();
+    if dev.is_empty() {
+        return None;
+    }
+    let base_dev = dev.split(':').next().unwrap_or(dev);
+    let dev_match = |b: &BoardPreset| {
+        let b_base = b.device.split(':').next().unwrap_or(b.device);
+        b.device.eq_ignore_ascii_case(dev) || b_base.eq_ignore_ascii_case(base_dev)
+    };
+    let pkg = package.trim();
+    if !pkg.is_empty() {
+        if let Some(b) = virtual_boards().find(|b| dev_match(b) && b.package.eq_ignore_ascii_case(pkg)) {
+            return Some(*b);
+        }
+    }
+    virtual_boards().find(|b| dev_match(b)).copied()
+}
+
 /// Programmer tools that can program a family, in order of preference.
 pub fn tools_for_flow(flow: &str) -> &'static [&'static str] {
     match flow {
@@ -2065,6 +2294,21 @@ pub fn tools_for_flow(flow: &str) -> &'static [&'static str] {
         "ice40" => &["iceprog", "openFPGALoader"],
         "ecp5" => &["ecpprog", "openFPGALoader"],
         _ => &["openFPGALoader"],
+    }
+}
+
+/// Programmer tools in preference order for `(flow, board_id)`. On USB DFU boards (Fomu,
+/// OrangeCrab), `openFPGALoader` is preferred first so DFU transport rules apply by default even
+/// when `iceprog` or `ecpprog` is also installed.
+pub fn preferred_tools_for_target(flow: &str, board_id: Option<&str>) -> &'static [&'static str] {
+    if is_dfu_board(flow, board_id) {
+        match flow {
+            "ice40" => &["openFPGALoader", "iceprog"],
+            "ecp5" => &["openFPGALoader", "ecpprog"],
+            _ => tools_for_flow(flow),
+        }
+    } else {
+        tools_for_flow(flow)
     }
 }
 
@@ -2147,6 +2391,24 @@ pub fn build_prog_command(
     flash: bool,
     extra_args: &str,
 ) -> Vec<String> {
+    build_prog_command_with_board(root, tool, flow, None, bitstream, flash, extra_args)
+        .unwrap_or_default()
+}
+
+pub fn build_prog_command_with_board(
+    root: &Path,
+    tool: &str,
+    flow: &str,
+    board_id: Option<&str>,
+    bitstream: &Path,
+    flash: bool,
+    extra_args: &str,
+) -> Result<Vec<String>, String> {
+    if flash {
+        flash_supported_with_args(tool, flow, extra_args).map_err(str::to_string)?;
+    } else {
+        sram_supported(tool, flow, board_id, extra_args).map_err(str::to_string)?;
+    }
     let bit = bitstream.to_string_lossy().to_string();
     let exe = tool_path(root, tool)
         .unwrap_or_else(|| PathBuf::from(tool))
@@ -2162,15 +2424,23 @@ pub fn build_prog_command(
             // to iceprog/ecpprog (e.g. `iceprog -b` bulk-erases the SPI flash chip!).
         }
         "openFPGALoader" => {
-            let extra = split_shell_words(extra_args)
-                .unwrap_or_else(|_| extra_args.split_whitespace().map(str::to_string).collect());
-            if flow == "ice40" && extra.is_empty() {
-                v.push("-b".into());
-                v.push("ice40_generic".into());
+            let extra = split_shell_words(extra_args)?;
+            let (_, board_flag, cable_flag, has_flash_flag, has_sram_flag) =
+                parsed_openfpgaloader_flags(extra_args);
+            if board_flag.is_none() && cable_flag.is_none() {
+                let default_args = default_openfpgaloader_args(flow, board_id);
+                if !default_args.is_empty() {
+                    v.extend(default_args.split_whitespace().map(str::to_string));
+                } else if extra.is_empty() && flow == "ice40" {
+                    v.push("-b".into());
+                    v.push("ice40_generic".into());
+                }
             }
             if flash {
-                v.push("-f".into());
-            } else {
+                if !has_flash_flag {
+                    v.push("-f".into());
+                }
+            } else if !has_sram_flag {
                 v.push("-m".into());
             }
             v.extend(extra);
@@ -2184,7 +2454,7 @@ pub fn build_prog_command(
         }
     }
     v.push(bit);
-    v
+    Ok(v)
 }
 
 fn programmer(args: &[String]) -> Command {
@@ -2499,6 +2769,186 @@ mod tests {
             ]
         );
         assert!(split_shell_words("-c \"unterminated").is_err());
+    }
+
+    #[test]
+    fn board_preset_persists_board_id_and_populates_openfpgaloader_args() {
+        let root = Path::new("/nonexistent");
+        let ulx3s = BOARD_PRESETS.iter().find(|b| b.id == "ulx3s").unwrap();
+        let files = generate_project_files("demo", &ulx3s.target(), ProjectTemplate::Blinky, ProjectLang::Verilog);
+        let cfg = &files.iter().find(|(n, _)| n == "design.cfg").unwrap().1;
+        assert!(cfg.lines().any(|l| l == "BOARD=ulx3s"), "{cfg}");
+
+        // Device-only projects must not write BOARD=.
+        let dev_only = TargetSpec {
+            flow: "ice40".into(),
+            device: "iCE40UP5K".into(),
+            package: "sg48".into(),
+            clk_mhz: 12.0,
+            board: None,
+        };
+        let dev_files = generate_project_files("demo", &dev_only, ProjectTemplate::Blinky, ProjectLang::Verilog);
+        let dev_cfg = &dev_files.iter().find(|(n, _)| n == "design.cfg").unwrap().1;
+        assert!(!dev_cfg.contains("BOARD="), "{dev_cfg}");
+
+        // Verified Lattice board mappings.
+        for (flow, board, expected) in [
+            ("ecp5", "ulx3s", "-b ulx3s"),
+            ("ecp5", "orangecrab", "-b orangeCrab"),
+            ("ecp5", "ecp5evn", "-b ecp5_evn"),
+            ("ecp5", "colorlight5a", "-b colorlight"),
+            ("ecp5", "ecpix545f", "-b ecpix5"),
+            ("ice40", "icestick", "-b ice40_generic"),
+            ("ice40", "icebreaker", "-b ice40_generic"),
+            ("ice40", "ice40hx8k", "-b ice40_generic"),
+            ("ice40", "fomu", "-b fomu"),
+            ("machxo2", "iceminer", "-b machXO3SK"),
+            ("nexus", "lifcl", "-b crosslinknx_evn"),
+        ] {
+            assert_eq!(default_openfpgaloader_args(flow, Some(board)), expected, "{flow} {board}");
+        }
+
+        // Unsafe characters, unknown boards, and mismatched families (including aliases) are rejected cleanly.
+        for bad in ["$(touch pwn)", "ulx3s; id", "-f --evil", "unknown_board", "basys3"] {
+            assert_eq!(default_openfpgaloader_args("ecp5", Some(bad)), "", "{bad}");
+        }
+        assert_eq!(default_openfpgaloader_args("ice40", Some("ulx3s")), "");
+        assert_eq!(default_openfpgaloader_args("ice40", Some("colorlight")), "");
+        assert_eq!(default_openfpgaloader_args("ice40", Some("colorlight5a")), "");
+        assert_eq!(default_openfpgaloader_args("ecp5", Some("colorlight")), "-b colorlight");
+        assert_eq!(default_openfpgaloader_args("ecp5", Some("fomu")), "");
+        assert_eq!(default_openfpgaloader_args("ice40", Some("orangecrab")), "");
+        assert_eq!(default_openfpgaloader_args("ice40", Some("orangecrab02")), "");
+        assert_eq!(default_openfpgaloader_args("ecp5", Some("orangecrab02")), "-b orangeCrab");
+        assert_eq!(default_openfpgaloader_args("artix7", Some("basys3")), "");
+        // Every mapped BOARD_PRESETS entry agrees with openfpgaloader_board_spec's flow.
+        for b in BOARD_PRESETS.iter() {
+            if let Some((expected_flow, _)) = openfpgaloader_board_spec(b.id) {
+                assert_eq!(expected_flow, b.flow, "flow mismatch for preset {}", b.id);
+            }
+        }
+
+        // openFPGALoader auto-populates -b when Options are empty, and respects user Options when set.
+        let auto = build_prog_command_with_board(root, "openFPGALoader", "ecp5", Some("ulx3s"), Path::new("d.bit"), false, "").unwrap();
+        assert_eq!(auto, vec!["openFPGALoader", "-b", "ulx3s", "-m", "d.bit"]);
+        let manual = build_prog_command_with_board(root, "openFPGALoader", "ecp5", Some("ulx3s"), Path::new("d.bit"), true, "-c ft2232").unwrap();
+        assert_eq!(manual, vec!["openFPGALoader", "-f", "-c", "ft2232", "d.bit"]);
+        let unsafe_board = build_prog_command_with_board(root, "openFPGALoader", "ecp5", Some("$(id)"), Path::new("d.bit"), false, "").unwrap();
+        assert_eq!(unsafe_board, vec!["openFPGALoader", "-m", "d.bit"]);
+        // Never leak -b to iceprog or ecpprog.
+        let ice = build_prog_command_with_board(root, "iceprog", "ice40", Some("icestick"), Path::new("d.bin"), false, "").unwrap();
+        assert_eq!(ice, vec!["iceprog", "-S", "d.bin"]);
+
+        // DFU boards (Fomu & OrangeCrab) refuse volatile SRAM loading and require Flash.
+        for (flow, board, bit, profile) in [
+            ("ice40", "fomu", "d.bin", "fomu"),
+            ("ecp5", "orangecrab", "d.bit", "orangeCrab"),
+            ("ecp5", "orangecrab02", "d.bit", "orangeCrab"),
+        ] {
+            assert!(is_dfu_openfpgaloader(flow, Some(board), ""), "{board}");
+            assert!(sram_supported("openFPGALoader", flow, Some(board), "").is_err(), "{board} must disable SRAM");
+            assert!(
+                build_prog_command_with_board(root, "openFPGALoader", flow, Some(board), Path::new(bit), false, "").is_err(),
+                "{board} must refuse SRAM command"
+            );
+            let flash_cmd = build_prog_command_with_board(root, "openFPGALoader", flow, Some(board), Path::new(bit), true, "").unwrap();
+            assert_eq!(flash_cmd, vec!["openFPGALoader", "-b", profile, "-f", bit]);
+        }
+        // Explicit DFU options in extra_args also disable SRAM even without BOARD=.
+        for opts in ["-b fomu", "-b orangeCrab", "--board=orangecrab", "-c dfu", "--cable=dfu", "-f -b ulx3s", "--flash"] {
+            assert!(sram_supported("openFPGALoader", "ecp5", None, opts).is_err(), "{opts}");
+            assert!(build_prog_command_with_board(root, "openFPGALoader", "ecp5", None, Path::new("d.bit"), false, opts).is_err(), "{opts}");
+        }
+        // Non-transport options like `-v` on Fomu/OrangeCrab STILL enforce DFU flash-only and preserve `-b <profile>`.
+        assert!(is_dfu_openfpgaloader("ice40", Some("fomu"), "-v"));
+        assert!(sram_supported("openFPGALoader", "ice40", Some("fomu"), "-v").is_err());
+        assert!(build_prog_command_with_board(root, "openFPGALoader", "ice40", Some("fomu"), Path::new("d.bin"), false, "-v").is_err());
+        assert_eq!(
+            build_prog_command_with_board(root, "openFPGALoader", "ice40", Some("fomu"), Path::new("d.bin"), true, "-v").unwrap(),
+            vec!["openFPGALoader", "-b", "fomu", "-f", "-v", "d.bin"]
+        );
+        // Contradictory destination flags (e.g. `-b fomu -m` or `--sram` under Flash) are rejected cleanly.
+        for bad_flash in ["-b fomu -m", "--sram", "--write-sram", "-f -m"] {
+            assert!(flash_supported_with_args("openFPGALoader", "ice40", bad_flash).is_err(), "{bad_flash}");
+            assert!(build_prog_command_with_board(root, "openFPGALoader", "ice40", Some("fomu"), Path::new("d.bin"), true, bad_flash).is_err(), "{bad_flash}");
+        }
+        // DFU boards prefer openFPGALoader ahead of iceprog/ecpprog when both are installed.
+        assert_eq!(preferred_tools_for_target("ice40", Some("fomu")), &["openFPGALoader", "iceprog"]);
+        assert_eq!(preferred_tools_for_target("ecp5", Some("orangecrab")), &["openFPGALoader", "ecpprog"]);
+        assert_eq!(preferred_tools_for_target("ice40", Some("icestick")), &["iceprog", "openFPGALoader"]);
+        // External JTAG cable override on OrangeCrab allows volatile SRAM loading.
+        assert!(sram_supported("openFPGALoader", "ecp5", Some("orangecrab"), "-c ft2232").is_ok());
+        // MachXO2 refuses flash (no JEDEC) while allowing SRAM.
+        assert!(build_prog_command_with_board(root, "openFPGALoader", "machxo2", Some("iceminer"), Path::new("d.bit"), true, "").is_err());
+        assert_eq!(
+            build_prog_command_with_board(root, "openFPGALoader", "machxo2", Some("iceminer"), Path::new("d.bit"), false, "").unwrap(),
+            vec!["openFPGALoader", "-b", "machXO3SK", "-m", "d.bit"]
+        );
+
+        // Programming availability by flow.
+        for enabled in ["ice40", "ecp5", "machxo2", "nexus"] {
+            assert!(programming_supported(enabled), "{enabled}");
+        }
+        for disabled in ["artix7", "spartan7", "kintex7", "zynq7", "gowin", "cyclonev", "gatemate", "synth", "open"] {
+            assert!(!programming_supported(disabled), "{disabled}");
+        }
+    }
+
+    #[test]
+    fn match_virtual_board_uses_board_id_and_device_fallback() {
+        assert_eq!(match_virtual_board(Some("ulx3s"), "LFE5U-85F", "CABGA381").map(|b| b.id), Some("ulx3s"));
+        assert_eq!(match_virtual_board(None, "XC7A35T", "CPG236").map(|b| b.id), Some("basys3"));
+        assert_eq!(match_virtual_board(None, "GW1NR-9C", "QFN88P").map(|b| b.id), Some("tang9"));
+        assert!(match_virtual_board(None, "UNKNOWN_FPGA", "BGA999").is_none());
+    }
+
+    #[test]
+    fn new_project_dialog_warns_non_blocking_when_vhdl_selected_without_ghdl() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut wizard = NewProjectWizard::new(PathBuf::new());
+        wizard.open = true;
+        wizard.lang = ProjectLang::Vhdl;
+        wizard.ghdl_available = Some(false);
+        let draw = |w: &mut NewProjectWizard| {
+            fn collect(shape: &egui::Shape, out: &mut Vec<String>) {
+                match shape {
+                    egui::Shape::Vec(v) => v.iter().for_each(|s| collect(s, out)),
+                    egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+                    _ => {}
+                }
+            }
+            let mut out = Vec::new();
+            for _ in 0..3 {
+                out.clear();
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1100.0, 950.0))),
+                    ..Default::default()
+                };
+                for s in ctx.run(input, |ctx| { let _ = w.ui(ctx, &[]); }).shapes {
+                    collect(&s.shape, &mut out);
+                }
+            }
+            out
+        };
+        let without_ghdl = draw(&mut wizard);
+        assert!(
+            without_ghdl.iter().any(|s| s.contains("GHDL was not detected")),
+            "{without_ghdl:?}"
+        );
+        wizard.ghdl_available = Some(true);
+        let with_ghdl = draw(&mut wizard);
+        assert!(
+            !with_ghdl.iter().any(|s| s.contains("GHDL was not detected")),
+            "{with_ghdl:?}"
+        );
+        wizard.ghdl_available = Some(false);
+        wizard.lang = ProjectLang::Verilog;
+        let verilog = draw(&mut wizard);
+        assert!(
+            !verilog.iter().any(|s| s.contains("GHDL was not detected")),
+            "{verilog:?}"
+        );
     }
 
     #[cfg(unix)]

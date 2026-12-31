@@ -7,6 +7,7 @@ pub use gatemate::root as gatemate_root;
 mod cyclonev;
 pub use cyclonev::router as cyclonev_router;
 pub(crate) use cyclonev::user_pins as cyclonev_pins;
+pub(crate) use gatemate::user_pins as gatemate_pins;
 mod clocked;
 mod distributed_ram;
 mod ecp5_ram;
@@ -1058,6 +1059,13 @@ pub fn safe_rel_path(name: &str) -> Option<PathBuf> {
 /// Whether a name can stand between quotes in a tool script.
 fn quotable(name: &str) -> bool {
     !name.contains(|c: char| c == '"' || c.is_control())
+}
+
+/// Resolves a read-only source file named in `design.cfg` (`SRCS=`). Shared relative sources
+/// such as `../common/acc.v` are allowed, while unquotable names, alternate data streams, and
+/// network shares are rejected.
+pub fn resolve_source_path(project: &Path, name: &str) -> Result<PathBuf, String> {
+    project_file(project, name)
 }
 
 /// A file that a project names. It may lie outside of the project, which shared sources do: `..`, an absolute path and a
@@ -3232,6 +3240,11 @@ pub fn catalog_pins(dev: &DeviceRow, package: &str) -> Result<String, String> {
     } else if dev.flow == "cyclonev" {
         table.push_str("pin\tfunction\n");
         for (pin, role) in cyclonev_pins(&dev.device, package)? {
+            writeln!(table, "{pin}\t{role}").unwrap();
+        }
+    } else if dev.flow == "gatemate" {
+        table.push_str("pin\tfunction\n");
+        for (pin, role) in gatemate_pins(&dev.device, package)? {
             writeln!(table, "{pin}\t{role}").unwrap();
         }
     } else if dev.flow == "gowin" {

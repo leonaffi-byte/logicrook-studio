@@ -324,6 +324,21 @@ fn example_title(name: &str) -> Option<&'static str> {
     table.iter().find(|(p, _)| name.starts_with(p)).map(|(_, t)| *t)
 }
 
+#[derive(Default)]
+struct WizardPortsCache {
+    project_dir: Option<PathBuf>,
+    top_module: String,
+    fs_rev: u64,
+    editor_sig: u64,
+    disk_sig: u64,
+    last_fs_check: Option<Instant>,
+    tab_filter: chip_planner::ProjectTabFilter,
+    ports: Vec<wizards::WizardPort>,
+    constraints_file: Option<String>,
+    #[cfg(test)]
+    fs_scans: usize,
+}
+
 struct StudioApp {
     root: PathBuf,
     wsl_distro: Option<String>,
@@ -346,6 +361,7 @@ struct StudioApp {
     device: String,
     package: String,
     top_module: String,
+    board_id: String,
     freq_mhz: f64,
     effort: Effort,
     objective: core::Objective,
@@ -397,6 +413,7 @@ struct StudioApp {
     // Toolchain
     doctor: DoctorReport,
     doctor_rx: Option<Receiver<DoctorReport>>,
+    native_ghdl: Option<bool>,
     /// Unified Databases & Tool Packs manager: Settings tab, installs, and missing-pack prompts.
     db: db_panel::DbManager,
     /// Lattice families installed during this frame (a waiting build starts when its family arrives).
@@ -417,6 +434,8 @@ struct StudioApp {
     presses: widgets::PressQueue,
     analysis: AnalysisView,
     wizards: WizardsHub,
+    wizard_ports_cache: WizardPortsCache,
+    fs_rev: u64,
     constraints_tab: ConstraintsTab,
     reports_tab: ReportsTab,
     conv_from: &'static str,
@@ -483,7 +502,9 @@ impl StudioApp {
         theme::install_fonts(ctx);
         theme::apply_with_contrast(ctx, settings.theme, settings.ui_scale, settings.high_pane_contrast);
         let root = core::find_repo_root();
-        let bundled_share = engine::NativeToolchain::detect(&root).map(|t| t.share_dir);
+        let native_tc = engine::NativeToolchain::detect(&root);
+        let bundled_share = native_tc.as_ref().map(|t| t.share_dir.clone());
+        let native_ghdl = native_tc.as_ref().map(|t| t.ghdl.is_some());
         let wsl_distro = if bundled_share.is_some() {
             None
         } else {
@@ -521,6 +542,7 @@ impl StudioApp {
             device: "iCE40UP5K".into(),
             package: "sg48".into(),
             top_module: String::new(),
+            board_id: String::new(),
             freq_mhz: 12.0,
             effort,
             objective: core::Objective::Performance,
@@ -560,6 +582,7 @@ impl StudioApp {
             lint_summary: None,
             doctor: DoctorReport::default(),
             doctor_rx: None,
+            native_ghdl,
             db: db_panel::DbManager::new(bundled_share),
             db_installed_now: Vec::new(),
             pack_ready_now: Vec::new(),
@@ -575,6 +598,8 @@ impl StudioApp {
             presses: Default::default(),
             analysis: AnalysisView::new(),
             wizards: WizardsHub::default(),
+            wizard_ports_cache: WizardPortsCache::default(),
+            fs_rev: 0,
             constraints_tab: ConstraintsTab::PinPlanner,
             reports_tab: ReportsTab::Summary,
             conv_from: "pcf",
@@ -721,6 +746,8 @@ impl StudioApp {
     }
 
     fn load_target(&mut self, dir: &Path) {
+        let prev_flow = self.flow();
+        let prev_board = self.board_id.clone();
         let cfg = core::parse_cfg(&dir.join("design.cfg"));
         let given = cfg.get("DEVICE").map(String::as_str).unwrap_or("iCE40UP5K");
         let package = cfg.get("PACKAGE").map(String::as_str).unwrap_or("");
@@ -752,9 +779,36 @@ impl StudioApp {
         self.freq_mhz = cfg.get("FREQ").and_then(|v| v.parse::<f64>().ok())
             .filter(|v| v.is_finite() && *v > 0.0).unwrap_or(12.0);
         self.top_module = cfg.get("TOP").cloned().unwrap_or_default();
+        self.board_id = cfg.get("BOARD").cloned().unwrap_or_default();
+        let new_flow = self.flow();
+        let prev_default = workspace::default_openfpgaloader_args(
+            &prev_flow,
+            (!prev_board.is_empty()).then_some(prev_board.as_str()),
+        );
+        if self.programmer.extra_args.trim().is_empty() || self.programmer.extra_args.trim() == prev_default {
+            self.programmer.extra_args = workspace::default_openfpgaloader_args(
+                &new_flow,
+                (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+            );
+        }
+        if workspace::is_dfu_board(
+            &new_flow,
+            (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+        ) && self.programmer.tools.iter().any(|(t, _)| t == "openFPGALoader")
+        {
+            self.prog_tool = "openFPGALoader".into();
+        }
+        if workspace::is_dfu_openfpgaloader(
+            &new_flow,
+            (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+            &self.programmer.extra_args,
+        ) && workspace::flash_supported(&new_flow).is_ok()
+        {
+            self.programmer.flash_mode = true;
+        }
         self.objective = if self.db.bundled_share.is_some() {
             cfg.get("OBJECTIVE").and_then(|v| core::Objective::parse(v))
-                .filter(|mode| mode.supported_on(&self.flow())).unwrap_or_default()
+                .filter(|mode| mode.supported_on(&new_flow)).unwrap_or_default()
         } else {
             core::Objective::Performance
         };
@@ -798,7 +852,11 @@ impl StudioApp {
         self.analyzer = Default::default();
         self.system = Default::default();
         self.wizards = WizardsHub::default();
+        self.wizard_ports_cache = WizardPortsCache::default();
+        self.fs_rev = self.fs_rev.wrapping_add(1);
+        self.board_id.clear();
         self.programmer = ProgrammerState::default();
+        self.prog_tool.clear();
         self.reports_tab = ReportsTab::Summary;
         self.constraints_tab = ConstraintsTab::PinPlanner;
         self.console_tab = ConsoleTab::Output;
@@ -809,6 +867,7 @@ impl StudioApp {
 
     fn close_project(&mut self) {
         self.reset_project_views();
+        self.editor.project_dir = None;
         self.project = None;
         self.settings.last_project = None;
         self.settings.save();
@@ -840,6 +899,7 @@ impl StudioApp {
         list.sort_by_cached_key(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()));
         p.explorer = explorer::FileList::new(&list);
         p.files = list;
+        self.fs_rev = self.fs_rev.wrapping_add(1);
         self.commands.invalidate();
     }
 
@@ -870,11 +930,21 @@ impl StudioApp {
             // conflicting SPEED entry from the previously selected device.
             updates.push(("SPEED", String::new()));
         }
+        let cleared_board = updates.iter().any(|(k, v)| *k == "BOARD" && v.is_empty());
         if let Err(e) = workspace::write_project_cfg(&dir, &updates) {
             self.toasts.error(e);
             self.load_target(&dir);
             false
         } else {
+            if cleared_board {
+                let prev_default = workspace::openfpgaloader_board(&self.board_id)
+                    .map(|p| format!("-b {p}"))
+                    .unwrap_or_default();
+                if !prev_default.is_empty() && self.programmer.extra_args.trim() == prev_default {
+                    self.programmer.extra_args.clear();
+                }
+                self.board_id.clear();
+            }
             self.editor.reload_file(&dir.join("design.cfg"));
             self.rescan_files();
             true
@@ -905,6 +975,11 @@ impl StudioApp {
         let same_family = old.is_some_and(|(row, ..)| row.flow == new.flow);
         if !same_family || engine::resolve_part(new, &rest, &self.device, &self.package, get("SPEED"), None).is_err() {
             updates.push(("SPEED", String::new()));
+        }
+        if let Some(board) = cfg.get("BOARD") {
+            if !same_family || !board.eq_ignore_ascii_case("custom") {
+                updates.push(("BOARD", String::new()));
+            }
         }
         updates
     }
@@ -1104,20 +1179,11 @@ impl StudioApp {
         if !self.save_dirty() {
             return;
         }
-        // VHDL projects simulate with GHDL.
-        let vhdl_project = self
-            .project
-            .as_ref()
-            .map(|p| p.files.iter().any(|f| f.extension().map(|e| e == "vhd" || e == "vhdl").unwrap_or(false)))
-            .unwrap_or(false);
-        let verilog_project = self
-            .project
-            .as_ref()
-            .map(|p| p.files.iter().any(|f| f.extension().map(|e| e == "v" || e == "sv").unwrap_or(false)))
-            .unwrap_or(false);
-        if vhdl_project && !verilog_project && self.sim_mode == SimMode::Rtl {
-            self.sim_mode = SimMode::Vhdl;
-        }
+        // VHDL projects simulate with GHDL (ignoring generated Verilog clock wrappers).
+        self.sim_mode = {
+            let paths = self.project.as_ref().map_or(&[][..], |p| p.files.as_slice());
+            auto_sim_mode(paths, &self.top_module, self.sim_tb.as_deref(), self.sim_mode)
+        };
         if self.db.bundled_share.is_some() {
             if self.sim_mode == SimMode::Vhdl && !self.db.has_simulator("ghdl") {
                 self.db.prompt_tool_pack(
@@ -1477,8 +1543,14 @@ impl StudioApp {
                         self.programmer.log_lines.extend(logs);
                         self.programmer.busy = false;
                         let flow = self.flow();
-                        if !self.programmer.tools.iter().any(|(t, _)| *t == self.prog_tool) {
-                            self.prog_tool = workspace::tools_for_flow(&flow)
+                        let board_opt = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+                        let preferred = workspace::preferred_tools_for_target(&flow, board_opt);
+                        let prefer_dfu_ofl = workspace::is_dfu_board(&flow, board_opt)
+                            && self.programmer.tools.iter().any(|(x, _)| x == "openFPGALoader");
+                        if prefer_dfu_ofl
+                            || !self.programmer.tools.iter().any(|(t, _)| *t == self.prog_tool)
+                        {
+                            self.prog_tool = preferred
                                 .iter()
                                 .find(|t| self.programmer.tools.iter().any(|(x, _)| x == *t))
                                 .map(|t| t.to_string())
@@ -1528,6 +1600,17 @@ impl StudioApp {
             }
             packs::ToolPack::Riscv => {
                 self.system.reset_compiler_cache();
+            }
+            packs::ToolPack::Simulators => {
+                if self.db.bundled_share.is_some() {
+                    let has = self.db.has_simulator("ghdl");
+                    self.native_ghdl = Some(has);
+                    for item in &mut self.doctor.items {
+                        if item.name.to_ascii_lowercase().contains("ghdl") {
+                            item.ok = has;
+                        }
+                    }
+                }
             }
             _ => {}
         }
@@ -1727,6 +1810,66 @@ fn is_hdl(name: &str) -> bool {
     })
 }
 
+fn is_vhdl_path(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("vhd") || e.eq_ignore_ascii_case("vhdl"))
+}
+
+fn is_user_verilog_path(path: &Path) -> bool {
+    let is_v = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("v") || e.eq_ignore_ascii_case("sv"));
+    let is_helper = path
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case("fpgaflow_ibufds.v"));
+    is_v && !is_helper
+}
+
+/// Resolves the effective simulation mode before launching a run.
+/// - Preserves explicit `SimMode::PostPnr`.
+/// - When an explicit testbench is selected, switches between `SimMode::Rtl` and `SimMode::Vhdl`
+///   in BOTH directions to match the testbench's language.
+/// - Otherwise, when starting from `SimMode::Rtl`, excludes generated `fpgaflow_ibufds.v` clock
+///   wrappers and checks `TOP` / project files so VHDL differential-clock boards run under GHDL.
+fn auto_sim_mode(files: &[PathBuf], top: &str, selected_tb: Option<&Path>, current: SimMode) -> SimMode {
+    if current == SimMode::PostPnr {
+        return SimMode::PostPnr;
+    }
+    if let Some(tb) = selected_tb {
+        if is_vhdl_path(tb) {
+            return SimMode::Vhdl;
+        }
+        if is_user_verilog_path(tb) {
+            return SimMode::Rtl;
+        }
+    }
+    if current == SimMode::Vhdl {
+        return SimMode::Vhdl;
+    }
+    let top = top.trim();
+    if !top.is_empty() {
+        let top_vhdl = files
+            .iter()
+            .any(|f| is_vhdl_path(f) && f.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(top)));
+        let top_verilog = files
+            .iter()
+            .any(|f| is_user_verilog_path(f) && f.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(top)));
+        if top_vhdl && !top_verilog {
+            return SimMode::Vhdl;
+        }
+        if top_verilog && !top_vhdl {
+            return SimMode::Rtl;
+        }
+    }
+    let has_vhdl = files.iter().any(|f| is_vhdl_path(f));
+    let has_verilog = files.iter().any(|f| is_user_verilog_path(f));
+    if has_vhdl && !has_verilog {
+        SimMode::Vhdl
+    } else {
+        SimMode::Rtl
+    }
+}
+
 // ===========================================================================================
 // Frame
 // ===========================================================================================
@@ -1833,6 +1976,604 @@ impl StudioApp {
             self.editor.request_project_search = false;
             self.search.show(self.editor.word_under_cursor());
         }
+        if let Some(tb_path) = self.editor.generated_tb.take() {
+            let is_vhdl = is_vhdl_path(&tb_path);
+            self.sim_tb = Some(tb_path);
+            self.sim_mode = if is_vhdl { SimMode::Vhdl } else { SimMode::Rtl };
+        }
+        if self.editor.request_virtual_fpga {
+            self.editor.request_virtual_fpga = false;
+            self.open_project_in_virtual_fpga();
+        }
+    }
+
+    fn select_sim_tb(&mut self, tb: Option<PathBuf>) {
+        if let Some(path) = tb.as_deref() {
+            if self.sim_mode != SimMode::PostPnr {
+                if is_vhdl_path(path) {
+                    self.sim_mode = SimMode::Vhdl;
+                } else if is_user_verilog_path(path) {
+                    self.sim_mode = SimMode::Rtl;
+                }
+            }
+        }
+        self.sim_tb = tb;
+    }
+
+    fn ghdl_available(&self) -> Option<bool> {
+        if self.doctor_rx.is_none() && !self.doctor.items.is_empty() {
+            if let Some(item) = self
+                .doctor
+                .items
+                .iter()
+                .find(|i| i.name.to_ascii_lowercase().contains("ghdl"))
+            {
+                return Some(item.ok);
+            }
+        }
+        self.native_ghdl
+    }
+
+    fn active_wizard_project_info(&mut self) -> (Vec<wizards::WizardPort>, Option<String>) {
+        const DISK_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+        let dir = self.project_dir();
+        let need_fs_scan = self.wizard_ports_cache.project_dir != dir
+            || self.wizard_ports_cache.fs_rev != self.fs_rev
+            || self
+                .wizard_ports_cache
+                .last_fs_check
+                .is_none_or(|t| t.elapsed() >= DISK_CHECK_INTERVAL);
+        let disk_sig = if need_fs_scan {
+            #[cfg(test)]
+            {
+                self.wizard_ports_cache.fs_scans += 1;
+            }
+            self.wizard_ports_cache
+                .tab_filter
+                .sync_dir(dir.as_deref(), true);
+            self.wizard_ports_cache.last_fs_check = Some(Instant::now());
+            self.wizard_ports_cache.constraints_file = dir
+                .as_deref()
+                .and_then(workspace::find_constraints_file);
+            chip_planner::project_disk_hash(dir.as_deref())
+        } else {
+            self.wizard_ports_cache.disk_sig
+        };
+        let editor_sig = chip_planner::editor_sources_hash_cached(
+            &mut self.wizard_ports_cache.tab_filter,
+            dir.as_deref(),
+            &self.editor,
+        );
+        let changed = self.wizard_ports_cache.project_dir != dir
+            || self.wizard_ports_cache.top_module != self.top_module
+            || self.wizard_ports_cache.editor_sig != editor_sig
+            || self.wizard_ports_cache.disk_sig != disk_sig;
+        if changed {
+            let pref = (!self.top_module.trim().is_empty()).then_some(self.top_module.trim());
+            let ports = chip_planner::project_top_ports(dir.as_deref(), &self.editor, pref);
+            self.wizard_ports_cache.project_dir = dir;
+            self.wizard_ports_cache.top_module = self.top_module.clone();
+            self.wizard_ports_cache.fs_rev = self.fs_rev;
+            self.wizard_ports_cache.editor_sig = editor_sig;
+            self.wizard_ports_cache.disk_sig = disk_sig;
+            self.wizard_ports_cache.ports = ports;
+        } else {
+            self.wizard_ports_cache.fs_rev = self.fs_rev;
+        }
+        (
+            self.wizard_ports_cache.ports.clone(),
+            self.wizard_ports_cache.constraints_file.clone(),
+        )
+    }
+
+    #[cfg(test)]
+    fn active_top_ports(&mut self) -> Vec<wizards::WizardPort> {
+        self.active_wizard_project_info().0
+    }
+
+    fn open_project_in_virtual_fpga(&mut self) {
+        let Some(dir) = self.project_dir() else {
+            let board_id = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+            let board = workspace::match_virtual_board(board_id, &self.device, &self.package);
+            self.virtual_fpga.open_demo(board);
+            return;
+        };
+
+        let canonical_identity = |path: &Path| -> Option<PathBuf> {
+            fs::canonicalize(path).ok().or_else(|| {
+                let parent = path.parent()?;
+                let name = path.file_name()?;
+                Some(fs::canonicalize(parent).ok()?.join(name))
+            })
+        };
+        let canon_dir = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+        let rel_inside_project = |path: &Path| -> Option<PathBuf> {
+            let canon_path = canonical_identity(path)?;
+            let rel = canon_path.strip_prefix(&canon_dir).ok()?;
+            if rel.as_os_str().is_empty()
+                || rel
+                    .components()
+                    .any(|c| !matches!(c, std::path::Component::Normal(_)))
+            {
+                return None;
+            }
+            Some(rel.to_path_buf())
+        };
+
+        let is_data_ext = |path: &Path| {
+            path.extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| {
+                    matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "hex" | "mem" | "bin" | "mif" | "dat" | "init" | "coe"
+                    )
+                })
+        };
+        let is_header_ext = |path: &Path| {
+            path.extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|ext| matches!(ext.to_ascii_lowercase().as_str(), "vh" | "svh" | "inc"))
+        };
+        let is_overlay_ext = |name: &str| {
+            let lower = name.to_ascii_lowercase();
+            is_hdl(&lower)
+                || lower.rsplit_once('.').is_some_and(|(_, ext)| {
+                    matches!(
+                        ext,
+                        "inc" | "hex" | "mem" | "bin" | "mif" | "dat" | "init" | "coe"
+                    )
+                })
+        };
+
+        // 1. Capture ALL dirty readable open editor buffers by canonical identity (so shared
+        // `../common/shared.v` never collides with `project/common/shared.v`), plus project-local
+        // overlays and dirty `design.cfg` FIRST.
+        let mut dirty_by_canon: std::collections::HashMap<PathBuf, String> =
+            std::collections::HashMap::new();
+        let mut overlays: std::collections::BTreeMap<PathBuf, String> =
+            std::collections::BTreeMap::new();
+        let mut dirty_cfg_text: Option<String> = None;
+        for tab in &self.editor.tabs {
+            if tab.unreadable || !tab.dirty {
+                continue;
+            }
+            if let Some(canon) = tab.path.as_deref().and_then(canonical_identity) {
+                dirty_by_canon.insert(canon, tab.content.clone());
+            }
+            if tab.name.eq_ignore_ascii_case("design.cfg") {
+                if tab
+                    .path
+                    .as_deref()
+                    .is_none_or(|p| rel_inside_project(p).as_deref() == Some(Path::new("design.cfg")))
+                {
+                    dirty_cfg_text = Some(tab.content.clone());
+                }
+                continue;
+            }
+            if !is_overlay_ext(&tab.name) {
+                continue;
+            }
+            let rel = match tab.path.as_deref() {
+                Some(tp) => rel_inside_project(tp),
+                None => workspace::safe_file_name(&tab.name).map(PathBuf::from),
+            };
+            if let Some(rel) = rel {
+                overlays.insert(rel, tab.content.clone());
+            }
+        }
+
+        // 2. Read effective design.cfg (preferring dirty editor buffer) BEFORE selecting the board.
+        let cfg_map = if let Some(ref txt) = dirty_cfg_text {
+            core::parse_cfg_text(txt.strip_prefix('\u{FEFF}').unwrap_or(txt))
+        } else {
+            editor::read_text_file(&dir.join("design.cfg"))
+                .map(|(txt, _, _)| core::parse_cfg_text(&txt))
+                .unwrap_or_default()
+        };
+        let effective_board_id: Option<String> = if dirty_cfg_text.is_some() {
+            cfg_map
+                .get("BOARD")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        } else {
+            (!self.board_id.trim().is_empty())
+                .then(|| self.board_id.trim().to_string())
+                .or_else(|| {
+                    cfg_map
+                        .get("BOARD")
+                        .map(|v| v.trim().to_string())
+                        .filter(|v| !v.is_empty())
+                })
+        };
+        let effective_device: String = if dirty_cfg_text.is_some() {
+            cfg_map
+                .get("DEVICE")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| self.device.clone())
+        } else {
+            self.device.clone()
+        };
+        let effective_package: String = if dirty_cfg_text.is_some() {
+            cfg_map
+                .get("PACKAGE")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| self.package.clone())
+        } else {
+            self.package.clone()
+        };
+        let board = workspace::match_virtual_board(
+            effective_board_id.as_deref(),
+            &effective_device,
+            &effective_package,
+        );
+        let effective_freq = cfg_map
+            .get("FREQ")
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(self.freq_mhz);
+        let effective_top: Option<String> = if dirty_cfg_text.is_some() {
+            cfg_map
+                .get("TOP")
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        } else {
+            (!self.top_module.trim().is_empty())
+                .then(|| self.top_module.trim().to_string())
+                .or_else(|| {
+                    cfg_map
+                        .get("TOP")
+                        .map(|v| v.trim().to_string())
+                        .filter(|v| !v.is_empty())
+                })
+        };
+
+        let srcs: Vec<String> = cfg_map
+            .get("SRCS")
+            .map(|v| v.split_whitespace().map(str::to_string).collect())
+            .unwrap_or_default();
+
+        // 3. Assemble candidate HDL sources, honoring read-only `SRCS` via `engine::resolve_source_path`
+        // (supporting shared sources such as `../common/acc.v` while refusing unsafe names/UNC/ADS).
+        let mut hdl_candidates: Vec<(String, PathBuf, String)> = Vec::new();
+        if !srcs.is_empty() {
+            for src in &srcs {
+                let full = match engine::resolve_source_path(&dir, src) {
+                    Ok(p) => p,
+                    Err(why) => {
+                        self.toasts.error(format!("design.cfg SRCS ({src}): {why}"));
+                        return;
+                    }
+                };
+                if !is_hdl(src) && !src.to_ascii_lowercase().ends_with(".inc") {
+                    self.toasts.error(format!(
+                        "design.cfg lists {src:?}, which is not a supported HDL file."
+                    ));
+                    return;
+                }
+                let content = if let Some(dirty) =
+                    canonical_identity(&full).and_then(|c| dirty_by_canon.get(&c)).cloned()
+                {
+                    dirty
+                } else if let Some(ov) = rel_inside_project(&full).and_then(|rel| overlays.get(&rel).cloned()) {
+                    ov
+                } else {
+                    match editor::read_text_file(&full) {
+                        Ok((txt, _, _)) => txt,
+                        Err(e) => {
+                            self.toasts.error(format!(
+                                "design.cfg lists {src}, which could not be read: {e}"
+                            ));
+                            return;
+                        }
+                    }
+                };
+                let name = full
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| src.clone());
+                hdl_candidates.push((name, full, content));
+            }
+        } else {
+            let collected = chip_planner::collect_project_files(Some(&dir), &self.editor);
+            for f in collected {
+                let lower = f.name.to_ascii_lowercase();
+                if !is_hdl(&lower) || engine::is_tb_name(&lower) {
+                    continue;
+                }
+                let full = f.path.unwrap_or_else(|| dir.join(&f.name));
+                hdl_candidates.push((f.name, full, f.content));
+            }
+        }
+
+        // 4. Resolve top module. If `TOP=` is explicitly set in design.cfg and cannot be found,
+        // surface a clear error instead of silently opening an unrelated module.
+        let (top_mod, top_idx) = if let Some(ref explicit_top) = effective_top {
+            let found = hdl_candidates.iter().enumerate().find_map(|(idx, (name, _, content))| {
+                let lo = name.to_ascii_lowercase();
+                if engine::is_tb_name(&lo) {
+                    return None;
+                }
+                if lo.ends_with(".v") || lo.ends_with(".sv") {
+                    chip_planner::parse_verilog_modules(content)
+                        .into_iter()
+                        .find(|m| m.name.eq_ignore_ascii_case(explicit_top))
+                        .map(|m| (m, idx))
+                } else if lo.ends_with(".vhd") || lo.ends_with(".vhdl") {
+                    chip_planner::parse_vhdl_entities(content)
+                        .into_iter()
+                        .find(|m| m.name.eq_ignore_ascii_case(explicit_top))
+                        .map(|m| (m, idx))
+                } else {
+                    None
+                }
+            });
+            match found {
+                Some(pair) => pair,
+                None => {
+                    self.toasts.error(format!(
+                        "Top module \"{explicit_top}\" (from design.cfg) was not found in the project HDL sources."
+                    ));
+                    return;
+                }
+            }
+        } else {
+            let pairs: Vec<(&str, &str)> = hdl_candidates
+                .iter()
+                .map(|(n, _, c)| (n.as_str(), c.as_str()))
+                .collect();
+            let Some(top_mod) = chip_planner::find_top_module(&pairs, None) else {
+                self.virtual_fpga.open_demo(board);
+                self.toasts
+                    .info("No HDL top module found in this project. Opened Virtual FPGA demo.");
+                return;
+            };
+            let Some(top_idx) = hdl_candidates.iter().position(|(name, _, content)| {
+                let lo = name.to_ascii_lowercase();
+                if engine::is_tb_name(&lo) {
+                    return false;
+                }
+                if lo.ends_with(".v") || lo.ends_with(".sv") {
+                    chip_planner::parse_verilog_modules(content)
+                        .iter()
+                        .any(|m| m.name.eq_ignore_ascii_case(&top_mod.name))
+                } else if lo.ends_with(".vhd") || lo.ends_with(".vhdl") {
+                    chip_planner::parse_vhdl_entities(content)
+                        .iter()
+                        .any(|m| m.name.eq_ignore_ascii_case(&top_mod.name))
+                } else {
+                    false
+                }
+            }) else {
+                self.virtual_fpga.open_demo(board);
+                self.toasts
+                    .info("No HDL top module found in this project. Opened Virtual FPGA demo.");
+                return;
+            };
+            (top_mod, top_idx)
+        };
+
+        let (_, top_path, top_text) = hdl_candidates[top_idx].clone();
+        let top_is_vhdl = is_vhdl_path(&top_path);
+        let top_canon = canonical_identity(&top_path);
+        let mut dep_files = Vec::new();
+        let mut dep_snapshots = std::collections::BTreeMap::new();
+        let mut extra_header_sources: Vec<(PathBuf, String)> = Vec::new();
+        for (i, (name, path, content)) in hdl_candidates.into_iter().enumerate() {
+            if i == top_idx || path == top_path {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (&top_canon, canonical_identity(&path)) {
+                if *a == b {
+                    continue;
+                }
+            }
+            let lower = name.to_ascii_lowercase();
+            if is_header_ext(&path) {
+                extra_header_sources.push((path, content));
+                continue;
+            }
+            if !top_is_vhdl && (lower.ends_with(".vhd") || lower.ends_with(".vhdl")) {
+                continue;
+            }
+            dep_snapshots.insert(path.clone(), content);
+            dep_files.push(path);
+        }
+
+        // 5. Snapshot clean + dirty project memory/data files AND included headers (including
+        // nested subdirectories and parent directories of external `SRCS` files) into memory so
+        // Virtual FPGA compiles in a 100% isolated temp run dir without mid-session disk drift.
+        const MAX_DATA_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
+        let mut data_snapshots: std::collections::BTreeMap<PathBuf, Vec<u8>> =
+            std::collections::BTreeMap::new();
+        let mut header_snapshots: std::collections::BTreeMap<PathBuf, String> =
+            std::collections::BTreeMap::new();
+        let mut header_include_dirs: Vec<PathBuf> = vec![PathBuf::from("proj")];
+        let push_inc_dir = |dirs: &mut Vec<PathBuf>, d: PathBuf| {
+            if !dirs.iter().any(|existing| existing == &d) {
+                dirs.push(d);
+            }
+        };
+
+        // Walk project_dir up to depth 3 for clean/dirty memory files & nested headers.
+        let mut data_budget_used: u64 = 0;
+        let mut stack: Vec<(PathBuf, PathBuf, usize)> = vec![(dir.clone(), PathBuf::new(), 0)];
+        while let Some((cur_dir, rel_dir, depth)) = stack.pop() {
+            let Ok(rd) = fs::read_dir(&cur_dir) else { continue };
+            let mut entries: Vec<_> = rd.flatten().collect();
+            entries.sort_by_cached_key(|e| e.file_name().to_string_lossy().to_lowercase());
+            for e in entries {
+                let p = e.path();
+                let name = e.file_name().to_string_lossy().to_string();
+                let rel = if rel_dir.as_os_str().is_empty() {
+                    PathBuf::from(&name)
+                } else {
+                    rel_dir.join(&name)
+                };
+                if p.is_dir() {
+                    let lo = name.to_ascii_lowercase();
+                    if depth < 3
+                        && !name.starts_with('.')
+                        && !matches!(lo.as_str(), "build" | "target" | "node_modules")
+                    {
+                        stack.push((p, rel, depth + 1));
+                    }
+                    continue;
+                }
+                if !p.is_file() {
+                    continue;
+                }
+                if is_data_ext(&p) {
+                    if let Some(dirty) = canonical_identity(&p)
+                        .and_then(|c| dirty_by_canon.get(&c))
+                        .or_else(|| overlays.get(&rel))
+                    {
+                        let bytes = dirty.replace("\r\n", "\n").into_bytes();
+                        if data_budget_used.saturating_add(bytes.len() as u64) <= MAX_DATA_SNAPSHOT_BYTES {
+                            data_budget_used += bytes.len() as u64;
+                            data_snapshots.insert(rel, bytes);
+                        }
+                    } else if let Ok(meta) = fs::metadata(&p) {
+                        if meta.len() <= MAX_DATA_SNAPSHOT_BYTES
+                            && data_budget_used.saturating_add(meta.len()) <= MAX_DATA_SNAPSHOT_BYTES
+                        {
+                            if let Ok(bytes) = fs::read(&p) {
+                                data_budget_used += bytes.len() as u64;
+                                data_snapshots.insert(rel, bytes);
+                            }
+                        }
+                    }
+                } else if is_header_ext(&p) {
+                    let text = canonical_identity(&p)
+                        .and_then(|c| dirty_by_canon.get(&c))
+                        .cloned()
+                        .or_else(|| overlays.get(&rel).cloned())
+                        .or_else(|| editor::read_text_file(&p).ok().map(|(t, _, _)| t));
+                    if let Some(txt) = text {
+                        let snap_rel = PathBuf::from("proj").join(&rel);
+                        if let Some(parent) = snap_rel.parent() {
+                            push_inc_dir(&mut header_include_dirs, parent.to_path_buf());
+                        }
+                        header_snapshots.insert(snap_rel, txt);
+                    }
+                }
+            }
+        }
+        // Include any dirty unsaved data/header overlays not yet present on disk.
+        for (rel, text) in &overlays {
+            if is_data_ext(rel) {
+                data_snapshots
+                    .entry(rel.clone())
+                    .or_insert_with(|| text.replace("\r\n", "\n").into_bytes());
+            } else if is_header_ext(rel) {
+                let snap_rel = PathBuf::from("proj").join(rel);
+                if let Some(parent) = snap_rel.parent() {
+                    push_inc_dir(&mut header_include_dirs, parent.to_path_buf());
+                }
+                header_snapshots.insert(snap_rel, text.clone());
+            }
+        }
+
+        // Snapshot headers next to external `SRCS` files (e.g. `../common/defs.vh`) and ensure
+        // nested source parent dirs under `proj/` are also on the isolated `-I` list.
+        let mut ext_slots: std::collections::HashMap<PathBuf, String> =
+            std::collections::HashMap::new();
+        let mut snapshot_source_parent = |src_path: &Path| {
+            if let Some(rel) = rel_inside_project(src_path) {
+                if let Some(parent) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
+                    push_inc_dir(&mut header_include_dirs, PathBuf::from("proj").join(parent));
+                }
+                return;
+            }
+            let Some(parent) = src_path.parent().filter(|p| p.is_dir()) else {
+                return;
+            };
+            let canon_parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            if ext_slots.contains_key(&canon_parent) {
+                return;
+            }
+            let slot = format!("ext_{}", ext_slots.len());
+            ext_slots.insert(canon_parent.clone(), slot.clone());
+            push_inc_dir(&mut header_include_dirs, PathBuf::from(&slot));
+            let mut ext_stack: Vec<(PathBuf, PathBuf, usize)> =
+                vec![(canon_parent, PathBuf::new(), 0)];
+            while let Some((cur, rel_sub, depth)) = ext_stack.pop() {
+                let Ok(rd) = fs::read_dir(&cur) else { continue };
+                for e in rd.flatten() {
+                    let p = e.path();
+                    let name = e.file_name().to_string_lossy().to_string();
+                    let rel = if rel_sub.as_os_str().is_empty() {
+                        PathBuf::from(&name)
+                    } else {
+                        rel_sub.join(&name)
+                    };
+                    if p.is_dir() {
+                        let lo = name.to_ascii_lowercase();
+                        if depth < 2
+                            && !name.starts_with('.')
+                            && !matches!(lo.as_str(), "build" | "target" | "node_modules")
+                        {
+                            ext_stack.push((p, rel, depth + 1));
+                        }
+                        continue;
+                    }
+                    if p.is_file() && is_header_ext(&p) {
+                        let text = canonical_identity(&p)
+                            .and_then(|c| dirty_by_canon.get(&c))
+                            .cloned()
+                            .or_else(|| editor::read_text_file(&p).ok().map(|(t, _, _)| t));
+                        if let Some(txt) = text {
+                            let snap_rel = PathBuf::from(&slot).join(&rel);
+                            if let Some(par) = snap_rel.parent() {
+                                push_inc_dir(&mut header_include_dirs, par.to_path_buf());
+                            }
+                            header_snapshots.insert(snap_rel, txt);
+                        }
+                    }
+                }
+            }
+        };
+        snapshot_source_parent(&top_path);
+        for dep in &dep_files {
+            snapshot_source_parent(dep);
+        }
+        for (hdr_path, _) in &extra_header_sources {
+            snapshot_source_parent(hdr_path);
+        }
+        drop(snapshot_source_parent);
+        for (hdr_path, hdr_content) in extra_header_sources {
+            if let Some(rel) = rel_inside_project(&hdr_path) {
+                let snap_rel = PathBuf::from("proj").join(&rel);
+                if let Some(par) = snap_rel.parent() {
+                    push_inc_dir(&mut header_include_dirs, par.to_path_buf());
+                }
+                header_snapshots.insert(snap_rel, hdr_content);
+            } else if let Some(parent) = hdr_path.parent() {
+                let canon_parent = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+                if let Some(slot) = ext_slots.get(&canon_parent) {
+                    if let Some(name) = hdr_path.file_name() {
+                        header_snapshots.insert(PathBuf::from(slot).join(name), hdr_content);
+                    }
+                }
+            }
+        }
+
+        self.virtual_fpga.load_project_design(
+            &dir,
+            &top_path,
+            top_text,
+            &top_mod,
+            dep_files,
+            dep_snapshots,
+            overlays,
+            data_snapshots,
+            header_snapshots,
+            header_include_dirs,
+            board,
+            effective_freq,
+        );
     }
 
     fn dialog_open(&self) -> bool {
@@ -1940,6 +2681,7 @@ impl StudioApp {
 
     fn begin_new_project(&mut self) {
         if self.can_switch_project() {
+            self.new_project.ghdl_available = self.ghdl_available();
             self.new_project.show(Path::new(&self.settings.projects_dir));
         }
     }
@@ -2940,11 +3682,13 @@ impl StudioApp {
         theme::hline(ui);
         match self.constraints_tab {
             ConstraintsTab::PinPlanner => {
+                let proj_dir = self.project_dir();
                 let (flow, dev, pkg) = (self.flow(), self.current_device_row().map(|d| d.device.clone()).unwrap_or_else(|| self.device.clone()), self.package.clone());
                 let mut probe = None;
                 egui::Frame::none().inner_margin(Margin::same(12.0)).show(ui, |ui| {
-                    probe = self.pin_planner.ui(ui, &mut self.editor, &flow, &dev, &pkg);
+                    probe = self.pin_planner.ui(ui, &mut self.editor, proj_dir.as_deref(), &flow, &dev, &pkg);
                 });
+                self.sync_saved_files();
                 if let Some(a) = probe {
                     self.handle_cross_probe(a);
                 }
@@ -3029,13 +3773,15 @@ impl StudioApp {
     }
 
     fn page_ip(&mut self, ui: &mut egui::Ui) {
+        let (top_ports, constraints_file) = self.active_wizard_project_info();
         let ctx = WizardContext {
             flow: self.flow(),
             device: self.current_device_row().map_or_else(|| self.device.clone(), |row| row.device.clone()),
             package: self.package.clone(),
             project_dir: self.project_dir(),
-            constraints_file: self.project_dir().and_then(|d| workspace::find_constraints_file(&d)),
-            top_ports: Vec::new(),
+            constraints_file,
+            top_ports,
+            fs_rev: self.fs_rev,
         };
         self.wizards.set_context(ctx);
         let mut out = Vec::new();
@@ -3085,8 +3831,12 @@ impl StudioApp {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 let compact = ui.available_width() < 700.0;
-                if theme::button(ui, icon::WAVEFORM, "Virtual FPGA").clicked() {
-                    self.virtual_fpga.open = true;
+                let vfpga_label = if compact { "Virtual FPGA" } else { "Open in Virtual FPGA" };
+                if theme::button(ui, icon::WAVEFORM, vfpga_label)
+                    .on_hover_text("Open the active project in Virtual FPGA with auto-matched ports")
+                    .clicked()
+                {
+                    self.open_project_in_virtual_fpga();
                 }
                 let mut m = self.sim_mode;
                 ui.add_enabled_ui(!self.sim_running, |ui| {
@@ -3115,18 +3865,18 @@ impl StudioApp {
                     .selected_text(&sel_label)
                     .show_ui(ui, |ui| {
                         if ui.selectable_label(self.sim_tb.is_none(), "Automatic").on_hover_text("Use the project's testbench, or generate stimulus if there is none").clicked() {
-                            self.sim_tb = None;
+                            self.select_sim_tb(None);
                         }
                         for t in &tbs {
                             let n = t.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
                             if ui.selectable_label(self.sim_tb.as_ref() == Some(t), n).clicked() {
-                                self.sim_tb = Some(t.clone());
+                                self.select_sim_tb(Some(t.clone()));
                             }
                         }
                         ui.separator();
                         if ui.button("Browse…").clicked() {
                             if let Some(f) = rfd::FileDialog::new().add_filter("HDL testbench", &["v", "sv", "vhd", "vhdl"]).pick_file() {
-                                self.sim_tb = Some(f);
+                                self.select_sim_tb(Some(f));
                             }
                         }
                     }).response.on_hover_text(format!("Testbench · {sel_label}"));
@@ -3460,11 +4210,15 @@ impl StudioApp {
                 ui.add_space(12.0);
 
                 let (busy, detected) = (self.programmer.busy, self.programmer.detected);
+                let prog_enabled = workspace::programming_supported(&flow);
                 let mut detect_clicked = false;
                 theme::card_with_header(
                     ui,
                     "Programmer",
                     |ui| {
+                        if !prog_enabled {
+                            return;
+                        }
                         if busy {
                             theme::spinner(ui, 14.0);
                         } else if theme::button(ui, icon::ARROWS_CLOCKWISE, if detected { "Detect again" } else { "Detect" }).clicked() {
@@ -3472,7 +4226,8 @@ impl StudioApp {
                         }
                     },
                     |ui| {
-                        let usable: Vec<String> = workspace::tools_for_flow(&flow)
+                        let board_opt = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+                        let usable: Vec<String> = workspace::preferred_tools_for_target(&flow, board_opt)
                             .iter()
                             .filter(|t| self.programmer.tools.iter().any(|(x, _)| x == *t))
                             .map(|t| t.to_string())
@@ -3516,14 +4271,64 @@ impl StudioApp {
                                 });
                                 ui.end_row();
                                 ui.label(theme::muted("Destination"));
-                                let flash_ok = workspace::flash_supported(&flow);
-                                let mut flash = self.programmer.flash_mode && flash_ok.is_ok();
+                                let board_opt = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+                                let extra_for_check = if self.prog_tool == "openFPGALoader" {
+                                    self.programmer.extra_args.as_str()
+                                } else {
+                                    ""
+                                };
+                                let flash_ok = workspace::flash_supported_with_args(&self.prog_tool, &flow, extra_for_check);
+                                let sram_ok = workspace::sram_supported(&self.prog_tool, &flow, board_opt, extra_for_check);
+                                let mut flash = self.programmer.flash_mode;
+                                if sram_ok.is_err() && flash_ok.is_ok() {
+                                    flash = true;
+                                } else if flash_ok.is_err() && sram_ok.is_ok() {
+                                    flash = false;
+                                }
                                 ui.vertical(|ui| {
-                                    theme::segmented(ui, &mut flash, &[(false, "SRAM (until power-off)"), (true, "Flash (permanent)")]);
+                                    egui::Frame::none()
+                                        .fill(p.input)
+                                        .stroke(theme::stroke(1.0, p.border))
+                                        .rounding(egui::Rounding::same(7.0))
+                                        .inner_margin(Margin::same(2.0))
+                                        .show(ui, |ui| {
+                                            ui.spacing_mut().item_spacing.x = 2.0;
+                                            ui.horizontal(|ui| {
+                                                for (is_flash, label, ok) in [
+                                                    (false, "SRAM (until power-off)", sram_ok),
+                                                    (true, "Flash (permanent)", flash_ok),
+                                                ] {
+                                                    let sel = flash == is_flash && ok.is_ok();
+                                                    let b = egui::Button::new(RichText::new(label).size(12.5).color(if sel {
+                                                        p.on_accent
+                                                    } else if ok.is_ok() {
+                                                        p.text_muted
+                                                    } else {
+                                                        p.text_faint
+                                                    }))
+                                                    .fill(if sel { p.accent } else { Color32::TRANSPARENT })
+                                                    .stroke(if sel {
+                                                        theme::stroke(1.0, p.accent)
+                                                    } else {
+                                                        egui::Stroke::NONE
+                                                    })
+                                                    .rounding(egui::Rounding::same(5.0))
+                                                    .min_size(Vec2::new(0.0, 24.0));
+                                                    let resp = ui.add_enabled(ok.is_ok(), b);
+                                                    let resp = match ok {
+                                                        Err(why) => resp.on_disabled_hover_text(why),
+                                                        Ok(()) => resp,
+                                                    };
+                                                    if resp.clicked() {
+                                                        flash = is_flash;
+                                                    }
+                                                }
+                                            });
+                                        });
+                                    if let Err(why) = sram_ok {
+                                        ui.label(theme::small(why));
+                                    }
                                     if let Err(why) = flash_ok {
-                                        if flash {
-                                            flash = false;
-                                        }
                                         ui.label(theme::small(why));
                                     }
                                 });
@@ -3531,7 +4336,16 @@ impl StudioApp {
                                 ui.end_row();
                                 if self.prog_tool == "openFPGALoader" {
                                     ui.label(theme::muted("Options"));
-                                    ui.add(egui::TextEdit::singleline(&mut self.programmer.extra_args).hint_text("e.g. -b ulx3s  or  -c ft2232").desired_width(260.0))
+                                    let default_hint = workspace::default_openfpgaloader_args(
+                                        &flow,
+                                        (!self.board_id.is_empty()).then_some(self.board_id.as_str()),
+                                    );
+                                    let hint = if default_hint.is_empty() {
+                                        "e.g. -b ulx3s  or  -c ft2232"
+                                    } else {
+                                        default_hint.as_str()
+                                    };
+                                    ui.add(egui::TextEdit::singleline(&mut self.programmer.extra_args).hint_text(hint).desired_width(260.0))
                                         .on_hover_text("Extra openFPGALoader arguments: board (-b) or cable (-c).");
                                     ui.end_row();
                                 }
@@ -3543,7 +4357,25 @@ impl StudioApp {
                                 }
                             }
                             ui.add_space(10.0);
-                            let can = bit.is_some() && !self.programmer.busy && !target_changed;
+                            let board_opt = (!self.board_id.is_empty()).then_some(self.board_id.as_str());
+                            let extra_now = if self.prog_tool == "openFPGALoader" {
+                                self.programmer.extra_args.as_str()
+                            } else {
+                                ""
+                            };
+                            let flash_ok_now = workspace::flash_supported_with_args(&self.prog_tool, &flow, extra_now);
+                            let sram_ok_now = workspace::sram_supported(&self.prog_tool, &flow, board_opt, extra_now);
+                            if sram_ok_now.is_err() && flash_ok_now.is_ok() {
+                                self.programmer.flash_mode = true;
+                            } else if flash_ok_now.is_err() && sram_ok_now.is_ok() {
+                                self.programmer.flash_mode = false;
+                            }
+                            let dest_ok = if self.programmer.flash_mode {
+                                flash_ok_now.is_ok()
+                            } else {
+                                sram_ok_now.is_ok()
+                            };
+                            let can = bit.is_some() && !self.programmer.busy && !target_changed && dest_ok;
                             let label = if self.programmer.flash_mode { "Write flash" } else { "Load SRAM" };
                             let r = ui.add_enabled_ui(can, |ui| theme::primary_button(ui, icon::LIGHTNING, label)).inner;
                             if r.on_disabled_hover_text("Build for the current target first").clicked() {
@@ -3555,15 +4387,28 @@ impl StudioApp {
                                             db_panel::ResumeAction::Program,
                                         );
                                     } else {
-                                        let extra = if self.prog_tool == "openFPGALoader" {
-                                            self.programmer.extra_args.as_str()
-                                        } else {
-                                            ""
-                                        };
-                                        self.programmer.pending_cmd = workspace::build_prog_command(&self.root, &self.prog_tool, &flow, b, self.programmer.flash_mode, extra);
-                                        self.programmer.pending_bitstream = b.to_string_lossy().to_string();
-                                        self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
-                                        self.programmer.confirm_open = true;
+                                        match workspace::build_prog_command_with_board(
+                                            &self.root,
+                                            &self.prog_tool,
+                                            &flow,
+                                            board_opt,
+                                            b,
+                                            self.programmer.flash_mode,
+                                            extra_now,
+                                        ) {
+                                            Ok(cmd) => {
+                                                self.programmer.pending_cmd = cmd;
+                                                self.programmer.pending_bitstream = b.to_string_lossy().to_string();
+                                                self.programmer.pending_sha256 = rep.as_ref().map(|r| r.sha256.clone()).unwrap_or_default();
+                                                self.programmer.pending_flash = self.programmer.flash_mode;
+                                                self.programmer.pending_dfu = self.prog_tool == "openFPGALoader"
+                                                    && workspace::is_dfu_openfpgaloader(&flow, board_opt, extra_now);
+                                                self.programmer.confirm_open = true;
+                                            }
+                                            Err(e) => {
+                                                self.toasts.error(e);
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -3653,12 +4498,12 @@ impl StudioApp {
 
     fn dialogs(&mut self, ctx: &egui::Context) {
         self.command_dialog(ctx);
+        self.new_project.ghdl_available = self.ghdl_available();
         if let Some(dir) = self.new_project.ui(ctx, &self.devices) {
             self.request(Pending::OpenProject(dir), ctx);
         }
         if std::mem::take(&mut self.new_project.launch_virtual) {
-            self.virtual_fpga.select(self.new_project.virtual_board);
-            self.virtual_fpga.open = true;
+            self.virtual_fpga.open_demo(self.new_project.virtual_board);
         }
         self.virtual_fpga.show(ctx, &self.root);
         if let Some(path) = self.virtual_fpga.trace.take() {
@@ -3772,7 +4617,7 @@ impl StudioApp {
                     }
                 });
                 theme::hline(ui);
-                egui::ScrollArea::vertical().id_salt(("dev_rows", &q, self.picker_family as u8)).max_height((ctx.screen_rect().height()-325.0).clamp(92.0,330.0)).auto_shrink([false, false]).show_rows(ui, 32.0, rows.len(), |ui, range| {
+                egui::ScrollArea::vertical().id_salt(("dev_rows", &q, self.picker_family as u8)).max_height((ctx.screen_rect().height()-390.0).clamp(92.0,330.0)).auto_shrink([false, false]).show_rows(ui, 32.0, rows.len(), |ui, range| {
                     for d in &rows[range] {
                         let blocked = d.status == "blocked";
                         let sel = self.picker_device == d.device;
@@ -4491,10 +5336,19 @@ impl StudioApp {
     fn program_confirm_dialog(&mut self, ctx: &egui::Context) {
         let mut open = self.programmer.confirm_open;
         let mut go = false;
-        let title = if self.programmer.flash_mode { "Write flash?" } else { "Load SRAM?" };
+        let writes_flash = self.programmer.pending_flash
+            || self.programmer.pending_dfu
+            || self
+                .programmer
+                .pending_cmd
+                .iter()
+                .any(|a| a == "-f" || a == "--write-flash");
+        let title = if writes_flash { "Write flash?" } else { "Load SRAM?" };
         theme::modal(ctx, "prog_confirm", title, 560.0, &mut open, |ui| {
             let p = pal();
-            if self.programmer.flash_mode {
+            if self.programmer.pending_dfu {
+                ui.label(RichText::new("This board uses a USB DFU bootloader. The bitstream will be written permanently to configuration flash and will replace what is stored there.").color(p.text));
+            } else if writes_flash {
                 ui.label(RichText::new("The bitstream will be written to the board's configuration flash and will replace what is stored there.").color(p.text));
             } else {
                 ui.label(RichText::new("The bitstream will be loaded into the FPGA's configuration memory. It is lost when the board is powered off.").color(p.text));
@@ -4522,7 +5376,7 @@ impl StudioApp {
                 ui.add(egui::Label::new(theme::mono(cmd.join(" "))).wrap());
             });
             theme::dialog_footer(ui, |ui| {
-                let label = if self.programmer.flash_mode { "Write flash" } else { "Load SRAM" };
+                let label = if writes_flash { "Write flash" } else { "Load SRAM" };
                 if theme::primary_button(ui, icon::LIGHTNING, label).clicked() {
                     go = true;
                 }
@@ -4915,13 +5769,15 @@ fn make_icon_data() -> egui::IconData {
     eframe::icon_data::from_png_bytes(include_bytes!("../assets/brand/app.png")).expect("Clock Edge app icon")
 }
 
+const MIN_WINDOW_SIZE: [f32; 2] = [880.0, 560.0];
+
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("LogicRook Studio")
             .with_app_id("fpgaflow-studio")
             .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([1100.0, 700.0])
+            .with_min_inner_size(MIN_WINDOW_SIZE)
             .with_icon(Arc::new(make_icon_data())),
         ..Default::default()
     };

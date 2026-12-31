@@ -16,6 +16,78 @@ use std::time::{Duration, Instant};
 // Public API
 // =============================================================================================
 
+/// A top-level port extracted from the active project's HDL sources.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WizardPort {
+    pub name: String,
+    /// Declared vector bounds `(msb, lsb)` (e.g. `Some((15, 8))` for `[15:8]`,
+    /// `Some((0, 7))` for `(0 to 7)`), or `None` for scalar or unresolved-width ports.
+    pub range: Option<(i64, i64)>,
+    /// True when a vector range was declared (e.g. `[WIDTH-1:0]`) but could not be evaluated
+    /// statically; prevents collapsing parameterized buses into 1-bit scalars.
+    pub unresolved_range: bool,
+    pub is_input: bool,
+}
+
+/// Maximum vector width expanded automatically into per-bit pin entries (`[1023:0]` = 1024 bits).
+pub const MAX_EXPAND_BITS: u64 = crate::chip_planner::MAX_EXPAND_BITS;
+
+impl WizardPort {
+    pub fn scalar(name: impl Into<String>, is_input: bool) -> Self {
+        Self { name: name.into(), range: None, unresolved_range: false, is_input }
+    }
+
+    pub fn vector(name: impl Into<String>, msb: i64, lsb: i64, is_input: bool) -> Self {
+        Self { name: name.into(), range: Some((msb, lsb)), unresolved_range: false, is_input }
+    }
+
+    /// True width in bits when statically known, or `None` for unresolved parameterized widths.
+    /// Does not collapse oversized spans (> 1024) to 1.
+    pub fn width(&self) -> Option<u64> {
+        if self.unresolved_range {
+            return None;
+        }
+        match self.range {
+            Some((a, b)) => Some(a.abs_diff(b).saturating_add(1)),
+            None => Some(1),
+        }
+    }
+
+    /// Reason this vector port is skipped from automatic per-bit pin expansion, or `None` if it
+    /// expands cleanly.
+    pub fn skip_reason(&self) -> Option<String> {
+        if self.unresolved_range {
+            return Some(format!("{} (parameterized width)", self.name));
+        }
+        if let Some(w) = self.width() {
+            if w > MAX_EXPAND_BITS {
+                return Some(format!("{} ({w} bits > {MAX_EXPAND_BITS})", self.name));
+            }
+        }
+        None
+    }
+
+    /// Expands this port into per-bit constraint names, preserving declared bit indices
+    /// (e.g. `[15:8]` -> `port[15]`, `port[14]`, ..., `port[8]`). Unresolved or oversized
+    /// (`> MAX_EXPAND_BITS`) vectors return an empty list instead of emitting a bogus bare
+    /// scalar pin name; check [`WizardPort::skip_reason`] to surface a diagnostic note.
+    pub fn bit_names(&self) -> Vec<String> {
+        if self.skip_reason().is_some() {
+            return Vec::new();
+        }
+        match self.range {
+            Some((msb, lsb)) => {
+                if msb >= lsb {
+                    (lsb..=msb).rev().map(|b| format!("{}[{b}]", self.name)).collect()
+                } else {
+                    (msb..=lsb).map(|b| format!("{}[{b}]", self.name)).collect()
+                }
+            }
+            None => vec![self.name.clone()],
+        }
+    }
+}
+
 /// What the wizards need to know about the open project. Set every frame before `ui`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WizardContext {
@@ -26,8 +98,10 @@ pub struct WizardContext {
     pub project_dir: Option<PathBuf>,
     /// Existing constraints file in the project (bare file name, e.g. `pins.pcf`).
     pub constraints_file: Option<String>,
-    /// Top-level ports: (name, width, is_input). May be empty.
-    pub top_ports: Vec<(String, usize, bool)>,
+    /// Top-level ports with declared bit ranges. May be empty.
+    pub top_ports: Vec<WizardPort>,
+    /// Monotonic filesystem revision bumped when project files are saved, created or refreshed.
+    pub fs_rev: u64,
 }
 
 /// A file the user asked to add to the project.
@@ -3184,17 +3258,11 @@ pub fn parse_constraints(fmt: ConsFormat, text: &str) -> ConstraintSet {
     set
 }
 
-/// Expands top-level ports into constraint rows (one per bit for buses).
-fn port_bits(ports: &[(String, usize, bool)]) -> Vec<String> {
+/// Expands top-level ports into constraint rows (one per bit for buses, preserving declared indices).
+fn port_bits(ports: &[WizardPort]) -> Vec<String> {
     let mut v = Vec::new();
-    for (name, width, _) in ports {
-        if *width <= 1 {
-            v.push(name.clone());
-        } else {
-            for b in 0..*width {
-                v.push(format!("{name}[{b}]"));
-            }
-        }
+    for p in ports {
+        v.extend(p.bit_names());
     }
     v
 }
@@ -3339,7 +3407,7 @@ const MAX_MEM_WORDS: usize = 65536;
 
 struct ExistingConstraints {
     name: String,
-    set: ConstraintSet,
+    set: Option<ConstraintSet>,
     read_at: Instant,
 }
 
@@ -3376,6 +3444,10 @@ pub struct WizardsHub {
     /// Address `mem_edit` was filled from.
     mem_edit_for: Option<usize>,
     mem_message: Option<(Status, String)>,
+
+    // Per-frame FS caches (invalidated on project_dir / fs_rev change or 2s TTL)
+    file_exists_cache: std::collections::HashMap<String, (bool, Instant)>,
+    fs_checks: usize,
 }
 
 impl Default for WizardsHub {
@@ -3403,6 +3475,8 @@ impl Default for WizardsHub {
             mem_edit: String::new(),
             mem_edit_for: None,
             mem_message: None,
+            file_exists_cache: std::collections::HashMap::new(),
+            fs_checks: 0,
         }
     }
 }
@@ -3411,14 +3485,46 @@ fn portable_only(flow: &str) -> bool {
     crate::core::is_series7(flow) || flow.eq_ignore_ascii_case("gowin")
 }
 
+/// Wizard tabs available for `flow`. Portable flows (Series 7 and Gowin) hide Lattice-specific
+/// Clocking and Constraints wizards while keeping the portable `$readmemh` Memory tab visible.
+pub fn visible_tabs(flow: &str) -> &'static [(WizardTab, &'static str)] {
+    const ALL_TABS: [(WizardTab, &str); 6] = [
+        (WizardTab::Library, "Library"),
+        (WizardTab::IpCores, "IP cores"),
+        (WizardTab::Diagram, "Diagram"),
+        (WizardTab::Clocking, "Clocking"),
+        (WizardTab::Constraints, "Constraints"),
+        (WizardTab::Memory, "Memory"),
+    ];
+    const PORTABLE_TABS: [(WizardTab, &str); 4] = [
+        (WizardTab::Library, "Library"),
+        (WizardTab::IpCores, "IP cores"),
+        (WizardTab::Diagram, "Diagram"),
+        (WizardTab::Memory, "Memory"),
+    ];
+    if portable_only(flow) {
+        &PORTABLE_TABS
+    } else {
+        &ALL_TABS
+    }
+}
+
 impl WizardsHub {
+    /// Number of filesystem checks (`is_file` / `read_to_string`) performed by this hub.
+    pub fn fs_check_count(&self) -> usize {
+        self.fs_checks
+    }
+
     /// Updates the project context. Cheap; call every frame before [`WizardsHub::ui`].
     pub fn set_context(&mut self, ctx: WizardContext) {
         if ctx == self.ctx {
             return;
         }
         let flow_changed = ctx.flow != self.ctx.flow;
-        let cons_changed = ctx.constraints_file != self.ctx.constraints_file || ctx.project_dir != self.ctx.project_dir;
+        let dir_or_fs_changed =
+            ctx.project_dir != self.ctx.project_dir || ctx.fs_rev != self.ctx.fs_rev;
+        let target_changed =
+            ctx.constraints_file != self.ctx.constraints_file || ctx.project_dir != self.ctx.project_dir;
         self.ctx = ctx;
         if flow_changed {
             let fam = Family::from_flow(&self.ctx.flow);
@@ -3435,7 +3541,11 @@ impl WizardsHub {
                 self.cons_format = fam.native_format();
             }
         }
-        if cons_changed {
+        if dir_or_fs_changed {
+            self.file_exists_cache.clear();
+            self.existing = None;
+        }
+        if target_changed {
             self.existing = None;
             self.cons_loaded_from = None;
         }
@@ -3454,15 +3564,7 @@ impl WizardsHub {
             .inner_margin(Margin { left: 16.0, right: 16.0, top: 6.0, bottom: 0.0 })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let tabs = [
-                    (WizardTab::Library, "Library"),
-                    (WizardTab::IpCores, "IP cores"),
-                    (WizardTab::Diagram, "Diagram"),
-                    (WizardTab::Clocking, "Clocking"),
-                    (WizardTab::Constraints, "Constraints"),
-                    (WizardTab::Memory, "Memory"),
-                ];
-                let tabs = if portable_only(&self.ctx.flow) { &tabs[..3] } else { &tabs[..] };
+                let tabs = visible_tabs(&self.ctx.flow);
                 if !tabs.iter().any(|(tab,_)| *tab == self.tab) {
                     self.tab = WizardTab::Library;
                 }
@@ -3482,6 +3584,9 @@ impl WizardsHub {
                 WizardTab::Memory => self.ui_memory(ui, &mut out),
             }
         });
+        if !out.is_empty() {
+            self.file_exists_cache.clear();
+        }
         out
     }
 
@@ -3489,16 +3594,31 @@ impl WizardsHub {
         self.ctx.project_dir.as_deref()
     }
 
+    fn file_exists_cached(&mut self, name: &str) -> bool {
+        let Some(dir) = self.ctx.project_dir.as_deref() else {
+            return false;
+        };
+        if let Some(&(exists, checked_at)) = self.file_exists_cache.get(name) {
+            if checked_at.elapsed() < Duration::from_secs(2) {
+                return exists;
+            }
+        }
+        self.fs_checks += 1;
+        let exists = dir.join(name).is_file();
+        self.file_exists_cache.insert(name.to_string(), (exists, Instant::now()));
+        exists
+    }
+
     /// Primary button that adds a new file, with a note below it if the file exists. Returns true when clicked.
-    fn add_file_button(&self, ui: &mut Ui, file_name: Option<&str>, blocker: Option<&str>) -> bool {
+    fn add_file_button(&mut self, ui: &mut Ui, file_name: Option<&str>, blocker: Option<&str>) -> bool {
         let clicked = self.add_button(ui, "Add to project", file_name, blocker);
         self.replace_note(ui, file_name);
         clicked
     }
 
-    fn replace_note(&self, ui: &mut Ui, file_name: Option<&str>) {
-        if let (Some(dir), Some(name)) = (self.project_dir(), file_name) {
-            if dir.join(name).is_file() {
+    fn replace_note(&mut self, ui: &mut Ui, file_name: Option<&str>) {
+        if let Some(name) = file_name {
+            if self.file_exists_cached(name) {
                 hint(ui, &format!("{name} already exists. You'll be asked before it's replaced."));
             }
         }
@@ -3869,14 +3989,7 @@ impl WizardsHub {
                                 if !cfg.init_file.trim().is_empty() {
                                     match sanitize_file_name(&cfg.init_file, &["hex", "mem"]) {
                                         Some(f) if f != cfg.init_file.trim() => hint(ui, &format!("Will use {f}")),
-                                        Some(_) => hint(
-                                            ui,
-                                            if portable_only(&self.ctx.flow) {
-                                                "A $readmemh file in the project folder."
-                                            } else {
-                                                "A $readmemh file in the project folder. Create one on the Memory tab."
-                                            },
-                                        ),
+                                        Some(_) => hint(ui, "A $readmemh file in the project folder. Create one on the Memory tab."),
                                         None => message(ui, Status::Fail, "Enter a valid file name."),
                                     }
                                 }
@@ -4000,12 +4113,16 @@ impl WizardsHub {
         if !stale {
             return;
         }
-        let set = self
-            .project_dir()
-            .map(|d| d.join(&name))
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .map(|t| parse_constraints(self.cons_format, &t));
-        self.existing = set.map(|set| ExistingConstraints { name, set, read_at: Instant::now() });
+        let set = match self.ctx.project_dir.as_deref() {
+            Some(dir) => {
+                self.fs_checks += 1;
+                std::fs::read_to_string(dir.join(&name))
+                    .ok()
+                    .map(|t| parse_constraints(self.cons_format, &t))
+            }
+            None => None,
+        };
+        self.existing = Some(ExistingConstraints { name, set, read_at: Instant::now() });
     }
 
     fn ui_constraints(&mut self, ui: &mut Ui, out: &mut Vec<GeneratedFile>) {
@@ -4014,7 +4131,11 @@ impl WizardsHub {
         let fmt = self.cons_format;
         let (target, _) = self.cons_target();
         let replace = self.cons_loaded_from.as_deref() == Some(target.as_str());
-        let existing_set = self.existing.as_ref().filter(|e| e.name == target).map(|e| e.set.clone());
+        let existing_set = self
+            .existing
+            .as_ref()
+            .filter(|e| e.name == target)
+            .and_then(|e| e.set.clone());
         let header = if replace { "Constraints (LogicRook Studio constraints editor)" } else { "Added by the LogicRook Studio constraints editor" };
         let emitted = emit_constraints(fmt, &self.cons, header);
 
@@ -4045,6 +4166,12 @@ impl WizardsHub {
         let full_w = ui.available_width();
         let (mut left, right) = two_panes(ui, (full_w * 0.58).max(560.0));
         let ports = port_bits(&self.ctx.top_ports);
+        let skipped_ports: Vec<String> = self
+            .ctx
+            .top_ports
+            .iter()
+            .filter_map(WizardPort::skip_reason)
+            .collect();
 
         scroll_form(&mut left, "cons_form", |ui| {
             theme::card().show(ui, |ui| {
@@ -4105,6 +4232,17 @@ impl WizardsHub {
                         self.cons_message = None;
                     }
                 });
+                if !skipped_ports.is_empty() {
+                    let plural = if skipped_ports.len() == 1 { "" } else { "s" };
+                    message(
+                        ui,
+                        Status::Warn,
+                        &format!(
+                            "Skipped oversized/parameterized vector{plural}: {}.",
+                            skipped_ports.join(", ")
+                        ),
+                    );
+                }
                 if let Some((st, m)) = &self.cons_message {
                     message(ui, *st, m);
                 }
@@ -4154,8 +4292,8 @@ impl WizardsHub {
                     .ctx
                     .top_ports
                     .iter()
-                    .find(|(n, w, inp)| *inp && *w == 1 && n.to_ascii_lowercase().contains("clk") && !self.cons.clocks.iter().any(|c| &c.port == n))
-                    .map(|x| x.0.clone())
+                    .find(|p| p.is_input && p.width() == Some(1) && p.name.to_ascii_lowercase().contains("clk") && !self.cons.clocks.iter().any(|c| c.port == p.name))
+                    .map(|p| p.name.clone())
                     .unwrap_or_default();
                 self.cons.clocks.push(ClockRow { port: guess, mhz: 0.0 });
             }
@@ -4405,7 +4543,11 @@ impl WizardsHub {
                         self.mem.words.resize(d.max(1), 0);
                     }
                     let bits = self.mem.words.len() * self.mem.width;
-                    hint(ui, &format!("{} bits, about {} × {}", bits, bits.div_ceil(fam.ebr_bits()), fam.ebr_name()));
+                    if portable_only(&self.ctx.flow) {
+                        hint(ui, &format!("{bits} bits. Check memory mapping after synthesis."));
+                    } else {
+                        hint(ui, &format!("{} bits, about {} × {}", bits, bits.div_ceil(fam.ebr_bits()), fam.ebr_name()));
+                    }
                 });
                 field(ui, "Contents", |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -5043,7 +5185,7 @@ mod tests {
             hub.set_context(WizardContext {
                 flow: "ecp5".into(),
                 project_dir: None,
-                top_ports: vec![("clk".into(), 1, true), ("led".into(), 4, false)],
+                top_ports: vec![WizardPort::scalar("clk", true), WizardPort::vector("led", 3, 0, false)],
                 ..Default::default()
             });
             for tab in [WizardTab::Library, WizardTab::Diagram, WizardTab::Clocking, WizardTab::IpCores, WizardTab::Constraints, WizardTab::Memory] {
@@ -5066,6 +5208,146 @@ mod tests {
             });
         }
         theme::apply(&ctx, theme::ThemeMode::Dark, 1.0);
+    }
+
+    #[test]
+    fn memory_tab_visible_on_series7_and_gowin_and_constraints_uses_top_ports() {
+        for flow in ["artix7", "spartan7", "kintex7", "zynq7", "gowin"] {
+            let tabs = visible_tabs(flow);
+            assert!(tabs.iter().any(|(t, _)| *t == WizardTab::Memory), "{flow}: {tabs:?}");
+            assert!(!tabs.iter().any(|(t, _)| *t == WizardTab::Clocking), "{flow}: {tabs:?}");
+            assert!(!tabs.iter().any(|(t, _)| *t == WizardTab::Constraints), "{flow}: {tabs:?}");
+        }
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        for flow in ["artix7", "gowin"] {
+            let mut hub = WizardsHub::default();
+            hub.set_context(WizardContext {
+                flow: flow.into(),
+                ..Default::default()
+            });
+            hub.tab = WizardTab::Memory;
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        hub.ui(ui);
+                    });
+                },
+            );
+            assert_eq!(hub.tab, WizardTab::Memory, "Memory tab must stay open on {flow}");
+            let texts: Vec<String> = out
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect();
+            assert!(texts.iter().any(|s| s == "Memory"), "{flow}: {texts:?}");
+            assert!(
+                !texts.iter().any(|s| s.contains("4 Kbit EBR")),
+                "{flow} should not show iCE40 EBR hint: {texts:?}"
+            );
+        }
+
+        // On Lattice flows with populated top_ports, Constraints shows "Add design ports".
+        let mut hub = WizardsHub::default();
+        hub.set_context(WizardContext {
+            flow: "ice40".into(),
+            top_ports: vec![
+                WizardPort::scalar("clk", true),
+                WizardPort::vector("led", 1, 0, false),
+                WizardPort::vector("bus", 15, 8, true),
+            ],
+            ..Default::default()
+        });
+        assert_eq!(
+            port_bits(&hub.ctx.top_ports),
+            vec![
+                "clk",
+                "led[1]",
+                "led[0]",
+                "bus[15]",
+                "bus[14]",
+                "bus[13]",
+                "bus[12]",
+                "bus[11]",
+                "bus[10]",
+                "bus[9]",
+                "bus[8]",
+            ]
+        );
+        assert_eq!(
+            WizardPort::vector("asc", 8, 11, true).bit_names(),
+            vec!["asc[8]", "asc[9]", "asc[10]", "asc[11]"]
+        );
+        assert_eq!(WizardPort::vector("one", 0, 0, true).bit_names(), vec!["one[0]"]);
+
+        // Oversized (>1024) and parameterized/unresolved vectors must NOT emit bare scalar pin names.
+        let huge = WizardPort::vector("huge", 2047, 0, true);
+        assert_eq!(huge.width(), Some(2048));
+        assert!(huge.bit_names().is_empty(), "oversized vector must not collapse to bare scalar");
+        assert!(
+            huge.skip_reason().is_some_and(|s| s.contains("huge") && s.contains("2048")),
+            "{:?}",
+            huge.skip_reason()
+        );
+        let unresolved = WizardPort {
+            name: "dyn_bus".into(),
+            range: None,
+            unresolved_range: true,
+            is_input: true,
+        };
+        assert_eq!(unresolved.width(), None);
+        assert!(unresolved.bit_names().is_empty(), "unresolved vector must not collapse to bare scalar");
+        assert!(
+            unresolved.skip_reason().is_some_and(|s| s.contains("dyn_bus") && s.contains("parameterized")),
+            "{:?}",
+            unresolved.skip_reason()
+        );
+        let max_ok = WizardPort::vector("max_ok", 1023, 0, true);
+        assert_eq!(max_ok.bit_names().len(), 1024);
+        assert!(max_ok.skip_reason().is_none());
+
+        hub.set_context(WizardContext {
+            flow: "ice40".into(),
+            top_ports: vec![
+                WizardPort::scalar("clk", true),
+                huge,
+                unresolved,
+            ],
+            ..Default::default()
+        });
+        assert_eq!(port_bits(&hub.ctx.top_ports), vec!["clk"]);
+        hub.tab = WizardTab::Constraints;
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 800.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    hub.ui(ui);
+                });
+            },
+        );
+        let texts: Vec<String> = out
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect();
+        assert!(texts.iter().any(|s| s.contains("Add design ports")), "{texts:?}");
+        assert!(
+            texts.iter().any(|s| s.contains("Skipped oversized/parameterized") && s.contains("huge") && s.contains("dyn_bus")),
+            "Constraints UI must surface skipped vector diagnostic: {texts:?}"
+        );
     }
 
     /// Writes sample constraint files (for manual place-and-route checks) to

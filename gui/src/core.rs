@@ -591,18 +591,34 @@ pub fn replace_file(path: &Path, data: impl AsRef<[u8]>) -> std::io::Result<()> 
     })
 }
 
-/// The path to write a file of the project in place. A link to another file of the project is
-/// followed. One that leads out of it is refused: a downloaded project could name any file.
+/// The path to write a file of the project in place. Rejects path traversal and any symlink
+/// (external or dangling) that does not resolve strictly inside `project`.
 pub fn project_file(project: &Path, name: &str) -> Result<PathBuf, String> {
-    let path = project.join(name);
-    let is_link = fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink());
-    let inside = || Some(fs::canonicalize(&path).ok()?.starts_with(fs::canonicalize(project).ok()?));
-    if is_link && inside() != Some(true) {
-        return Err(format!(
-            "{name} was not saved. It is a link that leads out of the project. Replace the link with a copy of the file."
-        ));
+    use std::path::Component;
+    let rel = Path::new(name);
+    if rel.as_os_str().is_empty()
+        || rel.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return Err(format!("{name} was not saved. File paths must stay inside the project folder."));
     }
-    Ok(path)
+    let canon_project = fs::canonicalize(project).ok();
+    let mut cur = project.to_path_buf();
+    for comp in rel.components() {
+        let Component::Normal(part) = comp else { continue };
+        cur.push(part);
+        let is_link = fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink());
+        if is_link {
+            let inside = canon_project
+                .as_ref()
+                .and_then(|root| fs::canonicalize(&cur).ok().map(|p| p.starts_with(root)));
+            if inside != Some(true) {
+                return Err(format!(
+                    "{name} was not saved. It is a link that leads out of the project. Replace the link with a copy of the file."
+                ));
+            }
+        }
+    }
+    Ok(cur)
 }
 
 pub fn detect_wsl_distro() -> Option<String> {

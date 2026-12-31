@@ -13,13 +13,13 @@ use eframe::egui;
 use egui::{Align, Align2, Color32, FontId, Layout, Margin, Pos2, Rect, RichText, Rounding, Sense, Vec2};
 use serde_json::Value;
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 // =============================================================================================
 // Shared types
@@ -446,6 +446,8 @@ pub enum PackageLayout {
     Perimeter { total: usize },
     /// Ball grid; `rows` are the row letters in physical order.
     Grid { rows: Vec<String>, cols: u32 },
+    /// Bank-by-pad matrix (e.g. GateMate `IO_<BANK>_<PAD>` sites).
+    Banks { rows: Vec<String>, cols: Vec<String> },
 }
 
 /// User I/O pins of one package.
@@ -478,7 +480,7 @@ impl PackageInfo {
     }
 }
 
-fn pin_sort_key(name: &str) -> (usize, String, u32) {
+fn pin_sort_key(name: &str) -> (usize, String, u32, String) {
     let letters: String = name.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
     let num: u32 = name[letters.len()..]
         .chars()
@@ -486,7 +488,7 @@ fn pin_sort_key(name: &str) -> (usize, String, u32) {
         .collect::<String>()
         .parse()
         .unwrap_or(0);
-    (letters.len(), letters.to_uppercase(), num)
+    (letters.len(), letters.to_uppercase(), num, name.to_uppercase())
 }
 
 /// JEDEC ball-row letters (I, O, Q, S, X, Z are skipped).
@@ -515,10 +517,27 @@ fn package_layout(package: &str, pins: &[PackagePin]) -> PackageLayout {
         let total = from_name.max(max_pin).max(4);
         return PackageLayout::Perimeter { total: total.div_ceil(4) * 4 };
     }
+    if !pins.is_empty() && pins.iter().all(|p| p.name.strip_prefix("IO_").and_then(|s| s.split_once('_')).is_some()) {
+        let mut rows: Vec<String> = Vec::new();
+        let mut cols: Vec<String> = Vec::new();
+        for p in pins {
+            if let Some((bank, pad)) = p.name.strip_prefix("IO_").and_then(|s| s.split_once('_')) {
+                if !rows.iter().any(|r| r == bank) {
+                    rows.push(bank.to_string());
+                }
+                if !cols.iter().any(|c| c == pad) {
+                    cols.push(pad.to_string());
+                }
+            }
+        }
+        rows.sort();
+        cols.sort_by_cached_key(|c| pin_sort_key(c));
+        return PackageLayout::Banks { rows, cols };
+    }
     let mut present: Vec<String> = Vec::new();
     let mut cols = 0u32;
     for p in pins {
-        let (_, letters, num) = pin_sort_key(&p.name);
+        let (_, letters, num, _) = pin_sort_key(&p.name);
         cols = cols.max(num);
         if !letters.is_empty() && !present.contains(&letters) {
             present.push(letters);
@@ -541,6 +560,12 @@ pub fn load_package(device: &str, package: &str) -> Result<PackageInfo, String> 
     if device.to_ascii_uppercase().starts_with("5C") {
         let pins = crate::engine::cyclonev_pins(device, package)?.into_iter()
             .map(|(pin, role)| PackagePin { name: pin.into(), function: role.into(), ..Default::default() })
+            .collect();
+        return Ok(PackageInfo::new(package, pins));
+    }
+    if device.to_ascii_uppercase().starts_with("CCGM1") {
+        let pins = crate::engine::gatemate_pins(device, package)?.into_iter()
+            .map(|(pin, role)| PackagePin { name: pin, function: role, ..Default::default() })
             .collect();
         return Ok(PackageInfo::new(package, pins));
     }
@@ -1271,12 +1296,37 @@ impl PortDir {
     }
 }
 
+/// Statically known or unresolved width of an HDL port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortWidth {
+    /// Declared without a vector range (e.g. `input wire clk`, `std_logic`).
+    Scalar,
+    /// Declared with a statically evaluated range; stores the true bit count even above 1024.
+    Known(u64),
+    /// Declared with a vector range (e.g. `[WIDTH-1:0]`) whose bounds could not be evaluated.
+    Unresolved,
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct HdlPort {
     pub name: String,
     pub dir: PortDir,
-    /// `Some((msb, lsb))` for vectors.
+    /// `Some((msb, lsb))` for vectors with statically evaluated bounds.
     pub range: Option<(i64, i64)>,
+    /// True when a vector range was present in source but could not be statically evaluated.
+    pub unresolved_range: bool,
+}
+
+impl HdlPort {
+    pub fn width_info(&self) -> PortWidth {
+        if self.unresolved_range {
+            PortWidth::Unresolved
+        } else if let Some((a, b)) = self.range {
+            PortWidth::Known(a.abs_diff(b).saturating_add(1))
+        } else {
+            PortWidth::Scalar
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1501,10 +1551,20 @@ pub fn parse_verilog_modules(src: &str) -> Vec<HdlModule> {
         }
         let ports = raw
             .into_iter()
-            .map(|(n, dir, r)| HdlPort {
-                name: n,
-                dir,
-                range: r.and_then(|(a, b)| Some((eval_tokens(&a, &params, &defines)?, eval_tokens(&b, &params, &defines)?))),
+            .map(|(n, dir, r)| {
+                let (range, unresolved_range) = match r {
+                    Some((a, b)) => match (eval_tokens(&a, &params, &defines), eval_tokens(&b, &params, &defines)) {
+                        (Some(va), Some(vb)) => (Some((va, vb)), false),
+                        _ => (None, true),
+                    },
+                    None => (None, false),
+                };
+                HdlPort {
+                    name: n,
+                    dir,
+                    range,
+                    unresolved_range,
+                }
             })
             .collect();
         out.push(HdlModule { name, ports, instances });
@@ -1579,6 +1639,7 @@ pub fn parse_vhdl_entities(src: &str) -> Vec<HdlModule> {
                     let Some(Tok::Id(d)) = rhs.first() else { continue };
                     let Some(dir) = PortDir::from_kw(d) else { continue };
                     let mut range = None;
+                    let mut unresolved_range = false;
                     if let Some(lp) = rhs.iter().position(|x| x.is_p('(')) {
                         if let Some(rp) = matching(rhs, lp) {
                             let inner = &rhs[lp + 1..rp];
@@ -1588,12 +1649,19 @@ pub fn parse_vhdl_entities(src: &str) -> Vec<HdlModule> {
                                     eval_tokens(&inner[k + 1..], &params, &defines),
                                 ) {
                                     range = Some((a, b));
+                                } else {
+                                    unresolved_range = true;
                                 }
                             }
                         }
                     }
                     for n in names {
-                        ports.push(HdlPort { name: n, dir, range });
+                        ports.push(HdlPort {
+                            name: n,
+                            dir,
+                            range,
+                            unresolved_range,
+                        });
                     }
                 }
                 i = close + 1;
@@ -1660,26 +1728,44 @@ pub fn find_top_module(files: &[(&str, &str)], preferred: Option<&str>) -> Optio
     best.cloned()
 }
 
-/// Expand vector ports into individual bits (`din[0]`, `din[1]`, ...), as pins are assigned per bit.
-pub fn expand_ports(m: &HdlModule) -> Vec<(String, PortDir)> {
+/// Maximum vector width expanded automatically into per-bit pin entries (`[1023:0]` = 1024 bits).
+pub const MAX_EXPAND_BITS: u64 = 1024;
+
+/// Expand vector ports into individual bits (`din[0]`, `din[1]`, ...), skipping unresolved
+/// parameterized vectors and oversized vectors (`width > MAX_EXPAND_BITS`) instead of emitting
+/// bogus bare scalar pin names. Returns `(expanded_bits, skipped_descriptions)`.
+pub fn expand_ports_with_skipped(m: &HdlModule) -> (Vec<(String, PortDir)>, Vec<String>) {
     let mut out = Vec::new();
+    let mut skipped = Vec::new();
     for p in &m.ports {
-        match p.range {
-            Some((a, b)) if a != b || a != 0 => {
-                let (lo, hi) = (a.min(b), a.max(b));
-                if hi - lo > 1023 {
-                    out.push((p.name.clone(), p.dir));
-                    continue;
-                }
-                for bit in lo..=hi {
-                    out.push((format!("{}[{}]", p.name, bit), p.dir));
+        match p.width_info() {
+            PortWidth::Unresolved => {
+                skipped.push(format!("{} (parameterized width)", p.name));
+            }
+            PortWidth::Known(w) if w > MAX_EXPAND_BITS => {
+                skipped.push(format!("{} ({w} bits > {MAX_EXPAND_BITS})", p.name));
+            }
+            PortWidth::Known(_) => {
+                if let Some((a, b)) = p.range {
+                    let (lo, hi) = (a.min(b), a.max(b));
+                    for bit in lo..=hi {
+                        out.push((format!("{}[{}]", p.name, bit), p.dir));
+                    }
                 }
             }
-            Some(_) => out.push((format!("{}[0]", p.name), p.dir)),
-            None => out.push((p.name.clone(), p.dir)),
+            PortWidth::Scalar => {
+                out.push((p.name.clone(), p.dir));
+            }
         }
     }
-    out
+    (out, skipped)
+}
+
+/// Expand vector ports into individual bits (`din[0]`, `din[1]`, ...), as pins are assigned per bit.
+/// Unresolved parameterized vectors and oversized vectors (`width > MAX_EXPAND_BITS`) are excluded;
+/// use [`expand_ports_with_skipped`] to inspect skipped diagnostics.
+pub fn expand_ports(m: &HdlModule) -> Vec<(String, PortDir)> {
+    expand_ports_with_skipped(m).0
 }
 
 // =============================================================================================
@@ -1709,7 +1795,7 @@ fn constraint_fmt_for(name: &str) -> Option<&'static str> {
 
 /// Split a line into its code and trailing comment.
 fn split_comment<'a>(line: &'a str, fmt: &str) -> (&'a str, &'a str) {
-    let pos = if matches!(fmt,"lpf" | "cst") {
+    let pos = if matches!(fmt, "lpf" | "cst" | "ccf") {
         line.find('#').into_iter().chain(line.find("//")).min()
     } else {
         line.find('#')
@@ -1850,11 +1936,61 @@ pub fn merge_constraints(fmt: &str, existing: &str, rows: &[PinAssignment]) -> S
             }
         };
         match fmt {
-            "qsf" | "ccf" => {
+            "ccf" => {
+                let parsed = crate::engine::parse_constraints_text("ccf", trimmed);
+                if parsed.notes.is_empty() {
+                    if let Some((port, old_site)) = parsed.pins.iter().next() {
+                        if let Some((site, _)) = want.get(port.as_str()) {
+                            if located.insert(port.clone()) {
+                                if old_site == *site {
+                                    out.push(raw.to_string());
+                                } else {
+                                    let mut c = crate::engine::ParsedConstraints::default();
+                                    c.pins.insert(port.clone(), (*site).into());
+                                    if let Some(props) = parsed.ccf_io.get(port) {
+                                        c.ccf_io.insert(port.clone(), props.clone());
+                                    }
+                                    out.push(with_comment(
+                                        crate::engine::write_constraints_text(&c, "ccf").trim_end().to_string(),
+                                    ));
+                                }
+                            } else if !comment.is_empty() {
+                                out.push(format!("{indent}{comment}"));
+                            }
+                            continue;
+                        }
+                        if cleared.contains(port.as_str()) {
+                            if !comment.is_empty() {
+                                out.push(format!("{indent}{comment}"));
+                            }
+                            continue;
+                        }
+                    }
+                }
+            }
+            "qsf" => {
                 let parsed = crate::engine::parse_constraints_text(fmt, trimmed);
-                if let Some(port) = parsed.pins.keys().next() {
-                    if want.contains_key(port.as_str()) || cleared.contains(port.as_str()) {
-                        if !comment.is_empty() { out.push(format!("{indent}{comment}")); }
+                if let Some((port, old_site)) = parsed.pins.iter().next() {
+                    if let Some((site, _)) = want.get(port.as_str()) {
+                        if located.insert(port.clone()) {
+                            if old_site == *site {
+                                out.push(raw.to_string());
+                            } else {
+                                let mut c = crate::engine::ParsedConstraints::default();
+                                c.pins.insert(port.clone(), (*site).into());
+                                out.push(with_comment(
+                                    crate::engine::write_constraints_text(&c, fmt).trim_end().to_string(),
+                                ));
+                            }
+                        } else if !comment.is_empty() {
+                            out.push(format!("{indent}{comment}"));
+                        }
+                        continue;
+                    }
+                    if cleared.contains(port.as_str()) {
+                        if !comment.is_empty() {
+                            out.push(format!("{indent}{comment}"));
+                        }
                         continue;
                     }
                 }
@@ -1997,9 +2133,11 @@ pub fn merge_constraints(fmt: &str, existing: &str, rows: &[PinAssignment]) -> S
         let port = r.port.as_str();
         match fmt {
             "qsf" | "ccf" => {
-                let mut c = crate::engine::ParsedConstraints::default();
-                c.pins.insert(port.into(), (*site).into());
-                out.push(crate::engine::write_constraints_text(&c, fmt).trim_end().into());
+                if !located.contains(port) {
+                    let mut c = crate::engine::ParsedConstraints::default();
+                    c.pins.insert(port.into(), (*site).into());
+                    out.push(crate::engine::write_constraints_text(&c, fmt).trim_end().into());
+                }
             }
             "cst" => {
                 out.push(format!("IO_LOC \"{port}\" {site};"));
@@ -3581,6 +3719,79 @@ pub struct PinPlanner {
     pending: HashSet<String>,
     row_keys: Vec<String>,
     package_cache: Option<(String, String, Result<PackageInfo, String>)>,
+    /// Bumped when `apply` persists changes so the next sync always reconciles and consumes `keep_status`.
+    apply_gen: u64,
+    /// Native constraint file name(s) that currently own each port assignment, so saving never
+    /// duplicates rows across split constraint files.
+    port_owners: HashMap<String, Vec<String>>,
+    /// Native constraint files that existed on disk during the last sync.
+    known_disk_files: BTreeSet<String>,
+    /// Native constraint files that existed on disk when pending edits began (never cleared by
+    /// intermediate rescans while `pending` is non-empty), so external file deletion is detected
+    /// instead of silently recreating the deleted file.
+    pending_disk_files: BTreeSet<String>,
+    /// Snapshot of `(site, iostd)` loaded during the last sync so `Apply` only merges ports
+    /// actually edited by the user and never overwrites external disk updates on untouched pins.
+    loaded_values: HashMap<String, (String, String)>,
+    /// Raw on-disk assignment state (`None` when both site and I/O standard are empty,
+    /// `Some((site, raw_iostd))` when either is non-empty) from the last sync.
+    loaded_disk_state: HashMap<String, Option<(String, String)>>,
+    /// Original on-disk baseline recorded when a port first becomes pending, NEVER overwritten
+    /// by intermediate rescans so conflicts arriving >2s before `Apply` (including deletions and
+    /// standalone I/O-standard edits) are reliably detected.
+    pending_baseline: BTreeMap<String, Option<(String, String)>>,
+    /// Last synced flow name, used to clear stale per-flow constraint file tracking on chip switches.
+    last_sync_flow: String,
+    /// Oversized (`> MAX_EXPAND_BITS`) or parameterized vectors skipped during port expansion.
+    skipped_vectors: Vec<String>,
+    /// Cached project-membership filter avoiding per-frame `is_dir`/`canonicalize` syscalls.
+    tab_filter: ProjectTabFilter,
+    /// Throttled filesystem change-detection cache for `sync_from_editor`.
+    cached_disk_hash: u64,
+    cached_disk_dir: Option<PathBuf>,
+    last_disk_check: Option<Instant>,
+}
+
+fn disk_state_from_parts(site: &str, io: &str) -> Option<(String, String)> {
+    let s = site.trim();
+    let i = io.trim();
+    if s.is_empty() && i.is_empty() {
+        None
+    } else {
+        Some((s.to_string(), i.to_string()))
+    }
+}
+
+fn record_pending(
+    pending: &mut HashSet<String>,
+    pending_baseline: &mut BTreeMap<String, Option<(String, String)>>,
+    pending_disk_files: &mut BTreeSet<String>,
+    known_disk_files: &BTreeSet<String>,
+    loaded_disk_state: &HashMap<String, Option<(String, String)>>,
+    port: &str,
+) {
+    if pending.is_empty() {
+        pending_disk_files.extend(known_disk_files.iter().cloned());
+    }
+    if pending.insert(port.to_string()) {
+        pending_baseline
+            .entry(port.to_string())
+            .or_insert_with(|| loaded_disk_state.get(port).cloned().flatten());
+    }
+}
+
+fn disk_state_eq(
+    a: &Option<(String, String)>,
+    b: &Option<(String, String)>,
+    check_io: bool,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some((sa, ioa)), Some((sb, iob))) => {
+            sa.eq_ignore_ascii_case(sb) && (!check_io || ioa.eq_ignore_ascii_case(iob))
+        }
+        _ => false,
+    }
 }
 
 /// True if the port has a pin that the package does not have.
@@ -3618,16 +3829,234 @@ fn iostd_options(flow: &str) -> &'static [&'static str] {
     }
 }
 
-fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
-    let parse = |txt: &str| {
-        txt.lines()
-            .find_map(|l| l.trim().strip_prefix("TOP="))
-            .map(|v| v.trim().trim_matches('"').to_string())
-            .filter(|v| !v.is_empty())
+/// A project file assembled from disk (`project_dir`) overlaid with any dirty or unsaved editor buffers.
+#[derive(Clone, Debug)]
+pub struct ProjectFile {
+    pub name: String,
+    pub path: Option<PathBuf>,
+    pub content: String,
+}
+
+fn paths_match(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+fn path_is_direct_child_of(path: &Path, dir: &Path, canon_dir: Option<&Path>) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
     };
+    if parent == dir {
+        return true;
+    }
+    if let (Some(cd), Ok(cp)) = (canon_dir, fs::canonicalize(parent)) {
+        return cp == cd;
+    }
+    false
+}
+
+/// Caches whether open editor tabs are immediate children of `project_dir` so per-frame change
+/// checks (`editor_sources_hash_cached`) perform zero `is_dir`/`canonicalize` syscalls.
+#[derive(Default)]
+pub struct ProjectTabFilter {
+    project_dir: Option<PathBuf>,
+    dir_exists: bool,
+    canon_dir: Option<PathBuf>,
+    membership: HashMap<PathBuf, bool>,
+    fs_checks: usize,
+}
+
+impl ProjectTabFilter {
+    /// Number of filesystem metadata/canonicalize checks performed by this filter.
+    pub fn fs_check_count(&self) -> usize {
+        self.fs_checks
+    }
+
+    /// Synchronizes cached directory state when `project_dir` changes (or on explicit refresh).
+    pub fn sync_dir(&mut self, project_dir: Option<&Path>, force: bool) {
+        let target = project_dir.map(Path::to_path_buf);
+        if !force && self.project_dir == target {
+            return;
+        }
+        self.project_dir = target;
+        self.membership.clear();
+        if let Some(dir) = project_dir {
+            self.fs_checks += 1;
+            self.dir_exists = dir.is_dir();
+            self.canon_dir = if self.dir_exists {
+                self.fs_checks += 1;
+                fs::canonicalize(dir).ok()
+            } else {
+                None
+            };
+        } else {
+            self.dir_exists = false;
+            self.canon_dir = None;
+        }
+    }
+
+    /// Returns whether `tab` belongs directly to the active `project_dir` (immediate child or
+    /// unsaved buffer), caching per-path filesystem checks across frames.
+    pub fn tab_belongs(&mut self, tab: &crate::editor::EditorTab) -> bool {
+        if !self.dir_exists {
+            return self.project_dir.is_none();
+        }
+        let Some(tp) = tab.path.as_deref() else {
+            return true;
+        };
+        if let Some(&cached) = self.membership.get(tp) {
+            return cached;
+        }
+        let Some(dir) = self.project_dir.as_deref() else {
+            return true;
+        };
+        let belongs = if tp.parent() == Some(dir) {
+            true
+        } else {
+            self.fs_checks += 1;
+            path_is_direct_child_of(tp, dir, self.canon_dir.as_deref())
+        };
+        self.membership.insert(tp.to_path_buf(), belongs);
+        belongs
+    }
+
+    pub fn has_active_dir(&self) -> bool {
+        self.dir_exists
+    }
+}
+
+fn tab_belongs_to_project(tab: &crate::editor::EditorTab, project_dir: Option<&Path>) -> bool {
+    let Some(dir) = project_dir.filter(|d| d.is_dir()) else {
+        return true;
+    };
+    match tab.path.as_deref() {
+        Some(tp) => {
+            let canon_dir = fs::canonicalize(dir).ok();
+            path_is_direct_child_of(tp, dir, canon_dir.as_deref())
+        }
+        // Unsaved in-memory buffers belong to the active workspace when no disk file conflicts.
+        None => true,
+    }
+}
+
+fn is_relevant_project_file(name: &str) -> bool {
+    is_verilog_name(name)
+        || is_vhdl_name(name)
+        || constraint_fmt_for(name).is_some()
+        || name.eq_ignore_ascii_case("design.cfg")
+}
+
+/// Collects every HDL, constraint and `design.cfg` file in `project_dir` on disk (BOM-stripped,
+/// LF-normalised), overlaid with dirty open editor buffers belonging strictly to `project_dir`.
+/// Open tabs from unrelated external directories are never included when `project_dir` is set.
+pub fn collect_project_files(project_dir: Option<&Path>, editor: &CodeEditor) -> Vec<ProjectFile> {
+    let mut files: Vec<ProjectFile> = Vec::new();
+    let active_dir = project_dir.filter(|d| d.is_dir());
+    if let Some(dir) = active_dir {
+        let mut disk_entries: Vec<(String, PathBuf)> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                if !p.is_file() {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().to_string();
+                is_relevant_project_file(&name).then_some((name, p))
+            })
+            .collect();
+        disk_entries.sort_by_cached_key(|(n, _)| n.to_lowercase());
+        for (name, path) in disk_entries {
+            if let Ok((content, _, _)) = crate::editor::read_text_file(&path) {
+                files.push(ProjectFile { name, path: Some(path), content });
+            }
+        }
+    }
+
+    for tab in &editor.tabs {
+        if tab.unreadable || !is_relevant_project_file(&tab.name) {
+            continue;
+        }
+        if !tab_belongs_to_project(tab, active_dir) {
+            continue;
+        }
+        let existing = match &tab.path {
+            Some(tp) => files.iter().position(|f| f.path.as_deref().is_some_and(|p| paths_match(p, tp))),
+            None if active_dir.is_some() => files.iter().position(|f| f.name.eq_ignore_ascii_case(&tab.name)),
+            None => None,
+        };
+        match existing {
+            Some(idx) => {
+                if tab.dirty {
+                    files[idx].content = tab.content.clone();
+                }
+            }
+            None => {
+                // If an active project directory is open and a clean tab was backed by a disk
+                // file that no longer exists on disk, do not reintroduce its stale buffer as live
+                // project state.
+                let deleted_clean_disk_tab = active_dir.is_some()
+                    && !tab.dirty
+                    && (tab.path.is_some() || tab.disk_fingerprint.is_some());
+                if !deleted_clean_disk_tab {
+                    files.push(ProjectFile {
+                        name: tab.name.clone(),
+                        path: tab.path.clone(),
+                        content: tab.content.clone(),
+                    });
+                }
+            }
+        }
+    }
+    files
+}
+
+fn parse_top_from_cfg(txt: &str) -> Option<String> {
+    let clean = txt.strip_prefix('\u{FEFF}').unwrap_or(txt);
+    crate::core::parse_cfg_text(clean)
+        .get("TOP")
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// Returns `Some(parsed_top)` when a project-local `design.cfg` tab is open and has unsaved edits,
+/// so unsaved `TOP=` changes immediately take precedence over stale saved settings.
+fn dirty_design_cfg_top(project_dir: Option<&Path>, editor: &CodeEditor) -> Option<Option<String>> {
+    let active_dir = project_dir.filter(|d| d.is_dir());
+    editor
+        .tabs
+        .iter()
+        .find(|t| {
+            t.dirty
+                && !t.unreadable
+                && t.name.eq_ignore_ascii_case("design.cfg")
+                && tab_belongs_to_project(t, active_dir)
+        })
+        .map(|t| parse_top_from_cfg(&t.content))
+}
+
+fn design_cfg_top(project_dir: Option<&Path>, editor: &CodeEditor) -> Option<String> {
+    if let Some(dirty_top) = dirty_design_cfg_top(project_dir, editor) {
+        return dirty_top;
+    }
+    let active_dir = project_dir.filter(|d| d.is_dir());
+    if let Some(dir) = active_dir {
+        if let Ok((txt, _, _)) = crate::editor::read_text_file(&dir.join("design.cfg")) {
+            if let Some(v) = parse_top_from_cfg(&txt) {
+                return Some(v);
+            }
+        }
+        return None;
+    }
     for t in &editor.tabs {
         if t.name.eq_ignore_ascii_case("design.cfg") {
-            if let Some(v) = parse(&t.content) {
+            if let Some(v) = parse_top_from_cfg(&t.content) {
                 return Some(v);
             }
         }
@@ -3638,8 +4067,8 @@ fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
         }
         let Some(path) = &t.path else { continue };
         for dir in path.ancestors().skip(1).take(2) {
-            if let Ok(txt) = fs::read_to_string(dir.join("design.cfg")) {
-                if let Some(v) = parse(&txt) {
+            if let Ok((txt, _, _)) = crate::editor::read_text_file(&dir.join("design.cfg")) {
+                if let Some(v) = parse_top_from_cfg(&txt) {
                     return Some(v);
                 }
             }
@@ -3648,23 +4077,173 @@ fn design_cfg_top(editor: &CodeEditor) -> Option<String> {
     None
 }
 
+fn effective_preferred_top(
+    project_dir: Option<&Path>,
+    editor: &CodeEditor,
+    preferred: Option<&str>,
+) -> Option<String> {
+    if let Some(dirty_top) = dirty_design_cfg_top(project_dir, editor) {
+        return dirty_top;
+    }
+    preferred
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .or_else(|| design_cfg_top(project_dir, editor))
+}
+
+/// Resolves the active project's top module and its containing source file (covering disk files +
+/// dirty open editor buffers, with dirty `design.cfg` `TOP=` taking precedence).
+pub fn project_top_source(
+    project_dir: Option<&Path>,
+    editor: &CodeEditor,
+    preferred: Option<&str>,
+) -> Option<(HdlModule, ProjectFile)> {
+    let all = collect_project_files(project_dir, editor);
+    let hdl: Vec<&ProjectFile> = all
+        .iter()
+        .filter(|f| is_verilog_name(&f.name) || is_vhdl_name(&f.name))
+        .collect();
+    let pairs: Vec<(&str, &str)> = hdl.iter().map(|f| (f.name.as_str(), f.content.as_str())).collect();
+    let pref = effective_preferred_top(project_dir, editor, preferred);
+    let top = find_top_module(&pairs, pref.as_deref())?;
+    let source = hdl
+        .iter()
+        .find(|f| {
+            if is_testbench_name(&f.name) {
+                return false;
+            }
+            if is_verilog_name(&f.name) {
+                parse_verilog_modules(&f.content).iter().any(|m| m.name.eq_ignore_ascii_case(&top.name))
+            } else if is_vhdl_name(&f.name) {
+                parse_vhdl_entities(&f.content).iter().any(|m| m.name.eq_ignore_ascii_case(&top.name))
+            } else {
+                false
+            }
+        })
+        .copied()
+        .cloned()?;
+    Some((top, source))
+}
+
+/// Top-level ports of the active project preserving exact declared vector indices.
+pub fn project_top_ports(
+    project_dir: Option<&Path>,
+    editor: &CodeEditor,
+    preferred: Option<&str>,
+) -> Vec<crate::wizards::WizardPort> {
+    let all = collect_project_files(project_dir, editor);
+    let pairs: Vec<(&str, &str)> = all
+        .iter()
+        .filter(|f| is_verilog_name(&f.name) || is_vhdl_name(&f.name))
+        .map(|f| (f.name.as_str(), f.content.as_str()))
+        .collect();
+    let pref = effective_preferred_top(project_dir, editor, preferred);
+    let Some(top) = find_top_module(&pairs, pref.as_deref()) else {
+        return Vec::new();
+    };
+    top.ports
+        .iter()
+        .map(|p| crate::wizards::WizardPort {
+            name: p.name.clone(),
+            range: p.range,
+            unresolved_range: p.unresolved_range,
+            is_input: p.dir == PortDir::In,
+        })
+        .collect()
+}
+
+/// Cheap filesystem-only fingerprint for project HDL, constraint and `design.cfg` files on disk.
+pub fn project_disk_hash(project_dir: Option<&Path>) -> u64 {
+    let mut h = DefaultHasher::new();
+    project_dir.hash(&mut h);
+    if let Some(dir) = project_dir.filter(|d| d.is_dir()) {
+        let mut entries: Vec<(String, u64, Option<SystemTime>)> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let p = e.path();
+                let meta = p.metadata().ok()?;
+                if !meta.is_file() {
+                    return None;
+                }
+                let name = e.file_name().to_string_lossy().to_string();
+                is_relevant_project_file(&name).then(|| (name, meta.len(), meta.modified().ok()))
+            })
+            .collect();
+        entries.sort_by_cached_key(|(n, _, _)| n.to_lowercase());
+        for (name, len, mtime) in entries {
+            name.hash(&mut h);
+            len.hash(&mut h);
+            mtime.hash(&mut h);
+        }
+    }
+    h.finish()
+}
+
+/// In-memory fingerprint of open editor tabs relevant to `project_dir` using cached project
+/// membership so repeated frames perform zero `is_dir`/`canonicalize` filesystem calls.
+pub fn editor_sources_hash_cached(
+    filter: &mut ProjectTabFilter,
+    project_dir: Option<&Path>,
+    editor: &CodeEditor,
+) -> u64 {
+    filter.sync_dir(project_dir, false);
+    let mut h = DefaultHasher::new();
+    editor.revision.hash(&mut h);
+    let active_dir = filter.has_active_dir();
+    for t in &editor.tabs {
+        if !t.unreadable && is_relevant_project_file(&t.name) && filter.tab_belongs(t) {
+            t.id.hash(&mut h);
+            t.name.hash(&mut h);
+            t.path.hash(&mut h);
+            t.dirty.hash(&mut h);
+            if t.dirty || !active_dir || t.path.is_none() {
+                t.content.hash(&mut h);
+            }
+        }
+    }
+    h.finish()
+}
+
 impl PinPlanner {
-    /// Rebuild the port table from the open HDL and constraint tabs. Cheap when nothing changed:
-    /// the sync key hashes the device, package and the content of every HDL/constraints tab.
+    /// Rebuild the port table from the project's HDL and constraint files on disk, overlaid with
+    /// any dirty or unsaved open editor buffers belonging directly to `project_dir`. Cheap when
+    /// nothing changed: filesystem checks are throttled between explicit rescans and applies.
     /// Edits made in the table and not yet applied are kept across rescans. Files for another family, which stay in
     /// the project after a change of the chip, name pins that mean nothing here.
-    pub fn sync_from_editor(&mut self, editor: &CodeEditor, flow: &str, device: &str, package: &str, force: bool) {
+    pub fn sync_from_editor(
+        &mut self,
+        editor: &CodeEditor,
+        project_dir: Option<&Path>,
+        flow: &str,
+        device: &str,
+        package: &str,
+        force: bool,
+    ) {
+        const DISK_CHECK_INTERVAL: Duration = Duration::from_secs(2);
+        let dir_buf = project_dir.map(Path::to_path_buf);
+        let dir_changed = self.cached_disk_dir != dir_buf;
+        let flow_changed = self.last_sync_flow != flow;
+        let disk_stale = force
+            || dir_changed
+            || self.last_disk_check.is_none_or(|t| t.elapsed() >= DISK_CHECK_INTERVAL);
+        if disk_stale {
+            self.tab_filter.sync_dir(project_dir, true);
+            self.cached_disk_hash = project_disk_hash(project_dir);
+            self.cached_disk_dir = dir_buf;
+            self.last_disk_check = Some(Instant::now());
+        }
+
         let native = crate::workspace::constraints_ext(flow);
         let mut h = DefaultHasher::new();
         flow.hash(&mut h);
         device.hash(&mut h);
         package.hash(&mut h);
-        for t in &editor.tabs {
-            if is_verilog_name(&t.name) || is_vhdl_name(&t.name) || constraint_fmt_for(&t.name).is_some() {
-                t.name.hash(&mut h);
-                t.content.hash(&mut h);
-            }
-        }
+        self.apply_gen.hash(&mut h);
+        self.cached_disk_hash.hash(&mut h);
+        editor_sources_hash_cached(&mut self.tab_filter, project_dir, editor).hash(&mut h);
         let key = format!("{:016x}", h.finish());
         if !force && key == self.last_sync_key {
             return;
@@ -3672,10 +4251,37 @@ impl PinPlanner {
         self.last_sync_key = key;
         self.move_request = None;
 
+        if dir_changed || flow_changed {
+            self.known_disk_files.clear();
+            self.pending_disk_files.clear();
+            self.pending_baseline.clear();
+            self.last_sync_flow = flow.to_string();
+        } else if !self.pending.is_empty() {
+            // Freeze pre-rescan disk constraint filenames and port baselines before overwriting
+            // `known_disk_files` and `loaded_disk_state` with the new rescan.
+            self.pending_disk_files.extend(self.known_disk_files.iter().cloned());
+            for port in &self.pending {
+                self.pending_baseline
+                    .entry(port.clone())
+                    .or_insert_with(|| self.loaded_disk_state.get(port).cloned().flatten());
+            }
+        }
+
+        let all_files = collect_project_files(project_dir, editor);
+
         let mut site_map: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
-        for tab in &editor.tabs {
-            if let Some(fmt) = constraint_fmt_for(&tab.name).filter(|fmt| *fmt == native) {
-                for (port, (site, io)) in parse_pin_constraints(fmt, &tab.content) {
+        self.port_owners.clear();
+        self.known_disk_files.clear();
+        for f in &all_files {
+            if let Some(fmt) = constraint_fmt_for(&f.name).filter(|fmt| *fmt == native) {
+                if f.path.as_deref().is_some_and(Path::is_file) {
+                    self.known_disk_files.insert(f.name.clone());
+                }
+                for (port, (site, io)) in parse_pin_constraints(fmt, &f.content) {
+                    let owners = self.port_owners.entry(port.clone()).or_default();
+                    if !owners.iter().any(|o| o.eq_ignore_ascii_case(&f.name)) {
+                        owners.push(f.name.clone());
+                    }
                     let e = site_map.entry(port).or_insert((String::new(), None));
                     if !site.is_empty() {
                         e.0 = site;
@@ -3687,15 +4293,15 @@ impl PinPlanner {
             }
         }
 
-        let files: Vec<(&str, &str)> = editor
-            .tabs
+        let files: Vec<(&str, &str)> = all_files
             .iter()
-            .filter(|t| is_verilog_name(&t.name) || is_vhdl_name(&t.name))
-            .map(|t| (t.name.as_str(), t.content.as_str()))
+            .filter(|f| is_verilog_name(&f.name) || is_vhdl_name(&f.name))
+            .map(|f| (f.name.as_str(), f.content.as_str()))
             .collect();
-        let preferred = design_cfg_top(editor);
+        let preferred = design_cfg_top(project_dir, editor);
         let top = find_top_module(&files, preferred.as_deref());
-        let ports = top.as_ref().map(expand_ports).unwrap_or_default();
+        let (ports, skipped_vectors) = top.as_ref().map(expand_ports_with_skipped).unwrap_or_default();
+        self.skipped_vectors = skipped_vectors;
         self.top_module = top.as_ref().map(|m| m.name.clone()).unwrap_or_default();
 
         let sel_port = self.selected_row.and_then(|i| self.rows.get(i)).map(|r| r.port.clone());
@@ -3706,15 +4312,31 @@ impl PinPlanner {
             .collect();
         let mut rows: Vec<PinAssignment> = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
-        let mk = |port: String, dir: String, old: &HashMap<String, (String, String)>, pending: &HashSet<String>| {
+        let mut loaded_values: HashMap<String, (String, String)> = HashMap::new();
+        let mut loaded_disk_state: HashMap<String, Option<(String, String)>> = HashMap::new();
+        let mk = |port: String,
+                  dir: String,
+                  old: &HashMap<String, (String, String)>,
+                  pending: &HashSet<String>,
+                  loaded_values: &mut HashMap<String, (String, String)>,
+                  loaded_disk_state: &mut HashMap<String, Option<(String, String)>>| {
             let from_cs = site_map.get(&port).cloned();
-            let (site, iostd) = if pending.contains(&port) {
-                old.get(&port).cloned().unwrap_or_default()
+            let (disk_site, disk_io_raw) = match from_cs {
+                Some((s, io)) => (s, io.unwrap_or_default()),
+                None => (String::new(), String::new()),
+            };
+            let raw_state = disk_state_from_parts(&disk_site, &disk_io_raw);
+            loaded_disk_state.insert(port.clone(), raw_state);
+            let disk_io = if disk_io_raw.is_empty() {
+                "LVCMOS33".to_string()
             } else {
-                match from_cs {
-                    Some((s, io)) => (s, io.unwrap_or_default()),
-                    None => (String::new(), String::new()),
-                }
+                disk_io_raw
+            };
+            loaded_values.insert(port.clone(), (disk_site.clone(), disk_io.clone()));
+            let (site, iostd) = if pending.contains(&port) {
+                old.get(&port).cloned().unwrap_or((disk_site, disk_io))
+            } else {
+                (disk_site, disk_io)
             };
             PinAssignment {
                 port,
@@ -3725,16 +4347,63 @@ impl PinPlanner {
         };
         for (port, dir) in ports {
             if seen.insert(port.clone()) {
-                rows.push(mk(port, dir.label().to_string(), &old, &self.pending));
+                rows.push(mk(
+                    port,
+                    dir.label().to_string(),
+                    &old,
+                    &self.pending,
+                    &mut loaded_values,
+                    &mut loaded_disk_state,
+                ));
             }
         }
         for port in site_map.keys() {
-            if !seen.contains(port) && !site_map[port].0.is_empty() {
+            let has_val = !site_map[port].0.is_empty()
+                || site_map[port].1.as_deref().is_some_and(|s| !s.trim().is_empty());
+            if !seen.contains(port) && has_val {
                 seen.insert(port.clone());
-                rows.push(mk(port.clone(), String::new(), &old, &self.pending));
+                rows.push(mk(
+                    port.clone(),
+                    String::new(),
+                    &old,
+                    &self.pending,
+                    &mut loaded_values,
+                    &mut loaded_disk_state,
+                ));
             }
         }
+        // Preserve pending constraint-only ports across intermediate rescans when their owning
+        // constraint file (or line) was removed externally so Apply still detects and reports the
+        // deletion conflict instead of silently discarding the pending edit.
+        let mut preserved_pending: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|port| !seen.contains(*port))
+            .filter(|port| {
+                !self.pending_disk_files.is_empty()
+                    || self.pending_baseline.get(*port).is_some_and(Option::is_some)
+            })
+            .cloned()
+            .collect();
+        preserved_pending.sort_by_cached_key(|p| p.to_lowercase());
+        for port in preserved_pending {
+            seen.insert(port.clone());
+            rows.push(mk(
+                port,
+                String::new(),
+                &old,
+                &self.pending,
+                &mut loaded_values,
+                &mut loaded_disk_state,
+            ));
+        }
         self.pending.retain(|p| seen.contains(p));
+        self.pending_baseline.retain(|p, _| self.pending.contains(p));
+        if self.pending.is_empty() {
+            self.pending_disk_files.clear();
+        }
+        self.loaded_values = loaded_values;
+        self.loaded_disk_state = loaded_disk_state;
         self.rows = rows;
         self.row_keys = self.rows.iter().map(|r| r.port.to_lowercase()).collect();
         self.selected_row = sel_port.and_then(|sp| self.rows.iter().position(|r| r.port == sp));
@@ -3744,13 +4413,41 @@ impl PinPlanner {
         self.status_error = false;
         self.status_msg = if self.top_module.is_empty() {
             if files.is_empty() {
-                "Open the design's HDL files to list its ports.".into()
+                if project_dir.is_some() {
+                    "Add an HDL file to the project to list its ports.".into()
+                } else {
+                    "Open the design's HDL files to list its ports.".into()
+                }
             } else {
-                "No top-level module with ports was found in the open HDL files.".into()
+                "No top-level module with ports was found in the project's HDL files.".into()
             }
-        } else {
+        } else if self.skipped_vectors.is_empty() {
             format!("Top module {}", self.top_module)
+        } else {
+            let plural = if self.skipped_vectors.len() == 1 { "" } else { "s" };
+            format!(
+                "Top module {} — Skipped oversized/parameterized vector{plural}: {}",
+                self.top_module,
+                self.skipped_vectors.join(", ")
+            )
         };
+    }
+
+    /// Oversized (`> MAX_EXPAND_BITS`) or parameterized vectors skipped during port expansion.
+    pub fn skipped_vectors(&self) -> &[String] {
+        &self.skipped_vectors
+    }
+
+    /// Marks `port` as having an unapplied edit, freezing its pre-edit disk baseline once.
+    pub fn mark_pending(&mut self, port: &str) {
+        record_pending(
+            &mut self.pending,
+            &mut self.pending_baseline,
+            &mut self.pending_disk_files,
+            &self.known_disk_files,
+            &self.loaded_disk_state,
+            port,
+        );
     }
 
     fn ensure_package(&mut self, device: &str, package: &str) {
@@ -3795,7 +4492,15 @@ impl PinPlanner {
             }
             let Some(pin) = pool.next() else { break };
             self.rows[i].site = pin;
-            self.pending.insert(self.rows[i].port.clone());
+            let port = self.rows[i].port.clone();
+            record_pending(
+                &mut self.pending,
+                &mut self.pending_baseline,
+                &mut self.pending_disk_files,
+                &self.known_disk_files,
+                &self.loaded_disk_state,
+                &port,
+            );
             n += 1;
         }
         let left = self.rows.iter().filter(|r| open(r)).count();
@@ -3808,7 +4513,7 @@ impl PinPlanner {
         }
     }
 
-    fn apply(&mut self, editor: &mut CodeEditor, flow: &str) {
+    fn apply(&mut self, editor: &mut CodeEditor, project_dir: Option<&Path>, flow: &str) {
         let (ext, fmt, lang) = match flow {
             "ice40" => ("pcf", "pcf", Lang::Pcf),
             "gowin" => ("cst", "cst", Lang::Cst),
@@ -3831,6 +4536,477 @@ impl PinPlanner {
             format!("Not written, because this package does not have the pin: {ports}{more}.")
         });
         let assigned = rows.iter().filter(|r| !r.site.trim().is_empty()).count();
+
+        if let Some(dir) = project_dir.filter(|d| d.is_dir()) {
+            let tab_in_dir = |t: &crate::editor::EditorTab| {
+                t.name.to_lowercase().ends_with(&suffix)
+                    && t.path
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .is_some_and(|parent| paths_match(parent, dir))
+            };
+
+            // Detect externally deleted native constraint files BEFORE falling into
+            // `default_creating` or merging stale open tab buffers!
+            let mut deleted_disk_files: BTreeSet<String> = BTreeSet::new();
+            for tab in &editor.tabs {
+                if tab_in_dir(tab) && tab.disk_fingerprint.is_some() && !dir.join(&tab.name).is_file() {
+                    deleted_disk_files.insert(tab.name.clone());
+                }
+            }
+            for fname in self.pending_disk_files.iter().chain(self.known_disk_files.iter()) {
+                if fname.to_lowercase().ends_with(&suffix) && !dir.join(fname).is_file() {
+                    deleted_disk_files.insert(fname.clone());
+                }
+            }
+            if !deleted_disk_files.is_empty() {
+                let names: Vec<&str> = deleted_disk_files.iter().map(String::as_str).collect();
+                let verb = if names.len() == 1 { "was" } else { "were" };
+                self.set_status(
+                    format!(
+                        "{} {verb} deleted on disk. Restore it or rescan before applying pins.",
+                        names.join(", ")
+                    ),
+                    true,
+                );
+                return;
+            }
+
+            let existing_name: Option<String> = editor
+                .tabs
+                .get(editor.active)
+                .filter(|t| tab_in_dir(t))
+                .map(|t| t.name.clone())
+                .or_else(|| editor.tabs.iter().find(|t| tab_in_dir(t)).map(|t| t.name.clone()))
+                .or_else(|| {
+                    let mut on_disk: Vec<String> = fs::read_dir(dir)
+                        .into_iter()
+                        .flatten()
+                        .flatten()
+                        .filter_map(|e| {
+                            let p = e.path();
+                            if !p.is_file() {
+                                return None;
+                            }
+                            let n = e.file_name().to_string_lossy().to_string();
+                            n.to_lowercase().ends_with(&suffix).then_some(n)
+                        })
+                        .collect();
+                    on_disk.sort_by_cached_key(|n| n.to_lowercase());
+                    on_disk.into_iter().next()
+                })
+                .or_else(|| {
+                    editor
+                        .tabs
+                        .iter()
+                        .find(|t| t.path.is_none() && t.name.to_lowercase().ends_with(&suffix))
+                        .map(|t| t.name.clone())
+                });
+
+            // Re-read immediate project-directory native constraint files immediately before
+            // merging (bypassing the 2-second sync throttle) so external disk edits on untouched
+            // pins are never overwritten and split-file ownership reflects live disk state.
+            let fresh_files = collect_project_files(Some(dir), editor);
+            let mut fresh_owners: HashMap<String, Vec<String>> = HashMap::new();
+            let mut fresh_sites: BTreeMap<String, (String, Option<String>)> = BTreeMap::new();
+            for f in &fresh_files {
+                if let Some(c_fmt) = constraint_fmt_for(&f.name).filter(|c_fmt| *c_fmt == fmt) {
+                    for (port, (site, io)) in parse_pin_constraints(c_fmt, &f.content) {
+                        let owners = fresh_owners.entry(port.clone()).or_default();
+                        if !owners.iter().any(|o| o.eq_ignore_ascii_case(&f.name)) {
+                            owners.push(f.name.clone());
+                        }
+                        let e = fresh_sites.entry(port).or_insert((String::new(), None));
+                        if !site.is_empty() {
+                            e.0 = site;
+                        }
+                        if io.is_some() {
+                            e.1 = io;
+                        }
+                    }
+                }
+            }
+
+            let (default_fname, default_creating) = match existing_name {
+                Some(name) => (name, false),
+                None if assigned == 0 && skipped.is_some() => {
+                    self.set_status("", true);
+                    self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+                    self.pending_baseline.retain(|port, _| self.pending.contains(port));
+                    if self.pending.is_empty() {
+                        self.pending_disk_files.clear();
+                    }
+                    if let Some(why) = skipped {
+                        self.set_status(why, true);
+                    }
+                    return;
+                }
+                None => {
+                    let stem = crate::workspace::sanitize_ident(&self.top_module);
+                    let base = if stem.is_empty() { "pins".to_string() } else { stem };
+                    (format!("{base}.{ext}"), true)
+                }
+            };
+
+            // Merge ONLY rows the user actually edited (or all assigned rows when creating a brand
+            // new constraint file). Untouched ports keep whatever is currently on disk.
+            let flow_has_iostd = !matches!(flow, "ice40" | "cyclonev" | "gatemate");
+            let is_edited = |r: &PinAssignment| {
+                self.pending.contains(&r.port)
+                    || self
+                        .loaded_values
+                        .get(&r.port)
+                        .is_none_or(|(s, io)| s != &r.site || io != &r.iostd)
+            };
+
+            // Guard against entering `default_creating` if any edited port previously had an
+            // on-disk baseline (meaning its owning constraint file disappeared on disk).
+            if default_creating {
+                let vanished: Vec<&str> = rows
+                    .iter()
+                    .filter(|r| is_edited(r))
+                    .filter(|r| {
+                        self.pending_baseline
+                            .get(&r.port)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                self.loaded_disk_state.get(&r.port).cloned().flatten()
+                            })
+                            .is_some()
+                    })
+                    .map(|r| r.port.as_str())
+                    .collect();
+                if !vanished.is_empty() {
+                    self.set_status(
+                        format!(
+                            "The constraints file owning {} was deleted on disk. Restore it or rescan before applying pins.",
+                            vanished.join(", ")
+                        ),
+                        true,
+                    );
+                    return;
+                }
+            }
+
+            let mut external_conflicts: Vec<String> = Vec::new();
+            let rows_to_write: Vec<PinAssignment> = if default_creating {
+                rows.iter().filter(|r| !r.site.trim().is_empty()).cloned().collect()
+            } else {
+                rows.iter()
+                    .filter(|r| is_edited(r))
+                    .inspect(|r| {
+                        let baseline = self
+                            .pending_baseline
+                            .get(&r.port)
+                            .cloned()
+                            .unwrap_or_else(|| {
+                                self.loaded_disk_state.get(&r.port).cloned().flatten()
+                            });
+                        let fresh: Option<(String, String)> = fresh_sites
+                            .get(&r.port)
+                            .and_then(|(s, io)| disk_state_from_parts(s, io.as_deref().unwrap_or("")));
+                        let target_site = r.site.trim();
+                        let target_io = r.iostd.trim();
+                        let matches_target = if target_site.is_empty() {
+                            match &fresh {
+                                None => true,
+                                Some((fs, fio)) => {
+                                    fs.is_empty()
+                                        && (!flow_has_iostd
+                                            || fio.eq_ignore_ascii_case(target_io)
+                                            || (fio.is_empty()
+                                                && target_io.eq_ignore_ascii_case("LVCMOS33")))
+                                }
+                            }
+                        } else {
+                            fresh.as_ref().is_some_and(|(fs, fio)| {
+                                fs.eq_ignore_ascii_case(target_site)
+                                    && (!flow_has_iostd
+                                        || fio.eq_ignore_ascii_case(target_io)
+                                        || (fio.is_empty()
+                                            && target_io.eq_ignore_ascii_case("LVCMOS33")))
+                            })
+                        };
+                        if !disk_state_eq(&fresh, &baseline, flow_has_iostd) && !matches_target {
+                            match &fresh {
+                                None => external_conflicts.push(format!("{} (removed on disk)", r.port)),
+                                Some((fs, fio)) if fs.is_empty() && flow_has_iostd && !fio.is_empty() => {
+                                    external_conflicts.push(format!("{} (disk had {fio})", r.port));
+                                }
+                                Some((fs, fio)) if flow_has_iostd && !fio.is_empty() => {
+                                    external_conflicts.push(format!("{} (disk had {fs} / {fio})", r.port));
+                                }
+                                Some((fs, _)) => {
+                                    external_conflicts.push(format!("{} (disk had {fs})", r.port));
+                                }
+                            }
+                        }
+                    })
+                    .cloned()
+                    .collect()
+            };
+
+            // Route each edited port strictly to the immediate project-dir native constraint
+            // file(s) that own it; only newly assigned unowned ports go to `default_fname`.
+            let mut per_file: BTreeMap<String, Vec<PinAssignment>> = BTreeMap::new();
+            for row in &rows_to_write {
+                let owners: Vec<String> = fresh_owners
+                    .get(&row.port)
+                    .into_iter()
+                    .flatten()
+                    .filter(|o| {
+                        o.to_lowercase().ends_with(&suffix)
+                            && crate::workspace::safe_file_name(o).is_some()
+                            && (dir.join(o).is_file()
+                                || editor.tabs.iter().any(|t| {
+                                    tab_belongs_to_project(t, Some(dir))
+                                        && t.name.eq_ignore_ascii_case(o)
+                                }))
+                    })
+                    .cloned()
+                    .collect();
+                if !owners.is_empty() {
+                    for owner in owners {
+                        per_file.entry(owner).or_default().push(row.clone());
+                    }
+                } else if !row.site.trim().is_empty() || default_creating {
+                    per_file
+                        .entry(default_fname.clone())
+                        .or_default()
+                        .push(row.clone());
+                }
+            }
+            if per_file.is_empty() {
+                per_file.insert(default_fname.clone(), Vec::new());
+            }
+
+            // Prepare every file before persisting so read-only / symlink / decode errors abort cleanly.
+            struct PreparedWrite {
+                fname: String,
+                creating: bool,
+                merged: String,
+                disk_crlf: Option<bool>,
+                disk_bom: Option<bool>,
+                changed: bool,
+                ports: Vec<String>,
+            }
+            let mut prepared: Vec<PreparedWrite> = Vec::new();
+            for (fname, file_rows) in per_file {
+                let path = match crate::core::project_file(dir, &fname) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.set_status(e, true);
+                        return;
+                    }
+                };
+                let open_idx = editor.find_tab_by_path(&path).or_else(|| {
+                    editor
+                        .tabs
+                        .iter()
+                        .position(|t| t.path.is_none() && t.name.eq_ignore_ascii_case(&fname))
+                });
+                if let Some(i) = open_idx {
+                    if editor.tabs[i].read_only || editor.tabs[i].unreadable {
+                        let name = editor.tabs[i].name.clone();
+                        self.set_status(format!("{name} is read-only, so the pins were not written."), true);
+                        return;
+                    }
+                    if editor.tabs[i].dirty && editor.tabs[i].disk_changed_externally(&path) {
+                        let name = editor.tabs[i].name.clone();
+                        let msg = if editor.tabs[i].disk_fingerprint.is_none() {
+                            format!(
+                                "{name} has unsaved editor changes and a path named {name} already exists on disk. Save or reconcile {name} before applying pins."
+                            )
+                        } else {
+                            format!(
+                                "{name} has unsaved editor changes and also changed on disk. Save or reload {name} before applying pins."
+                            )
+                        };
+                        self.set_status(msg, true);
+                        return;
+                    }
+                }
+                let existed_on_disk = path.is_file();
+                let open_dirty = open_idx.is_some_and(|i| editor.tabs[i].dirty);
+                let (existing_text, disk_crlf, disk_bom) =
+                    if let Some(i) = open_idx.filter(|&i| editor.tabs[i].dirty || !existed_on_disk) {
+                        (editor.tabs[i].content.clone(), None, None)
+                    } else if existed_on_disk {
+                        match crate::editor::read_text_file(&path) {
+                            Ok((txt, crlf, bom)) => (txt, Some(crlf), Some(bom)),
+                            Err(e) => {
+                                self.set_status(format!("Could not read {fname}: {e}"), true);
+                                return;
+                            }
+                        }
+                    } else {
+                        (String::new(), None, None)
+                    };
+                let merged = if file_rows.is_empty() && existed_on_disk {
+                    existing_text.clone()
+                } else {
+                    merge_constraints(fmt, &existing_text, &file_rows)
+                };
+                let changed = !(existed_on_disk && !open_dirty && merged == existing_text);
+                let ports = file_rows.iter().map(|r| r.port.clone()).collect();
+                prepared.push(PreparedWrite {
+                    fname,
+                    creating: !existed_on_disk,
+                    merged,
+                    disk_crlf,
+                    disk_bom,
+                    changed,
+                    ports,
+                });
+            }
+
+            let mut saved_names: Vec<String> = Vec::new();
+            let mut saved_ports: HashSet<String> = HashSet::new();
+            let mut any_created = false;
+            for (idx, item) in prepared.iter().enumerate() {
+                if !item.changed {
+                    saved_ports.extend(item.ports.iter().cloned());
+                    continue;
+                }
+                match editor.write_project_file(
+                    dir,
+                    &item.fname,
+                    &item.merged,
+                    item.disk_crlf,
+                    item.disk_bom,
+                ) {
+                    Ok(_) => {
+                        any_created |= item.creating;
+                        saved_names.push(item.fname.clone());
+                        saved_ports.extend(item.ports.iter().cloned());
+                    }
+                    Err(e) => {
+                        // A port owned by multiple split files stays pending unless EVERY owning
+                        // file succeeded; exclude ports from the failed file and any unattempted files.
+                        let incomplete_ports: HashSet<&str> = prepared[idx..]
+                            .iter()
+                            .flat_map(|p| p.ports.iter().map(String::as_str))
+                            .collect();
+                        let fully_saved: HashSet<String> = saved_ports
+                            .into_iter()
+                            .filter(|port| !incomplete_ports.contains(port.as_str()))
+                            .collect();
+                        if !fully_saved.is_empty() {
+                            self.pending.retain(|port| !fully_saved.contains(port));
+                            self.pending_baseline.retain(|port, _| self.pending.contains(port));
+                            if self.pending.is_empty() {
+                                self.pending_disk_files.clear();
+                            }
+                            for row in &self.rows {
+                                if fully_saved.contains(&row.port) {
+                                    self.loaded_values
+                                        .insert(row.port.clone(), (row.site.clone(), row.iostd.clone()));
+                                    let raw = disk_state_from_parts(
+                                        &row.site,
+                                        if flow_has_iostd { &row.iostd } else { "" },
+                                    );
+                                    self.loaded_disk_state.insert(row.port.clone(), raw);
+                                }
+                            }
+                        }
+                        if !saved_names.is_empty() {
+                            self.keep_status = true;
+                            self.apply_gen = self.apply_gen.wrapping_add(1);
+                            self.last_disk_check = None;
+                            self.set_status(
+                                format!(
+                                    "Saved {}, but could not save {}: {e}",
+                                    saved_names.join(", "),
+                                    item.fname
+                                ),
+                                true,
+                            );
+                        } else {
+                            self.set_status(format!("Could not save {}: {e}", item.fname), true);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            // Reconcile untouched rows with any fresh external disk updates immediately.
+            let edited_set: HashSet<&str> = rows_to_write.iter().map(|r| r.port.as_str()).collect();
+            for row in &mut self.rows {
+                if edited_set.contains(row.port.as_str()) {
+                    if !wrong.iter().any(|w| w.port == row.port) {
+                        self.loaded_values
+                            .insert(row.port.clone(), (row.site.clone(), row.iostd.clone()));
+                        let raw = disk_state_from_parts(
+                            &row.site,
+                            if flow_has_iostd { &row.iostd } else { "" },
+                        );
+                        self.loaded_disk_state.insert(row.port.clone(), raw);
+                    }
+                } else if let Some((disk_site, disk_io)) = fresh_sites.get(&row.port) {
+                    let raw_io = disk_io.as_deref().unwrap_or("").trim().to_string();
+                    let io = if raw_io.is_empty() { "LVCMOS33".into() } else { raw_io.clone() };
+                    row.site = disk_site.clone();
+                    row.iostd = io.clone();
+                    self.loaded_values
+                        .insert(row.port.clone(), (disk_site.clone(), io));
+                    self.loaded_disk_state
+                        .insert(row.port.clone(), disk_state_from_parts(disk_site, &raw_io));
+                } else {
+                    row.site.clear();
+                    row.iostd = "LVCMOS33".into();
+                    self.loaded_values
+                        .insert(row.port.clone(), (String::new(), "LVCMOS33".into()));
+                    self.loaded_disk_state.insert(row.port.clone(), None);
+                }
+            }
+            self.port_owners = fresh_owners;
+            for saved in &saved_names {
+                self.known_disk_files.insert(saved.clone());
+            }
+
+            let total_assigned = self
+                .rows
+                .iter()
+                .filter(|r| !r.site.trim().is_empty() && !lacks_pin(info, &r.site))
+                .count();
+            if saved_names.is_empty() {
+                self.set_status(format!("{default_fname} is already up to date."), false);
+            } else {
+                self.keep_status = true;
+                self.apply_gen = self.apply_gen.wrapping_add(1);
+                self.last_disk_check = None;
+                let verb = if any_created && saved_names.len() == 1 {
+                    "Created and saved"
+                } else {
+                    "Saved"
+                };
+                self.set_status(
+                    format!("{verb} {} with {}.", saved_names.join(", "), pin_count(total_assigned)),
+                    false,
+                );
+            }
+            self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+            self.pending_baseline.retain(|port, _| self.pending.contains(port));
+            if self.pending.is_empty() {
+                self.pending_disk_files.clear();
+            }
+            if !external_conflicts.is_empty() {
+                self.set_status(
+                    format!(
+                        "{} Updated ports that also changed on disk: {}.",
+                        self.status_msg,
+                        external_conflicts.join(", ")
+                    )
+                    .trim_start(),
+                    false,
+                );
+            }
+            if let Some(why) = skipped {
+                self.set_status(format!("{} {why}", self.status_msg).trim_start(), true);
+            }
+            return;
+        }
+
         let active_match = editor
             .tabs
             .get(editor.active)
@@ -3853,6 +5029,7 @@ impl PinPlanner {
                     editor.tabs[i].content = merged;
                     editor.tabs[i].dirty = true;
                     self.keep_status = true;
+                    self.apply_gen = self.apply_gen.wrapping_add(1);
                     self.set_status(format!("Updated {name} with {}. Save the file to keep the changes.", pin_count(assigned)), false);
                 } else {
                     self.set_status(format!("{name} is already up to date."), false);
@@ -3864,10 +5041,12 @@ impl PinPlanner {
                 let text = merge_constraints(fmt, "", &rows);
                 editor.new_tab(&fname, &text, lang);
                 self.keep_status = true;
+                self.apply_gen = self.apply_gen.wrapping_add(1);
                 self.set_status(format!("Created {fname} with {}. Save it into the project folder.", pin_count(assigned)), false);
             }
         }
         self.pending.retain(|port| wrong.iter().any(|r| r.port == *port));
+        self.pending_baseline.retain(|port, _| self.pending.contains(port));
         if let Some(why) = skipped {
             self.set_status(format!("{} {why}", self.status_msg).trim_start(), true);
         }
@@ -3877,11 +5056,12 @@ impl PinPlanner {
         &mut self,
         ui: &mut egui::Ui,
         editor: &mut CodeEditor,
+        project_dir: Option<&Path>,
         flow: &str,
         device: &str,
         package: &str,
     ) -> Option<CrossProbeAction> {
-        self.sync_from_editor(editor, flow, device, package, false);
+        self.sync_from_editor(editor, project_dir, flow, device, package, false);
         self.ensure_package(device, package);
         let p = pal();
         let mut action = None;
@@ -3894,7 +5074,7 @@ impl PinPlanner {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 if theme::icon_button(ui, icon::ARROWS_CLOCKWISE, "Rescan HDL and constraints").clicked() {
-                    self.sync_from_editor(editor, flow, device, package, true);
+                    self.sync_from_editor(editor, project_dir, flow, device, package, true);
                 }
                 let r = ui
                     .add_enabled_ui(pkg_err.is_none() && !self.rows.is_empty() && !matches!(flow, "cyclonev" | "gatemate"), |ui| theme::button(ui, icon::MAGIC_WAND, "Auto-assign"))
@@ -3910,9 +5090,9 @@ impl PinPlanner {
                 let apply = ui
                     .add_enabled_ui(!self.rows.is_empty(), |ui| theme::primary_button(ui, icon::FLOPPY_DISK, "Apply to constraints"))
                     .inner
-                    .on_hover_text("Merge these pins into the constraints file (other lines are kept)");
+                    .on_hover_text("Merge and save these pins into the project's constraints file (other lines are kept)");
                 if apply.clicked() {
-                    self.apply(editor, flow);
+                    self.apply(editor, project_dir, flow);
                 }
                 ui.add_space(8.0);
                 // The package is also named on the diagram. Keep the search
@@ -3950,6 +5130,18 @@ impl PinPlanner {
                 }
                 if !self.pending.is_empty() {
                     theme::status_chip(ui, Status::Info, &format!("{} unapplied change{}", self.pending.len(), if self.pending.len() == 1 { "" } else { "s" }));
+                }
+                if !self.skipped_vectors.is_empty() {
+                    let plural = if self.skipped_vectors.len() == 1 { "" } else { "s" };
+                    theme::status_chip(
+                        ui,
+                        Status::Warn,
+                        &format!("{} skipped vector{plural}", self.skipped_vectors.len()),
+                    )
+                    .on_hover_text(format!(
+                        "Skipped oversized/parameterized vector{plural}: {}",
+                        self.skipped_vectors.join(", ")
+                    ));
                 }
                 if !self.status_msg.is_empty() {
                     ui.label(theme::faint("·"));
@@ -4108,7 +5300,14 @@ impl PinPlanner {
                             r = r.on_hover_text("This pin is assigned to more than one port");
                         }
                         if r.changed() {
-                            self.pending.insert(row.port.clone());
+                            record_pending(
+                                &mut self.pending,
+                                &mut self.pending_baseline,
+                                &mut self.pending_disk_files,
+                                &self.known_disk_files,
+                                &self.loaded_disk_state,
+                                &row.port,
+                            );
                         }
                         if show_iostd {
                             let before = row.iostd.clone();
@@ -4121,7 +5320,14 @@ impl PinPlanner {
                                     }
                                 });
                             if row.iostd != before {
-                                self.pending.insert(row.port.clone());
+                                record_pending(
+                                    &mut self.pending,
+                                    &mut self.pending_baseline,
+                                    &mut self.pending_disk_files,
+                                    &self.known_disk_files,
+                                    &self.loaded_disk_state,
+                                    &row.port,
+                                );
                             }
                         }
                         if theme::icon_button(ui, icon::CROSSHAIR, "Show on the chip planner").clicked() {
@@ -4205,13 +5411,27 @@ impl PinPlanner {
         for (i, r) in self.rows.iter_mut().enumerate() {
             if i != sel && r.site.trim().eq_ignore_ascii_case(&up) {
                 r.site.clear();
-                self.pending.insert(r.port.clone());
+                record_pending(
+                    &mut self.pending,
+                    &mut self.pending_baseline,
+                    &mut self.pending_disk_files,
+                    &self.known_disk_files,
+                    &self.loaded_disk_state,
+                    &r.port,
+                );
             }
         }
         let Some(row) = self.rows.get_mut(sel) else { return };
         row.site = pin.to_string();
-        self.pending.insert(row.port.clone());
         let port = row.port.clone();
+        record_pending(
+            &mut self.pending,
+            &mut self.pending_baseline,
+            &mut self.pending_disk_files,
+            &self.known_disk_files,
+            &self.loaded_disk_state,
+            &port,
+        );
         self.set_status(format!("{port} → pin {pin}"), false);
         let n = self.rows.len();
         let query = self.filter.trim().to_lowercase();
@@ -4393,6 +5613,50 @@ impl PinPlanner {
                     }
                     for c in 0..*cols {
                         let name = format!("{}{}", rname, c + 1);
+                        let center = Pos2::new(origin.x + (c as f32 + 0.5) * step, cy);
+                        let (col, io) = pin_fill(&name);
+                        let r = if io { rad } else { (rad * 0.68).max(1.25) };
+                        if io {
+                            painter.circle_filled(center, r, col);
+                        } else {
+                            painter.circle_stroke(center, r, theme::stroke(1.0, col));
+                        }
+                        if sel_site.as_deref() == Some(name.as_str()) {
+                            painter.circle_stroke(center, rad + 2.0, theme::stroke(1.5, p.text));
+                        }
+                        if hover.is_some_and(|h| h.distance(center) <= (rad + 1.5).min(step * 0.5)) {
+                            hovered = Some(if io { name } else { format!("~{name}") });
+                        }
+                    }
+                }
+            }
+            PackageLayout::Banks { rows, cols } => {
+                let nr = rows.len().max(1) as f32;
+                let nc = cols.len().max(1) as f32;
+                let step = ((rect.width() - 52.0) / nc).min((rect.height() - 44.0) / nr).clamp(6.0, 40.0);
+                let size = Vec2::new(nc * step, nr * step);
+                let origin = rect.center() - size * 0.5 + Vec2::new(14.0, 12.0);
+                let body = Rect::from_min_size(origin, size).expand(step * 0.4);
+                painter.rect_filled(body, 8.0, p.surface);
+                painter.rect_stroke(body, 8.0, theme::stroke(1.0, p.border_strong));
+                let rad = (step * 0.34).clamp(2.0, 12.0);
+                let label_every: usize = if step >= 18.0 { 1 } else if step >= 10.0 { 2 } else { 3 };
+                for (c, cname) in cols.iter().enumerate() {
+                    if c.is_multiple_of(label_every) {
+                        painter.text(
+                            Pos2::new(origin.x + (c as f32 + 0.5) * step, body.top() - 4.0),
+                            Align2::CENTER_BOTTOM,
+                            cname,
+                            FontId::monospace(9.0),
+                            p.text_faint,
+                        );
+                    }
+                }
+                for (ri, bank) in rows.iter().enumerate() {
+                    let cy = origin.y + (ri as f32 + 0.5) * step;
+                    painter.text(Pos2::new(body.left() - 6.0, cy), Align2::RIGHT_CENTER, bank, FontId::monospace(9.5), p.text_faint);
+                    for (c, pad) in cols.iter().enumerate() {
+                        let name = format!("IO_{bank}_{pad}");
                         let center = Pos2::new(origin.x + (c as f32 + 0.5) * step, cy);
                         let (col, io) = pin_fill(&name);
                         let r = if io { rad } else { (rad * 0.68).max(1.25) };
@@ -4656,7 +5920,7 @@ mod tests {
                     ..Default::default()
                 };
                 out = ctx.run(input, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| planner.ui(ui, editor, "ice40", "demo", "q3"));
+                    egui::CentralPanel::default().show(ctx, |ui| planner.ui(ui, editor, None, "ice40", "demo", "q3"));
                 }).shapes.into_iter().filter_map(|s| match s.shape {
                     egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
                     _ => None,
@@ -4939,7 +6203,7 @@ mod tests {
             ..Default::default()
         };
         let _ = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| p.ui(ui, ed, "ecp5", "LFE5U-25F", "CABGA256"));
+            egui::CentralPanel::default().show(ctx, |ui| p.ui(ui, ed, None, "ecp5", "LFE5U-25F", "CABGA256"));
         });
     }
 
@@ -4956,7 +6220,7 @@ mod tests {
         p.auto_assign();
         assert_eq!(sites(&p), [("clk", "A1"), ("led", "A2")]);
         assert!(p.status_msg.starts_with("Assigned 2 pins"), "{}", p.status_msg);
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         let written = |ed: &CodeEditor, name: &str| ed.tabs.iter().find(|t| t.name == name).map(|t| t.content.clone());
         let lpf = written(&ed, "pins.lpf").unwrap();
         assert!(lpf.contains(r#"LOCATE COMP "led" SITE "A2";"#), "{lpf}");
@@ -4980,7 +6244,7 @@ mod tests {
         p.auto_assign();
         assert_eq!(sites(&p), [("clk", "A2"), ("led", "A1")]);
         assert!(p.status_msg.starts_with("Assigned 1 pin"), "{}", p.status_msg);
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         let text = &ed.tabs[1].content;
         assert!(text.contains(r#"SITE "A1""#) && !text.contains("T15"), "{text}");
     }
@@ -4991,14 +6255,14 @@ mod tests {
         show_ecp5(&ctx, &mut p, &mut ed);
         p.rows[1].site = "44".into();
         p.pending.insert("led".into());
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         assert_eq!(ed.tabs.len(), 1, "a file without a usable pin");
         assert!(p.status_error && p.status_msg.contains("led"), "{}", p.status_msg);
         assert!(p.pending.contains("led"));
         // A good pin is written, and the port with the wrong one stays open.
         p.rows[0].site = "A3".into();
         p.pending.insert("clk".into());
-        p.apply(&mut ed, "ecp5");
+        p.apply(&mut ed, None, "ecp5");
         let text = &ed.tabs[1].content;
         assert!(text.contains(r#"SITE "A3""#) && !text.contains("44"), "{text}");
         assert!(p.status_error && p.status_msg.contains("led"), "{}", p.status_msg);
@@ -5203,6 +6467,970 @@ mod tests {
         assert!(cp.cells.iter().any(|c| c.name == "c_LC" && (c.x, c.y) == (9, 9)));
         cp.focus_net_or_cell("crc[1][15]");
         assert_eq!(cp.selected_net.as_deref(), Some("crc[1][15]"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gatemate_package_loading_and_layout() {
+        let a1 = load_package("CCGM1A1", "FBGA324").expect("CCGM1A1 FBGA324");
+        assert_eq!(a1.pins.len(), 162);
+        assert!(a1.has_pin("IO_SB_A8"));
+        assert!(a1.has_pin("IO_EB_B1"));
+        assert!(a1.has_pin("IO_WA_A0"));
+        assert!(!a1.has_pin("IO_SB_A9"));
+        assert!(a1.pin("IO_SB_A8").unwrap().function.contains("clock"));
+        assert!(a1.pin("IO_EB_B1").unwrap().function.contains("LED"));
+        assert!(matches!(
+            &a1.layout,
+            PackageLayout::Banks { rows, cols } if rows.len() == 9 && cols.len() == 18
+        ));
+
+        let a2 = load_package("CCGM1A2", "FBGA324").expect("CCGM1A2 FBGA324");
+        assert_eq!(a2.pins.len(), 91);
+        assert!(a2.has_pin("IO_SB_A8"));
+        assert!(a2.has_pin("IO_WC_A8"));
+        assert!(a2.has_pin("IO_EA_B0"));
+        assert!(!a2.has_pin("IO_WA_A0"));
+        assert!(!a2.has_pin("IO_SB_A1"));
+        assert!(!a2.has_pin("IO_NA_A0"));
+        assert!(load_package("CCGM1A1", "TQFP144").is_err());
+
+        // Package view draws the GateMate Banks layout without panicking.
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let mut planner = PinPlanner::default();
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.new_tab("top.v", "module top(input clk, output [7:0] led); endmodule\n", Lang::Verilog);
+        ed.new_tab("top.ccf", "Net \"clk\" Loc = \"IO_SB_A8\" | SCHMITT_TRIGGER=true;\n", Lang::Plain);
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1100.0, 700.0))),
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                planner.ui(ui, &mut ed, None, "gatemate", "CCGM1A1", "FBGA324");
+            });
+        });
+        assert_eq!(planner.rows[0].site, "IO_SB_A8");
+    }
+
+    #[test]
+    fn pin_planner_reads_disk_project_overlays_dirty_tabs_and_saves_directly() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_pin_disk_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        // More than 8 files so a closed top file and constraint file must still be found on disk.
+        for i in 0..9 {
+            fs::write(
+                dir.join(format!("sub_{i}.v")),
+                format!("module sub_{i}(input a, output b); assign b = a; endmodule\n"),
+            )
+            .unwrap();
+        }
+        fs::write(
+            dir.join("design.cfg"),
+            "DEVICE=iCE40HX1K\nPACKAGE=tq144\nTOP=my_top\nFREQ=12\n",
+        )
+        .unwrap();
+        let top_path = dir.join("my_top.v");
+        fs::write(
+            &top_path,
+            "module my_top(input clk, output [1:0] led);\n  sub_0 u0(.a(clk), .b(led[0]));\nendmodule\n",
+        )
+        .unwrap();
+        let pcf_path = dir.join("my_top.pcf");
+        fs::write(&pcf_path, "# keep comment\nset_io clk 21\n").unwrap();
+
+        let pins = ["21", "98", "99", "100"].map(|name| PackagePin {
+            name: name.into(),
+            ..Default::default()
+        });
+        let info = PackageInfo::new("tq144", pins.into());
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40HX1K".into(), "tq144".into(), Ok(info))),
+            ..Default::default()
+        };
+
+        // Editor has NO open tabs at all: disk files alone must populate top_module, ports, and existing pins.
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40HX1K", "tq144", false);
+        assert_eq!(planner.top_module, "my_top");
+        assert_eq!(sites(&planner), [("clk", "21"), ("led[0]", ""), ("led[1]", "")]);
+
+        // Dirty open editor buffer overlays disk without saving first.
+        ed.open_file(&top_path);
+        ed.tabs[0].content =
+            "module my_top(input clk, input btn, output [1:0] led);\n  sub_0 u0(.a(clk), .b(led[0]));\nendmodule\n"
+                .into();
+        ed.tabs[0].dirty = true;
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40HX1K", "tq144", false);
+        assert_eq!(
+            sites(&planner),
+            [("clk", "21"), ("btn", ""), ("led[0]", ""), ("led[1]", "")]
+        );
+
+        // Apply persists directly to my_top.pcf on disk without creating an unsaved pins.pcf tab.
+        planner.rows[1].site = "100".into();
+        planner.rows[2].site = "99".into();
+        planner.rows[3].site = "999".into(); // invalid pin on this package!
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert_eq!(ed.tabs.len(), 1, "must not spawn duplicate pins.pcf tab");
+        assert!(!dir.join("pins.pcf").exists(), "must update existing my_top.pcf");
+        let saved = fs::read_to_string(&pcf_path).unwrap();
+        assert!(saved.contains("# keep comment"), "{saved}");
+        assert!(saved.contains("set_io clk 21"), "{saved}");
+        assert!(saved.contains("set_io btn 100"), "{saved}");
+        assert!(saved.contains("set_io led[0] 99"), "{saved}");
+        assert!(!saved.contains("999"), "PR #22 invalid-pin guard must stay intact: {saved}");
+        assert!(planner.status_error && planner.status_msg.contains("led[1]"), "{}", planner.status_msg);
+        assert!(ed.take_saved_paths().contains(&pcf_path));
+
+        // When my_top.pcf IS open, Apply updates and marks the open tab clean.
+        ed.open_file(&pcf_path);
+        planner.rows[3].site = "98".into();
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        let pcf_tab = ed.tabs.iter().find(|t| t.name == "my_top.pcf").unwrap();
+        assert!(!pcf_tab.dirty, "open constraint tab should be synced and clean");
+        assert!(pcf_tab.content.contains("set_io led[1] 98"));
+        assert!(fs::read_to_string(&pcf_path).unwrap().contains("set_io led[1] 98"));
+
+        // When no native constraint file exists yet (e.g. switched to ECP5), Apply creates <top>.lpf on disk.
+        let lpf_pins = ["A1", "A2", "A3", "A4"].map(|name| PackagePin {
+            name: name.into(),
+            ..Default::default()
+        });
+        planner.package_cache = Some(("LFE5U-25F".into(), "CABGA256".into(), Ok(PackageInfo::new("CABGA256", lpf_pins.into()))));
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA256", true);
+        planner.auto_assign();
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        let created_lpf = dir.join("my_top.lpf");
+        assert!(created_lpf.is_file(), "expected my_top.lpf to be created directly on disk");
+        let lpf_text = fs::read_to_string(&created_lpf).unwrap();
+        assert!(lpf_text.contains(r#"LOCATE COMP "clk""#), "{lpf_text}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn project_top_ports_covers_disk_and_dirty_buffers() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_ports_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let top_path = dir.join("demo.v");
+        fs::write(
+            &top_path,
+            "module demo(input clk, input rst_n, input [15:8] bus, output [3:0] led); endmodule\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("alt.v"),
+            "module alt(input alt_clk, output [1:0] alt_q); endmodule\n",
+        )
+        .unwrap();
+        let cfg_path = dir.join("design.cfg");
+        fs::write(&cfg_path, "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=demo\n").unwrap();
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+
+        // Disk-only (no open tabs) preserves exact vector bounds ([15:8], [3:0]).
+        let ports = project_top_ports(Some(&dir), &ed, Some("demo"));
+        assert_eq!(
+            ports,
+            vec![
+                crate::wizards::WizardPort::scalar("clk", true),
+                crate::wizards::WizardPort::scalar("rst_n", true),
+                crate::wizards::WizardPort::vector("bus", 15, 8, true),
+                crate::wizards::WizardPort::vector("led", 3, 0, false),
+            ]
+        );
+        assert_eq!(
+            ports[2].bit_names(),
+            vec!["bus[15]", "bus[14]", "bus[13]", "bus[12]", "bus[11]", "bus[10]", "bus[9]", "bus[8]"]
+        );
+
+        // Dirty open HDL buffer adds uart_tx before saving.
+        ed.open_file(&top_path);
+        ed.tabs[0].content =
+            "module demo(input clk, input rst_n, input [15:8] bus, output [3:0] led, output uart_tx); endmodule\n".into();
+        ed.tabs[0].dirty = true;
+        let ports2 = project_top_ports(Some(&dir), &ed, Some("demo"));
+        assert_eq!(ports2.len(), 5);
+        assert_eq!(ports2[4], crate::wizards::WizardPort::scalar("uart_tx", false));
+
+        // Dirty open design.cfg with TOP=alt overrides stale saved `preferred = Some("demo")`.
+        ed.open_file(&cfg_path);
+        let cfg_idx = ed.find_tab_by_path(&cfg_path).unwrap();
+        ed.tabs[cfg_idx].content = "DEVICE=iCE40UP5K\nPACKAGE=sg48\nTOP=alt\n".into();
+        ed.tabs[cfg_idx].dirty = true;
+        let ports3 = project_top_ports(Some(&dir), &ed, Some("demo"));
+        assert_eq!(
+            ports3,
+            vec![
+                crate::wizards::WizardPort::scalar("alt_clk", true),
+                crate::wizards::WizardPort::vector("alt_q", 1, 0, false),
+            ]
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gatemate_ccf_round_trip_preserves_electrical_properties_and_clock() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_ccf_rt_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("top.v"),
+            "module top(input clk, input btn, output [2:0] led); endmodule\n",
+        )
+        .unwrap();
+        let ccf_path = dir.join("top.ccf");
+        fs::write(
+            &ccf_path,
+            "# GateMate EVB constraints\n\
+             // 10 MHz board clock\n\
+             Net \"clk\" Loc = \"IO_SB_A8\" | SCHMITT_TRIGGER=true;\n\
+             Net \"btn\" Loc = \"IO_EB_B0\" | PULLUP=true;\n\
+             # bright LED\n\
+             Net \"led[0]\" Loc = \"IO_EB_B1\" | DRIVE=12 | SLEW=fast;\n\
+             Net \"led[1]\" Loc = \"IO_EB_B2\" | DRIVE=6 | SLEW=slow;\n",
+        )
+        .unwrap();
+
+        let mut planner = PinPlanner::default();
+        planner.ensure_package("CCGM1A1", "FBGA324");
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        planner.sync_from_editor(&ed, Some(&dir), "gatemate", "CCGM1A1", "FBGA324", true);
+        assert_eq!(
+            sites(&planner),
+            [
+                ("clk", "IO_SB_A8"),
+                ("btn", "IO_EB_B0"),
+                ("led[0]", "IO_EB_B1"),
+                ("led[1]", "IO_EB_B2"),
+                ("led[2]", ""),
+            ]
+        );
+
+        // Leave clk, btn, led[0] unchanged; move led[1] to IO_EB_B3; assign new led[2] to IO_EB_B4.
+        planner.rows[3].site = "IO_EB_B3".into();
+        planner.rows[4].site = "IO_EB_B4".into();
+        planner.apply(&mut ed, Some(&dir), "gatemate");
+        assert!(!planner.status_error, "{}", planner.status_msg);
+
+        let saved = fs::read_to_string(&ccf_path).unwrap();
+        assert!(saved.contains("# GateMate EVB constraints"), "{saved}");
+        assert!(saved.contains("// 10 MHz board clock"), "{saved}");
+        assert!(saved.contains("# bright LED"), "{saved}");
+        assert!(
+            saved.contains("Net \"clk\" Loc = \"IO_SB_A8\" | SCHMITT_TRIGGER=true;"),
+            "unchanged clock pin lost: {saved}"
+        );
+        assert!(
+            saved.contains("Net \"btn\" Loc = \"IO_EB_B0\" | PULLUP=true;"),
+            "unchanged btn PULLUP lost: {saved}"
+        );
+        assert!(
+            saved.contains("Net \"led[0]\" Loc = \"IO_EB_B1\" | DRIVE=12 | SLEW=fast;"),
+            "unchanged led[0] DRIVE/SLEW lost: {saved}"
+        );
+        assert!(
+            saved.contains("Net \"led[1]\" Loc = \"IO_EB_B3\" | DRIVE=6 | SLEW=slow;"),
+            "moved led[1] must preserve DRIVE/SLEW electrical properties: {saved}"
+        );
+        assert!(
+            saved.contains("Net \"led[2]\" Loc = \"IO_EB_B4\";"),
+            "newly assigned led[2] missing: {saved}"
+        );
+        let reparsed = crate::engine::parse_constraints_text("ccf", &saved);
+        assert!(reparsed.notes.is_empty(), "{:?}\n{saved}", reparsed.notes);
+        assert_eq!(reparsed.pins.get("led[1]").map(String::as_str), Some("IO_EB_B3"));
+        assert_eq!(
+            reparsed.ccf_io.get("led[1]").and_then(|m| m.get("DRIVE")).map(String::as_str),
+            Some("6")
+        );
+        assert_eq!(
+            reparsed.ccf_io.get("led[1]").and_then(|m| m.get("SLEW")).map(String::as_str),
+            Some("slow")
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_preserves_split_constraints_ignores_external_tabs_and_handles_bom_crlf() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_split_pin_{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("fpgaflow_ext_pin_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
+        fs::create_dir_all(&dir).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+
+        fs::write(
+            dir.join("top.v"),
+            "module top(input clk, output [1:0] led); endmodule\n",
+        )
+        .unwrap();
+        // clock.pcf starts with a UTF-8 BOM + CRLF on line 1!
+        let clock_pcf = dir.join("clock.pcf");
+        fs::write(&clock_pcf, [b"\xEF\xBB\xBF".as_slice(), b"set_io clk 35\r\n"].concat()).unwrap();
+        let leds_pcf = dir.join("leds.pcf");
+        fs::write(&leds_pcf, "set_io led[0] 11\n").unwrap();
+
+        // Unrelated external open constraint & HDL tabs outside `dir`.
+        let ext_pcf = outside.join("other.pcf");
+        fs::write(&ext_pcf, "set_io led[1] 42\nset_io stray 43\n").unwrap();
+        let ext_v = outside.join("stray_top.v");
+        fs::write(&ext_v, "module stray_top(input stray); endmodule\n").unwrap();
+
+        let pins = ["35", "11", "37", "39", "42", "43"].map(|name| PackagePin {
+            name: name.into(),
+            ..Default::default()
+        });
+        let info = PackageInfo::new("sg48", pins.into());
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.open_file(&ext_pcf);
+        ed.open_file(&ext_v);
+
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        assert_eq!(planner.top_module, "top", "external tab must not hijack top module");
+        assert_eq!(
+            sites(&planner),
+            [("clk", "35"), ("led[0]", "11"), ("led[1]", "")],
+            "BOM line 1 must parse and external other.pcf must not contaminate PinPlanner"
+        );
+
+        // Edit led[0] (owned by leds.pcf) and assign new led[1] (unowned -> default clock.pcf).
+        planner.rows[1].site = "37".into();
+        planner.rows[2].site = "39".into();
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert!(!planner.status_error, "{}", planner.status_msg);
+
+        // clock.pcf keeps BOM + CRLF (single BOM!) and gets ONLY clk + new led[1], NEVER led[0]!
+        let clock_bytes = fs::read(&clock_pcf).unwrap();
+        assert!(clock_bytes.starts_with(b"\xEF\xBB\xBF"), "clock.pcf BOM must be preserved");
+        assert!(!clock_bytes[3..].starts_with(b"\xEF\xBB\xBF"), "no double BOM");
+        let clock_text = std::str::from_utf8(&clock_bytes[3..]).unwrap();
+        assert_eq!(clock_text, "set_io clk 35\r\nset_io led[1] 39\r\n");
+
+        // leds.pcf gets updated led[0] and NEVER duplicates clk or led[1]!
+        let leds_text = fs::read_to_string(&leds_pcf).unwrap();
+        assert_eq!(leds_text, "set_io led[0] 37\n");
+
+        // External file untouched.
+        assert_eq!(fs::read_to_string(&ext_pcf).unwrap(), "set_io led[1] 42\nset_io stray 43\n");
+
+        // Nested subdirectory constraint file (`backup/pins.pcf`) opened in editor must be ignored!
+        let backup_dir = dir.join("backup");
+        fs::create_dir_all(&backup_dir).unwrap();
+        let nested_pcf = backup_dir.join("pins.pcf");
+        fs::write(&nested_pcf, "set_io clk 42\nset_io nested_only 43\n").unwrap();
+        ed.open_file(&nested_pcf);
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        assert_eq!(
+            sites(&planner),
+            [("clk", "35"), ("led[0]", "37"), ("led[1]", "39")],
+            "nested backup/pins.pcf must never contaminate root PinPlanner"
+        );
+        assert!(!planner.port_owners.values().flatten().any(|o| o.eq_ignore_ascii_case("pins.pcf")));
+
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn pin_planner_apply_preserves_external_disk_edits_and_reports_partial_split_failure() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_ext_edit_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(
+            dir.join("top.v"),
+            "module top(input clk, output [1:0] led); endmodule\n",
+        )
+        .unwrap();
+        let pcf = dir.join("top.pcf");
+        fs::write(&pcf, "set_io clk 35\n").unwrap();
+
+        let pins = ["35", "36", "11", "37"].map(|name| PackagePin {
+            name: name.into(),
+            ..Default::default()
+        });
+        let info = PackageInfo::new("sg48", pins.into());
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+
+        // Sync loads clk=35 and arms the 2-second disk throttle.
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        assert_eq!(sites(&planner), [("clk", "35"), ("led[0]", ""), ("led[1]", "")]);
+
+        // External tool updates clk from 35 -> 36 on disk while user only edits led[0] = 11.
+        fs::write(&pcf, "set_io clk 36\n").unwrap();
+        planner.rows[1].site = "11".into();
+        planner.pending.insert("led[0]".into());
+
+        // Apply must re-read disk immediately, merge ONLY led[0]=11, and preserve clk=36!
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert!(!planner.status_error, "{}", planner.status_msg);
+        let saved = fs::read_to_string(&pcf).unwrap();
+        assert!(saved.contains("set_io clk 36"), "external disk edit clk=36 was lost: {saved}");
+        assert!(!saved.contains("set_io clk 35"), "stale clk=35 overwrote external edit: {saved}");
+        assert!(saved.contains("set_io led[0] 11"), "{saved}");
+        assert_eq!(planner.rows[0].site, "36", "untouched row should reconcile to fresh disk value");
+
+        // Partial split-file write failure: when a_clock.pcf succeeds and z_leds.pcf fails,
+        // status_msg accurately reports which file succeeded and which failed.
+        let split_dir = std::env::temp_dir().join(format!("fpgaflow_partial_split_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&split_dir);
+        fs::create_dir_all(&split_dir).unwrap();
+        fs::write(split_dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        fs::write(split_dir.join("a_clock.pcf"), "set_io clk 35\n").unwrap();
+        fs::create_dir_all(split_dir.join("z_leds.pcf")).unwrap(); // Directory blocks atomic replace!
+        let mut ed2 = CodeEditor::default();
+        ed2.close_all();
+        ed2.new_tab("z_leds.pcf", "set_io led 11\n", Lang::Pcf);
+        ed2.tabs[0].dirty = false; // Clean tab so preflight passes and write_project_file fails mid-apply.
+        let mut p2 = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(PackageInfo::new(
+                "sg48",
+                ["35", "36", "11", "37"].map(|n| PackagePin { name: n.into(), ..Default::default() }).into(),
+            )))),
+            ..Default::default()
+        };
+        p2.sync_from_editor(&ed2, Some(&split_dir), "ice40", "iCE40UP5K", "sg48", true);
+        p2.rows[0].site = "36".into();
+        p2.rows[1].site = "37".into();
+        p2.pending.insert("clk".into());
+        p2.pending.insert("led".into());
+        p2.apply(&mut ed2, Some(&split_dir), "ice40");
+        assert!(p2.status_error);
+        assert!(
+            p2.status_msg.contains("Saved a_clock.pcf, but could not save z_leds.pcf"),
+            "partial split failure must report both succeeded and failed files: {}",
+            p2.status_msg
+        );
+        assert!(fs::read_to_string(split_dir.join("a_clock.pcf")).unwrap().contains("set_io clk 36"));
+        assert!(!p2.pending.contains("clk"), "succeeded port pending flag should clear");
+        assert!(p2.pending.contains("led"), "failed port pending flag should remain");
+        let _ = fs::remove_dir_all(&split_dir);
+
+        // Oversized (>1024) and parameterized ranges stay distinct from 1-bit scalars.
+        let parsed_v = parse_verilog_modules(
+            "module m #(parameter W = 8) (input clk, input [2047:0] huge, input [W-1:0] dyn_bus, input [U-1:0] unknown_bus); endmodule",
+        );
+        assert_eq!(parsed_v[0].ports[0].width_info(), PortWidth::Scalar);
+        assert_eq!(parsed_v[0].ports[1].width_info(), PortWidth::Known(2048));
+        assert_eq!(parsed_v[0].ports[2].width_info(), PortWidth::Known(8));
+        assert_eq!(parsed_v[0].ports[3].width_info(), PortWidth::Unresolved);
+        let parsed_vhdl = parse_vhdl_entities(
+            "entity e is port (clk : in std_logic; bus : in std_logic_vector(WIDTH-1 downto 0)); end entity;",
+        );
+        assert_eq!(parsed_vhdl[0].ports[0].width_info(), PortWidth::Scalar);
+        assert_eq!(parsed_vhdl[0].ports[1].width_info(), PortWidth::Unresolved);
+
+        // expand_ports / expand_ports_with_skipped exclude oversized (>1024) and Unresolved vectors
+        // instead of emitting bogus bare scalar pins, and surface clear diagnostics.
+        let (expanded_v, skipped_v) = expand_ports_with_skipped(&parsed_v[0]);
+        assert!(expanded_v.iter().any(|(n, _)| n == "clk"));
+        assert!(expanded_v.iter().any(|(n, _)| n == "dyn_bus[0]"));
+        assert!(
+            !expanded_v.iter().any(|(n, _)| n == "huge" || n.starts_with("huge[")),
+            "oversized vector must be excluded from expand_ports: {expanded_v:?}"
+        );
+        assert!(
+            !expanded_v.iter().any(|(n, _)| n == "unknown_bus" || n.starts_with("unknown_bus[")),
+            "unresolved vector must be excluded from expand_ports: {expanded_v:?}"
+        );
+        assert_eq!(skipped_v.len(), 2, "{skipped_v:?}");
+        assert!(skipped_v.iter().any(|s| s.contains("huge") && s.contains("2048")));
+        assert!(skipped_v.iter().any(|s| s.contains("unknown_bus") && s.contains("parameterized")));
+
+        let (expanded_vhdl, skipped_vhdl) = expand_ports_with_skipped(&parsed_vhdl[0]);
+        assert_eq!(expanded_vhdl, vec![("clk".to_string(), PortDir::In)]);
+        assert_eq!(skipped_vhdl.len(), 1);
+        assert!(skipped_vhdl[0].contains("bus") && skipped_vhdl[0].contains("parameterized"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_refuses_dirty_tab_concurrent_external_overwrite() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_dirty_ext_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let pcf = dir.join("top.pcf");
+        fs::write(&pcf, "set_io clk 35\nset_io led 11\n").unwrap();
+
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.open_file(&pcf);
+        let pcf_i = ed.find_tab_by_path(&pcf).unwrap();
+        // User makes an unsaved comment edit in the open editor tab.
+        ed.tabs[pcf_i].content = "# user unsaved comment\nset_io clk 35\nset_io led 11\n".into();
+        ed.tabs[pcf_i].dirty = true;
+
+        let info = PackageInfo::new(
+            "sg48",
+            ["35", "36", "11", "37"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+
+        // Concurrently, an external tool changes clk on disk (35 -> 36).
+        fs::write(&pcf, "set_io clk 36\nset_io led 11\n").unwrap();
+
+        // User edits led -> 37 in Pin Planner and clicks Apply.
+        planner.rows[1].site = "37".into();
+        planner.mark_pending("led");
+        planner.apply(&mut ed, Some(&dir), "ice40");
+
+        // Must refuse to overwrite, report a clear conflict, preserve external clk=36 on disk,
+        // preserve unsaved editor comment, and keep led pending!
+        assert!(planner.status_error, "expected conflict error, got: {}", planner.status_msg);
+        assert!(
+            planner.status_msg.contains("unsaved editor changes")
+                && planner.status_msg.contains("changed on disk"),
+            "{}",
+            planner.status_msg
+        );
+        let on_disk = fs::read_to_string(&pcf).unwrap();
+        assert!(on_disk.contains("set_io clk 36"), "external clk=36 was clobbered: {on_disk}");
+        assert!(!on_disk.contains("set_io led 37"), "file should not have been overwritten: {on_disk}");
+        assert!(ed.tabs[pcf_i].dirty);
+        assert!(ed.tabs[pcf_i].content.contains("# user unsaved comment"));
+        assert!(planner.pending.contains("led"), "pending edit must remain for retry after reconcile");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_preserves_pending_baseline_across_rescans_deletions_and_iostd_changes() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_pending_base_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let lpf = dir.join("top.lpf");
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+
+        let info = PackageInfo::new(
+            "CABGA381",
+            ["P3", "P4", "P5", "A1", "A2"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+
+        // 1. >2s rescan + site change conflict:
+        let mut planner = PinPlanner {
+            package_cache: Some(("LFE5U-25F".into(), "CABGA381".into(), Ok(info.clone()))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.rows[0].site = "P4".into();
+        planner.mark_pending("clk");
+        // External edit changes clk site to P5 BEFORE an intermediate >2s rescan!
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P5\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        assert!(
+            planner.status_msg.contains("also changed on disk") && planner.status_msg.contains("P5"),
+            "conflict after intermediate rescan must still be reported: {}",
+            planner.status_msg
+        );
+
+        // 2. >2s rescan + external deletion conflict:
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.rows[0].site = "P4".into();
+        planner.mark_pending("clk");
+        // External tool deletes clk from top.lpf, then an intermediate rescan runs.
+        fs::write(&lpf, "LOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n")
+            .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        assert!(
+            planner.status_msg.contains("also changed on disk")
+                && planner.status_msg.contains("removed on disk"),
+            "external deletion conflict after rescan must be reported: {}",
+            planner.status_msg
+        );
+
+        // 3. >2s rescan + IO-standard-only external change conflict:
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.rows[0].iostd = "LVCMOS25".into();
+        planner.mark_pending("clk");
+        // External tool changes ONLY clk's IO_TYPE to LVCMOS18 (site stays P3!), then rescan runs.
+        fs::write(
+            &lpf,
+            "LOCATE COMP \"clk\" SITE \"P3\";\nIOBUF PORT \"clk\" IO_TYPE=LVCMOS18;\nLOCATE COMP \"led\" SITE \"A1\";\nIOBUF PORT \"led\" IO_TYPE=LVCMOS33;\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        assert!(
+            planner.status_msg.contains("also changed on disk")
+                && planner.status_msg.contains("LVCMOS18"),
+            "IO-standard-only external change after rescan must be reported: {}",
+            planner.status_msg
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_multi_owner_port_stays_pending_when_second_file_fails() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_multi_owner_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        // `clk` is owned by BOTH a_first.pcf AND z_second.pcf; `led` is owned ONLY by a_first.pcf.
+        fs::write(dir.join("a_first.pcf"), "set_io clk 35\nset_io led 11\n").unwrap();
+        fs::create_dir_all(dir.join("z_second.pcf")).unwrap(); // Directory blocks write!
+
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.new_tab("z_second.pcf", "set_io clk 35\n", Lang::Pcf);
+        ed.tabs[0].dirty = false; // Clean tab so preflight passes and write_project_file fails mid-apply.
+
+        let info = PackageInfo::new(
+            "sg48",
+            ["35", "36", "11", "37"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        planner.rows[0].site = "36".into();
+        planner.rows[1].site = "37".into();
+        planner.mark_pending("clk");
+        planner.mark_pending("led");
+
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert!(planner.status_error, "{}", planner.status_msg);
+        assert!(
+            planner.status_msg.contains("Saved a_first.pcf, but could not save z_second.pcf"),
+            "{}",
+            planner.status_msg
+        );
+        assert!(
+            !planner.pending.contains("led"),
+            "port owned solely by succeeded file should clear pending"
+        );
+        assert!(
+            planner.pending.contains("clk"),
+            "port owned by BOTH a_first.pcf and failed z_second.pcf MUST stay pending"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_detects_externally_deleted_constraint_file_with_open_or_closed_tab() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_del_file_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let pcf = dir.join("top.pcf");
+        let info = PackageInfo::new(
+            "sg48",
+            ["35", "36", "11", "37"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+
+        // Case A: Open CLEAN tab for top.pcf, then top.pcf is externally deleted on disk!
+        fs::write(&pcf, "set_io clk 35\nset_io led 11\n").unwrap();
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        ed.open_file(&pcf);
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info.clone()))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        planner.rows[1].site = "37".into();
+        planner.mark_pending("led");
+
+        fs::remove_file(&pcf).unwrap();
+        // Even an intermediate rescan must NOT reintroduce the deleted clean tab as live disk state!
+        let collected = collect_project_files(Some(&dir), &ed);
+        assert!(
+            !collected.iter().any(|f| f.name.eq_ignore_ascii_case("top.pcf")),
+            "collect_project_files must not reintroduce a clean tab whose disk file was deleted"
+        );
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert!(planner.status_error, "expected external deletion error: {}", planner.status_msg);
+        assert!(
+            planner.status_msg.contains("deleted on disk"),
+            "expected deleted-on-disk message: {}",
+            planner.status_msg
+        );
+        assert!(!pcf.exists(), "Apply must NOT silently recreate externally deleted top.pcf");
+        assert!(planner.pending.contains("led"), "pending edit must be preserved");
+
+        // Case B: NO constraint tab open, top.pcf is externally deleted on disk (even across rescan)!
+        fs::write(&pcf, "set_io clk 35\nset_io led 11\n").unwrap();
+        let mut ed2 = CodeEditor::default();
+        ed2.close_all();
+        let mut planner2 = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        planner2.sync_from_editor(&ed2, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        planner2.rows[1].site = "37".into();
+        planner2.mark_pending("led");
+
+        fs::remove_file(&pcf).unwrap();
+        // Intermediate >2s rescan runs BEFORE Apply:
+        planner2.sync_from_editor(&ed2, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        planner2.apply(&mut ed2, Some(&dir), "ice40");
+        assert!(planner2.status_error, "expected external deletion error: {}", planner2.status_msg);
+        assert!(
+            planner2.status_msg.contains("deleted on disk"),
+            "expected deleted-on-disk message: {}",
+            planner2.status_msg
+        );
+        assert!(!pcf.exists(), "Apply must NOT silently recreate deleted top.pcf when tab is closed");
+        assert!(planner2.pending.contains("led"), "pending edit must remain intact");
+
+        // Case C: Constraint-only port (NOT declared in HDL) edited in planner -> external file
+        // deletion (tab closed) -> intermediate rescan -> Apply must preserve the pending row and
+        // report the deletion conflict instead of dropping the pending port and its baseline!
+        fs::write(dir.join("top.v"), "module top(input clk); endmodule\n").unwrap();
+        fs::write(&pcf, "set_io clk 35\nset_io extra_pin 11\n").unwrap();
+        let mut ed3 = CodeEditor::default();
+        ed3.close_all();
+        let mut planner3 = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(PackageInfo::new(
+                "sg48",
+                ["35", "36", "11", "37"].map(|n| PackagePin { name: n.into(), ..Default::default() }).into(),
+            )))),
+            ..Default::default()
+        };
+        planner3.sync_from_editor(&ed3, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        let extra_i = planner3.rows.iter().position(|r| r.port == "extra_pin").expect("constraint-only port");
+        planner3.rows[extra_i].site = "37".into();
+        planner3.mark_pending("extra_pin");
+
+        fs::remove_file(&pcf).unwrap();
+        // Intermediate >2s rescan runs while top.pcf is gone:
+        planner3.sync_from_editor(&ed3, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        assert!(
+            planner3.pending.contains("extra_pin"),
+            "rescan must preserve pending constraint-only port after external deletion"
+        );
+        assert!(
+            planner3.rows.iter().any(|r| r.port == "extra_pin" && r.site == "37"),
+            "rescan must keep pending constraint-only row and its edited site"
+        );
+        planner3.apply(&mut ed3, Some(&dir), "ice40");
+        assert!(planner3.status_error, "expected external deletion error: {}", planner3.status_msg);
+        assert!(
+            planner3.status_msg.contains("deleted on disk"),
+            "expected deleted-on-disk message: {}",
+            planner3.status_msg
+        );
+        assert!(!pcf.exists(), "Apply must NOT silently recreate deleted top.pcf");
+        assert!(planner3.pending.contains("extra_pin"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_refuses_pathless_dirty_tab_overwriting_externally_created_file() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_pathless_col_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let pins_pcf = dir.join("pins.pcf");
+
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        // Newly created pathless unsaved buffer (`path == None`, `disk_fingerprint == None`).
+        ed.new_tab("pins.pcf", "# unsaved buffer\nset_io clk 35\n", Lang::Pcf);
+        let tab_i = ed.tabs.iter().position(|t| t.name == "pins.pcf").unwrap();
+        ed.tabs[tab_i].dirty = true;
+        assert!(ed.tabs[tab_i].path.is_none());
+        assert!(ed.tabs[tab_i].disk_fingerprint.is_none());
+
+        let info = PackageInfo::new(
+            "sg48",
+            ["35", "36", "11", "37"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut planner = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(info))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ice40", "iCE40UP5K", "sg48", true);
+        planner.rows[1].site = "37".into();
+        planner.mark_pending("led");
+
+        // External tool creates `pins.pcf` on disk concurrently!
+        let external_disk = "# externally created\nset_io clk 36\n";
+        fs::write(&pins_pcf, external_disk).unwrap();
+
+        planner.apply(&mut ed, Some(&dir), "ice40");
+        assert!(planner.status_error, "expected collision error: {}", planner.status_msg);
+        assert!(
+            planner.status_msg.contains("unsaved editor changes")
+                && planner.status_msg.contains("already exists on disk"),
+            "{}",
+            planner.status_msg
+        );
+        assert_eq!(
+            fs::read_to_string(&pins_pcf).unwrap(),
+            external_disk,
+            "externally created pins.pcf must be preserved untouched"
+        );
+        assert!(ed.tabs[tab_i].dirty && ed.tabs[tab_i].content.contains("# unsaved buffer"));
+        assert!(planner.pending.contains("led"));
+
+        // Non-regular entry collision (existing directory at `z_dir.pcf`) on a dirty pathless tab
+        // must abort during preflight BEFORE writing earlier split file `a_first.pcf`!
+        let dir2 = std::env::temp_dir().join(format!("fpgaflow_pathless_dir_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir2);
+        fs::create_dir_all(&dir2).unwrap();
+        fs::write(dir2.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let a_first = dir2.join("a_first.pcf");
+        fs::write(&a_first, "set_io clk 35\n").unwrap();
+        fs::create_dir_all(dir2.join("z_dir.pcf")).unwrap();
+        let mut ed2 = CodeEditor::default();
+        ed2.close_all();
+        ed2.new_tab("z_dir.pcf", "set_io led 11\n", Lang::Pcf);
+        let z_i = ed2.tabs.iter().position(|t| t.name == "z_dir.pcf").unwrap();
+        ed2.tabs[z_i].dirty = true;
+        let mut planner2 = PinPlanner {
+            package_cache: Some(("iCE40UP5K".into(), "sg48".into(), Ok(PackageInfo::new(
+                "sg48",
+                ["35", "36", "11", "37"].map(|n| PackagePin { name: n.into(), ..Default::default() }).into(),
+            )))),
+            ..Default::default()
+        };
+        planner2.sync_from_editor(&ed2, Some(&dir2), "ice40", "iCE40UP5K", "sg48", true);
+        planner2.rows[0].site = "36".into();
+        planner2.rows[1].site = "37".into();
+        planner2.mark_pending("clk");
+        planner2.mark_pending("led");
+        planner2.apply(&mut ed2, Some(&dir2), "ice40");
+        assert!(planner2.status_error, "expected preflight directory collision error: {}", planner2.status_msg);
+        assert!(
+            planner2.status_msg.contains("already exists on disk"),
+            "{}",
+            planner2.status_msg
+        );
+        assert_eq!(
+            fs::read_to_string(&a_first).unwrap(),
+            "set_io clk 35\n",
+            "earlier split file must NOT be written when later pathless dirty tab collides with a directory"
+        );
+        assert!(planner2.pending.contains("clk") && planner2.pending.contains("led"));
+        let _ = fs::remove_dir_all(&dir2);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pin_planner_tracks_standalone_siteless_iostd_baseline_conflicts() {
+        let dir = std::env::temp_dir().join(format!("fpgaflow_siteless_io_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        fs::write(dir.join("top.v"), "module top(input clk, output led); endmodule\n").unwrap();
+        let lpf = dir.join("top.lpf");
+        // Standalone site-less IOBUF for clk (no LOCATE COMP for clk!).
+        fs::write(
+            &lpf,
+            "IOBUF PORT \"clk\" IO_TYPE=LVCMOS33;\nLOCATE COMP \"led\" SITE \"A1\";\n",
+        )
+        .unwrap();
+
+        let info = PackageInfo::new(
+            "CABGA381",
+            ["P3", "A1"]
+                .map(|n| PackagePin { name: n.into(), ..Default::default() })
+                .into(),
+        );
+        let mut ed = CodeEditor::default();
+        ed.close_all();
+        let mut planner = PinPlanner {
+            package_cache: Some(("LFE5U-25F".into(), "CABGA381".into(), Ok(info))),
+            ..Default::default()
+        };
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        assert_eq!(
+            planner.loaded_disk_state.get("clk"),
+            Some(&Some((String::new(), "LVCMOS33".to_string()))),
+            "standalone site-less IOBUF must be tracked in loaded_disk_state"
+        );
+
+        // User edits clk in Pin Planner (assigns site P3, or changes iostd to LVCMOS25).
+        planner.rows[0].site = "P3".into();
+        planner.rows[0].iostd = "LVCMOS25".into();
+        planner.mark_pending("clk");
+
+        // External tool changes standalone IOBUF on disk from LVCMOS33 -> LVCMOS18 (still site-less!),
+        // and an intermediate rescan runs before Apply.
+        fs::write(
+            &lpf,
+            "IOBUF PORT \"clk\" IO_TYPE=LVCMOS18;\nLOCATE COMP \"led\" SITE \"A1\";\n",
+        )
+        .unwrap();
+        planner.sync_from_editor(&ed, Some(&dir), "ecp5", "LFE5U-25F", "CABGA381", true);
+        planner.apply(&mut ed, Some(&dir), "ecp5");
+        assert!(
+            planner.status_msg.contains("also changed on disk")
+                && planner.status_msg.contains("LVCMOS18"),
+            "external change on standalone site-less IOBUF must be reported as conflict: {}",
+            planner.status_msg
+        );
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

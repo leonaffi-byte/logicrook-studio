@@ -66,6 +66,7 @@ enum Action {
     Build,
     Rebuild,
     Sim,
+    VirtualFpga,
     Lint,
     Console,
     SetPane(EditorPane, bool),
@@ -149,6 +150,7 @@ impl StudioApp {
             if !self.sim_running {
                 add("Run simulation", icon::PLAY, "F5", Sim);
             }
+            add("Open in Virtual FPGA", icon::WAVEFORM, "", VirtualFpga);
             if !self.building {
                 add("Build project", icon::HAMMER, "Ctrl+B", Build);
                 add("Rebuild all stages", icon::HAMMER, "Ctrl+Shift+B", Rebuild);
@@ -254,6 +256,7 @@ impl StudioApp {
             Build => self.start_build(ctx),
             Rebuild => self.build_project(ctx, true),
             Sim => self.start_sim(ctx),
+            VirtualFpga => self.open_project_in_virtual_fpga(),
             Lint => self.start_lint(ctx),
             Console => self.toggle_console(),
             SetPane(pane, visible) => self.set_pane(pane, visible, ctx.screen_rect().width()),
