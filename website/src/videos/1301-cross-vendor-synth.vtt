@@ -1,0 +1,82 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.732 line:80%
+Before picking a board, see how RTL maps.
+
+00:00:05.762 --> 00:00:09.565 line:80%
+This project uses plain Verilog, with no pin file.
+
+00:00:09.595 --> 00:00:14.010 line:80%
+An FSM feeds a 16-bit signed multiply into an accumulator.
+
+00:00:14.490 --> 00:00:16.047 line:80%
+Verify behavior first.
+
+00:00:16.077 --> 00:00:19.930 line:80%
+Click Simulate to run the self-checking testbench.
+
+00:00:19.960 --> 00:00:21.877 line:80%
+Both four-beat bursts pass.
+
+00:00:22.357 --> 00:00:24.270 line:80%
+Open the project menu.
+
+00:00:24.300 --> 00:00:29.656 line:80%
+Pick Synthesis and bitstreams for 416 targets in 51 families.
+
+00:00:29.686 --> 00:00:34.071 line:80%
+Search XC6SLX9 and click Synthesize for Spartan-6.
+
+00:00:34.101 --> 00:00:39.987 line:80%
+It maps one DSP48A1 and 43 flip-flops without touching your target.
+
+00:00:40.467 --> 00:00:46.372 line:80%
+Compare two more families in this dialog.
+
+00:00:46.402 --> 00:00:52.341 line:80%
+On 10M50DA, MAX 10 uses a MAC block and 190 logic cells.
+
+00:00:52.371 --> 00:00:55.965 line:80%
+Next, map XCSU35P for UltraScale+.
+
+00:00:55.995 --> 00:01:00.015 line:80%
+It uses one DSP48E2 and 39 LUT6 cells.
+
+00:01:00.045 --> 00:01:03.212 line:80%
+Run fpgaflow synth in scripts.
+
+00:01:03.692 --> 00:01:06.108 line:80%
+Now pipeline the multiplier output.
+
+00:01:06.138 --> 00:01:10.510 line:80%
+prod_q registers the product, and DRAIN finishes the last beat.
+
+00:01:10.540 --> 00:01:12.187 line:80%
+Press F5 to re-simulate.
+
+00:01:12.217 --> 00:01:14.842 line:80%
+Both bursts pass with the added cycle.
+
+00:01:15.322 --> 00:01:21.512 line:80%
+Re-open the dialog and map XC6SLX9 on the pipelined code.
+
+00:01:21.542 --> 00:01:26.928 line:80%
+Flip-flops go from 43 to 44 as DSP48A1 absorbs prod_q.
+
+00:01:26.958 --> 00:01:30.539 line:80%
+Now map XCSU35P on the updated code.
+
+00:01:30.569 --> 00:01:35.855 line:80%
+Flip-flops hit 76 while LUT6 cells drop from 39 to 5.
+
+00:01:36.335 --> 00:01:39.366 line:80%
+Mapping runs offline with zero vendor tools.
+
+00:01:39.396 --> 00:01:41.870 line:80%
+Export saves the netlist and report.
+
+00:01:41.900 --> 00:01:46.879 line:80%
+It maps family cells only, with no fit, pin, timing or bitstream checks.
+
+00:01:46.909 --> 00:01:50.705 line:80%
+Your target stays intact, so use Build for a real chip.

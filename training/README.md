@@ -1,12 +1,22 @@
 # LogicRook Studio training kit
 
-69 short lessons, about 82 minutes in all. Each folder holds the steps of one lesson, the full spoken text and the files that go with it.
+79 short lessons, about 101 minutes in all. Each folder holds the steps of one lesson, the full spoken text and the files that go with it.
 
 New to FPGAs? Work through the first four chapters in order. If you have used other FPGA tools before, start with [Create your first project](103-first-project/README.md) and then pick what you need.
 
 To follow a lesson, copy its `start` folder to a place of your own and open the project in Studio. The boards in the videos are simulated, so you can do everything here without hardware. The recordings show version 1.0.0-beta.5 on Linux.
 
 The example designs are under the [ISC license](LICENSE), so you can use them in your own course. `picorv32.v` is by Claire Xenia Wolf and carries its own notice.
+
+## Overview and setup
+
+A two-minute tour and how to install the program on Windows, Linux or macOS.
+
+| Lesson | What you do | Length |
+|---|---|---|
+| [LogicRook Studio in two minutes](001-overview/README.md) | Virtual boards, waveforms, verified builds, RISC-V and analyzer | 1:48 |
+| [Install on Windows](002-install-windows/README.md) | Verify the Windows archive, check the tools and start the app | 1:48 |
+| [Install on Linux and macOS](003-install-linux-macos/README.md) | Verify the archive or disk image, install and test the tools | 2:01 |
 
 ## Getting started
 
@@ -114,6 +124,7 @@ A RISC-V processor inside the FPGA and a C program that you can change.
 | [Connect your own Verilog block](705-own-block/README.md) | Attach a custom Wishbone module and call it from C | 1:18 |
 | [Find a mistake in the C program](706-c-error/README.md) | Read a C compiler error in Problems, jump to it and reload | 0:53 |
 | [Test the system and build it](707-system-to-fpga/README.md) | Run the system testbench and build an image for the FPGA | 1:06 |
+| [Add UART, SPI, I2C and timer interrupts](708-system-peripherals-irq/README.md) | Extend a ULX3S system with serial buses, interrupts and a test | 1:38 |
 
 ## Look inside with the analyzer
 
@@ -124,6 +135,7 @@ Record internal signals while the design runs.
 | [Capture signals from a running design](801-first-capture/README.md) | Probe internal signals on the virtual board without editing code | 1:17 |
 | [Wait for the right moment](802-triggers/README.md) | Combine edge and bus triggers without rebuilding the design | 1:26 |
 | [Choose how much to record](803-capture-settings/README.md) | Balance the 32-bit limit, sample depth, block RAM and pre-trigger | 1:37 |
+| [Portable 8-probe logic analyzer](804-portable-scope/README.md) | Drop ff_scope into any UART board and decode FFS1 captures | 1:39 |
 
 ## The command line
 
@@ -147,19 +159,28 @@ Tang Nano, older CPLDs and other Lattice families.
 | [Build for an older CPLD](1003-older-chips/README.md) | Fit a Verilog design to an XC9572XL and inspect the JEDEC output | 1:10 |
 | [MachXO2 and Nexus chips](1004-machxo-nexus/README.md) | Build one design for both families and see what differs | 1:34 |
 
-## Planned & Scripted Next Batch (10 P0 Lessons — Ready to Record)
+## Xilinx 7-series chips
 
-Complete recording scripts and verified project kits ready for the next batch of course videos. These lessons are not yet rendered or published in `website/src/videos/lessons.json`.
+Build and retarget designs across Artix-7, Spartan-7, Zynq-7000 PL and Kintex-7 with OpenXC7.
 
-| Lesson | What you do | Files | Target |
-|---|---|---|---|
-| [LogicRook Studio in two minutes](001-overview/README.md) | Channel overview: virtual boards, simulation, verified builds, System Builder and analyzer | Script only | 2:00 |
-| [Install LogicRook Studio on Windows](002-install-windows/README.md) | Verify full or app-only ZIP with `Get-FileHash`, run `fpgaflow.exe doctor` and add optional LLVM | Script only | 1:45 |
-| [Install LogicRook Studio on Linux and macOS](003-install-linux-macos/README.md) | Install via `scripts/install.sh --from-archive` on Linux or `.dmg` + Homebrew on macOS | Script only | 1:55 |
-| [Add UART, SPI, I2C and timer interrupts](708-system-peripherals-irq/README.md) | Extend a ULX3S RISC-V system with UART, SPI, I2C, `on_interrupt` and automated `system.json` tests | `start/` + `finish/` | 1:55 |
-| [Portable 8-probe logic analyzer (`ff_scope`)](804-portable-scope/README.md) | Customize `ff_scope` probes and bit-mask trigger on Basys 3 and verify the 267-byte `FFS1` packet | `start/` + `finish/` | 1:45 |
-| [Build for a Basys 3 (Artix-7 with OpenXC7)](1101-basys3-artix7/README.md) | Install OpenXC7, check UG471 bank voltages, add XDC `DRIVE`/`SLEW` and build with `fast-build` | `start/` + `finish/` | 1:55 |
-| [Spartan-7, Zynq-7000 PL and Kintex-7](1102-series7-families/README.md) | Inspect package pins with `fpgaflow devices --pins` and retarget Arty S7-50 to PYNQ-Z2 | `start/` + `finish/` | 1:50 |
-| [Optimize Gowin designs (`Minimum area` and `Fast build`)](1201-gowin-optimize/README.md) | Compare Gowin objectives and arithmetic/DSP packing on a Tang Nano 20K 4-tap signed FIR filter | `start/` + `finish/` | 1:50 |
-| [Build for Intel Cyclone V (DE10-Nano and DE1-SoC with Mistral)](1202-cyclonev-mistral/README.md) | Build `nextpnr-mistral`, apply QSF location-only rules and retarget PWM from DE10-Nano to DE1-SoC | `start/` + `finish/` | 1:55 |
-| [Compare synthesis across 51 FPGA families](1301-cross-vendor-synth/README.md) | Compare cross-vendor LUT, ALM and DSP mapping on a portable MAC + FSM with `fpgaflow synth` | `start/` + `finish/` | 1:50 |
+| Lesson | What you do | Length |
+|---|---|---|
+| [Build for a Basys 3 (Artix-7)](1101-basys3-artix7/README.md) | Check OpenXC7, write Artix-7 XDC pins and build for Basys 3 | 1:47 |
+| [Spartan-7, Zynq-7000 PL and Kintex-7](1102-series7-families/README.md) | Retarget Verilog across 7-series parts and check bank limits | 1:56 |
+
+## Gowin and Intel Cyclone V
+
+Optimize Gowin builds for area or speed, and build for Intel Cyclone V with Mistral.
+
+| Lesson | What you do | Length |
+|---|---|---|
+| [Optimize Gowin area and build time](1201-gowin-optimize/README.md) | Compare Performance, Minimum area and Fast build on Tang Nano 20K | 1:55 |
+| [Build for Intel Cyclone V](1202-cyclonev-mistral/README.md) | Set up Mistral, check QSF pin rules and build a verified image | 1:55 |
+
+## Cross-vendor synthesis
+
+Compare resource mapping across 51 FPGA family labels with zero vendor tools.
+
+| Lesson | What you do | Length |
+|---|---|---|
+| [Compare synthesis across 51 families](1301-cross-vendor-synth/README.md) | Map portable Verilog across FPGA families and compare cell counts | 1:54 |

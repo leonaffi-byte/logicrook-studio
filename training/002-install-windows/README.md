@@ -1,62 +1,43 @@
-# Install LogicRook Studio on Windows
+# Install on Windows
 
-Download and verify a Windows release ZIP, check the bundled tools with `fpgaflow.exe doctor`, and add optional LLVM for System Builder.
+Verify the Windows archive, check the tools and start the app.
 
-Status: Planned & scripted (ready to record — video not yet published). Target length: 1:45.
+[Watch the video](https://logicrook.dev/videos/002-install-windows/) (1:48)
 
 ## Files
 
-This lesson needs no project files.
-
-## Commands referenced
-
-```powershell
-# 1. Verify the downloaded ZIP against SHA256SUMS.txt from the GitHub release
-Get-FileHash .\fpgaflow-studio-1.0.0-beta.5-windows-x64-full.zip -Algorithm SHA256
-
-# 2. Check the bundled toolchain and simulators from the extracted folder
-.\fpgaflow.exe version
-.\fpgaflow.exe doctor
-.\fpgaflow.exe db list
-.\fpgaflow.exe db path
-
-# 3. Install a missing chip database pack when using the smaller app-only ZIP
-.\fpgaflow.exe db install ecp5
-
-# 4. Optional: install LLVM (clang + ld.lld) to compile C programs in System Builder
-winget install LLVM.LLVM
-```
+This lesson needs no files.
 
 ## Steps
 
-1. **Choose the full ZIP or the smaller app-only ZIP**
+1. **Pick the full ZIP or the app-only ZIP**
 
-   On the LogicRook Studio GitHub releases page, you'll see two Windows x64 archives for each version. The full ZIP ends in `-windows-x64-full.zip` and already includes chip databases for iCE40, ECP5, MachXO and Nexus — pick that one if you want everything ready offline. The smaller ZIP omits the chip databases so you can download only the families you actually use.
+   On Windows, LogicRook ships as a portable ZIP, with no installer needed. The full archive includes chip data for all four native families. The smaller one leaves chip data out until you need a family.
 
 2. **Check the SHA-256 hash before extracting**
 
-   Download `SHA256SUMS.txt` alongside the archive, open PowerShell in that folder, and run `Get-FileHash` with `-Algorithm SHA256` on the ZIP file. Compare the hash line by line with `SHA256SUMS.txt` before you unpack anything.
+   Before unpacking anything, check the download with Get-FileHash in PowerShell against SHA256SUMS.txt. Look at the computed digest, and check that it matches the line in the hash file.
 
-3. **Extract the complete archive to a writable folder**
+3. **Keep the extracted folder together**
 
-   Extract the entire ZIP to a clean writable folder, such as `D:\logicrook-studio`. Keep `fpgaflow-studio.exe`, `fpgaflow.exe`, `Guide.html` and the sibling `toolchain` folder together — Studio looks for its native synthesis, routing and simulation tools right beside the executable.
+   Unpack the whole archive into a clean writable folder of your own and check its layout in PowerShell. Keep the executables and Guide.html right beside the toolchain folder, where the app expects its tools.
 
-4. **Handle the Windows SmartScreen prompt on first launch**
+4. **Handle SmartScreen, then run doctor**
 
-   Because this open-source release is not signed with a commercial certificate, Windows Defender SmartScreen may show "Windows protected your PC" the first time you open `fpgaflow-studio.exe`. Once you have checked the SHA-256 hash against the GitHub release, click More info and then Run anyway.
+   Windows SmartScreen may warn that the app is unsigned. Once SHA-256 matches, click More info and Run anyway. Now run fpgaflow.exe doctor in PowerShell.
 
-5. **Run fpgaflow.exe doctor to check tools and simulators**
+5. **Confirm all families and simulators report OK**
 
-   Open PowerShell in the extracted folder and run `.\fpgaflow.exe doctor`. Confirm that iCE40, ECP5, MachXO2/3/3D and Nexus all report OK, along with the bundled Icarus Verilog (`iverilog.exe` and `vvp.exe`) and GHDL (`ghdl.exe`) simulators. Optional lines for OpenXC7, Gowin, Cyclone V or GateMate only matter when you target those chips.
+   All four native chip families report OK, along with both bundled simulators, Icarus and GHDL. The four bundled chip databases show up right below them.
 
-6. **Check or install chip databases**
+6. **Check bundled and user-installed chip data**
 
-   Run `.\fpgaflow.exe db list` to see which chip databases are bundled or installed. With the smaller ZIP, install any family you need from **Start → Manage databases** or by running `.\fpgaflow.exe db install ecp5`. User-installed packs live in `%LOCALAPPDATA%\FPGAFlow Studio\databases\<version>`, which `.\fpgaflow.exe db path` prints for you.
+   Next, check which chip databases are ready by running db list in PowerShell. All four families are bundled. On the smaller archive, add families with db install, and db path shows the folder.
 
-7. **Add optional LLVM if you plan to edit C in System Builder**
+7. **Optional LLVM for editing C in System Builder**
 
-   You don't need a C compiler to write HDL, run simulations or try the precompiled RISC-V example. When you want to edit and recompile C firmware in System Builder, run `winget install LLVM.LLVM` — or unpack the xPack GNU RISC-V Embedded GCC and point **Choose compiler** on the System page to `riscv-none-elf-gcc.exe`.
+   You don't need a C compiler to write HDL, simulate or build. If you later edit C firmware in System Builder, install LLVM with winget, or point Choose compiler to a RISC-V GCC folder.
 
-8. **Open Studio and confirm the green Toolchain ready light**
+8. **Confirm the green Toolchain ready light**
 
-   Double-click `fpgaflow-studio.exe` and check the green Toolchain ready dot in the corner. You can also open `Guide.html` anytime for the offline handbook, then move on to Lesson 101 to run your first self-test.
+   Now open the app and check the Start page. The green Toolchain ready dot confirms every tool was found. On the right, the card shows all four chip families ready to use.

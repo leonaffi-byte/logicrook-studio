@@ -1,55 +1,39 @@
-# Compare synthesis across 51 FPGA families
+# Compare synthesis across 51 families
 
-Map one portable FSM, counter and signed multiply-accumulate design across AMD/Xilinx, Intel and other FPGA architectures using **Synthesis and bitstreams…** and `fpgaflow synth`.
+Map portable Verilog across FPGA families and compare cell counts.
 
-Status: Planned & scripted (ready to record — video not yet published). Target length: 1:50.
+[Watch the video](https://logicrook.dev/videos/1301-cross-vendor-synth/) (1:54)
 
 ## Files
 
 Copy the project from [start](start/) to follow along. [finish](finish/) shows how it looks at the end.
 
-## Commands referenced
-
-```powershell
-# 1. List all 416 synthesis targets across 51 FPGA family labels
-fpgaflow devices --family synth
-
-# 2. Simulate the portable MAC + FSM testbench
-fpgaflow sim synth_bench
-
-# 3. Synthesize the same project across different vendors without changing design.cfg
-fpgaflow synth synth_bench --device XC6SLX9  -o map-spartan6
-fpgaflow synth synth_bench --device 10M50DA  -o map-max10
-fpgaflow synth synth_bench --device EG4S20   -o map-anlogic
-fpgaflow synth synth_bench --device XCSU35P  -o map-spartan-usp
-
-# 4. Inspect top-level cell counts in synthesis.json
-Get-Content map-spartan6/synthesis.json
-Get-Content map-max10/synthesis.json
-```
-
 ## Steps
 
-1. **Explore 416 synthesis targets across 51 family labels**
+1. **Inspect the portable MAC and FSM**
 
-   Before you pick an FPGA for a new board, you often want to know how your RTL maps onto different architectures — 4-LUT chips, 6-LUT chips, Intel ALMs and vendor DSP blocks. LogicRook's native catalog includes 416 synthesis targets across 51 family labels, covering AMD/Xilinx, Intel, Lattice, Anlogic, Efinix, Microchip, Achronix, Analog Devices, NanoXplore and QuickLogic.
+   Before picking a board, see how RTL maps. This project uses plain Verilog, with no pin file. An FSM feeds a 16-bit signed multiply into an accumulator.
 
-2. **Start with a portable FSM, counter and signed MAC**
+2. **Simulate the starter design first**
 
-   Open `start/synth_bench`. `mac_fsm.v` is plain portable Verilog combining a small finite state machine, a beat counter and a 16-by-16 signed multiply-accumulate datapath. Notice there are no vendor primitives and no pin file — `design.cfg` only sets `TOP`, `SRCS`, `CLK`, `FREQ` and a baseline `iCE40UP5K` target. Press **F5** to verify `tb_mac_fsm.v` passes first.
+   Verify behavior first. Click Simulate to run the self-checking testbench. Both four-beat bursts pass.
 
-3. **Open Synthesis and bitstreams… in Studio**
+3. **Map Spartan-6 in Synthesis and bitstreams**
 
-   From the project menu, choose **Synthesis and bitstreams…**. Search for `XC6SLX9` (Spartan-6), select the row and click **Synthesize**. Studio runs the family mapper and displays the top-level cell counts — without changing your project's active build target, constraints or last build report.
+   Open the project menu. Pick Synthesis and bitstreams for 416 targets in 51 families. Search XC6SLX9 and click Synthesize for Spartan-6. It maps one DSP48A1 and 43 flip-flops without touching your target.
 
-4. **Compare LUT4, LUT6, ALM and DSP mapping via fpgaflow synth**
+4. **Compare Intel MAX 10 and UltraScale+**
 
-   In the terminal, run `fpgaflow synth synth_bench --device <part>` into separate empty folders for `XC6SLX9`, `10M50DA` (Intel MAX 10), `EG4S20` (Anlogic) and `XCSU35P` (Spartan UltraScale+). Each folder holds `synth.json` (the Yosys netlist), `synthesis.json` (the mapper name and cell counts) and `synth.log`.
+   Compare two more families in this dialog. On 10M50DA, MAX 10 uses a MAC block and 190 logic cells. Next, map XCSU35P for UltraScale+. It uses one DSP48E2 and 39 LUT6 cells. Run fpgaflow synth in scripts.
 
-5. **Pipeline the product register for cleaner DSP inference**
+5. **Pipeline the product and re-simulate**
 
-   In `start/synth_bench/mac_fsm.v`, the multiplier feeds the 36-bit accumulator directly in one cycle. In `finish/synth_bench/mac_fsm.v`, add a product pipeline register `prod_q` and a one-cycle `DRAIN` state before `DONE`. Re-run **F5** to confirm the updated testbench checks both bursts with the new latency, then re-run `fpgaflow synth` across the same targets and compare how many DSP/MAC cells and LUTs each mapper uses.
+   Now pipeline the multiplier output. prod_q registers the product, and DRAIN finishes the last beat. Press F5 to re-simulate. Both bursts pass with the added cycle.
 
-6. **Know what synthesis checks — and what it leaves out**
+6. **Re-synthesize and compare cell counts**
 
-   Synthesis mapping is fast and works offline with zero vendor tools installed, so it's ideal for architecture trade-offs and RTL cleanup. Remember its limits: `fpgaflow synth` reports top-level cell counts only — it does not check pins, device capacity, timing, formal equivalence or produce a programming file. For targets with a physical flow, follow up with `fpgaflow build`.
+   Re-open the dialog and map XC6SLX9 on the pipelined code. Flip-flops go from 43 to 44 as DSP48A1 absorbs prod_q. Now map XCSU35P on the updated code. Flip-flops hit 76 while LUT6 cells drop from 39 to 5.
+
+7. **Know what synthesis leaves out**
+
+   Mapping runs offline with zero vendor tools. Export saves the netlist and report. It maps family cells only, with no fit, pin, timing or bitstream checks. Your target stays intact, so use Build for a real chip.

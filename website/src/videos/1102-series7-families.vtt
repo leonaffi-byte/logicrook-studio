@@ -1,0 +1,85 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:09.801 line:80%
+One OpenXC7 setup covers Artix-7, Spartan-7, Zynq-7000 PL and Kintex-7.
+
+00:00:09.831 --> 00:00:14.574 line:80%
+This project starts on an Arty S7-50 at 12 MHz.
+
+00:00:14.604 --> 00:00:18.840 line:80%
+Its XDC puts F14 and four LEDs in Bank 15.
+
+00:00:19.320 --> 00:00:21.348 line:80%
+Test the portable chaser first.
+
+00:00:21.378 --> 00:00:23.738 line:80%
+Click Simulate to run the testbench.
+
+00:00:23.768 --> 00:00:26.460 line:80%
+It passes the seven-step bounce sequence.
+
+00:00:26.940 --> 00:00:30.631 line:80%
+Before moving to PYNQ-Z2, open Target device.
+
+00:00:30.661 --> 00:00:33.855 line:80%
+All four 7-series families appear here.
+
+00:00:33.885 --> 00:00:39.560 line:80%
+Search XC7Z020 and use Copy pin list to check pins and banks offline.
+
+00:00:40.040 --> 00:00:44.778 line:80%
+Now I switch the project to PYNQ-Z2.
+
+00:00:44.808 --> 00:00:50.026 line:80%
+Here design.cfg sets XC7Z020, CLG400 and 125 MHz.
+
+00:00:50.056 --> 00:00:55.595 line:80%
+The new XDC puts an 8 ns clock on H16 and four LEDs.
+
+00:00:55.625 --> 00:00:59.022 line:80%
+Not one line of Verilog changed.
+
+00:00:59.747 --> 00:01:03.411 line:80%
+I pick one seed for a quick Zynq run.
+
+00:01:03.441 --> 00:01:06.995 line:80%
+Click Build to synthesize, route with OpenXC7,
+
+00:01:07.025 --> 00:01:10.580 line:80%
+pack design.bit and verify the routed netlist.
+
+00:01:10.610 --> 00:01:13.307 line:80%
+Six stages, all green and verified.
+
+00:01:13.787 --> 00:01:16.609 line:80%
+Close the console and open Reports.
+
+00:01:16.639 --> 00:01:20.845 line:80%
+It's Verified at 313 MHz with 33 physical LUT sites.
+
+00:01:20.875 --> 00:01:25.977 line:80%
+58 logical entries fit in 33 sites, and frame readback matched.
+
+00:01:26.457 --> 00:01:29.085 line:80%
+Click the chip pill to check one limit.
+
+00:01:29.115 --> 00:01:31.946 line:80%
+Zynq builds cover programmable logic only.
+
+00:01:31.976 --> 00:01:35.557 line:80%
+The ARM processor, MIO and DDR need a separate setup.
+
+00:01:36.037 --> 00:01:37.866 line:80%
+Kintex-7 is here too.
+
+00:01:37.896 --> 00:01:39.281 line:80%
+Search XC7K325T.
+
+00:01:39.311 --> 00:01:45.652 line:80%
+It mixes 1.8 volt high-performance banks with 3.3 volt high-range banks.
+
+00:01:45.682 --> 00:01:49.369 line:80%
+Standards over 1.8 volts on HP banks fail.
+
+00:01:49.399 --> 00:01:53.527 line:80%
+Never load trial auto-pin images onto hardware.

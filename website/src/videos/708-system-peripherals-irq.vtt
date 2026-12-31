@@ -1,0 +1,73 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:05.792 line:80%
+Most designs talk to more than LEDs.
+
+00:00:05.822 --> 00:00:09.705 line:80%
+This ULX3S runs at 25 MHz with 32 KB of RAM.
+
+00:00:09.735 --> 00:00:13.530 line:80%
+Right now slot 1 holds only the board LEDs.
+
+00:00:14.010 --> 00:00:17.484 line:80%
+Use Add peripheral for three built-in buses.
+
+00:00:17.514 --> 00:00:22.819 line:80%
+A second port gets named serial, since uart belongs to the console.
+
+00:00:22.849 --> 00:00:24.172 line:80%
+Then SPI and I2C.
+
+00:00:24.202 --> 00:00:26.800 line:80%
+Each takes its own Wishbone slot.
+
+00:00:27.280 --> 00:00:31.732 line:80%
+Saving regenerates the top module, testbench and C header.
+
+00:00:31.762 --> 00:00:35.055 line:80%
+In system.h we get macros like SERIAL DATA.
+
+00:00:35.085 --> 00:00:40.310 line:80%
+Below sit SPI CONTROL and I2C COMMAND, keeping existing pins intact.
+
+00:00:40.790 --> 00:00:43.190 line:80%
+Here is the updated code in main.c.
+
+00:00:43.220 --> 00:00:47.355 line:80%
+The tick handler drives the LEDs and writes SYSTEM TIMER AT,
+
+00:00:47.385 --> 00:00:49.368 line:80%
+clearing the pending request.
+
+00:00:49.398 --> 00:00:52.700 line:80%
+In main, we arm the timer and call on interrupt.
+
+00:00:53.180 --> 00:00:55.791 line:80%
+Next, main drives all three buses.
+
+00:00:55.821 --> 00:00:59.752 line:80%
+It sends a byte on serial and shifts hex A5 on SPI.
+
+00:00:59.782 --> 00:01:04.800 line:80%
+Because done sets even without a slave, we check stuck and acked.
+
+00:01:04.830 --> 00:01:08.450 line:80%
+With pull-ups and no slave, I2C NACK is honest.
+
+00:01:08.930 --> 00:01:12.903 line:80%
+In system.json, the test array lists expected lines and keys.
+
+00:01:12.933 --> 00:01:16.315 line:80%
+It waits for each bus and three ticks, then sends t.
+
+00:01:16.345 --> 00:01:21.040 line:80%
+Click Simulate to compile the C program and run the generated testbench.
+
+00:01:22.533 --> 00:01:27.166 line:80%
+The testbench boots the program, watches for faults and types t over serial.
+
+00:01:27.196 --> 00:01:29.988 line:80%
+Every bus line and three ticks print in order.
+
+00:01:30.018 --> 00:01:35.143 line:80%
+It passes, though software checks never replace verifying board wiring and pull-ups.

@@ -141,6 +141,9 @@ if (existsSync(dist)) {
   const lessons = chapters.flatMap(chapter => chapter.lessons);
   const overview = readFileSync(file('/videos/'), 'utf8');
   assert.ok(overview.includes(lessons.length + ' lessons'));
+  assert.ok(!overview.includes('youtube.com/watch?v="'), 'Empty YouTube chapter link rendered');
+  const ytLinks = [...overview.matchAll(/https:\/\/www\.youtube\.com\/watch\?v=([^"]+)/g)].map(m => m[1]);
+  assert.deepEqual(ytLinks, chapters.filter(c => c.youtube).map(c => c.youtube), 'Chapter YouTube links differ');
   assert.deepEqual([...overview.matchAll(/<li id="([^"]+)"><a href="([^"]+)\/"/g)].map(m => [m[1], m[2]]), lessons.map(l => [l.id, l.id]), 'The page and the lessons differ');
   assert.deepEqual([...moved].sort(), lessons.flatMap(l => l.was.map(old => [old, l.id])).sort(), 'moved.mjs and lessons.json differ');
   for (const {id, steps, seconds} of lessons) {

@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.946 line:80%
+On Windows, LogicRook ships as a portable ZIP, with no installer needed.
+
+00:00:06.976 --> 00:00:10.879 line:80%
+The full archive includes chip data for all four native families.
+
+00:00:10.909 --> 00:00:14.570 line:80%
+The smaller one leaves chip data out until you need a family.
+
+00:00:15.050 --> 00:00:20.270 line:80%
+Before unpacking anything, check the download with Get-FileHash in PowerShell
+
+00:00:20.300 --> 00:00:21.838 line:80%
+against SHA256SUMS.txt.
+
+00:00:21.868 --> 00:00:27.360 line:80%
+Look at the computed digest, and check that it matches the line in the hash file.
+
+00:00:27.840 --> 00:00:32.652 line:80%
+Unpack the whole archive into a clean writable folder of your own and check its
+
+00:00:32.682 --> 00:00:36.242 line:80%
+layout in PowerShell.
+
+00:00:36.272 --> 00:00:40.532 line:80%
+Keep the executables and Guide.html right beside the toolchain folder,
+
+00:00:40.562 --> 00:00:42.493 line:80%
+where the app expects its tools.
+
+00:00:42.973 --> 00:00:47.445 line:80%
+Windows SmartScreen may warn that the app is unsigned.
+
+00:00:47.475 --> 00:00:51.862 line:80%
+Once SHA-256 matches, click More info and Run anyway.
+
+00:00:51.892 --> 00:00:55.363 line:80%
+Now run fpgaflow.exe doctor in PowerShell.
+
+00:00:55.893 --> 00:01:01.035 line:80%
+All four native chip families report OK, along with both bundled simulators,
+
+00:01:01.065 --> 00:01:02.124 line:80%
+Icarus and GHDL.
+
+00:01:02.154 --> 00:01:06.003 line:80%
+The four bundled chip databases show up right below them.
+
+00:01:06.483 --> 00:01:13.684 line:80%
+Next, check which chip databases are ready by running db list in PowerShell.
+
+00:01:13.714 --> 00:01:15.712 line:80%
+All four families are bundled.
+
+00:01:15.742 --> 00:01:21.325 line:80%
+On the smaller archive, add families with db install, and db path shows the folder.
+
+00:01:21.805 --> 00:01:26.091 line:80%
+You don't need a C compiler to write HDL, simulate or build.
+
+00:01:26.121 --> 00:01:31.342 line:80%
+If you later edit C firmware in System Builder, install LLVM with winget,
+
+00:01:31.372 --> 00:01:34.795 line:80%
+or point Choose compiler to a RISC-V GCC folder.
+
+00:01:35.275 --> 00:01:37.800 line:80%
+Now open the app and check the Start page.
+
+00:01:37.830 --> 00:01:41.450 line:80%
+The green Toolchain ready dot confirms every tool was found.
+
+00:01:41.480 --> 00:01:45.405 line:80%
+On the right, the card shows all four chip families ready to use.

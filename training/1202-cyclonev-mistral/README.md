@@ -1,54 +1,39 @@
-# Build for Intel Cyclone V (DE10-Nano and DE1-SoC with Mistral)
+# Build for Intel Cyclone V
 
-Build the optional `nextpnr-mistral` router with `build_mistral.py`, follow Cyclone V QSF location-only rules, and build a verified breathing-PWM design for Terasic DE10-Nano and DE1-SoC.
+Set up Mistral, check QSF pin rules and build a verified image.
 
-Status: Planned & scripted (ready to record — video not yet published). Target length: 1:55.
+[Watch the video](https://logicrook.dev/videos/1202-cyclonev-mistral/) (1:55)
 
 ## Files
 
 Copy the project from [start](start/) to follow along. [finish](finish/) shows how it looks at the end.
 
-## Commands referenced
-
-```powershell
-# 1. Build nextpnr-mistral with LogicRook's pin-state export patch (run in MSYS2/C++17 build shell)
-python scripts/build_mistral.py --work D:\build\mistral --prefix D:\tools\mistral
-
-# 2. Point Studio and the CLI to the built router (or place it in toolchain/mistral/bin)
-$env:FPGAFLOW_MISTRAL = "D:\tools\mistral"
-fpgaflow doctor
-
-# 3. Inspect permitted fabric pins for a Cyclone V order code
-fpgaflow devices --device 5CSEBA6U23I7 --pins
-fpgaflow devices --device 5CSEMA5F31C6 --pins
-
-# 4. Simulate and build
-fpgaflow sim cv_pwm
-fpgaflow build cv_pwm --seeds 3 -o cv-out
-```
-
 ## Steps
 
-1. **Build nextpnr-mistral with build_mistral.py**
+1. **Check the patched Cyclone V router**
 
-   LogicRook builds for all 417 production Intel Cyclone V order codes using bundled Yosys (`synth_intel_alm`) and an external build of `nextpnr-mistral`. Run `python scripts/build_mistral.py` with fresh `--work` and `--prefix` folders. Using this script matters: it applies a small patch to `mistral/arch.cc` that exports `FPGAFLOW_PIN_*` attributes on every routed cell input so LogicRook can run post-route simulation and formal checks.
+   Cyclone V builds use an optional router built with build_mistral.py. Open Toolchain details to check it. That script patches nextpnr-mistral to export pin states for routed verification.
 
-2. **Point LogicRook to Mistral and check fpgaflow doctor**
+2. **Check DE10-Nano and location-only QSF**
 
-   Set `FPGAFLOW_MISTRAL` to your install prefix — or place `nextpnr-mistral` in `toolchain/mistral/bin` beside the native tools — then run `fpgaflow doctor`. `doctor` confirms the located `nextpnr-mistral` executable and reminds you that routed checks require exported pin states; during a build, the Cyclone V routed netlist checker (`cyclonev/netlist.rs`) verifies that the `FPGAFLOW_PIN_*` attributes are actually present on every routed cell input.
+   Open the breathing PWM starter. It targets a DE10-Nano at 50 MHz with eight LEDs. Mistral fixes outputs to 3.3 V LVTTL, so QSF files accept location lines only. Every port needs an explicit fabric pin.
 
-3. **Open the Terasic DE10-Nano starter and check QSF rules**
+3. **Review reserved pins in Pin planner**
 
-   Open `start/cv_pwm`. It targets `5CSEBA6U23I7` (`U23`, 50 MHz) with eight active-high LEDs. Open `cv_pwm.qsf`: on Cyclone V, Mistral fixes every output to 3.3 V LVTTL at 16 mA and ignores I/O standards in the QSF, so LogicRook accepts **only** `set_location_assignment PIN_<pin> -to <port>` lines and refuses any other QSF command. Automatic pin assignment is not permitted — every port bit must have an explicit fabric pin.
+   Open Constraints to inspect the package layout. Automatic pin assignment is off for Cyclone V. Configuration, JTAG, HPS and transceiver pins are refused before routing, leaving fabric pins only.
 
-4. **Check reserved pins before retargeting**
+4. **Retarget from DE10-Nano to DE1-SoC**
 
-   Run `fpgaflow devices --device 5CSEMA5F31C6 --pins` to see allowed fabric pins on the Terasic DE1-SoC. LogicRook automatically refuses configuration, JTAG, hard processor (HPS) and transceiver pins before routing. For a custom board using one of the five Terasic preset order codes, add `BOARD=custom` to `design.cfg`.
+   Now retarget from DE10-Nano to the ten-LED DE1-SoC. Switch design.cfg to 5CSEMA5F31C6, package F31, and set LEDS to 10. Update the QSF to clock AF14 and LEDs V16 through Y21.
 
-5. **Retarget from DE10-Nano (8 LEDs) to DE1-SoC (10 LEDs)**
+5. **Simulate the DE1-SoC PWM testbench**
 
-   In `finish/cv_pwm`, change `design.cfg` to `DEVICE=5CSEMA5F31C6` and `PACKAGE=F31`, update `LEDS` from `8` to `10` in `cv_pwm.v` and `tb_cv_pwm.v`, and update `cv_pwm.qsf` to the DE1-SoC 50 MHz clock (`PIN_AF14`) and ten LEDs (`PIN_V16` through `PIN_Y21`). Press **F5** to confirm the breathing-PWM testbench passes.
+   Run the updated testbench before building. Press F5 to simulate the ten-LED PWM design. Duty rises cleanly from 6 to 255 of 256 cycles with all ten LEDs matching.
 
-6. **Build the RBF bitstream and read the software verdict**
+6. **Build the RBF image with one seed**
 
-   Press **Ctrl+B** (or run `fpgaflow build cv_pwm --seeds 3 -o cv-out`). Mistral emits the `.rbf` image during routing, and LogicRook verifies port locations, runs 2,000 cycles of routed simulation and proves formal equivalence against synthesis. Keep the preview limits in mind: multipliers map to ALM logic (`-nodsp`), PLLs, HPS and transceivers are unsupported, timing omits speed grades, and no image has been loaded onto physical hardware here.
+   Back in Editor, open Build settings and set Seeds to one. Start the Cyclone V build and open Reports. It returns Verified after 2000-cycle simulation and formal checks, at 204 MHz versus 50 MHz.
+
+7. **Check ALM usage, RBF output and limits**
+
+   It uses 78 combinational cells and 36 flip-flops. Mistral writes the 6.7 MB design.rbf image. Multipliers use logic, and PLLs, HPS, transceivers and speed grades aren't modeled. Checks run in software only.
