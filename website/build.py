@@ -89,8 +89,9 @@ def card(lesson):
 
 def shelf(chapter):
     name = chapter["id"]
+    yt = f' <a href="https://www.youtube.com/watch?v={escape(chapter["youtube"], quote=True)}">Watch this chapter on YouTube</a>' if chapter.get("youtube") else ""
     return "\n".join([f'  <section id="{name}" class="shelf" aria-labelledby="{name}-heading">', f'    <h2 id="{name}-heading">{escape(chapter["title"])}</h2>',
-                      f'    <p class="desc">{escape(chapter["about"])} <a href="https://www.youtube.com/watch?v={chapter["youtube"]}">Watch this chapter on YouTube</a></p>', '    <ul class="cards">', *map(card, chapter["lessons"]), "    </ul>", "  </section>"])
+                      f'    <p class="desc">{escape(chapter["about"])}{yt}</p>', '    <ul class="cards">', *map(card, chapter["lessons"]), "    </ul>", "  </section>"])
 
 
 write("videos/index.html", fill(blocks("videos/index.html", "symbols"), count=len(lessons), minutes=round(sum(lesson["seconds"] for lesson in lessons) / 60),

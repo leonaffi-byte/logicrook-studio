@@ -1,0 +1,85 @@
+WEBVTT
+
+00:00:02.627 --> 00:00:07.328 line:80%
+On Linux, download the full archive with all four chip databases,
+
+00:00:07.358 --> 00:00:08.856 line:80%
+or the smaller build.
+
+00:00:08.886 --> 00:00:11.039 line:80%
+Save SHA256SUMS.txt beside it.
+
+00:00:11.069 --> 00:00:15.697 line:80%
+Keeping both together lets you verify the file before unpacking.
+
+00:00:16.177 --> 00:00:19.738 line:80%
+Check the hash against the published list first.
+
+00:00:19.768 --> 00:00:22.955 line:80%
+Run sha256sum on the line for your archive.
+
+00:00:22.985 --> 00:00:26.247 line:80%
+OK means the download matches byte for byte.
+
+00:00:26.727 --> 00:00:33.343 line:80%
+The Linux build expects Ubuntu 24.04 libraries, including Boost 1.83, Tcl 8.6,
+
+00:00:33.373 --> 00:00:35.047 line:80%
+readline and libffi.
+
+00:00:35.077 --> 00:00:38.626 line:80%
+These runtime packages are installed here,
+
+00:00:38.656 --> 00:00:45.187 line:80%
+along with Icarus for Verilog and GHDL for VHDL, plus optional clang and lld.
+
+00:00:45.667 --> 00:00:48.458 line:80%
+Run install.sh with the archive and prefix.
+
+00:00:48.488 --> 00:00:53.445 line:80%
+It checks the hash and adds a safety marker so other folders stay untouched.
+
+00:00:53.475 --> 00:00:56.266 line:80%
+Both checks passed and the prefix is ready,
+
+00:00:56.296 --> 00:00:59.087 line:80%
+and CLI and app symlinks land in local bin.
+
+00:00:59.567 --> 00:01:02.682 line:80%
+Make sure your local bin folder is on PATH,
+
+00:01:02.712 --> 00:01:06.119 line:80%
+then run fpgaflow doctor to inspect every tool.
+
+00:01:06.149 --> 00:01:09.776 line:80%
+All four chip families and both simulators say OK.
+
+00:01:09.806 --> 00:01:15.627 line:80%
+Next, run fpgaflow db list to confirm all four bundled chip databases are ready.
+
+00:01:16.172 --> 00:01:23.256 line:80%
+On macOS 13 or newer, pick the arm64 or x86_64 DMG and verify its hash with shasum.
+
+00:01:23.286 --> 00:01:26.770 line:80%
+Check that digest against SHA256SUMS.txt.
+
+00:01:26.800 --> 00:01:33.112 line:80%
+Open the image, copy the app into Applications and keep its bundle intact.
+
+00:01:33.592 --> 00:01:38.843 line:80%
+To simulate designs on a Mac, install the Verilog simulator with Homebrew.
+
+00:01:38.873 --> 00:01:44.052 line:80%
+Add optional LLVM and lld for C firmware, since Apple clang lacks RISC-V.
+
+00:01:44.532 --> 00:01:48.589 line:80%
+Launch LogicRook on either system and open Toolchain details.
+
+00:01:48.619 --> 00:01:51.203 line:80%
+Every family and simulator shows green.
+
+00:01:51.233 --> 00:01:55.290 line:80%
+Under Self-test, click Run to build and verify a tiny design.
+
+00:01:55.320 --> 00:01:57.702 line:80%
+Passed means you are ready to build.

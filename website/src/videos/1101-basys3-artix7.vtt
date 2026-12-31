@@ -1,0 +1,85 @@
+WEBVTT
+
+00:00:02.622 --> 00:00:06.690 line:80%
+Artix-7 needs an optional free kit called OpenXC7.
+
+00:00:06.720 --> 00:00:09.559 line:80%
+Open Toolchain details to check it.
+
+00:00:09.589 --> 00:00:13.002 line:80%
+It's ready, added with install_openxc7.py.
+
+00:00:13.482 --> 00:00:16.612 line:80%
+Now I open the Basys 3 project.
+
+00:00:16.642 --> 00:00:20.892 line:80%
+The bar shows XC7A35T, CPG236 and 100 MHz.
+
+00:00:20.922 --> 00:00:29.352 line:80%
+In pins.xdc, each pin sets PACKAGE_PIN and IOSTANDARD, and create_clock sets 10 ns.
+
+00:00:29.832 --> 00:00:32.709 line:80%
+Check pin banks before adding LEDs.
+
+00:00:32.739 --> 00:00:34.703 line:80%
+The LEDs sit in Bank 14.
+
+00:00:34.733 --> 00:00:37.112 line:80%
+The clock W5 sits in Bank 34.
+
+00:00:37.142 --> 00:00:40.102 line:80%
+Each bank shares one supply voltage.
+
+00:00:40.582 --> 00:00:43.543 line:80%
+Now I expand to eight LEDs.
+
+00:00:43.573 --> 00:00:47.574 line:80%
+LEDS becomes eight in counter.v and its testbench.
+
+00:00:47.604 --> 00:00:50.557 line:80%
+Four more Bank 14 pins join pins.xdc,
+
+00:00:50.587 --> 00:00:54.507 line:80%
+with DRIVE 4 and SLEW SLOW to limit edge current.
+
+00:00:54.987 --> 00:00:57.337 line:80%
+Check the eight-bit counter first.
+
+00:00:57.367 --> 00:01:00.623 line:80%
+Click Simulate to run the testbench.
+
+00:01:00.653 --> 00:01:03.423 line:80%
+It passes after checking all 256 values.
+
+00:01:03.903 --> 00:01:09.682 line:80%
+Now back in the editor, I switch Objective to Fast build and pick one seed.
+
+00:01:09.712 --> 00:01:12.855 line:80%
+Click Build to synthesize, route with OpenXC7,
+
+00:01:12.885 --> 00:01:16.579 line:80%
+pack the bitstream and verify the routed netlist.
+
+00:01:16.609 --> 00:01:18.993 line:80%
+Six stages, all green and verified.
+
+00:01:19.473 --> 00:01:22.379 line:80%
+Close the console and open Reports.
+
+00:01:22.409 --> 00:01:26.910 line:80%
+It's Verified at 339 MHz, using 28 physical LUT sites.
+
+00:01:26.940 --> 00:01:32.783 line:80%
+Two outputs can share one LUT6, so 52 logical entries fit in 28 sites.
+
+00:01:33.263 --> 00:01:35.495 line:80%
+On the right is design.bit, 2.1 MB.
+
+00:01:35.525 --> 00:01:40.537 line:80%
+Frame readback matched, though timing is a router estimate and no hardware was
+
+00:01:40.567 --> 00:01:40.989 line:80%
+tested.
+
+00:01:41.019 --> 00:01:43.833 line:80%
+Check your pins against the schematic first.

@@ -1,0 +1,76 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:07.058 line:80%
+Cyclone V builds use an optional router built with build_mistral.py.
+
+00:00:07.088 --> 00:00:09.358 line:80%
+Open Toolchain details to check it.
+
+00:00:09.388 --> 00:00:14.680 line:80%
+That script patches nextpnr-mistral to export pin states for routed verification.
+
+00:00:15.160 --> 00:00:17.743 line:80%
+Open the breathing PWM starter.
+
+00:00:17.773 --> 00:00:21.873 line:80%
+It targets a DE10-Nano at 50 MHz with eight LEDs.
+
+00:00:21.903 --> 00:00:28.448 line:80%
+Mistral fixes outputs to 3.3 V LVTTL, so QSF files accept location lines only.
+
+00:00:28.478 --> 00:00:31.820 line:80%
+Every port needs an explicit fabric pin.
+
+00:00:32.300 --> 00:00:35.560 line:80%
+Open Constraints to inspect the package layout.
+
+00:00:35.590 --> 00:00:38.780 line:80%
+Automatic pin assignment is off for Cyclone V.
+
+00:00:38.810 --> 00:00:43.890 line:80%
+Configuration, JTAG, HPS and transceiver pins are refused before routing,
+
+00:00:43.920 --> 00:00:45.640 line:80%
+leaving fabric pins only.
+
+00:00:46.120 --> 00:00:51.919 line:80%
+Now retarget from DE10-Nano to the ten-LED DE1-SoC.
+
+00:00:51.949 --> 00:00:59.578 line:80%
+Switch design.cfg to 5CSEMA5F31C6, package F31, and set LEDS to 10.
+
+00:00:59.608 --> 00:01:05.750 line:80%
+Update the QSF to clock AF14 and LEDs V16 through Y21.
+
+00:01:06.230 --> 00:01:09.912 line:80%
+Run the updated testbench before building.
+
+00:01:09.942 --> 00:01:13.800 line:80%
+Press F5 to simulate the ten-LED PWM design.
+
+00:01:13.830 --> 00:01:20.340 line:80%
+Duty rises cleanly from 6 to 255 of 256 cycles with all ten LEDs matching.
+
+00:01:20.820 --> 00:01:25.129 line:80%
+Back in Editor, open Build settings and set Seeds to one.
+
+00:01:25.159 --> 00:01:28.880 line:80%
+Start the Cyclone V build and open Reports.
+
+00:01:28.910 --> 00:01:33.904 line:80%
+It returns Verified after 2000-cycle simulation and formal checks,
+
+00:01:33.934 --> 00:01:35.807 line:80%
+at 204 MHz versus 50 MHz.
+
+00:01:36.287 --> 00:01:40.158 line:80%
+It uses 78 combinational cells and 36 flip-flops.
+
+00:01:40.188 --> 00:01:43.581 line:80%
+Mistral writes the 6.7 MB design.rbf image.
+
+00:01:43.611 --> 00:01:50.188 line:80%
+Multipliers use logic, and PLLs, HPS, transceivers and speed grades aren't modeled.
+
+00:01:50.218 --> 00:01:52.417 line:80%
+Checks run in software only.

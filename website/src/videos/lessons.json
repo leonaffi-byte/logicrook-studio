@@ -1,7 +1,7 @@
 {
  "recorded": "1.0.0-beta.5",
  "release": "training-1",
- "date": "2026-12-27",
+ "date": "2026-12-31",
  "featured": [
   "103-first-project",
   "301-first-simulation",
@@ -11,6 +11,170 @@
   "801-first-capture"
  ],
  "chapters": [
+  {
+   "id": "setup",
+   "title": "Overview and setup",
+   "about": "A two-minute tour and how to install the program on Windows, Linux or macOS.",
+   "youtube": "",
+   "lessons": [
+    {
+     "id": "001-overview",
+     "title": "LogicRook Studio in two minutes",
+     "about": "Virtual boards, waveforms, verified builds, RISC-V and analyzer",
+     "seconds": 107.6,
+     "sha256": "d90fa109a4e01cd3fa39dd95c832ca2f796cecde204d83b3914dd51bb653f502",
+     "bytes": 7467863,
+     "was": [],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Start page: projects left, tools right",
+       "text": "FPGA tools often need gigabytes of software before you begin. LogicRook puts your projects and examples on the left. On the right sits the tool card, with a green Toolchain ready light below.",
+       "start": 2.5
+      },
+      {
+       "caption": "Try 87 virtual boards with no hardware",
+       "text": "No board is needed to start. Open Virtual FPGA to simulate 87 named boards like this Basys 3 from RTL. Step the clock and flip a switch to watch LEDs and digits react.",
+       "start": 14.7
+      },
+      {
+       "caption": "Edit HDL, simulate and inspect waveforms",
+       "text": "Open a project in the editor for Verilog, SystemVerilog or VHDL with live checks. Click Simulate to run Icarus or GHDL. The waveform viewer shows hex buses and measures signal edges with two cursors.",
+       "start": 27.6
+      },
+      {
+       "caption": "Build for a chip with verified reports",
+       "text": "Click Build to compile the design and verify it against your source. Reports gives a Verified verdict once timing, routed simulation and formal checks pass. Usage bars and seeds sit below.",
+       "start": 41.5
+      },
+      {
+       "caption": "Trace timing paths and inspect Chip view",
+       "text": "Open Timing to read the slowest path in nanoseconds. Switch to Chip view to inspect placed cells and routes on the die. The side inspector lists resources and traces the critical path.",
+       "start": 54.1
+      },
+      {
+       "caption": "Put a RISC-V system on the FPGA",
+       "text": "When a design needs software beside logic, System adds a PicoRV32 core with memory and peripherals. Connect the virtual board for a live console, and reload C code without rebuilding the FPGA.",
+       "start": 65.9
+      },
+      {
+       "caption": "Capture internal signals with the analyzer",
+       "text": "To look inside a running circuit, open the Analyzer, pick internal signals and set an edge trigger. The probes and trigger are ready. Connect and arm to capture a waveform while your Verilog stays untouched.",
+       "start": 78.9
+      },
+      {
+       "caption": "Native, optional and 51 synth families",
+       "text": "Click the chip bar for bundled Lattice parts or optional Artix-7, Gowin and Cyclone V flows. Synthesis and bitstreams maps 51 family labels, and the native fpgaflow CLI runs the same builds.",
+       "start": 91.5
+      }
+     ]
+    },
+    {
+     "id": "002-install-windows",
+     "title": "Install on Windows",
+     "about": "Verify the Windows archive, check the tools and start the app",
+     "seconds": 108.4,
+     "sha256": "00155799dea715640fc8bc6715d67559772d126ea17e9c2e58e1a6837e659715",
+     "bytes": 4071668,
+     "was": [],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Pick the full ZIP or the app-only ZIP",
+       "text": "On Windows, LogicRook ships as a portable ZIP, with no installer needed. The full archive includes chip data for all four native families. The smaller one leaves chip data out until you need a family.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check the SHA-256 hash before extracting",
+       "text": "Before unpacking anything, check the download with Get-FileHash in PowerShell against SHA256SUMS.txt. Look at the computed digest, and check that it matches the line in the hash file.",
+       "start": 14.9
+      },
+      {
+       "caption": "Keep the extracted folder together",
+       "text": "Unpack the whole archive into a clean writable folder of your own and check its layout in PowerShell. Keep the executables and Guide.html right beside the toolchain folder, where the app expects its tools.",
+       "start": 27.7
+      },
+      {
+       "caption": "Handle SmartScreen, then run doctor",
+       "text": "Windows SmartScreen may warn that the app is unsigned. Once SHA-256 matches, click More info and Run anyway. Now run fpgaflow.exe doctor in PowerShell.",
+       "start": 42.9
+      },
+      {
+       "caption": "Confirm all families and simulators report OK",
+       "text": "All four native chip families report OK, along with both bundled simulators, Icarus and GHDL. The four bundled chip databases show up right below them.",
+       "start": 55.8
+      },
+      {
+       "caption": "Check bundled and user-installed chip data",
+       "text": "Next, check which chip databases are ready by running db list in PowerShell. All four families are bundled. On the smaller archive, add families with db install, and db path shows the folder.",
+       "start": 66.4
+      },
+      {
+       "caption": "Optional LLVM for editing C in System Builder",
+       "text": "You don't need a C compiler to write HDL, simulate or build. If you later edit C firmware in System Builder, install LLVM with winget, or point Choose compiler to a RISC-V GCC folder.",
+       "start": 81.7
+      },
+      {
+       "caption": "Confirm the green Toolchain ready light",
+       "text": "Now open the app and check the Start page. The green Toolchain ready dot confirms every tool was found. On the right, the card shows all four chip families ready to use.",
+       "start": 95.2
+      }
+     ]
+    },
+    {
+     "id": "003-install-linux-macos",
+     "title": "Install on Linux and macOS",
+     "about": "Verify the archive or disk image, install and test the tools",
+     "seconds": 120.7,
+     "sha256": "4a8b07d17fd5391b34856090826e02d39b040655381eec610fdceba03fd8cf3c",
+     "bytes": 5822616,
+     "was": [],
+     "files": false,
+     "steps": [
+      {
+       "caption": "Download the archive and SHA256SUMS.txt",
+       "text": "On Linux, download the full archive with all four chip databases, or the smaller build. Save SHA256SUMS.txt beside it. Keeping both together lets you verify the file before unpacking.",
+       "start": 2.5
+      },
+      {
+       "caption": "Verify the Linux archive with sha256sum",
+       "text": "Check the hash against the published list first. Run sha256sum on the line for your archive. OK means the download matches byte for byte.",
+       "start": 16.1
+      },
+      {
+       "caption": "Check Ubuntu 24.04 libraries and simulators",
+       "text": "The Linux build expects Ubuntu 24.04 libraries, including Boost 1.83, Tcl 8.6, readline and libffi. These runtime packages are installed here, along with Icarus for Verilog and GHDL for VHDL, plus optional clang and lld.",
+       "start": 26.6
+      },
+      {
+       "caption": "Run install.sh into ~/.local/fpgaflow",
+       "text": "Run install.sh with the archive and prefix. It checks the hash and adds a safety marker so other folders stay untouched. Both checks passed and the prefix is ready, and CLI and app symlinks land in local bin.",
+       "start": 45.5
+      },
+      {
+       "caption": "Confirm tools and databases with fpgaflow doctor",
+       "text": "Make sure your local bin folder is on PATH, then run fpgaflow doctor to inspect every tool. All four chip families and both simulators say OK. Next, run fpgaflow db list to confirm all four bundled chip databases are ready.",
+       "start": 59.5
+      },
+      {
+       "caption": "macOS: verify the DMG and copy the app",
+       "text": "On macOS 13 or newer, pick the arm64 or x86_64 DMG and verify its hash with shasum. Check that digest against SHA256SUMS.txt. Open the image, copy the app into Applications and keep its bundle intact.",
+       "start": 76.0
+      },
+      {
+       "caption": "macOS: install Homebrew simulator and LLVM",
+       "text": "To simulate designs on a Mac, install the Verilog simulator with Homebrew. Add optional LLVM and lld for C firmware, since Apple clang lacks RISC-V.",
+       "start": 93.5
+      },
+      {
+       "caption": "Open Toolchain settings and run a self-test",
+       "text": "Launch LogicRook on either system and open Toolchain details. Every family and simulator shows green. Under Self-test, click Run to build and verify a tiny design. Passed means you are ready to build.",
+       "start": 104.4
+      }
+     ]
+    }
+   ]
+  },
   {
    "id": "start",
    "title": "Getting started",
@@ -2659,6 +2823,53 @@
        "start": 54.9
       }
      ]
+    },
+    {
+     "id": "708-system-peripherals-irq",
+     "title": "Add UART, SPI, I2C and timer interrupts",
+     "about": "Extend a ULX3S system with serial buses, interrupts and a test",
+     "seconds": 98.1,
+     "sha256": "7b0af718c018ef055a9aa040c2a910e5cb4da4f00c79030617db077a42b20362",
+     "bytes": 7001377,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start on ULX3S with 32 KB of RAM",
+       "text": "Most designs talk to more than LEDs. This ULX3S runs at 25 MHz with 32 KB of RAM. Right now slot 1 holds only the board LEDs.",
+       "start": 2.5
+      },
+      {
+       "caption": "Add serial, SPI and I2C peripherals",
+       "text": "Use Add peripheral for three built-in buses. A second port gets named serial, since uart belongs to the console. Then SPI and I2C. Each takes its own Wishbone slot.",
+       "start": 13.9
+      },
+      {
+       "caption": "Check generated macros in system.h",
+       "text": "Saving regenerates the top module, testbench and C header. In system.h we get macros like SERIAL DATA. Below sit SPI CONTROL and I2C COMMAND, keeping existing pins intact.",
+       "start": 27.2
+      },
+      {
+       "caption": "Arm a periodic timer interrupt in main.c",
+       "text": "Here is the updated code in main.c. The tick handler drives the LEDs and writes SYSTEM TIMER AT, clearing the pending request. In main, we arm the timer and call on interrupt.",
+       "start": 40.7
+      },
+      {
+       "caption": "Exercise UART, SPI and I2C in firmware",
+       "text": "Next, main drives all three buses. It sends a byte on serial and shifts hex A5 on SPI. Because done sets even without a slave, we check stuck and acked. With pull-ups and no slave, I2C NACK is honest.",
+       "start": 53.1
+      },
+      {
+       "caption": "Define the test sequence and simulate",
+       "text": "In system.json, the test array lists expected lines and keys. It waits for each bus and three ticks, then sends t. Click Simulate to compile the C program and run the generated testbench.",
+       "start": 68.8
+      },
+      {
+       "caption": "Read the passing simulation output",
+       "text": "The testbench boots the program, watches for faults and types t over serial. Every bus line and three ticks print in order. It passes, though software checks never replace verifying board wiring and pull-ups.",
+       "start": 82.4
+      }
+     ]
     }
    ]
   },
@@ -2815,6 +3026,53 @@
        "caption": "Confirm the smaller setup fits on the chip",
        "text": "One more thing. I try Debug build again, with the smaller settings. Now it fits, in a single memory block. So start small, and add more when you need it.",
        "start": 81.1
+      }
+     ]
+    },
+    {
+     "id": "804-portable-scope",
+     "title": "Portable 8-probe logic analyzer",
+     "about": "Drop ff_scope into any UART board and decode FFS1 captures",
+     "seconds": 98.7,
+     "sha256": "85df31dc61035b5782fe8d31caa22a9241c21c8d60b3896e85d98b4407a6b094",
+     "bytes": 7226808,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Inspect the Basys 3 ff_scope starter",
+       "text": "The Analyzer page covers iCE40 and ECP5. On Artix-7 or any of the 33 UART boards, use ff_scope, like this 100 MHz Basys 3. Here it keeps 64 pre-trigger samples.",
+       "start": 2.5
+      },
+      {
+       "caption": "Verify the 267-byte starter capture",
+       "text": "First, let's test the starter frame. Click Simulate to run the starter testbench over UART. It verifies the FFS1 header, period, 256 samples and XOR checksum, and passes.",
+       "start": 17.2
+      },
+      {
+       "caption": "Pack eight synchronous probes",
+       "text": "Now let's load our custom design with a state machine, strobe and busy flag. We pack all eight bits into probes. Keep every probe in the same clock domain as sample_clk.",
+       "start": 30.8
+      },
+      {
+       "caption": "Match one bit with a trigger mask",
+       "text": "To catch pulse rising while ignoring other bits, set bit 6 in trigger mask and trigger value. Setting PRE to 32 keeps 32 samples before the strobe and 224 after.",
+       "start": 41.4
+      },
+      {
+       "caption": "Verify the custom capture in simulation",
+       "text": "Let's check the custom trigger in simulation. Click Simulate to run the updated testbench over UART. It confirms PRE is 32, pulse rises at sample 32 with count at hex A, and the checksum passes.",
+       "start": 54.1
+      },
+      {
+       "caption": "Capture a trace on the virtual board",
+       "text": "Let's record a live trace on Virtual FPGA. With scope_lab.v loaded on Basys 3, run at 100,000 cycles per second. Once the frame arrives, click Save capture and open to decode it.",
+       "start": 67.9
+      },
+      {
+       "caption": "Inspect the decoded .ffs waveform",
+       "text": "All 256 samples open with the trigger at 320 ns and probes at hex EA. On hardware, start read_scope.py before programming to catch the power-up frame.",
+       "start": 82.6
       }
      ]
     }
@@ -3165,6 +3423,275 @@
        "caption": "Compare both builds in History",
        "text": "One warning, though. The program chose these pins, so don't load either file onto a board. In History you see both builds next to each other. One counter, two chips.",
        "start": 80.4
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "series7",
+   "title": "Xilinx 7-series chips",
+   "about": "Build and retarget designs across Artix-7, Spartan-7, Zynq-7000 PL and Kintex-7 with OpenXC7.",
+   "youtube": "",
+   "lessons": [
+    {
+     "id": "1101-basys3-artix7",
+     "title": "Build for a Basys 3 (Artix-7)",
+     "about": "Check OpenXC7, write Artix-7 XDC pins and build for Basys 3",
+     "seconds": 106.8,
+     "sha256": "2b65ec501e38a7c642ee592e5b6183b0497468c086916ab0a2901a44f2942d82",
+     "bytes": 8595412,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check OpenXC7 in Toolchain details",
+       "text": "Artix-7 needs an optional free kit called OpenXC7. Open Toolchain details to check it. It's ready, added with install_openxc7.py.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check chip, clock and pins.xdc",
+       "text": "Now I open the Basys 3 project. The bar shows XC7A35T, CPG236 and 100 MHz. In pins.xdc, each pin sets PACKAGE_PIN and IOSTANDARD, and create_clock sets 10 ns.",
+       "start": 13.4
+      },
+      {
+       "caption": "Check pin banks and voltage rules",
+       "text": "Check pin banks before adding LEDs. The LEDs sit in Bank 14. The clock W5 sits in Bank 34. Each bank shares one supply voltage.",
+       "start": 29.7
+      },
+      {
+       "caption": "Expand to 8 LEDs with drive and slew",
+       "text": "Now I expand to eight LEDs. LEDS becomes eight in counter.v and its testbench. Four more Bank 14 pins join pins.xdc, with DRIVE 4 and SLEW SLOW to limit edge current.",
+       "start": 40.5
+      },
+      {
+       "caption": "Verify all 256 values in simulation",
+       "text": "Check the eight-bit counter first. Click Simulate to run the testbench. It passes after checking all 256 values.",
+       "start": 54.9
+      },
+      {
+       "caption": "Switch to Fast build and build",
+       "text": "Now back in the editor, I switch Objective to Fast build and pick one seed. Click Build to synthesize, route with OpenXC7, pack the bitstream and verify the routed netlist. Six stages, all green and verified.",
+       "start": 63.8
+      },
+      {
+       "caption": "Read the verdict and physical LUTs",
+       "text": "Close the console and open Reports. It's Verified at 339 MHz, using 28 physical LUT sites. Two outputs can share one LUT6, so 52 logical entries fit in 28 sites.",
+       "start": 79.3
+      },
+      {
+       "caption": "Check readback and software-only limits",
+       "text": "On the right is design.bit, 2.1 MB. Frame readback matched, though timing is a router estimate and no hardware was tested. Check your pins against the schematic first.",
+       "start": 93.1
+      }
+     ]
+    },
+    {
+     "id": "1102-series7-families",
+     "title": "Spartan-7, Zynq-7000 PL and Kintex-7",
+     "about": "Retarget Verilog across 7-series parts and check bank limits",
+     "seconds": 116.5,
+     "sha256": "06f063ed2c7975e3a8a5afa25322428287a7b4875064b2d531499744cb4acd42",
+     "bytes": 8114009,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Start with a portable chaser on Spartan-7",
+       "text": "One OpenXC7 setup covers Artix-7, Spartan-7, Zynq-7000 PL and Kintex-7. This project starts on an Arty S7-50 at 12 MHz. Its XDC puts F14 and four LEDs in Bank 15.",
+       "start": 2.5
+      },
+      {
+       "caption": "Run the self-checking testbench",
+       "text": "Test the portable chaser first. Click Simulate to run the testbench. It passes the seven-step bounce sequence.",
+       "start": 19.2
+      },
+      {
+       "caption": "Inspect XC7Z020 and its offline pin list",
+       "text": "Before moving to PYNQ-Z2, open Target device. All four 7-series families appear here. Search XC7Z020 and use Copy pin list to check pins and banks offline.",
+       "start": 26.8
+      },
+      {
+       "caption": "Retarget design.cfg and XDC to PYNQ-Z2",
+       "text": "Now I switch the project to PYNQ-Z2. Here design.cfg sets XC7Z020, CLG400 and 125 MHz. The new XDC puts an 8 ns clock on H16 and four LEDs. Not one line of Verilog changed.",
+       "start": 39.9
+      },
+      {
+       "caption": "Build the Zynq-7000 PL bitstream",
+       "text": "I pick one seed for a quick Zynq run. Click Build to synthesize, route with OpenXC7, pack design.bit and verify the routed netlist. Six stages, all green and verified.",
+       "start": 59.6
+      },
+      {
+       "caption": "Check timing, LUT sites and readback",
+       "text": "Close the console and open Reports. It's Verified at 313 MHz with 33 physical LUT sites. 58 logical entries fit in 33 sites, and frame readback matched.",
+       "start": 73.7
+      },
+      {
+       "caption": "Know what Zynq-7000 PL covers",
+       "text": "Click the chip pill to check one limit. Zynq builds cover programmable logic only. The ARM processor, MIO and DDR need a separate setup.",
+       "start": 86.3
+      },
+      {
+       "caption": "Check Kintex-7 high-performance banks",
+       "text": "Kintex-7 is here too. Search XC7K325T. It mixes 1.8 volt high-performance banks with 3.3 volt high-range banks. Standards over 1.8 volts on HP banks fail. Never load trial auto-pin images onto hardware.",
+       "start": 95.9
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "gowin-cyclonev",
+   "title": "Gowin and Intel Cyclone V",
+   "about": "Optimize Gowin builds for area or speed, and build for Intel Cyclone V with Mistral.",
+   "youtube": "",
+   "lessons": [
+    {
+     "id": "1201-gowin-optimize",
+     "title": "Optimize Gowin area and build time",
+     "about": "Compare Performance, Minimum area and Fast build on Tang Nano 20K",
+     "seconds": 114.9,
+     "sha256": "29b332f172656eced69744f9a126527a94edbf6348caac4a9f3b5332db9dc6f0",
+     "bytes": 8201102,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check the optional Gowin tools",
+       "text": "A Tang Nano 20K multiplier design needs extra Gowin tools. Open Toolchain details to check them. Gowin shows the routers, faster packer and GW2A-18C timing data, so Minimum area is ready.",
+       "start": 2.5
+      },
+      {
+       "caption": "Open the FIR filter and pin file",
+       "text": "Open the starter filter project. It targets the Tang Nano 20K at 27 MHz. Inside fir_mac.v, four 16-bit signed multipliers feed an accumulator. The CST file maps the clock and six active-low LEDs.",
+       "start": 17.0
+      },
+      {
+       "caption": "Run the self-checking testbench",
+       "text": "First check the filter logic in simulation. Press F5 to run the testbench. Impulse checks, coefficient updates and 63 LED changes all pass.",
+       "start": 32.8
+      },
+      {
+       "caption": "Build the Performance baseline",
+       "text": "Back in Build settings, start with the default Performance objective. Pick one seed for a clean baseline, then build and open Reports. It finishes Verified at 158.7 MHz with 417 LUTs. Four multipliers are timed.",
+       "start": 43.2
+      },
+      {
+       "caption": "Switch to Minimum area and rebuild",
+       "text": "Go back to Build settings and open Objective. Pick Minimum area and rebuild with the same seed. Usage drops from 417 to 325 LUTs, 22 percent smaller, at 161.5 MHz. The router pairs arithmetic sums with local registers.",
+       "start": 59.0
+      },
+      {
+       "caption": "Try Fast build for quicker runs",
+       "text": "For shorter edit cycles, open Objective again. Select Fast build and rebuild once more. It keeps 325 LUTs, 161.5 MHz and full verification while finishing sooner. It skips the final ABC9 pass.",
+       "start": 77.7
+      },
+      {
+       "caption": "Compare all three runs in History",
+       "text": "Open History to compare every run. Here are all three builds side by side. Both modes cut 92 LUTs, gain nearly 3 MHz and stay Verified. On GW5A-25A, all three map DSP blocks. These checks run in software only.",
+       "start": 94.7
+      }
+     ]
+    },
+    {
+     "id": "1202-cyclonev-mistral",
+     "title": "Build for Intel Cyclone V",
+     "about": "Set up Mistral, check QSF pin rules and build a verified image",
+     "seconds": 115.4,
+     "sha256": "19adb969fb67980f9ec88d498f37f02c10c3d6bf4d901e8c3a5cc37773aa9882",
+     "bytes": 7587952,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Check the patched Cyclone V router",
+       "text": "Cyclone V builds use an optional router built with build_mistral.py. Open Toolchain details to check it. That script patches nextpnr-mistral to export pin states for routed verification.",
+       "start": 2.5
+      },
+      {
+       "caption": "Check DE10-Nano and location-only QSF",
+       "text": "Open the breathing PWM starter. It targets a DE10-Nano at 50 MHz with eight LEDs. Mistral fixes outputs to 3.3 V LVTTL, so QSF files accept location lines only. Every port needs an explicit fabric pin.",
+       "start": 15.0
+      },
+      {
+       "caption": "Review reserved pins in Pin planner",
+       "text": "Open Constraints to inspect the package layout. Automatic pin assignment is off for Cyclone V. Configuration, JTAG, HPS and transceiver pins are refused before routing, leaving fabric pins only.",
+       "start": 32.2
+      },
+      {
+       "caption": "Retarget from DE10-Nano to DE1-SoC",
+       "text": "Now retarget from DE10-Nano to the ten-LED DE1-SoC. Switch design.cfg to 5CSEMA5F31C6, package F31, and set LEDS to 10. Update the QSF to clock AF14 and LEDs V16 through Y21.",
+       "start": 46.0
+      },
+      {
+       "caption": "Simulate the DE1-SoC PWM testbench",
+       "text": "Run the updated testbench before building. Press F5 to simulate the ten-LED PWM design. Duty rises cleanly from 6 to 255 of 256 cycles with all ten LEDs matching.",
+       "start": 66.1
+      },
+      {
+       "caption": "Build the RBF image with one seed",
+       "text": "Back in Editor, open Build settings and set Seeds to one. Start the Cyclone V build and open Reports. It returns Verified after 2000-cycle simulation and formal checks, at 204 MHz versus 50 MHz.",
+       "start": 80.7
+      },
+      {
+       "caption": "Check ALM usage, RBF output and limits",
+       "text": "It uses 78 combinational cells and 36 flip-flops. Mistral writes the 6.7 MB design.rbf image. Multipliers use logic, and PLLs, HPS, transceivers and speed grades aren't modeled. Checks run in software only.",
+       "start": 96.2
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "synth",
+   "title": "Cross-vendor synthesis",
+   "about": "Compare resource mapping across 51 FPGA family labels with zero vendor tools.",
+   "youtube": "",
+   "lessons": [
+    {
+     "id": "1301-cross-vendor-synth",
+     "title": "Compare synthesis across 51 families",
+     "about": "Map portable Verilog across FPGA families and compare cell counts",
+     "seconds": 113.7,
+     "sha256": "3288e39489f229bcbb8f2561a564f04143092eedc40f13dec62f17fe18194010",
+     "bytes": 9552508,
+     "was": [],
+     "files": true,
+     "steps": [
+      {
+       "caption": "Inspect the portable MAC and FSM",
+       "text": "Before picking a board, see how RTL maps. This project uses plain Verilog, with no pin file. An FSM feeds a 16-bit signed multiply into an accumulator.",
+       "start": 2.5
+      },
+      {
+       "caption": "Simulate the starter design first",
+       "text": "Verify behavior first. Click Simulate to run the self-checking testbench. Both four-beat bursts pass.",
+       "start": 14.4
+      },
+      {
+       "caption": "Map Spartan-6 in Synthesis and bitstreams",
+       "text": "Open the project menu. Pick Synthesis and bitstreams for 416 targets in 51 families. Search XC6SLX9 and click Synthesize for Spartan-6. It maps one DSP48A1 and 43 flip-flops without touching your target.",
+       "start": 22.2
+      },
+      {
+       "caption": "Compare Intel MAX 10 and UltraScale+",
+       "text": "Compare two more families in this dialog. On 10M50DA, MAX 10 uses a MAC block and 190 logic cells. Next, map XCSU35P for UltraScale+. It uses one DSP48E2 and 39 LUT6 cells. Run fpgaflow synth in scripts.",
+       "start": 40.4
+      },
+      {
+       "caption": "Pipeline the product and re-simulate",
+       "text": "Now pipeline the multiplier output. prod_q registers the product, and DRAIN finishes the last beat. Press F5 to re-simulate. Both bursts pass with the added cycle.",
+       "start": 63.6
+      },
+      {
+       "caption": "Re-synthesize and compare cell counts",
+       "text": "Re-open the dialog and map XC6SLX9 on the pipelined code. Flip-flops go from 43 to 44 as DSP48A1 absorbs prod_q. Now map XCSU35P on the updated code. Flip-flops hit 76 while LUT6 cells drop from 39 to 5.",
+       "start": 75.2
+      },
+      {
+       "caption": "Know what synthesis leaves out",
+       "text": "Mapping runs offline with zero vendor tools. Export saves the netlist and report. It maps family cells only, with no fit, pin, timing or bitstream checks. Your target stays intact, so use Build for a real chip.",
+       "start": 96.2
       }
      ]
     }

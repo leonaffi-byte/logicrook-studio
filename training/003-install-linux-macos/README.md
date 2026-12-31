@@ -1,67 +1,43 @@
-# Install LogicRook Studio on Linux and macOS
+# Install on Linux and macOS
 
-Install a verified Linux tarball with `scripts/install.sh --from-archive` or open the macOS disk image, then add simulators and optional LLVM.
+Verify the archive or disk image, install and test the tools.
 
-Status: Planned & scripted (ready to record — video not yet published). Target length: 1:55.
+[Watch the video](https://logicrook.dev/videos/003-install-linux-macos/) (2:01)
 
 ## Files
 
-This lesson needs no project files.
-
-## Commands referenced
-
-```sh
-# Linux (Ubuntu 24.04): install runtime libraries and simulators
-sudo apt install libboost-filesystem1.83.0 libboost-iostreams1.83.0 \
-  libboost-program-options1.83.0 libboost-thread1.83.0 \
-  libreadline8t64 libtcl8.6 libffi8 iverilog ghdl
-
-# Linux: verify against SHA256SUMS.txt and install into ~/.local/fpgaflow
-scripts/install.sh --from-archive fpgaflow-studio-1.0.0-beta.5-linux-x86_64-full.tar.gz
-
-# Linux: check tools and databases
-fpgaflow doctor
-fpgaflow db list
-
-# Linux (optional): RISC-V C compiler for System Builder
-sudo apt install clang lld
-```
-
-```sh
-# macOS: check the disk image hash against SHA256SUMS.txt
-shasum -a 256 fpgaflow-studio-1.0.0-beta.5-macos-arm64-full.dmg
-
-# macOS: install Icarus Verilog (and optional LLVM for System Builder)
-brew install icarus-verilog
-brew install llvm lld
-```
+This lesson needs no files.
 
 ## Steps
 
-1. **Linux: download the tarball and SHA256SUMS.txt together**
+1. **Download the archive and SHA256SUMS.txt**
 
-   On Linux x86_64, download either the `-full.tar.gz` bundle with all four native chip databases or the smaller archive, and save `SHA256SUMS.txt` in the same folder. Keeping both files side by side lets the installer check the archive hash automatically.
+   On Linux, download the full archive with all four chip databases, or the smaller build. Save SHA256SUMS.txt beside it. Keeping both together lets you verify the file before unpacking.
 
-2. **Linux: install Ubuntu 24.04 runtime libraries and simulators**
+2. **Verify the Linux archive with sha256sum**
 
-   The Linux release is built on Ubuntu 24.04 and expects Boost 1.83, Tcl 8.6, readline, libffi and glibc 2.39 or newer. Install those shared libraries together with Icarus Verilog and GHDL in one `apt install` command so both synthesis tools and simulators run cleanly.
+   Check the hash against the published list first. Run sha256sum on the line for your archive. OK means the download matches byte for byte.
 
-3. **Linux: run scripts/install.sh --from-archive**
+3. **Check Ubuntu 24.04 libraries and simulators**
 
-   From the repository checkout, run `scripts/install.sh --from-archive` with the path to your downloaded archive. It checks `SHA256SUMS.txt`, unpacks into `~/.local/fpgaflow` using a `.fpgaflow-install` marker so it never overwrites an unrelated folder, symlinks `fpgaflow` and `fpgaflow-studio` into `~/.local/bin`, and creates a desktop entry.
+   The Linux build expects Ubuntu 24.04 libraries, including Boost 1.83, Tcl 8.6, readline and libffi. These runtime packages are installed here, along with Icarus for Verilog and GHDL for VHDL, plus optional clang and lld.
 
-4. **Linux: confirm tools, databases and optional RISC-V compiler**
+4. **Run install.sh into ~/.local/fpgaflow**
 
-   Make sure `~/.local/bin` is on your `PATH`, then run `fpgaflow doctor` and `fpgaflow db list`. If you chose the smaller bundle, install any family pack with `fpgaflow db install ecp5` or from **Settings → Chip databases** — packs go under `~/.local/share/fpgaflow-studio/<version>`. For System Builder C editing, add `sudo apt install clang lld`.
+   Run install.sh with the archive and prefix. It checks the hash and adds a safety marker so other folders stay untouched. Both checks passed and the prefix is ready, and CLI and app symlinks land in local bin.
 
-5. **macOS: verify and open the matching .dmg**
+5. **Confirm tools and databases with fpgaflow doctor**
 
-   On macOS 13 or newer, download the `.dmg` matching your Mac — `arm64` for Apple Silicon or `x86_64` for Intel — and check it against `SHA256SUMS.txt` with `shasum -a 256`. Open the disk image and copy LogicRook Studio into `/Applications`, keeping the application bundle intact so Studio can find its bundled toolchain inside.
+   Make sure your local bin folder is on PATH, then run fpgaflow doctor to inspect every tool. All four chip families and both simulators say OK. Next, run fpgaflow db list to confirm all four bundled chip databases are ready.
 
-6. **macOS: install Icarus Verilog and optional LLVM via Homebrew**
+6. **macOS: verify the DMG and copy the app**
 
-   To simulate Verilog and run virtual boards from macOS, install Icarus Verilog with `brew install icarus-verilog` so `iverilog` and `vvp` are on `PATH`. If you want to compile C firmware in System Builder, also run `brew install llvm lld` — Apple's built-in `clang` cannot target RISC-V.
+   On macOS 13 or newer, pick the arm64 or x86_64 DMG and verify its hash with shasum. Check that digest against SHA256SUMS.txt. Open the image, copy the app into Applications and keep its bundle intact.
 
-7. **Check Settings → Toolchain and run a self-test**
+7. **macOS: install Homebrew simulator and LLVM**
 
-   Launch LogicRook Studio on either system, open **Settings → Toolchain**, confirm the green status for your target families and simulators, and click **Run** under **Self-test**. Once it passes, you're ready for your first project.
+   To simulate designs on a Mac, install the Verilog simulator with Homebrew. Add optional LLVM and lld for C firmware, since Apple clang lacks RISC-V.
+
+8. **Open Toolchain settings and run a self-test**
+
+   Launch LogicRook on either system and open Toolchain details. Every family and simulator shows green. Under Self-test, click Run to build and verify a tiny design. Passed means you are ready to build.

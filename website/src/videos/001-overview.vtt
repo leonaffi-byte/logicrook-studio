@@ -1,0 +1,85 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.379 line:80%
+FPGA tools often need gigabytes of software before you begin.
+
+00:00:06.409 --> 00:00:09.733 line:80%
+LogicRook puts your projects and examples on the left.
+
+00:00:09.763 --> 00:00:14.330 line:80%
+On the right sits the tool card, with a green Toolchain ready light below.
+
+00:00:14.810 --> 00:00:16.888 line:80%
+No board is needed to start.
+
+00:00:16.918 --> 00:00:22.383 line:80%
+Open Virtual FPGA to simulate 87 named boards like this Basys 3 from RTL.
+
+00:00:22.413 --> 00:00:27.200 line:80%
+Step the clock and flip a switch to watch LEDs and digits react.
+
+00:00:27.680 --> 00:00:33.217 line:80%
+Open a project in the editor for Verilog, SystemVerilog or VHDL with live checks.
+
+00:00:33.247 --> 00:00:35.760 line:80%
+Click Simulate to run Icarus or GHDL.
+
+00:00:35.790 --> 00:00:41.190 line:80%
+The waveform viewer shows hex buses and measures signal edges with two cursors.
+
+00:00:41.670 --> 00:00:46.107 line:80%
+Click Build to compile the design and verify it against your source.
+
+00:00:46.137 --> 00:00:49.063 line:80%
+Reports gives a Verified verdict once timing,
+
+00:00:49.093 --> 00:00:51.757 line:80%
+routed simulation and formal checks pass.
+
+00:00:51.787 --> 00:00:53.793 line:80%
+Usage bars and seeds sit below.
+
+00:00:54.273 --> 00:00:57.476 line:80%
+Open Timing to read the slowest path in nanoseconds.
+
+00:00:57.506 --> 00:01:01.578 line:80%
+Switch to Chip view to inspect placed cells and routes on the die.
+
+00:01:01.608 --> 00:01:05.557 line:80%
+The side inspector lists resources and traces the critical path.
+
+00:01:06.037 --> 00:01:08.782 line:80%
+When a design needs software beside logic,
+
+00:01:08.812 --> 00:01:12.482 line:80%
+System adds a PicoRV32 core with memory and peripherals.
+
+00:01:12.512 --> 00:01:15.455 line:80%
+Connect the virtual board for a live console,
+
+00:01:15.485 --> 00:01:18.494 line:80%
+and reload C code without rebuilding the FPGA.
+
+00:01:19.024 --> 00:01:22.099 line:80%
+To look inside a running circuit, open the Analyzer,
+
+00:01:22.129 --> 00:01:24.845 line:80%
+pick internal signals and set an edge trigger.
+
+00:01:24.875 --> 00:01:26.815 line:80%
+The probes and trigger are ready.
+
+00:01:26.845 --> 00:01:31.174 line:80%
+Connect and arm to capture a waveform while your Verilog stays untouched.
+
+00:01:31.654 --> 00:01:36.143 line:80%
+Click the chip bar for bundled Lattice parts or optional Artix-7,
+
+00:01:36.173 --> 00:01:37.950 line:80%
+Gowin and Cyclone V flows.
+
+00:01:37.980 --> 00:01:41.218 line:80%
+Synthesis and bitstreams maps 51 family labels,
+
+00:01:41.248 --> 00:01:44.624 line:80%
+and the native fpgaflow CLI runs the same builds.

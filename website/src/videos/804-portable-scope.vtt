@@ -1,0 +1,64 @@
+WEBVTT
+
+00:00:02.620 --> 00:00:06.190 line:80%
+The Analyzer page covers iCE40 and ECP5.
+
+00:00:06.220 --> 00:00:13.480 line:80%
+On Artix-7 or any of the 33 UART boards, use ff_scope, like this 100 MHz Basys 3.
+
+00:00:13.510 --> 00:00:16.810 line:80%
+Here it keeps 64 pre-trigger samples.
+
+00:00:17.290 --> 00:00:20.076 line:80%
+First, let's test the starter frame.
+
+00:00:20.106 --> 00:00:24.299 line:80%
+Click Simulate to run the starter testbench over UART.
+
+00:00:24.329 --> 00:00:30.400 line:80%
+It verifies the FFS1 header, period, 256 samples and XOR checksum, and passes.
+
+00:00:30.880 --> 00:00:35.483 line:80%
+Now let's load our custom design with a state machine, strobe and busy flag.
+
+00:00:35.513 --> 00:00:37.616 line:80%
+We pack all eight bits into probes.
+
+00:00:37.646 --> 00:00:41.030 line:80%
+Keep every probe in the same clock domain as sample_clk.
+
+00:00:41.510 --> 00:00:45.169 line:80%
+To catch pulse rising while ignoring other bits,
+
+00:00:45.199 --> 00:00:48.551 line:80%
+set bit 6 in trigger mask and trigger value.
+
+00:00:48.581 --> 00:00:53.700 line:80%
+Setting PRE to 32 keeps 32 samples before the strobe and 224 after.
+
+00:00:54.180 --> 00:00:57.302 line:80%
+Let's check the custom trigger in simulation.
+
+00:00:57.332 --> 00:01:01.085 line:80%
+Click Simulate to run the updated testbench over UART.
+
+00:01:01.115 --> 00:01:05.849 line:80%
+It confirms PRE is 32, pulse rises at sample 32 with count at hex A,
+
+00:01:05.879 --> 00:01:07.530 line:80%
+and the checksum passes.
+
+00:01:08.010 --> 00:01:11.001 line:80%
+Let's record a live trace on Virtual FPGA.
+
+00:01:11.031 --> 00:01:15.964 line:80%
+With scope_lab.v loaded on Basys 3, run at 100,000 cycles per second.
+
+00:01:15.994 --> 00:01:22.277 line:80%
+Once the frame arrives, click Save capture and open to decode it.
+
+00:01:23.957 --> 00:01:29.391 line:80%
+All 256 samples open with the trigger at 320 ns and probes at hex EA.
+
+00:01:29.421 --> 00:01:35.727 line:80%
+On hardware, start read_scope.py before programming to catch the power-up frame.
